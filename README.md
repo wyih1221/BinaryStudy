@@ -88,6 +88,18 @@ npm run dev
 | `docs/测试.md` | 用例与执行记录 |
 | `docs/复盘.md` | 每轮迭代的三条结论 |
 
+## 部署
+
+推送到 `main` 即自动上线，不需要手动操作：
+
+1. GitHub Actions 检出代码，执行 `npm ci` 与 `npm run build`
+2. 通过 SSH 把 `web/dist/` 同步到服务器站点根目录
+3. 构建或类型检查失败时不会覆盖线上文件，站点保持上一个可用版本
+
+线上地址：<https://miyan.me>
+
+服务器是 Nginx 静态托管，靠 `try_files $uri $uri/ /index.html` 把子路径回退到 `index.html`，交给前端路由处理。
+
 ## 约定
 
 - 提交信息用 `feat:` / `fix:` / `docs:` / `chore:` 开头
