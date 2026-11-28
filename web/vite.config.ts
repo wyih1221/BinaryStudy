@@ -9,6 +9,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // 生产包不输出 sourcemap：会把全部源码暴露给访客，也让产物体积翻倍
+    sourcemap: false,
   },
 })
