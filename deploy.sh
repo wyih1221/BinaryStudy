@@ -24,6 +24,24 @@ fi
 
 cd "$REPO_DIR"
 
+# 宝塔「Node 版本管理器」装的 node 不一定在 root 的 PATH 里，先探一下
+if ! command -v npm >/dev/null 2>&1; then
+  for d in /www/server/nodejs/*/bin; do
+    if [ -d "$d" ]; then
+      PATH="$d:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "✗ 找不到 npm。请在宝塔「软件商店 → Node.js 版本管理器」装一个 Node 20，再重跑本脚本。" >&2
+  exit 1
+fi
+
+echo "==> Node $(node -v) / npm $(npm -v)"
+
 echo "==> 拉取最新代码"
 git pull --ff-only
 
