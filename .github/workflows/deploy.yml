@@ -43,7 +43,7 @@ jobs:
 
       - name: Upload dist to server
         run: |
-          rsync -avz --delete --exclude='.user.ini' \
+          rsync -avz --delete --chown=www:www --exclude='.user.ini' \
             -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
             dist/ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/miyan.me/"
 
