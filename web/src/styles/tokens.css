@@ -1,0 +1,100 @@
+/* ==========================================================================
+   设计 token · 从 wenguo/css/site-base.css 的 .v3-theme 抽出
+   浅色挂 :root，深色挂 html.dark —— 与旧站保持同一套命名，样式可直接搬
+   ========================================================================== */
+
+:root {
+  /* 底色与卡片 */
+  --v3-bg: #eef2ff;
+  --cream: #f3f4f6;
+  --cream-deep: #e5e7eb;
+  --paper: #fff;
+  --paper-2: #fafafa;
+
+  /* 文字 */
+  --ink: #1e1b4b;
+  --ink-soft: #4338ca;
+  --ink-faint: #6b7280;
+
+  /* 主色与配角色 */
+  --grape: #4f46e5;
+  --grape-deep: #4338ca;
+  --grape-soft: #eef2ff;
+  --grape-soft2: #e0e7ff;
+  --peach: #f97316;
+  --peach-deep: #ea580c;
+  --peach-soft: #fed7aa;
+  --mango: #f59e0b;
+  --mango-deep: #d97706;
+  --mango-soft: #fef3c7;
+  --mint: #10b981;
+  --mint-deep: #059669;
+  --mint-soft: #d1fae5;
+  --sky: #3b82f6;
+  --sky-soft: #dbeafe;
+
+  /* 语义色 */
+  --err: #ef4444;
+  --err-soft: #fee2e2;
+  --warn: #f59e0b;
+  --warn-soft: #fef3c7;
+
+  /* 描边 */
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
+
+  /* 阴影：贴纸感的硬投影 */
+  --shadow-sticker: 0 6px 0 0 rgba(30, 27, 75, 0.06), 0 12px 28px -8px rgba(79, 70, 229, 0.18);
+  --shadow-soft: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 8px 20px -10px rgba(79, 70, 229, 0.15);
+  --shadow-float: 0 10px 30px -12px rgba(79, 70, 229, 0.28);
+
+  /* 字体 */
+  --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-body: var(--font-cn);
+
+  /* 圆角 */
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-xl: 32px;
+}
+
+html.dark {
+  --v3-bg: #161629;
+  --cream: #161629;
+  --cream-deep: #1e1e36;
+  --paper: #262646;
+  --paper-2: #2a2a4a;
+
+  --ink: #d1d5db;
+  --ink-soft: #9ca3af;
+  --ink-faint: #6b7280;
+
+  --grape: #818cf8;
+  --grape-deep: #a5b4fc;
+  --grape-soft: #1e1e36;
+  --grape-soft2: rgba(129, 140, 248, 0.18);
+  --peach: #fbbf24;
+  --peach-deep: #f59e0b;
+  --peach-soft: #422006;
+  --mango: #fbbf24;
+  --mango-deep: #fcd34d;
+  --mango-soft: rgba(251, 191, 36, 0.18);
+  --mint: #34d399;
+  --mint-deep: #6ee7b7;
+  --mint-soft: rgba(52, 211, 153, 0.18);
+  --sky: #60a5fa;
+  --sky-soft: rgba(96, 165, 250, 0.18);
+
+  --err: #f87171;
+  --err-soft: hsla(0, 91%, 71%, 0.18);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.18);
+
+  --line: #3f3f6f;
+  --line-strong: #4a4a7f;
+
+  --shadow-sticker: 0 6px 0 0 rgba(0, 0, 0, 0.3), 0 12px 28px -8px rgba(129, 140, 248, 0.22);
+  --shadow-soft: 0 2px 0 0 rgba(0, 0, 0, 0.2), 0 8px 20px -10px rgba(129, 140, 248, 0.18);
+  --shadow-float: 0 10px 30px -12px rgba(129, 140, 248, 0.32);
+}

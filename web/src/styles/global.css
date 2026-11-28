@@ -1,0 +1,67 @@
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+/* 字体、背景、行高交给 site-base.css（原站 Tailwind 与 .v3-theme 负责），
+   这里只保留必要的兜底，避免覆盖移植页面的原生样式 */
+:focus-visible {
+  outline: 2px solid var(--grape);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   补齐工具类
+   site-base.css 是原站的 purge 构建产物，只包含那 26 个页面用过的类。
+   新页面用到的少量通用类没有被生成，这里按 Tailwind 的标准值补上，
+   否则样式会静默失效（不报错、只是看着不对）。
+   ========================================================================== */
+
+.not-italic {
+  font-style: normal;
+}
+
+.h-2 {
+  height: 0.5rem;
+}
+
+.h-10 {
+  height: 2.5rem;
+}
+
+.w-20 {
+  width: 5rem;
+}
+
+.py-6 {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
+.opacity-50 {
+  opacity: 0.5;
+}
+
+.text-\[34px\] {
+  font-size: 34px;
+}
+

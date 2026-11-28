@@ -1,0 +1,28 @@
+# ---- 依赖与构建产物 ----
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# ---- 本地环境变量 ----
+.env
+.env.local
+.env.*.local
+
+# ---- 移植原料：wenguo.shawu.chat 的整站镜像 ----
+# 非本人版权内容，公开仓库不再分发；功能代码已全部移植进 web/src
+wenguo/
+
+# ---- 项目笔记与临时产物 ----
+.workbuddy/
+.backup/
+.shot/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- 根目录遗留的临时图片 ----
+1b57a5757af4aff31544ea63531b8efe.jpg

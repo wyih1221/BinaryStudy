@@ -1,0 +1,157 @@
+import type { ComponentType, ReactNode } from 'react'
+import { useEffect } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { AppShell } from './components/AppShell/AppShell'
+import { Toaster } from './components/Toaster'
+import { CalendarPage } from './pages/calendar/CalendarPage'
+import { ClassesPage } from './pages/classes/ClassesPage'
+import { DashboardPage } from './pages/dashboard/DashboardPage'
+import { DiaryPage } from './pages/diary/DiaryPage'
+import { FocusPage } from './pages/focus/FocusPage'
+import { FortunePage } from './pages/fortune/FortunePage'
+import { LibraryPage } from './pages/library/LibraryPage'
+import { LoginPage } from './pages/login/Login'
+import { MistakesPage } from './pages/mistakes/MistakesPage'
+import { PlaceholderPage } from './pages/Placeholder'
+import {
+  AdminPage,
+  AiUsagePage,
+  ContentPage,
+  DemoPage,
+  EventsPage,
+  ForgotPasswordPage,
+  IndexPage,
+  PrivacyPage,
+  ReportsPage,
+  SchedulePage,
+  TermsPage,
+  UsersPage,
+} from './pages/ported'
+import { PracticePage } from './pages/practice/PracticePage'
+import { RecordsPage } from './pages/records/RecordsPage'
+import { RegisterPage } from './pages/register/Register'
+import { SettingsPage } from './pages/settings/SettingsPage'
+import { useAuth } from './stores/auth'
+
+/** 带侧边栏/顶栏的应用页 */
+const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
+  { path: '/dashboard', Page: DashboardPage },
+  { path: '/library', Page: LibraryPage },
+  { path: '/classes', Page: ClassesPage },
+  { path: '/practice', Page: PracticePage },
+  { path: '/mistakes', Page: MistakesPage },
+  { path: '/records', Page: RecordsPage },
+  { path: '/calendar', Page: CalendarPage },
+  { path: '/focus', Page: FocusPage },
+  { path: '/fortune', Page: FortunePage },
+  { path: '/diary', Page: DiaryPage },
+  { path: '/schedule', Page: SchedulePage },
+  { path: '/settings', Page: SettingsPage },
+  { path: '/demo', Page: DemoPage },
+]
+
+/** 独立页（无外框） */
+const STANDALONE_ROUTES: Array<{ path: string; Page: ComponentType }> = [
+  { path: '/terms', Page: TermsPage },
+  { path: '/privacy', Page: PrivacyPage },
+  { path: '/admin', Page: AdminPage },
+  { path: '/ai-usage', Page: AiUsagePage },
+  { path: '/content', Page: ContentPage },
+  { path: '/events', Page: EventsPage },
+  { path: '/reports', Page: ReportsPage },
+  { path: '/users', Page: UsersPage },
+]
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user)
+  return user ? <>{children}</> : <Navigate to="/login" replace />
+}
+
+function PublicOnly({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user)
+  return user ? <Navigate to="/dashboard" replace /> : <>{children}</>
+}
+
+/** 移植页面里的链接是原生 a[href="/xxx"]，这里统一改成 SPA 跳转，避免整页刷新 */
+function LinkInterceptor() {
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    function onClick(event: MouseEvent) {
+      if (event.defaultPrevented) return
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      if (event.button !== 0) return
+
+      const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]')
+      if (!anchor) return
+
+      const href = anchor.getAttribute('href') ?? ''
+      if (!href.startsWith('/') || href.startsWith('//')) return
+      if (anchor.getAttribute('target') === '_blank') return
+      if (anchor.hasAttribute('download')) return
+
+      event.preventDefault()
+      navigate(href)
+    }
+
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [navigate])
+
+  return null
+}
+
+export function App() {
+  return (
+    <>
+      <LinkInterceptor />
+      <Routes>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+
+        <Route
+          path="/login"
+          element={
+            <PublicOnly>
+              <LoginPage />
+            </PublicOnly>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <PublicOnly>
+              <RegisterPage />
+            </PublicOnly>
+          }
+        />
+
+        <Route path="/forgot" element={<ForgotPasswordPage />} />
+        <Route path="/landing" element={<IndexPage />} />
+
+        {SHELL_ROUTES.map(({ path, Page }) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <RequireAuth>
+                <AppShell>
+                  <Page />
+                </AppShell>
+              </RequireAuth>
+            }
+          />
+        ))}
+
+        {STANDALONE_ROUTES.map(({ path, Page }) => (
+          <Route key={path} path={path} element={<Page />} />
+        ))}
+
+        <Route
+          path="*"
+          element={<PlaceholderPage title="页面不存在" note="这个地址还没有对应的页面。" />}
+        />
+      </Routes>
+      <Toaster />
+    </>
+  )
+}

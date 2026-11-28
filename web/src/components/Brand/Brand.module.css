@@ -1,0 +1,23 @@
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  font-family: var(--font-cn);
+}
+
+.logo {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background-image: url('/icon.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+:global(html.dark) .logo {
+  background-image: url('/icon-dark.png');
+}

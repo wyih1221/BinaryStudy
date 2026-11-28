@@ -1,0 +1,12 @@
+.btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.btn:hover {
+  color: var(--grape-deep);
+}
