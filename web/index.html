@@ -9,10 +9,18 @@
       (function () {
         try {
           var stored = localStorage.getItem('bh.theme')
+          if (stored === 'glass') {
+            document.documentElement.classList.add('glass')
+            document.documentElement.style.colorScheme = 'light'
+            return
+          }
           var dark =
             stored === 'dark' ||
             (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          if (dark) document.documentElement.classList.add('dark')
+          if (dark) {
+            document.documentElement.classList.add('dark')
+            document.documentElement.style.colorScheme = 'dark'
+          }
         } catch (e) {}
       })()
     </script>

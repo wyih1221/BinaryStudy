@@ -9113,3 +9113,308 @@ a[class*="hover:-translate-y"]{
   transform: translateY(10px) scale(0.98);
 }
 
+/* ==========================================================================
+   液态玻璃主题（html.glass）
+   白色系：半透明面板 + 背景模糊 + 内侧高光边 + 柔和投影，背景是缓慢流动的彩色光斑。
+   只在这一套 class 下生效，浅色 / 深色完全不受影响。
+   ========================================================================== */
+
+/* --- 1. token：把「纸」换成「玻璃」 --- */
+html.glass,
+html.glass .v3-theme {
+  color-scheme: light;
+  --v3-bg: transparent;
+  --background: transparent;
+  --color-bg: transparent;
+  --cream: rgba(255, 255, 255, .5);
+  --cream-deep: rgba(255, 255, 255, .32);
+  --paper: rgba(255, 255, 255, .58);
+  --paper-2: rgba(255, 255, 255, .42);
+  --card: rgba(255, 255, 255, .55);
+  --ink: #1b1c33;
+  --ink-soft: #4c4e6d;
+  --ink-faint: #787c99;
+  --line: rgba(255, 255, 255, .68);
+  --line-strong: rgba(158, 169, 214, .48);
+  --grape-soft: rgba(99, 102, 241, .14);
+  --grape-soft2: rgba(99, 102, 241, .24);
+  --mint-soft: rgba(16, 185, 129, .16);
+  --peach-soft: rgba(249, 115, 22, .16);
+  --mango-soft: rgba(245, 158, 11, .18);
+  --sky-soft: rgba(59, 130, 246, .16);
+  --err-soft: rgba(239, 68, 68, .13);
+  --warn-soft: rgba(245, 158, 11, .18);
+  --shadow-sticker: 0 18px 40px -26px rgba(30, 41, 90, .42);
+  --shadow-soft: 0 14px 34px -24px rgba(30, 41, 90, .38);
+  --shadow-float: 0 28px 60px -30px rgba(30, 41, 90, .5);
+  --card-shadow: 0 14px 34px -24px rgba(30, 41, 90, .38);
+  --chrome: rgba(255, 255, 255, .52);
+}
+
+/* --- 2. 背景：流动的光斑，玻璃才有东西可以「透」 --- */
+html.glass body {
+  background: transparent !important;
+}
+
+html.glass body::before,
+html.glass body::after {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+}
+
+html.glass body::before {
+  background:
+    radial-gradient(58vmax 58vmax at 14% 6%, rgba(122, 132, 240, .55), transparent 68%),
+    radial-gradient(52vmax 52vmax at 88% 4%, rgba(244, 144, 182, .45), transparent 68%),
+    radial-gradient(56vmax 56vmax at 80% 96%, rgba(72, 205, 196, .38), transparent 68%),
+    radial-gradient(48vmax 48vmax at 4% 92%, rgba(167, 139, 250, .5), transparent 68%),
+    linear-gradient(150deg, #dfe6ff 0%, #e8e6ff 46%, #ffe8f2 100%);
+  animation: glass-drift-a 26s ease-in-out infinite alternate;
+}
+
+html.glass body::after {
+  background:
+    radial-gradient(26vmax 26vmax at 32% 30%, rgba(255, 255, 255, .9), transparent 64%),
+    radial-gradient(22vmax 22vmax at 72% 70%, rgba(186, 230, 253, .65), transparent 66%);
+  animation: glass-drift-b 19s ease-in-out infinite alternate;
+}
+
+@keyframes glass-drift-a {
+  from { transform: translate3d(-1.6%, -1%, 0) scale(1.02); }
+  to { transform: translate3d(1.8%, 1.6%, 0) scale(1.07); }
+}
+
+@keyframes glass-drift-b {
+  from { transform: translate3d(2%, 1.4%, 0) scale(1.05); }
+  to { transform: translate3d(-1.6%, -1.8%, 0) scale(1); }
+}
+
+/* --- 3. 布局骨架：顶栏与侧栏也是玻璃 --- */
+html.glass .v41-topbar,
+html.glass aside.v41-rail {
+  background-color: rgba(255, 255, 255, .46) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-color: rgba(255, 255, 255, .6) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    inset 0 -1px 0 rgba(255, 255, 255, .4),
+    0 18px 40px -28px rgba(30, 41, 90, .45) !important;
+}
+
+/* 侧栏内层交给外层撑背景，避免两层叠加把玻璃磨得太糊 */
+html.glass .v41-sidebar {
+  background-color: transparent !important;
+}
+
+/* --- 4. 大面板：磨砂 + 高光边 --- */
+html.glass .v3-card,
+html.glass .v3-stat,
+html.glass .bh-prac,
+html.glass .bh-softcard,
+html.glass .bh-q-card,
+html.glass .bh-side-card,
+html.glass [style*="var(--card)"] {
+  background-color: rgba(255, 255, 255, .55) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border-color: rgba(255, 255, 255, .62) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .45),
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    inset 0 -1px 0 rgba(255, 255, 255, .35),
+    0 16px 36px -24px rgba(30, 41, 90, .42) !important;
+}
+
+/* 斜向高光：玻璃的「反光面」，只加在大面板上，列表行不加省性能 */
+html.glass .v3-card,
+html.glass .v3-stat,
+html.glass .bh-prac,
+html.glass .bh-softcard,
+html.glass .bh-q-card,
+html.glass .bh-side-card,
+html.glass [style*="var(--card)"] {
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, 0) 46%, rgba(255, 255, 255, .16) 100%) !important;
+}
+
+/* --- 5. 列表行：长列表不开模糊，只留半透明白与高光边 --- */
+html.glass .bh-lib-item,
+html.glass .bh-mis-item,
+html.glass .bh-task,
+html.glass [style*="var(--paper)"] {
+  background-color: rgba(255, 255, 255, .5) !important;
+  border-color: rgba(255, 255, 255, .6) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .9),
+    0 10px 24px -20px rgba(30, 41, 90, .38) !important;
+}
+
+html.glass .bh-lib-item:hover,
+html.glass .bh-mis-item:hover {
+  background-color: rgba(255, 255, 255, .68) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    0 16px 30px -18px rgba(79, 70, 229, .35) !important;
+}
+
+/* --- 5.5 贴纸式的行内硬投影（3px 3px 0 / 5px 5px 0…）统一换成柔和投影 --- */
+html.glass [style*="3px 3px 0"],
+html.glass [style*="5px 5px 0"],
+html.glass [style*="2px 2px 0"],
+html.glass [style*="1px 1px 0"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .6),
+    0 10px 22px -16px rgba(30, 41, 90, .5) !important;
+}
+
+html.glass .bh-theme-card[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .7),
+    0 8px 18px -12px rgba(79, 70, 229, .35) !important;
+}
+
+/* --- 6. 控件 --- */
+html.glass .v41-nav-pill {
+  background: linear-gradient(150deg, rgba(99, 102, 241, .95), rgba(67, 56, 202, .92));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .42),
+    0 10px 22px -12px rgba(79, 70, 229, .7);
+}
+
+html.glass .v41-nav-item:hover {
+  background: rgba(99, 102, 241, .12);
+  color: var(--grape-deep);
+}
+
+html.glass .v41-btn-grape,
+html.glass .bh-btn-grape {
+  background: linear-gradient(150deg, #6366f1, #4f46e5) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .38),
+    0 12px 24px -14px rgba(79, 70, 229, .7) !important;
+}
+
+html.glass .bh-btn,
+html.glass .bh-btn-ghost {
+  background: rgba(255, 255, 255, .62) !important;
+  color: var(--ink) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .85),
+    0 8px 18px -14px rgba(30, 41, 90, .5) !important;
+}
+
+html.glass .v41-btn-clay-ghost {
+  background-color: rgba(255, 255, 255, .58) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .8),
+    0 8px 18px -16px rgba(30, 41, 90, .45) !important;
+}
+
+html.glass .bh-input,
+html.glass .bh-textarea,
+html.glass .bh-select {
+  background: rgba(255, 255, 255, .6) !important;
+  border-color: rgba(255, 255, 255, .85) !important;
+  box-shadow: inset 0 1px 2px rgba(31, 41, 90, .05), 0 1px 0 rgba(255, 255, 255, .9) !important;
+}
+
+html.glass .bh-input:focus,
+html.glass .bh-textarea:focus,
+html.glass .bh-select:focus {
+  border-color: rgba(99, 102, 241, .65) !important;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, .12) !important;
+}
+
+html.glass .v41-tb-search,
+html.glass .v41-tb-streak,
+html.glass .v41-tb-bell {
+  background: rgba(255, 255, 255, .55) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .8),
+    0 8px 20px -16px rgba(30, 41, 90, .5) !important;
+}
+
+html.glass .bh-chip {
+  background: rgba(255, 255, 255, .55) !important;
+  border-color: rgba(255, 255, 255, .8) !important;
+}
+
+html.glass .bh-chip.is-on {
+  background: rgba(79, 70, 229, .92) !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 18px -12px rgba(79, 70, 229, .7) !important;
+}
+
+html.glass .v41-side-foot > div {
+  background-color: rgba(255, 255, 255, .5) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .9),
+    0 10px 22px -18px rgba(30, 41, 90, .5) !important;
+}
+
+/* --- 7. 浮层 --- */
+html.glass .bh-modal-mask {
+  background: rgba(30, 41, 90, .22) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  backdrop-filter: blur(8px) saturate(140%);
+}
+
+html.glass .v41-drawer-mask {
+  background: rgba(30, 41, 90, .25);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  backdrop-filter: blur(6px) saturate(140%);
+}
+
+html.glass .bh-modal {
+  background-color: rgba(255, 255, 255, .78) !important;
+  background-image: linear-gradient(140deg, rgba(255, 255, 255, .55) 0%, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, .3) 100%);
+  border-color: rgba(255, 255, 255, .75) !important;
+  border-radius: 22px;
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .55),
+    inset 0 1px 0 rgba(255, 255, 255, .98),
+    0 40px 90px -40px rgba(20, 30, 80, .55) !important;
+}
+
+html.glass .bh-toast {
+  background: rgba(255, 255, 255, .72) !important;
+  border-color: rgba(255, 255, 255, .8) !important;
+  color: var(--ink) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    0 20px 44px -26px rgba(30, 41, 90, .5) !important;
+}
+
+html.glass .bh-toast.is-error {
+  color: var(--err) !important;
+}
+
+html.glass .bh-toast.is-ok {
+  color: var(--mint-deep) !important;
+}
+
+/* --- 8. 细节 --- */
+html.glass .v41-scroll-thin::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, .25);
+}
+
+html.glass ::selection {
+  background: rgba(99, 102, 241, .22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.glass body::before,
+  html.glass body::after {
+    animation: none;
+  }
+}
+

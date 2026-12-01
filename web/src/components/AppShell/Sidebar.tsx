@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useTheme } from '../../lib/theme'
+import { useTheme, THEME_CYCLE } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
 import { learningNav, toolNav } from './navData'
 import type { NavItem } from './navData'
@@ -39,13 +39,16 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
 const THEME_ICON = {
   light:
     '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
+  glass:
+    '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05Z"></path><path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"></path>',
   dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"></path>',
   system:
     '<rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line>',
 }
 
 const THEME_TITLE = {
-  light: '浅色（点击切到深色）',
+  light: '浅色（点击切到液态玻璃）',
+  glass: '液态玻璃（点击切到深色）',
   dark: '深色（点击切到跟随系统）',
   system: '跟随系统（点击切到浅色）',
 }
@@ -158,7 +161,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
   }, [syncPill])
 
   function cycleTheme() {
-    setMode(mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system')
+    setMode(THEME_CYCLE[mode])
   }
 
   return (
