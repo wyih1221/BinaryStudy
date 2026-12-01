@@ -2,11 +2,13 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { questions } from '../../data/questions'
 import { fromNow } from '../../lib/time'
+import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 
 export function RecordsPage() {
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
+  const contentRef = useReveal<HTMLDivElement>()
 
   const rows = useMemo(() => {
     const byId = new Map(questions.map((q) => [q.id, q]))
@@ -28,7 +30,7 @@ export function RecordsPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 py-8 md:px-10">
+      <div ref={contentRef} className="px-6 py-8 md:px-10">
         <div className="flex items-end justify-between gap-4 flex-wrap">
           <div>
             <h1

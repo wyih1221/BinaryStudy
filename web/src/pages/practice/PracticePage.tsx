@@ -3,11 +3,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { questions, subjects } from '../../data/questions'
 import { toast } from '../../lib/toast'
+import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore } from '../../stores/practice'
 
 export function PracticePage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const contentRef = useReveal<HTMLDivElement>()
 
   const answers = usePracticeStore((s) => s.answers)
   const favorites = usePracticeStore((s) => s.favorites)
@@ -109,7 +111,7 @@ export function PracticePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 py-3 md:px-10 md:py-5">
+      <div ref={contentRef} className="px-6 py-3 md:px-10 md:py-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">

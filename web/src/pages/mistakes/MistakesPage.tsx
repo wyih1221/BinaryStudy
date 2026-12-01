@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { questions } from '../../data/questions'
 import type { Question } from '../../data/types'
 import { toast } from '../../lib/toast'
+import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 
 type SortKey = 'lib' | 'type' | 'time'
@@ -23,6 +24,7 @@ interface Row {
 export function MistakesPage() {
   const wrong = usePracticeStore((s) => s.wrong)
   const removeWrong = usePracticeStore((s) => s.removeWrong)
+  const contentRef = useReveal<HTMLDivElement>()
 
   const [type, setType] = useState('全部')
   const [keyword, setKeyword] = useState('')
@@ -79,7 +81,7 @@ export function MistakesPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 pb-5 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="px-6 pb-5 pt-0 md:px-10 md:py-8">
         <div className="v3-page-head">
           <div>
             <h2 className="flex items-center gap-2 v41-page-title">

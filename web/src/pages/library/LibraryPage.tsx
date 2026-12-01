@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { questions, subjects } from '../../data/questions'
+import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 
 type Tab = '官方题库' | '我的题库'
@@ -9,6 +10,7 @@ const TABS: Tab[] = ['官方题库', '我的题库']
 export function LibraryPage() {
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
+  const contentRef = useReveal<HTMLDivElement>()
 
   const [active, setActive] = useState<Tab>('官方题库')
   const [subject, setSubject] = useState('全部')
@@ -42,7 +44,7 @@ export function LibraryPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 pb-8 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="px-6 pb-8 pt-0 md:px-10 md:py-8">
         <div className="v3-page-head">
           <div>
             <h2 className="flex items-center gap-2 v41-page-title">

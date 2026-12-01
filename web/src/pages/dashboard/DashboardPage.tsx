@@ -4,6 +4,7 @@ import { assignments, boards } from '../../data/demo'
 import { questions, subjects } from '../../data/questions'
 import { toast } from '../../lib/toast'
 import { useLocalList } from '../../lib/useLocalList'
+import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 
@@ -42,6 +43,7 @@ export function DashboardPage() {
   const user = useAuth((s) => s.user)
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
+  const contentRef = useReveal<HTMLDivElement>()
 
   const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
   const [draft, setDraft] = useState('')
@@ -116,7 +118,7 @@ export function DashboardPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 pb-8 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="px-6 pb-8 pt-0 md:px-10 md:py-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1

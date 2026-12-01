@@ -8969,3 +8969,106 @@ button[class*="hover:-translate-y"],
 a[class*="hover:-translate-y"]{
   transform: scale(1.05) !important;
 }
+
+/* ============ 侧栏当前页指示块（滑动） ============
+   选中底色不再挂在 .v41-nav-item.active 上，改由单块 .v41-nav-pill 承担：
+   换页时它从上一项滑到当前项，不跟着消失/重绘。
+   位置（top / height）由 Sidebar.tsx 量出后写在行内，左右内缩交给 CSS，
+   这样侧栏悬停展开时宽度会自动跟着长，不用重算。 */
+.v41-sidebar nav {
+  position: relative;
+}
+
+.v41-nav-pill {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--grape) 0%, var(--grape-deep) 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  transition:
+    transform .34s cubic-bezier(.4, 0, .2, 1),
+    height .34s cubic-bezier(.4, 0, .2, 1),
+    opacity .22s ease;
+}
+
+/* 桌面端导航右侧内边距是 10px（.v41-rail nav），指示块跟着收 2px */
+@media (min-width:768px) {
+  .v41-nav-pill {
+    right: 10px;
+  }
+}
+
+/* 选中项本体只留文字/图标配色，底色交给指示块。
+   配色压到指示块快滑到位时才转白（否则新选中项会在浅底上先白一下，像闪没了） */
+.v3-theme .v41-nav-item.active,
+.dark .v3-theme .v41-nav-item.active,
+.sprint .v3-theme .v41-nav-item.active {
+  background: transparent !important;
+}
+
+.v3-theme .v41-nav-item.active {
+  transition: color .1s ease .22s;
+}
+
+.sprint .v41-nav-pill {
+  background: var(--mint);
+}
+
+/* ============ 内容滚动渐显（首页 / 题库 / 班级 / 错题本 / 专项练习 / 做题记录） ============
+   由 lib/useReveal.ts 给容器直接子元素挂 .bh-reveal，进入视口再加 .is-in。
+   用 animation 而不是 transition：入场后自动停在终态，不会长期占着元素的 transition。 */
+
+/* 渐显范围内：先关掉这些区块自带的入场动画（v41-fade-up / v41-pop-in），
+   否则 animation-fill-mode: both 的终态会和渐显的 opacity 打架 */
+.bh-reveal-scope .v3-page-head,
+.bh-reveal-scope .v3-card,
+.bh-reveal-scope .mis-card,
+.bh-reveal-scope .comm-post {
+  animation: none;
+}
+
+.bh-reveal {
+  opacity: 0;
+  translate: 0 18px;
+}
+
+.bh-reveal.is-in {
+  animation: bh-reveal-in .58s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: var(--bh-delay, 0ms);
+}
+
+@keyframes bh-reveal-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* 统计卡：全站都不做入场动画（首页、题库、错题本、做题记录等页面的信息卡） */
+.v3-stats,
+.v3-stat,
+.bh-rec-stats {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bh-reveal {
+    opacity: 1;
+    translate: none;
+  }
+
+  .bh-reveal.is-in {
+    animation: none;
+  }
+}

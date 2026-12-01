@@ -13,9 +13,10 @@ export function AppShell({ children }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const { pathname } = useLocation()
 
-  // 换页时自动收起抽屉
+  // 换页时自动收起抽屉，并回到顶部（否则会带着上一页的滚动位置进场，滚动渐显从中途开始）
   useEffect(() => {
     setDrawerOpen(false)
+    window.scrollTo(0, 0)
   }, [pathname])
 
   // 抽屉打开时锁滚动，Esc 关闭

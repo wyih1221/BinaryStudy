@@ -1,4 +1,5 @@
 import clsx from 'clsx'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
@@ -62,6 +63,100 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
 
+  const navRef = useRef<HTMLElement | null>(null)
+  const pillRef = useRef<HTMLSpanElement | null>(null)
+  // 指示块是否已经落过位：首次出现 / 淡出后重现时直接落位，不做位移动画
+  const pillOnPosition = useRef(false)
+  // 是否已经出现过：首帧直接亮起（不淡入），之后从隐藏恢复时才淡入
+  const pillShownOnce = useRef(false)
+  const pillRect = useRef({ top: -1, height: -1 })
+
+  /**
+   * 把选中指示块对齐到当前页对应的导航项。
+   * instant=true 时不播放位移过渡（首次渲染、窗口尺寸变化、抽屉开合等布局跳变）。
+   */
+  const syncPill = useCallback((instant = false) => {
+    const nav = navRef.current
+    const pill = pillRef.current
+    if (!nav || !pill) return
+
+    const active = nav.querySelector<HTMLElement>('.v41-nav-item.active')
+    // 抽屉收起（display:none）或当前页不在导航里：淡出，但记住上一次位置
+    if (!active || nav.clientWidth === 0) {
+      pill.style.opacity = '0'
+      pillOnPosition.current = false
+      return
+    }
+
+    const navRect = nav.getBoundingClientRect()
+    const rect = active.getBoundingClientRect()
+    const top = rect.top - navRect.top + nav.scrollTop
+
+    // 布局没变就别写样式（侧栏悬停展开会连续触发 ResizeObserver）
+    if (
+      instant &&
+      pillOnPosition.current &&
+      Math.abs(pillRect.current.top - top) < 0.5 &&
+      Math.abs(pillRect.current.height - rect.height) < 0.5
+    ) {
+      return
+    }
+
+    if (instant || !pillOnPosition.current) {
+      /* 先关过渡把块挪到位，恢复过渡后再亮起：
+         避免从上一个位置（或导航顶部）飞过来 */
+      const prevTransition = pill.style.transition
+      pill.style.transition = 'none'
+      pill.style.height = `${rect.height}px`
+      pill.style.transform = `translateY(${top}px)`
+      // 首帧直接亮起：此时选中项已是白字，再淡入会先闪一下白字
+      if (!pillShownOnce.current) pill.style.opacity = '1'
+      void pill.offsetHeight
+      pill.style.transition = prevTransition
+      pill.style.opacity = '1'
+    } else {
+      pill.style.height = `${rect.height}px`
+      pill.style.transform = `translateY(${top}px)`
+      pill.style.opacity = '1'
+    }
+
+    pillShownOnce.current = true
+
+    pillRect.current = { top, height: rect.height }
+    pillOnPosition.current = true
+  }, [])
+
+  // 路由变化：从上一项滑到当前项
+  useLayoutEffect(() => {
+    syncPill(false)
+  }, [pathname, syncPill, drawerOpen])
+
+  // 窗口尺寸 / 侧栏宽度 / 字体加载等布局变化：直接落位，不播放过渡
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        syncPill(true)
+      })
+    }
+
+    const observer = new ResizeObserver(schedule)
+    observer.observe(nav)
+    window.addEventListener('resize', schedule)
+    document.fonts?.ready.then(schedule).catch(() => {})
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [syncPill])
+
   function cycleTheme() {
     setMode(mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system')
   }
@@ -100,7 +195,9 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           </Link>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 v41-scroll-thin scroll-fade-y">
+        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 v41-scroll-thin scroll-fade-y">
+          <span ref={pillRef} className="v41-nav-pill" aria-hidden="true" />
+
           <div className="v41-sidebar-group">
             <p className="v41-sidebar-group-title">
               <span className="v41-g-ico">📚</span>

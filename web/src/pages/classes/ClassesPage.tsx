@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useLocalList } from '../../lib/useLocalList'
+import { useReveal } from '../../lib/useReveal'
 
 interface ClassItem {
   name: string
@@ -22,6 +23,7 @@ function makeCode(): string {
 export function ClassesPage() {
   const [classes, setClasses] = useLocalList<ClassItem>('bh.classes', [])
   const [joined, setJoined] = useLocalList<JoinRequest>('bh.joined', [])
+  const contentRef = useReveal<HTMLDivElement>()
 
   const [createOpen, setCreateOpen] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
@@ -62,7 +64,7 @@ export function ClassesPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 py-8 md:px-10">
+      <div ref={contentRef} className="px-6 py-8 md:px-10">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1
