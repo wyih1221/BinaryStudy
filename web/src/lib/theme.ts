@@ -1,14 +1,15 @@
 import { create } from 'zustand'
 
-export type ThemeMode = 'light' | 'glass' | 'dark' | 'system'
-export type ResolvedTheme = 'light' | 'glass' | 'dark'
+export type ThemeMode = 'light' | 'glass' | 'glassDark' | 'dark' | 'system'
+export type ResolvedTheme = 'light' | 'glass' | 'glassDark' | 'dark'
 
 const STORAGE_KEY = 'bh.theme'
 
-/** 侧栏 / 登录页那个按钮的循环顺序：浅色 → 液态玻璃 → 深色 → 跟随系统 */
+/** 侧栏 / 登录页那个按钮的循环顺序 */
 export const THEME_CYCLE: Record<ThemeMode, ThemeMode> = {
   light: 'glass',
-  glass: 'dark',
+  glass: 'glassDark',
+  glassDark: 'dark',
   dark: 'system',
   system: 'light',
 }
@@ -18,23 +19,26 @@ function systemPrefersDark(): boolean {
 }
 
 export function resolveTheme(mode: ThemeMode): ResolvedTheme {
-  if (mode === 'glass') return 'glass'
-  if (mode === 'dark') return 'dark'
-  if (mode === 'light') return 'light'
+  if (mode === 'glass' || mode === 'glassDark' || mode === 'dark' || mode === 'light') return mode
   return systemPrefersDark() ? 'dark' : 'light'
 }
 
 function apply(theme: ResolvedTheme) {
   const root = document.documentElement
+  const glassy = theme === 'glass' || theme === 'glassDark'
   root.classList.toggle('dark', theme === 'dark')
-  root.classList.toggle('glass', theme === 'glass')
+  root.classList.toggle('glass', glassy)
+  if (glassy) root.dataset.glass = theme === 'glassDark' ? 'dark' : 'light'
+  else delete root.dataset.glass
   root.dataset.theme = theme
-  root.style.colorScheme = theme === 'dark' ? 'dark' : 'light'
+  root.style.colorScheme = theme === 'dark' || theme === 'glassDark' ? 'dark' : 'light'
 }
 
 function readStored(): ThemeMode {
   const v = localStorage.getItem(STORAGE_KEY)
-  return v === 'light' || v === 'glass' || v === 'dark' || v === 'system' ? v : 'system'
+  return v === 'light' || v === 'glass' || v === 'glassDark' || v === 'dark' || v === 'system'
+    ? v
+    : 'system'
 }
 
 interface ThemeState {
@@ -50,7 +54,7 @@ interface ThemeState {
 const initialMode = readStored()
 const initialTheme = resolveTheme(initialMode)
 
-// 首屏的 class 由 index.html 的内联脚本先挂上，这里补齐 data-theme / color-scheme
+// 首屏的 class 由 index.html 的内联脚本先挂上，这里补齐 data-glass / color-scheme
 apply(initialTheme)
 
 export const useTheme = create<ThemeState>((set, get) => ({

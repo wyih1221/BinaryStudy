@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useLocalValue } from '../../lib/useLocalList'
@@ -13,7 +13,8 @@ type Dialog = 'profile' | 'password' | 'aiKey' | 'logout' | 'destroy' | null
 
 const THEMES: Array<{ mode: ThemeMode; label: string; desc: string }> = [
   { mode: 'light', label: '浅色', desc: '米白纸卡' },
-  { mode: 'glass', label: '液态玻璃', desc: '通透悬浮' },
+  { mode: 'glass', label: '液态玻璃 · 浅', desc: '白玻璃' },
+  { mode: 'glassDark', label: '液态玻璃 · 深', desc: '蓝底玻璃' },
   { mode: 'dark', label: '深色', desc: '深靛夜色' },
   { mode: 'system', label: '跟随系统', desc: '随系统切换' },
 ]
@@ -193,8 +194,8 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="外观" desc="三种外观都会同时切换侧栏、卡片与图表配色">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Card title="外观" desc="五档外观都会同时切换侧栏、卡片与文字配色">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             {THEMES.map((t) => {
               const on = mode === t.mode
               return (
@@ -218,11 +219,13 @@ export function SettingsPage() {
                             ? 'linear-gradient(135deg, #fff, #eef2ff)'
                             : t.mode === 'glass'
                               ? 'linear-gradient(135deg, rgba(255,255,255,.95), rgba(199,210,254,.85) 45%, rgba(251,207,232,.8))'
-                              : 'linear-gradient(135deg, #fff 50%, #262646 50%)',
+                              : t.mode === 'glassDark'
+                                ? 'linear-gradient(135deg, #7293dd, #3758a5 52%, #2b4386)'
+                                : 'linear-gradient(135deg, #fff 50%, #262646 50%)',
                       border: '1px solid var(--line)',
                       boxShadow:
-                        t.mode === 'glass'
-                          ? 'inset 0 1px 0 rgba(255,255,255,.95), 0 6px 14px -8px rgba(31,41,90,.45)'
+                        t.mode === 'glass' || t.mode === 'glassDark'
+                          ? 'inset 0 1px 0 rgba(255,255,255,.7), 0 6px 14px -8px rgba(31,41,90,.45)'
                           : 'none',
                     }}
                   />
@@ -236,6 +239,13 @@ export function SettingsPage() {
               )
             })}
           </div>
+          <p className="mt-3 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
+            材质、控件与各状态见{' '}
+            <Link to="/ui" style={{ color: 'var(--grape)', fontWeight: 700 }}>
+              组件与状态预览
+            </Link>
+            。
+          </p>
         </Card>
 
         <Card title="账号与安全">
