@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
 
-/** 统计卡：自带旧的入场动画，既不参与滚动渐显，也不再播放动画 */
-const SKIP = '.v3-stats, .bh-rec-stats, .v3-stat, [data-reveal="off"]'
+/** 不参与渐显的区块（显式声明的除外） */
+const SKIP = '[data-reveal="off"]'
 
-/** 透明的列表容器：不整块渐显，改成逐行渐显 */
-const LIST = '.bh-lib-list, .bh-mis-list'
+/** 容器不整块渐显，改成按里面的条目逐个渐显：透明列表 + 统计卡一行 */
+const SPLIT = '.bh-lib-list, .bh-mis-list, .v3-stats, .bh-rec-stats'
 
 function rowsOf(list: Element): HTMLElement[] {
   return Array.from(list.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
@@ -16,7 +16,7 @@ function rowsOf(list: Element): HTMLElement[] {
  * 用法：拿到 ref 挂在页面内容容器上，容器里的「区块」逐块淡入上浮：
  * - 直接子元素算一个区块
  * - .bh-lib-list / .bh-mis-list 这类透明列表容器拆开，按行逐个渐显（长列表滚动时才出现）
- * - 统计卡（.v3-stats / .bh-rec-stats / .v3-stat）跳过，本体也不播放动画
+ * - .v3-stats / .bh-rec-stats 拆开，四张统计卡各算一块，按视觉顺序错峰渐显
  * - 偏好减弱动效 / 不支持 IntersectionObserver 时整体不接管，内容直接可见
  */
 export function useReveal<T extends HTMLElement = HTMLDivElement>() {
@@ -35,10 +35,10 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
     for (const el of Array.from(root.children)) {
       if (!(el instanceof HTMLElement) || el.matches(SKIP)) continue
 
-      // 透明列表容器（或包着列表的一层）不整块淡入，交给里面的行逐个渐显
-      const lists = el.matches(LIST) ? [el] : Array.from(el.querySelectorAll(LIST))
-      if (lists.length) {
-        for (const list of lists) items.push(...rowsOf(list))
+      // 列表 / 统计卡容器（或包着它们的一层）不整块淡入，交给里面的条目逐个渐显
+      const groups = el.matches(SPLIT) ? [el] : Array.from(el.querySelectorAll(SPLIT))
+      if (groups.length) {
+        for (const group of groups) items.push(...rowsOf(group))
         continue
       }
 
@@ -53,7 +53,11 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
         // 同一批入场的元素按视觉顺序错峰，滚动时通常只有一两块
         const incoming = entries
           .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+          .sort(
+            (a, b) =>
+              a.boundingClientRect.top - b.boundingClientRect.top ||
+              a.boundingClientRect.left - b.boundingClientRect.left,
+          )
 
         incoming.forEach((entry, i) => {
           const el = entry.target as HTMLElement
