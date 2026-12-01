@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Dialog } from '@base-ui/react/dialog'
 
 interface ModalProps {
   open: boolean
@@ -10,51 +9,36 @@ interface ModalProps {
   children: ReactNode
 }
 
-/** 复用站点原有的 .bh-modal 样式，保持与旧站一致的弹窗外观 */
+/**
+ * 弹窗：外观沿用站点原有的 .bh-modal 皮肤，行为交给 Base UI。
+ *
+ * Base UI 负责的部分：焦点陷阱、Esc 关闭、点遮罩关闭、aria-modal / aria-labelledby、
+ * 关闭后把焦点还给触发元素、打开时锁页面滚动。样式全靠 .bh-modal-* 加 data 属性，
+ * 开关动画见 site-base.css 末尾的 [data-starting-style] / [data-ending-style]。
+ */
 export function Modal({ open, title, onClose, footer, children }: ModalProps) {
-  const [shown, setShown] = useState(false)
-
-  useEffect(() => {
-    if (!open) {
-      setShown(false)
-      return
-    }
-    const raf = requestAnimationFrame(() => setShown(true))
-    document.documentElement.classList.add('bh-modal-open')
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-
-    return () => {
-      cancelAnimationFrame(raf)
-      document.removeEventListener('keydown', onKeyDown)
-      document.documentElement.classList.remove('bh-modal-open')
-    }
-  }, [open, onClose])
-
-  if (!open) return null
-
-  // 挂到 body：与旧站 window.BH.modal 一致，遮罩才能盖住固定定位的顶栏与侧栏
-  return createPortal(
-    <div
-      className={`bh-modal-mask${shown ? ' is-in' : ''}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
       }}
     >
-      <div className="bh-modal" role="dialog" aria-modal="true">
-        <div className="bh-modal-head">
-          <h3 className="bh-modal-title">{title}</h3>
-          <button type="button" className="bh-modal-x" aria-label="关闭" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <div className="bh-modal-body">{children}</div>
-        {footer ? <div className="bh-modal-foot">{footer}</div> : null}
-      </div>
-    </div>,
-    document.body,
+      <Dialog.Portal>
+        <Dialog.Backdrop className="bh-modal-mask" />
+        <Dialog.Viewport className="bh-modal-viewport">
+          <Dialog.Popup className="bh-modal">
+            <div className="bh-modal-head">
+              <Dialog.Title className="bh-modal-title">{title}</Dialog.Title>
+              <Dialog.Close className="bh-modal-x" aria-label="关闭">
+                ×
+              </Dialog.Close>
+            </div>
+            <div className="bh-modal-body">{children}</div>
+            {footer ? <div className="bh-modal-foot">{footer}</div> : null}
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }

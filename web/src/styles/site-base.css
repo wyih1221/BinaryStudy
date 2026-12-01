@@ -9072,3 +9072,44 @@ a[class*="hover:-translate-y"]{
     animation: none;
   }
 }
+
+/* ============ 弹窗（Base UI Dialog + 原有 .bh-modal 皮肤） ============
+   Modal.tsx 只负责结构，交互（焦点陷阱 / Esc / 遮罩点击 / aria / 滚动锁）交给 Base UI。
+   显隐由 data-starting-style、data-ending-style 驱动，不再用 .is-in 类。 */
+
+/* 定位容器：把弹窗居中，本身不吃鼠标事件，点击穿透到遮罩 */
+.bh-modal-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 201;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.bh-modal-viewport > .bh-modal {
+  pointer-events: auto;
+}
+
+/* 遮罩：默认即「打开」状态，两个过渡态回到透明 */
+.bh-modal-mask {
+  opacity: 1;
+}
+
+.bh-modal-mask[data-starting-style],
+.bh-modal-mask[data-ending-style] {
+  opacity: 0;
+}
+
+/* 卡片：默认即「打开」状态，两个过渡态回到下沉缩小 */
+.bh-modal {
+  transform: none;
+}
+
+.bh-modal[data-starting-style],
+.bh-modal[data-ending-style] {
+  transform: translateY(10px) scale(0.98);
+}
+
