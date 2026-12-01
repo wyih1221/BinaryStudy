@@ -210,7 +210,7 @@ export function RecordsPage() {
           {rows.length ? (
             <div
               className="overflow-hidden rounded-2xl"
-              style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+              style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
             >
               {rows.map(({ question, rec }, i) => (
                 <Link
@@ -251,7 +251,7 @@ export function RecordsPage() {
           ) : (
             <div
               className="flex flex-col items-center justify-center rounded-2xl py-12"
-              style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+              style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
             >
               <div
                 className="flex size-16 items-center justify-center rounded-2xl"

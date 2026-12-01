@@ -77,7 +77,7 @@ export function CalendarPage() {
               className="inline-flex items-center gap-1 rounded-full p-1"
               role="tablist"
               aria-label="切换日历视图"
-              style={{ backgroundColor: 'var(--cream-deep)', border: '2px solid var(--line)' }}
+              style={{ backgroundColor: 'var(--cream-deep)', border: '1px solid var(--line)' }}
             >
               <button
                 role="tab"
@@ -148,11 +148,11 @@ export function CalendarPage() {
         <div>
           <div
             className="overflow-hidden rounded-2xl"
-            style={{ backgroundColor: 'var(--card)', border: '2px solid var(--line)' }}
+            style={{ backgroundColor: 'var(--card)', border: '1px solid var(--line)' }}
           >
             <div
               className="flex items-center justify-between gap-2 px-3 py-2.5"
-              style={{ borderBottom: '2px solid var(--line)' }}
+              style={{ borderBottom: '1px solid var(--line)' }}
             >
               <button
                 type="button"
@@ -190,7 +190,7 @@ export function CalendarPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-7" style={{ borderBottom: '2px solid var(--line)' }}>
+            <div className="grid grid-cols-7" style={{ borderBottom: '1px solid var(--line)' }}>
               {WEEKDAYS.map((d, i) => (
                 <div
                   key={d}

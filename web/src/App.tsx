@@ -31,7 +31,6 @@ import { PracticePage } from './pages/practice/PracticePage'
 import { RecordsPage } from './pages/records/RecordsPage'
 import { RegisterPage } from './pages/register/Register'
 import { SettingsPage } from './pages/settings/SettingsPage'
-import { UiKitPage } from './pages/ui/UiKitPage'
 import { useAuth } from './stores/auth'
 
 /** 带侧边栏/顶栏的应用页 */
@@ -48,7 +47,6 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
   { path: '/diary', Page: DiaryPage },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
-  { path: '/ui', Page: UiKitPage },
   { path: '/demo', Page: DemoPage },
 ]
 

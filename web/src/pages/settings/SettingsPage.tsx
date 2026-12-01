@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useLocalValue } from '../../lib/useLocalList'
@@ -13,8 +13,6 @@ type Dialog = 'profile' | 'password' | 'aiKey' | 'logout' | 'destroy' | null
 
 const THEMES: Array<{ mode: ThemeMode; label: string; desc: string }> = [
   { mode: 'light', label: '浅色', desc: '米白纸卡' },
-  { mode: 'glass', label: '液态玻璃 · 浅', desc: '白玻璃' },
-  { mode: 'glassDark', label: '液态玻璃 · 深', desc: '蓝底玻璃' },
   { mode: 'dark', label: '深色', desc: '深靛夜色' },
   { mode: 'system', label: '跟随系统', desc: '随系统切换' },
 ]
@@ -31,7 +29,7 @@ function Card({
   return (
     <section
       className="mb-5 rounded-2xl p-5"
-      style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+      style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
     >
       <h2
         className="text-[15px] font-extrabold"
@@ -140,7 +138,7 @@ export function SettingsPage() {
               src="/images/avatar.jpg"
               alt=""
               className="size-14 rounded-full object-cover"
-              style={{ border: '2px solid var(--line)' }}
+              style={{ border: '1px solid var(--line)' }}
             />
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-extrabold" style={{ color: 'var(--ink)' }}>
@@ -167,7 +165,7 @@ export function SettingsPage() {
               style={{
                 background: 'var(--cream)',
                 color: aiKey ? 'var(--ink)' : 'var(--ink-faint)',
-                border: '2px solid var(--line)',
+                border: '1px solid var(--line)',
               }}
             >
               {aiKey ? `${aiKey.slice(0, 6)}••••••${aiKey.slice(-4)}` : '未配置 API Key'}
@@ -194,8 +192,8 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="外观" desc="五档外观都会同时切换侧栏、卡片与文字配色">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <Card title="外观" desc="深色模式会同时切换侧栏、卡片与图表配色">
+          <div className="grid grid-cols-3 gap-3">
             {THEMES.map((t) => {
               const on = mode === t.mode
               return (
@@ -217,16 +215,8 @@ export function SettingsPage() {
                           ? 'linear-gradient(135deg, #262646, #161629)'
                           : t.mode === 'light'
                             ? 'linear-gradient(135deg, #fff, #eef2ff)'
-                            : t.mode === 'glass'
-                              ? 'linear-gradient(135deg, rgba(255,255,255,.95), rgba(199,210,254,.85) 45%, rgba(251,207,232,.8))'
-                              : t.mode === 'glassDark'
-                                ? 'linear-gradient(135deg, #7293dd, #3758a5 52%, #2b4386)'
-                                : 'linear-gradient(135deg, #fff 50%, #262646 50%)',
+                            : 'linear-gradient(135deg, #fff 50%, #262646 50%)',
                       border: '1px solid var(--line)',
-                      boxShadow:
-                        t.mode === 'glass' || t.mode === 'glassDark'
-                          ? 'inset 0 1px 0 rgba(255,255,255,.7), 0 6px 14px -8px rgba(31,41,90,.45)'
-                          : 'none',
                     }}
                   />
                   <b className="block text-[12px] font-bold" style={{ color: 'var(--ink)' }}>
@@ -239,13 +229,6 @@ export function SettingsPage() {
               )
             })}
           </div>
-          <p className="mt-3 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-            材质、控件与各状态见{' '}
-            <Link to="/ui" style={{ color: 'var(--grape)', fontWeight: 700 }}>
-              组件与状态预览
-            </Link>
-            。
-          </p>
         </Card>
 
         <Card title="账号与安全">
@@ -415,7 +398,7 @@ export function SettingsPage() {
             <button
               type="button"
               className="bh-btn bh-btn-grape"
-              style={{ background: 'var(--err)', boxShadow: '2px 2px 0 var(--err)' }}
+              style={{ background: 'var(--err)', boxShadow: '0 4px 12px -4px rgba(239,68,68,.45)' }}
               onClick={doDestroy}
             >
               确定注销

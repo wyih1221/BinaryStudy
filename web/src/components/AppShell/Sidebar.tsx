@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useTheme, THEME_CYCLE } from '../../lib/theme'
+import { useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
 import { learningNav, toolNav } from './navData'
 import type { NavItem } from './navData'
@@ -39,19 +39,13 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
 const THEME_ICON = {
   light:
     '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
-  glass:
-    '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05Z"></path><path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"></path>',
-  glassDark:
-    '<path d="M18 5h4"></path><path d="M20 3v4"></path><path d="M21.2 12.5a8.5 8.5 0 1 1-8.7-8.7 7 7 0 0 0 8.7 8.7Z"></path>',
   dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"></path>',
   system:
     '<rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line>',
 }
 
 const THEME_TITLE = {
-  light: '浅色（点击切到液态玻璃·浅）',
-  glass: '液态玻璃·浅（点击切到液态玻璃·深）',
-  glassDark: '液态玻璃·深（点击切到深色）',
+  light: '浅色（点击切到深色）',
   dark: '深色（点击切到跟随系统）',
   system: '跟随系统（点击切到浅色）',
 }
@@ -164,7 +158,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
   }, [syncPill])
 
   function cycleTheme() {
-    setMode(THEME_CYCLE[mode])
+    setMode(mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system')
   }
 
   return (
@@ -229,7 +223,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
 
         <div
           className="px-3 pb-4 pt-3 v41-side-foot"
-          style={{ borderTop: '2px solid var(--line)' }}
+          style={{ borderTop: '1px solid var(--line)' }}
         >
           <div
             className="flex items-center gap-2 p-2 rounded-xl"

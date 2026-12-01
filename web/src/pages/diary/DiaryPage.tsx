@@ -74,7 +74,7 @@ export function DiaryPage() {
         ) : (
           <div
             className="flex flex-col items-center justify-center rounded-2xl py-16"
-            style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+            style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
           >
             <span className="text-[34px]">📓</span>
             <p className="mt-3 text-[14px] font-bold" style={{ color: 'var(--ink)' }}>

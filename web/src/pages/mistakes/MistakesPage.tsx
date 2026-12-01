@@ -182,7 +182,10 @@ export function MistakesPage() {
           className="flex flex-wrap items-center gap-2.5 rounded-[var(--r-md)] bh-softcard px-3.5 py-2.5 mb-4 md:px-4 md:py-3 md:gap-3"
           style={{ background: 'var(--grape-soft)' }}
         >
-          <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--grape)] text-sm text-white shadow-[2px_2px_0_var(--grape-deep)] md:size-8 md:text-base">
+          <div
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--grape)] text-sm text-white md:size-8 md:text-base"
+            style={{ boxShadow: '0 4px 12px -4px rgba(79,70,229,.45)' }}
+          >
             🧠
           </div>
           <div className="min-w-0 flex-1 text-[11px] font-semibold leading-relaxed text-[var(--grape-deep)] md:text-[12px]">
@@ -191,7 +194,7 @@ export function MistakesPage() {
           <button
             type="button"
             disabled={!firstId}
-            className="shrink-0 rounded-full border-2 border-[var(--grape-deep)] bg-[var(--grape)] px-3 py-1 text-[11px] font-extrabold text-white shadow-[2px_2px_0_var(--grape-deep)] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[3px_3px_0_var(--grape-deep)] disabled:cursor-not-allowed disabled:opacity-50 md:px-3.5 md:py-1.5 v41-btn-grape"
+            className="shrink-0 rounded-full bg-[var(--grape)] px-3 py-1 text-[11px] font-extrabold text-white transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 md:px-3.5 md:py-1.5 v41-btn-grape"
           >
             开始复习
           </button>
@@ -250,7 +253,7 @@ export function MistakesPage() {
                     style={{
                       background: on ? 'var(--grape)' : 'transparent',
                       color: on ? '#fff' : 'var(--ink-soft)',
-                      boxShadow: on ? '1px 1px 0 var(--grape-deep)' : 'none',
+                      boxShadow: on ? 'var(--sh-2)' : 'none',
                     }}
                     onClick={() => setSort(s.key)}
                   >

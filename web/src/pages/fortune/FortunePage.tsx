@@ -79,15 +79,15 @@ export function FortunePage() {
             className="mb-5 flex flex-col items-center rounded-3xl p-6"
             style={{
               background: 'var(--card)',
-              border: '2px solid var(--line)',
-              boxShadow: '5px 5px 0 var(--grape-soft)',
+              border: '1px solid var(--line)',
+              boxShadow: 'var(--sh-3)',
             }}
           >
             <img
               src="/images/fortune-tong.jpeg"
               alt=""
               className="mb-4 rounded-2xl object-cover"
-              style={{ width: 132, height: 132, border: '2px solid var(--line)' }}
+              style={{ width: 132, height: 132, border: '1px solid var(--line)' }}
             />
 
             <div className="mb-3 flex flex-wrap justify-center gap-1.5">
@@ -141,7 +141,7 @@ export function FortunePage() {
 
           <div
             className="rounded-2xl p-5"
-            style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+            style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
           >
             <p className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
               📜 最近一签

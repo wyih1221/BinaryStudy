@@ -99,7 +99,7 @@ export function LibraryPage() {
 
         <div
           className="mt-2 inline-flex items-center gap-1 rounded-full p-1"
-          style={{ backgroundColor: 'var(--cream-deep)', border: '2px solid var(--line)' }}
+          style={{ backgroundColor: 'var(--cream-deep)', border: '1px solid var(--line)' }}
         >
           {TABS.map((tab) => {
             const on = tab === active
@@ -111,7 +111,7 @@ export function LibraryPage() {
                 style={{
                   backgroundColor: on ? 'var(--paper)' : 'transparent',
                   color: on ? 'var(--grape-deep)' : 'var(--ink-soft)',
-                  boxShadow: on ? '3px 3px 0 var(--ink)' : 'none',
+                  boxShadow: on ? 'var(--sh-2)' : 'none',
                 }}
                 onClick={() => setActive(tab)}
               >
@@ -453,7 +453,7 @@ export function LibraryPage() {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <Link
                 to="/practice"
-                className="flex items-center gap-1.5 px-5 py-2.5 text-[13px] font-extrabold transition-transform hover:shadow-[4px_4px_0_var(--ink)] text-white v41-btn-grape"
+                className="flex items-center gap-1.5 px-5 py-2.5 text-[13px] font-extrabold text-white v41-btn-grape"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"

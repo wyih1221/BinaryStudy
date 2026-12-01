@@ -187,8 +187,8 @@ export function FocusPage() {
             className="mb-5 rounded-3xl p-5 transition-colors duration-200"
             style={{
               backgroundColor: 'var(--paper)',
-              border: '2px solid var(--line)',
-              boxShadow: '5px 5px 0 var(--grape-soft)',
+              border: '1px solid var(--line)',
+              boxShadow: 'var(--sh-3)',
             }}
           >
             <div className="mb-4 flex items-center gap-2.5">

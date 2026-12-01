@@ -150,7 +150,7 @@ export function ClassesPage() {
         ) : (
           <div
             className="flex flex-col items-center justify-center rounded-2xl py-16"
-            style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+            style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
           >
             <span className="text-[34px]">👥</span>
             <p className="mt-3 text-[14px] font-bold" style={{ color: 'var(--ink)' }}>
@@ -182,7 +182,7 @@ export function ClassesPage() {
         {joined.length ? (
           <div
             className="overflow-hidden rounded-2xl"
-            style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+            style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
           >
             {joined.map((j, i) => (
               <div
@@ -210,7 +210,7 @@ export function ClassesPage() {
             className="rounded-2xl px-4 py-6 text-center text-[12px]"
             style={{
               background: 'var(--card)',
-              border: '2px solid var(--line)',
+              border: '1px solid var(--line)',
               color: 'var(--ink-faint)',
             }}
           >

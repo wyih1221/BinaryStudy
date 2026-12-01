@@ -240,7 +240,7 @@ export function DashboardPage() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') addTask(draft)
                     }}
-                    style={{ border: '2px solid var(--line)', color: 'var(--ink)' }}
+                    style={{ border: '1px solid var(--line)', color: 'var(--ink)' }}
                   />
                   <div className="flex shrink-0 gap-1">
                     {(['高', '中', '低'] as Priority[]).map((p) => (
@@ -298,7 +298,7 @@ export function DashboardPage() {
                 ) : (
                   <div
                     className="rounded-2xl p-6 text-center"
-                    style={{ backgroundColor: 'var(--card)', border: '2px solid var(--line)' }}
+                    style={{ backgroundColor: 'var(--card)', border: '1px solid var(--line)' }}
                   >
                     <p className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
                       还没有待办，先加一条今日计划
@@ -322,7 +322,7 @@ export function DashboardPage() {
               </h2>
               <div
                 className="rounded-2xl p-4"
-                style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
               >
                 <div className="flex flex-col gap-3">
                   {bySubject.map((s) => (
@@ -365,7 +365,7 @@ export function DashboardPage() {
                   <div
                     key={a.id}
                     className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
-                    style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+                    style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
                   >
                     <span
                       className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
@@ -418,7 +418,7 @@ export function DashboardPage() {
               </h2>
               <div
                 className="overflow-hidden rounded-2xl"
-                style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
               >
                 {boards.class.streak.map((b, i) => (
                   <div
@@ -475,7 +475,7 @@ export function DashboardPage() {
                 key={q.to}
                 to={q.to}
                 className="flex flex-col gap-1 rounded-2xl p-4 transition-transform hover:-translate-y-0.5"
-                style={{ background: 'var(--card)', border: '2px solid var(--line)' }}
+                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
               >
                 <span className="text-[20px]">{q.emoji}</span>
                 <b className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>

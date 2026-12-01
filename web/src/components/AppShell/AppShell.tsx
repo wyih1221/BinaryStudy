@@ -54,7 +54,7 @@ export function AppShell({ children }: AppShellProps) {
         style={{
           backgroundColor: 'var(--paper)',
           color: 'var(--ink)',
-          boxShadow: '3px 3px 0 var(--ink)',
+          boxShadow: 'var(--sh-2)',
         }}
       >
         <svg

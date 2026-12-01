@@ -39,7 +39,7 @@
   font-weight: 800;
   background: var(--grape);
   color: #fff;
-  box-shadow: 2px 2px 0 var(--grape-deep);
+  box-shadow: 0 4px 12px -4px rgba(79, 70, 229, 0.45);
   text-decoration: none;
 }
 
