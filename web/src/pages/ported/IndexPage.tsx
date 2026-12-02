@@ -671,7 +671,7 @@ export function IndexPage() {
       style={{ "color": "var(--ink-faint, #6B7280)" }}>© 2026 二进制书房 · 大学生AI刷题社区</span><span aria-hidden="true"
       style={{ "color": "var(--ink-faint, #6B7280)" }}>·</span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer"
       className="text-[14px] font-bold transition-colors hover:text-[var(--grape)]"
-      style={{ "color": "var(--ink-faint, #6B7280)" }}>鲁ICP备2026075431号</a>
+      style={{ "color": "var(--ink-faint, #6B7280)" }}>鲁ICP备2026075431号-1</a>
       </div>
       <div className="flex items-center gap-6"><a href="#"
       className="text-[14px] font-bold transition-colors hover:text-[var(--grape)]"

@@ -14,7 +14,7 @@ export function SiteFooter({ shell = false }: { shell?: boolean }) {
         ·
       </span>
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
-        鲁ICP备2026075431号
+        鲁ICP备2026075431号-1
       </a>
     </footer>
   )

@@ -96,7 +96,7 @@ export function PrivacyPage() {
       href="/terms">查看用户协议</a><button className="text-[13px] font-bold"
       style={{ "color": "var(--grape-deep)" }}>返回</button></div>
       <p className="mt-6 text-center text-[12px]"
-      style={{ "color": "var(--ink-faint, #6B7280)" }}><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鲁ICP备2026075431号</a></p>
+      style={{ "color": "var(--ink-faint, #6B7280)" }}><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鲁ICP备2026075431号-1</a></p>
       </div>
       </div>
       </>
