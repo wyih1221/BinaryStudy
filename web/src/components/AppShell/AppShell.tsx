@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
+import { SiteFooter } from '../SiteFooter/SiteFooter'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 
@@ -79,6 +80,8 @@ export function AppShell({ children }: AppShellProps) {
       <Topbar />
 
       {children}
+
+      <SiteFooter shell />
     </>
   )
 }

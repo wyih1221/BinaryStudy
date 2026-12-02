@@ -73,6 +73,8 @@ export function TermsPage() {
       style={{ "border": "0", "backgroundColor": "var(--paper)", "color": "var(--ink)", "boxShadow": "3px 3px 0 var(--ink)" }}
       href="/privacy">查看隐私政策</a><button className="text-[13px] font-bold"
       style={{ "color": "var(--grape-deep)" }}>返回</button></div>
+      <p className="mt-6 text-center text-[12px]"
+      style={{ "color": "var(--ink-faint, #6B7280)" }}><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">鲁ICP备2026075431号</a></p>
       </div>
       </div>
       </>

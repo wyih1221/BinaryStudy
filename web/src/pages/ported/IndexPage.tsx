@@ -668,7 +668,10 @@ export function IndexPage() {
       <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-4 md:flex-row">
       <div className="flex items-center gap-2">
       <div className="v41-mascot v41-mascot-xs" aria-hidden="true"></div><span className="text-[14px] font-bold"
-      style={{ "color": "var(--ink-faint, #6B7280)" }}>© 2026 二进制书房 · 大学生AI刷题社区</span>
+      style={{ "color": "var(--ink-faint, #6B7280)" }}>© 2026 二进制书房 · 大学生AI刷题社区</span><span aria-hidden="true"
+      style={{ "color": "var(--ink-faint, #6B7280)" }}>·</span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer"
+      className="text-[14px] font-bold transition-colors hover:text-[var(--grape)]"
+      style={{ "color": "var(--ink-faint, #6B7280)" }}>鲁ICP备2026075431号</a>
       </div>
       <div className="flex items-center gap-6"><a href="#"
       className="text-[14px] font-bold transition-colors hover:text-[var(--grape)]"

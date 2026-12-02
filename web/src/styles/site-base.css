@@ -9194,3 +9194,50 @@ html.dark .bh-auth-card .bh-btn-block {
 .v3-stat:hover {
   transform: translateY(-2px) !important;
 }
+
+/* ==========================================================================
+   全站页脚：版权 + ICP 备案号
+   备案号按工信部要求链到 beian.miit.gov.cn；壳层页面正文有 260px 侧栏偏移，
+   页脚用 .is-shell 跟上，登录 / 注册等独立页不用偏移。
+   ========================================================================== */
+
+.bh-site-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  padding: 22px 24px 26px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.bh-site-foot-sep {
+  opacity: .55;
+}
+
+.bh-site-foot a {
+  color: inherit;
+  text-decoration: none;
+  transition: color .15s ease;
+}
+
+.bh-site-foot a:hover {
+  color: var(--grape);
+  text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+  .bh-site-foot.is-shell {
+    margin-left: 260px;
+  }
+}
+
+html.dark .bh-site-foot {
+  color: #8b8fa3;
+}
+
+html.dark .bh-site-foot a:hover {
+  color: var(--grape);
+}

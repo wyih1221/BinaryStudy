@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Brand } from '../components/Brand/Brand'
+import { SiteFooter } from '../components/SiteFooter/SiteFooter'
 import { ThemeToggle } from '../components/ThemeToggle/ThemeToggle'
 import styles from './AuthLayout.module.css'
 
@@ -21,6 +22,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
         {footer ? <div className={styles.foot}>{footer}</div> : null}
       </div>
       <ThemeToggle />
+      <SiteFooter />
     </main>
   )
 }
