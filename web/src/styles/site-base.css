@@ -7096,7 +7096,7 @@ html.sprint {
 
   .v41-rail .v41-side-foot>div>a {
     flex: 1;
-    min-width: 0;
+    min-width: 38px;
     justify-content: flex-start;
     padding: 0;
     gap: 8px
@@ -7173,7 +7173,8 @@ html.dark .v41-brand-logo {
 }
 
 /* 侧栏底部按钮：去掉描边，改用细投影 */
-.v41-side-foot button {
+.v41-side-foot button,
+.v41-side-foot a[href='/settings'] {
   border-color: transparent !important;
   box-shadow: 0 1px 2px rgba(30, 27, 75, .10)
 }

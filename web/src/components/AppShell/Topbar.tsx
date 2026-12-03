@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { GlassLens } from '../GlassLens'
 
 export function Topbar() {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -17,6 +18,7 @@ export function Topbar() {
 
   return (
     <header className="v3-theme v41-topbar" id="appTopbar">
+      <GlassLens />
       <div className="v41-tb-right">
         <div className="v41-tb-search" role="search">
           <svg

@@ -64,6 +64,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background-color: var(--card);
+  box-shadow: var(--glass-shadow, none);
 }
 
 .entry {

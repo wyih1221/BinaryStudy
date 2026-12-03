@@ -7,6 +7,7 @@ import { queryClient } from './lib/queryClient'
 import './styles/site-base.css'
 import './styles/fredoka.css'
 import './styles/global.css'
+import './styles/liquid-glass.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -29,6 +29,7 @@ import {
   UsersPage,
 } from './pages/ported'
 import { PracticePage } from './pages/practice/PracticePage'
+import { ProfilePage } from './pages/profile/ProfilePage'
 import { RecordsPage } from './pages/records/RecordsPage'
 import { RegisterPage } from './pages/register/Register'
 import { SettingsPage } from './pages/settings/SettingsPage'
@@ -49,6 +50,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
   { path: '/diary', Page: DiaryPage },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
+  { path: '/profile', Page: ProfilePage },
   { path: '/demo', Page: DemoPage },
 ]
 

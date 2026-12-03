@@ -11,12 +11,13 @@ import { useAuth } from '../../stores/auth'
 import { ASSISTANT_NAME_LIMIT, DEFAULT_ASSISTANT_NAME, useAssistantName, useSetAssistantName } from '../../stores/assistant'
 import { usePracticeStore } from '../../stores/practice'
 
-type Dialog = 'profile' | 'password' | 'aiKey' | 'logout' | 'destroy' | null
+type Dialog = 'password' | 'aiKey' | 'logout' | 'destroy' | null
 
-const THEMES: Array<{ mode: ThemeMode; label: string; desc: string }> = [
-  { mode: 'light', label: '浅色', desc: '米白纸卡' },
-  { mode: 'dark', label: '深色', desc: '深靛夜色' },
-  { mode: 'system', label: '跟随系统', desc: '随系统切换' },
+const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: string }> = [
+  { mode: 'light', label: '浅色', desc: '米白纸卡', preview: 'linear-gradient(135deg, #fff, #eef2ff)' },
+  { mode: 'dark', label: '深色', desc: '深靛夜色', preview: 'linear-gradient(135deg, #262646, #161629)' },
+  { mode: 'glass', label: '液态玻璃', desc: '半透明与柔和高光', preview: 'linear-gradient(160deg, #fff 10%, #e0e9f3 55%, #f8fbff)' },
+  { mode: 'system', label: '跟随系统', desc: '随系统切换', preview: 'linear-gradient(135deg, #fff 50%, #262646 50%)' },
 ]
 
 function Card({
@@ -50,8 +51,6 @@ function Card({
 }
 
 export function SettingsPage() {
-  const user = useAuth((s) => s.user)
-  const setUser = useAuth((s) => s.setUser)
   const logout = useAuth((s) => s.logout)
   const navigate = useNavigate()
   const { hash } = useLocation()
@@ -69,26 +68,8 @@ export function SettingsPage() {
   }, [hash])
   const [dialog, setDialog] = useState<Dialog>(null)
 
-  const [name, setName] = useState(user?.username ?? '')
-  const [email, setEmail] = useState(user?.email ?? '')
   const [keyDraft, setKeyDraft] = useState(aiKey)
   const [pwd, setPwd] = useState({ old: '', next: '' })
-
-  function openProfile() {
-    setName(user?.username ?? '')
-    setEmail(user?.email ?? '')
-    setDialog('profile')
-  }
-
-  function saveProfile() {
-    if (!name.trim()) {
-      toast('昵称不能为空', 'error')
-      return
-    }
-    if (user) setUser({ ...user, username: name.trim(), email: email.trim() })
-    setDialog(null)
-    toast('资料已保存', 'ok')
-  }
 
   function savePassword() {
     if (pwd.next.length < 6) {
@@ -135,38 +116,12 @@ export function SettingsPage() {
       <div className="app-page-content">
         <div className="v3-page-head">
           <h1
-          className="flex items-center gap-2 text-2xl font-extrabold v41-page-title"
-          style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-        >
+            className="flex items-center gap-2 text-2xl font-extrabold v41-page-title"
+            style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
+          >
             <PageTitleIcon route="/settings" /><span>设置</span>
           </h1>
         </div>
-
-        <Card title="个人资料">
-          <div className="flex items-center gap-4">
-            <img
-              src="/images/avatar.jpg"
-              alt=""
-              className="size-14 rounded-full object-cover"
-              style={{ border: '1px solid var(--line)' }}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-extrabold" style={{ color: 'var(--ink)' }}>
-                {user?.username ?? '弥彦'}
-              </p>
-              <p className="mt-0.5 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-                {user?.email ?? 'miyan@example.com'} · id {user?.id ?? 1}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openProfile}
-              className="shrink-0 rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              编辑资料
-            </button>
-          </div>
-        </Card>
 
         <Card title="AI 服务" desc="用于讲题与判分，Key 只保存在本机浏览器">
           <div className="flex flex-wrap items-center gap-3">
@@ -225,14 +180,15 @@ export function SettingsPage() {
           </form>
         </Card>
 
-        <Card title="外观" desc="深色模式会同时切换侧栏、卡片与图表配色">
-          <div className="grid grid-cols-3 gap-4">
+        <Card title="外观">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4" role="group" aria-label="选择外观">
             {THEMES.map((t) => {
               const on = mode === t.mode
               return (
                 <button
                   key={t.mode}
                   type="button"
+                  aria-pressed={on}
                   onClick={() => setMode(t.mode)}
                   className="min-w-0 rounded-2xl p-3 text-left"
                   style={{
@@ -243,12 +199,7 @@ export function SettingsPage() {
                   <div
                     className="mb-2 h-10 rounded-lg"
                     style={{
-                      background:
-                        t.mode === 'dark'
-                          ? 'linear-gradient(135deg, #262646, #161629)'
-                          : t.mode === 'light'
-                            ? 'linear-gradient(135deg, #fff, #eef2ff)'
-                            : 'linear-gradient(135deg, #fff 50%, #262646 50%)',
+                      background: t.preview,
                       border: '1px solid var(--line)',
                     }}
                   />
@@ -298,41 +249,6 @@ export function SettingsPage() {
           </div>
         </Card>
       </div>
-
-      <Modal
-        open={dialog === 'profile'}
-        title="编辑资料"
-        onClose={() => setDialog(null)}
-        footer={
-          <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
-              取消
-            </button>
-            <button type="button" className="bh-btn bh-btn-grape" onClick={saveProfile}>
-              保存
-            </button>
-          </>
-        }
-      >
-        <div className="bh-field">
-          <label htmlFor="set-name">昵称</label>
-          <input
-            id="set-name"
-            className="bh-input"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <div className="bh-field">
-          <label htmlFor="set-mail">邮箱</label>
-          <input
-            id="set-mail"
-            className="bh-input"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </div>
-      </Modal>
 
       <Modal
         open={dialog === 'password'}

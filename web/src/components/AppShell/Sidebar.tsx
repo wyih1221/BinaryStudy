@@ -1,10 +1,10 @@
 import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useTheme } from '../../lib/theme'
+import { nextTheme, useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
 import { useAssistantName } from '../../stores/assistant'
-import { NavigationIcon, sidebarAvatar } from './NavigationIcon'
+import { NavigationIcon, settingsIcon, sidebarAvatar } from './NavigationIcon'
 import { learningNav, toolNav } from './navData'
 import type { NavItem } from './navData'
 
@@ -18,6 +18,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
 }
 
 const THEME_ICON = {
+  glass: '<path d="M12 2c2.5 4 7 7.9 7 12a7 7 0 0 1-14 0c0-4.1 4.5-8 7-12Z"></path><path d="M9 15a3 3 0 0 0 3 3"></path>',
   light:
     '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
   dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"></path>',
@@ -27,7 +28,8 @@ const THEME_ICON = {
 
 const THEME_TITLE = {
   light: '浅色（点击切到深色）',
-  dark: '深色（点击切到跟随系统）',
+  dark: '深色（点击切到液态玻璃）',
+  glass: '液态玻璃（点击切到跟随系统）',
   system: '跟随系统（点击切到浅色）',
 }
 
@@ -40,7 +42,6 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
   const { pathname } = useLocation()
   const { mode, setMode } = useTheme()
   const user = useAuth((s) => s.user)
-  const logout = useAuth((s) => s.logout)
   const assistantName = useAssistantName()
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
@@ -140,7 +141,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
   }, [syncPill])
 
   function cycleTheme() {
-    setMode(mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system')
+    setMode(nextTheme[mode])
   }
 
   return (
@@ -217,7 +218,9 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           >
             <Link
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 transition-all"
-              to="/settings"
+              to="/profile"
+              aria-label="个人中心"
+              aria-current={isActive('/profile') ? 'page' : undefined}
               style={{ border: 0 }}
               onClick={onCloseDrawer}
             >
@@ -266,32 +269,17 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
                   dangerouslySetInnerHTML={{ __html: THEME_ICON[mode] }}
                 />
               </button>
-              <button
-                type="button"
-                aria-label="退出登录"
-                title="退出登录"
-                onClick={logout}
+              <Link
+                to="/settings"
+                aria-label="设置"
+                aria-current={isActive('/settings') ? 'page' : undefined}
+                title="设置"
+                onClick={onCloseDrawer}
                 className="flex size-8 shrink-0 items-center justify-center rounded-lg transition-all"
                 style={{ backgroundColor: 'var(--paper)', color: 'var(--ink-faint)' }}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="lucide size-3.5"
-                  aria-hidden="true"
-                >
-                  <path d="m16 17 5-5-5-5" />
-                  <path d="M21 12H9" />
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                </svg>
-              </button>
+                <NavigationIcon icon={settingsIcon} active={isActive('/settings')} />
+              </Link>
             </div>
           </div>
         </div>

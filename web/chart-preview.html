@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard 图表预览 · 二进制书房</title>
+  <style>
+    :root { color-scheme: dark; font-family: "Microsoft YaHei", system-ui, sans-serif; background: #101222; color: #f0f2ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at 70% 0, #27234b 0, transparent 58%), #101222; }
+    main { width: min(1120px, 100% - 40px); margin: auto; padding: 48px 0 36px; }
+    header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(26px, 5vw, 43px); letter-spacing: -.03em; }
+    header p { margin-top: 10px; color: #b9bdd8; font-size: 14px; }
+    #selection { color: #c5caff; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    article { min-width: 0; padding: 17px 18px 8px; border: 1px solid #3a3e5f; border-radius: 18px; background: #1c1f36; }
+    article:has(button[aria-pressed="true"]) { border-color: #a2acff; box-shadow: 0 0 20px #747aff30; }
+    .card-head { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+    h2 { font-size: 17px; }
+    .card-head p { margin-top: 6px; font-size: 12px; color: #b9bdd8; }
+    button { flex: none; padding: 6px 12px; border: 1px solid #626da2; border-radius: 8px; color: #e6e9ff; background: #313758; font: inherit; font-size: 12px; cursor: pointer; }
+    button:hover, button[aria-pressed="true"] { background: #535fb2; }
+    button:focus-visible { outline: 2px solid #b8c0ff; outline-offset: 2px; }
+    .chart { height: 230px; width: 100%; }
+    .ranking { margin-top: 32px; }
+    .ranking > h2 { margin-bottom: 12px; font-size: 24px; }
+    .podium { display: flex; align-items: end; gap: 8px; margin: 20px 0 12px; padding: 0; list-style: none; }
+    .podium li { flex: 1; display: grid; align-content: end; justify-items: center; gap: 4px; height: 108px; padding: 9px 4px; border-radius: 10px 10px 4px 4px; background: linear-gradient(180deg, #404675, #262a4b); font-size: 12px; }
+    .podium li:nth-child(2) { height: 130px; background: linear-gradient(180deg, #685739, #383148); }
+    .podium li:last-child { height: 94px; background: linear-gradient(180deg, #22584f, #253c4e); }
+    .podium strong { font-size: 19px; }
+    .podium span { color: #e0e4ff; }
+    .podium-tail { display: grid; gap: 6px; padding: 0 0 10px; list-style: none; font-size: 12px; }
+    .podium-tail li { display: flex; justify-content: space-between; color: #c5cae6; }
+    .scoreboard { display: grid; gap: 5px; margin: 15px 0; padding: 0; list-style: none; }
+    .scoreboard li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 8px; background: #252943; font-size: 12px; }
+    .scoreboard li[aria-current] { background: #23514e; }
+    .scoreboard small { color: #c5cae6; }
+    @media (max-width: 680px) {
+      main { padding-top: 28px; }
+      .grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Dashboard 图表预览</h1>
+        <p>四种图表使用同一组 408 四科正确率示例。点选后，把方案名称发给我即可。</p>
+      </div>
+      <p id="selection" role="status">尚未选择方案</p>
+    </header>
+    <div class="grid">
+      <article>
+        <div class="card-head"><div><h2>A · 渐变柱状</h2><p>保留数值刻度，适合快速比较四科差距。</p></div><button aria-pressed="false" data-choice="A · 渐变柱状">选 A</button></div>
+        <div id="columns" class="chart" role="img"></div>
+      </article>
+      <article>
+        <div class="card-head"><div><h2>B · 环形仪表</h2><p>每科一个进度环，完成比例一眼可见。</p></div><button aria-pressed="false" data-choice="B · 环形仪表">选 B</button></div>
+        <div id="rings" class="chart" role="img"></div>
+      </article>
+      <article>
+        <div class="card-head"><div><h2>C · 雷达图</h2><p>用四个方向看整体是否均衡。</p></div><button aria-pressed="false" data-choice="C · 雷达图">选 C</button></div>
+        <div id="radar" class="chart" role="img"></div>
+      </article>
+      <article>
+        <div class="card-head"><div><h2>D · 分段能量条</h2><p>发光刻度配横向布局，也适合做打卡榜。</p></div><button aria-pressed="false" data-choice="D · 分段能量条">选 D</button></div>
+        <div id="segments" class="chart" role="img"></div>
+      </article>
+    </div>
+    <section class="ranking" aria-labelledby="ranking-title">
+      <h2 id="ranking-title">打卡榜预览</h2>
+      <div class="grid">
+        <article>
+          <div class="card-head"><div><h2>E · 渐变排行</h2><p>横向渐变条显示前五名，绿色标出自己。</p></div><button aria-pressed="false" data-choice="E · 渐变排行">选 E</button></div>
+          <div id="rank-bars" class="chart" role="img"></div>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>F · 分段排行</h2><p>每一格代表 5 天，按连续打卡天数填充。</p></div><button aria-pressed="false" data-choice="F · 分段排行">选 F</button></div>
+          <div id="rank-segments" class="chart" role="img"></div>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>G · 领奖台</h2><p>前三名登台，第四、第五名列在下方。</p></div><button aria-pressed="false" data-choice="G · 领奖台">选 G</button></div>
+          <ul class="podium" aria-label="前三名">
+            <li><span>第 2 名</span><strong>43 天</strong><span>沈知微</span></li>
+            <li><span>第 1 名</span><strong>46 天</strong><span>周予安</span></li>
+            <li><span>第 3 名</span><strong>41 天</strong><span>miyan（我）</span></li>
+          </ul>
+          <ol class="podium-tail" start="4"><li><span>4. 陈默</span><span>38 天</span></li><li><span>5. 苏晓</span><span>33 天</span></li></ol>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>H · 打卡坐标</h2><p>圆点标在天数刻度上，方便看出相差几天。</p></div><button aria-pressed="false" data-choice="H · 打卡坐标">选 H</button></div>
+          <div id="rank-dots" class="chart" role="img"></div>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>I · 同心轨道</h2><p>由外到内对应第 1 到第 5 名，左侧列出准确天数。</p></div><button aria-pressed="false" data-choice="I · 同心轨道">选 I</button></div>
+          <div id="rank-orbits" class="chart" role="img"></div>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>J · 数字榜单</h2><p>突出天数和距榜首的差距，适合紧凑阅读。</p></div><button aria-pressed="false" data-choice="J · 数字榜单">选 J</button></div>
+          <ol class="scoreboard" id="rank-scores" aria-label="连续打卡榜"></ol>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>K · 纵向阶梯</h2><p>按名次从左到右，柱高对应实际天数。</p></div><button aria-pressed="false" data-choice="K · 纵向阶梯">选 K</button></div>
+          <div id="rank-towers" class="chart" role="img"></div>
+        </article>
+        <article>
+          <div class="card-head"><div><h2>L · 矩形面积图</h2><p>打卡越久，卡片越大，每张卡保留姓名和天数。</p></div><button aria-pressed="false" data-choice="L · 矩形面积图">选 L</button></div>
+          <div id="rank-tiles" class="chart" role="img"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+  <script src="./node_modules/echarts/dist/echarts.min.js"></script>
+  <script>
+    const subjects = ['数据结构', '组成原理', '操作系统', '计算机网络'];
+    const scores = [86, 64, 78, 92];
+    const colors = ['#9e91ff', '#5fa6ff', '#4ae0c6', '#f2ab76'];
+    const summary = subjects.map((subject, index) => `${subject} ${scores[index]}%`).join('，');
+    const muted = '#bac0de';
+    const line = '#363d5c';
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const gradient = (from, to, horizontal = false) => new echarts.graphic.LinearGradient(0, 0, horizontal ? 1 : 0, horizontal ? 0 : 1, [
+      { offset: 0, color: from }, { offset: 1, color: to }
+    ]);
+    const tooltip = { trigger: 'item', valueFormatter: value => `${value}%`, backgroundColor: '#252941', borderColor: line, textStyle: { color: '#f0f2ff' } };
+    const chart = (id, options, description = summary) => {
+      const element = document.getElementById(id);
+      element.setAttribute('aria-label', description);
+      const instance = echarts.init(element, null, { renderer: 'svg' });
+      instance.setOption({ animation: !reduceMotion, animationDuration: 750, ...options });
+      const observer = new ResizeObserver(() => instance.resize());
+      observer.observe(element);
+    };
+
+    if (!window.echarts) {
+      document.getElementById('selection').textContent = 'ECharts 未加载，请先安装 web 目录的依赖。';
+    } else {
+      chart('columns', {
+        grid: { top: 22, left: 40, right: 9, bottom: 28 },
+        tooltip,
+        xAxis: { type: 'category', data: subjects, axisTick: { show: false }, axisLine: { lineStyle: { color: line } }, axisLabel: { color: muted, fontSize: 10, interval: 0 } },
+        yAxis: { max: 100, interval: 25, axisLabel: { color: muted, formatter: '{value}%' }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
+        series: [{ type: 'bar', barMaxWidth: 38, label: { show: true, position: 'top', formatter: '{c}%', color: '#edf0ff' }, data: scores.map((value, index) => ({ value, itemStyle: { color: gradient(colors[index], '#343d8e'), borderRadius: [8, 8, 0, 0] } })) }]
+      });
+      chart('rings', {
+        tooltip,
+        title: subjects.map((subject, index) => ({ text: subject, left: `${12.5 + 25 * index}%`, top: '68%', textAlign: 'center', textStyle: { color: muted, fontSize: 10, fontWeight: 'normal' } })),
+        series: scores.map((value, index) => ({
+          type: 'gauge', name: subjects[index], center: [`${12.5 + index * 25}%`, '44%'], radius: '22%',
+          startAngle: 90, endAngle: -270, pointer: { show: false }, progress: { show: true, roundCap: true, width: 7 },
+          axisLine: { lineStyle: { width: 7, color: [[1, line]] } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+          detail: { offsetCenter: [0, 0], color: '#edf0ff', fontSize: 14, formatter: '{value}%' }, itemStyle: { color: colors[index] }, data: [{ value }]
+        }))
+      });
+      chart('radar', {
+        tooltip: { ...tooltip, formatter: summary },
+        radar: { center: ['50%', '52%'], radius: '62%', splitNumber: 4, indicator: subjects.map((name, index) => ({ name: `${name} ${scores[index]}%`, max: 100 })), axisName: { color: muted, fontSize: 10 }, splitArea: { areaStyle: { color: ['#21243d', '#282d49'] } }, splitLine: { lineStyle: { color: line } }, axisLine: { lineStyle: { color: line } } },
+        series: [{ type: 'radar', data: [{ value: scores }], lineStyle: { color: '#8f9fff', width: 2 }, itemStyle: { color: '#b9c5ff' }, symbolSize: 6, areaStyle: { color: gradient('#9394ff', '#4594ce'), opacity: .48 } }]
+      });
+      chart('segments', {
+        grid: { top: 18, left: 66, right: 34, bottom: 14 },
+        tooltip,
+        xAxis: { max: 100, show: false },
+        yAxis: { type: 'category', inverse: true, data: subjects, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: 10 } },
+        series: [
+          { type: 'pictorialBar', silent: true, symbol: 'roundRect', symbolSize: ['8%', 13], symbolRepeat: 'fixed', symbolMargin: '15%', symbolBoundingData: 100, itemStyle: { color: line }, data: [100, 100, 100, 100] },
+          { type: 'pictorialBar', symbol: 'roundRect', symbolSize: ['8%', 13], symbolRepeat: 'fixed', symbolClip: true, symbolMargin: '15%', symbolBoundingData: 100, label: { show: true, position: 'right', formatter: '{c}%', color: '#edf0ff' }, data: scores.map((value, index) => ({ value, itemStyle: { color: colors[index], shadowBlur: 8, shadowColor: colors[index] } })) }
+        ]
+      });
+
+      const names = ['1. 周予安', '2. 沈知微', '3. miyan（我）', '4. 陈默', '5. 苏晓'];
+      const days = [46, 43, 41, 38, 33];
+      const rankDescription = names.map((name, index) => `${name} ${days[index]} 天`).join('，');
+      const rankAxes = {
+        grid: { top: 12, left: 90, right: 45, bottom: 18 },
+        tooltip: { ...tooltip, valueFormatter: value => `${value} 天` },
+        xAxis: { type: 'value', max: 50, show: false },
+        yAxis: { type: 'category', inverse: true, data: names, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: 11 } }
+      };
+      const rankLabel = { show: true, position: 'right', formatter: '{c} 天', color: '#f0f2ff' };
+      const rankData = days.map((value, index) => ({ value, itemStyle: { color: index === 2 ? '#4ae0c6' : '#9e91ff' } }));
+      chart('rank-bars', {
+        ...rankAxes,
+        series: [{ type: 'bar', barWidth: 18, showBackground: true, backgroundStyle: { color: line, borderRadius: 5 }, label: rankLabel, data: rankData.map(({ value, itemStyle }) => ({ value, itemStyle: { color: gradient('#414c9c', itemStyle.color, true), borderRadius: [0, 5, 5, 0] } })) }]
+      }, rankDescription);
+      const rankBlocks = { type: 'pictorialBar', symbol: 'roundRect', symbolRepeat: 10, symbolSize: ['8%', 13], symbolBoundingData: 50 };
+      chart('rank-segments', {
+        ...rankAxes,
+        series: [
+          { ...rankBlocks, silent: true, itemStyle: { color: line }, data: days.map(() => 50) },
+          { ...rankBlocks, symbolClip: true, label: rankLabel, data: rankData }
+        ]
+      }, rankDescription);
+      chart('rank-dots', {
+        ...rankAxes,
+        grid: { top: 12, left: 90, right: 45, bottom: 30 },
+        xAxis: { type: 'value', max: 50, interval: 10, axisLabel: { color: muted, formatter: '{value} 天' }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
+        tooltip: { ...tooltip, formatter: ({ data }) => `${data.name}：${data.value[0]} 天` },
+        series: [{ type: 'scatter', symbolSize: 13, label: { ...rankLabel, formatter: ({ value }) => `${value[0]} 天` }, data: days.map((value, index) => ({ name: names[index], value: [value, index], itemStyle: rankData[index].itemStyle })) }]
+      }, rankDescription);
+      const orbitColors = ['#f5c976', '#aca3ff', '#4ae0c6', '#78adff', '#d4a9ef'];
+      chart('rank-orbits', {
+        tooltip: { ...tooltip, valueFormatter: value => `${value} 天` },
+        title: names.map((name, index) => ({ text: `${name} · ${days[index]} 天`, left: 0, top: 28 + index * 30, textStyle: { color: orbitColors[index], fontSize: 11, fontWeight: 'normal' } })),
+        series: days.map((value, index) => {
+          const radius = 84 - index * 13;
+          return { type: 'pie', center: ['70%', '48%'], radius: [`${radius - 8}%`, `${radius}%`], label: { show: false }, data: [
+            { name: names[index], value, itemStyle: { color: orbitColors[index], borderRadius: 5 } },
+            { name: '剩余刻度', value: 50 - value, itemStyle: { color: line }, tooltip: { show: false }, emphasis: { disabled: true } }
+          ] };
+        })
+      }, rankDescription);
+      const scoreboard = document.getElementById('rank-scores');
+      days.forEach((value, index) => {
+        const row = document.createElement('li');
+        if (index === 2) row.setAttribute('aria-current', 'true');
+        const fields = [`#${index + 1}`, names[index].split('. ')[1], `${value} 天`, index ? `差 ${days[0] - value} 天` : '榜首'];
+        fields.forEach((field, i) => {
+          const cell = document.createElement(['small', 'span', 'strong', 'small'][i]);
+          cell.textContent = field;
+          row.append(cell);
+        });
+        scoreboard.append(row);
+      });
+      const shortNames = names.map((name) => name.split('. ')[1]);
+      chart('rank-towers', {
+        grid: { top: 25, left: 34, right: 10, bottom: 33 },
+        tooltip: { ...tooltip, valueFormatter: value => `${value} 天` },
+        xAxis: { type: 'category', data: shortNames, axisTick: { show: false }, axisLine: { lineStyle: { color: line } }, axisLabel: { color: muted, fontSize: 10, interval: 0 } },
+        yAxis: { type: 'value', max: 50, interval: 10, axisLabel: { color: muted }, splitLine: { lineStyle: { color: line, type: 'dashed' } } },
+        series: [{ type: 'bar', barMaxWidth: 44, label: { ...rankLabel, position: 'top' }, data: days.map((value, index) => ({ value, itemStyle: { color: gradient(orbitColors[index], '#343d6d'), borderRadius: [8, 8, 0, 0] } })) }]
+      }, rankDescription);
+      chart('rank-tiles', {
+        tooltip: { ...tooltip, valueFormatter: value => `${value} 天` },
+        series: [{
+          type: 'treemap', top: 15, bottom: 15, left: 0, right: 0,
+          roam: false, nodeClick: false, breadcrumb: { show: false },
+          itemStyle: { gapWidth: 4, borderRadius: 8, borderColor: '#1c1f36' },
+          label: { show: true, color: '#fff', fontSize: 12, formatter: '{b}\n{c} 天' },
+          data: days.map((value, index) => ({ name: shortNames[index], value, itemStyle: { color: ['#766246', '#554c91', '#22665e', '#365987', '#694b79'][index] } }))
+        }]
+      }, rankDescription);
+    }
+
+    const buttons = [...document.querySelectorAll('[data-choice]')];
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const option of buttons) option.setAttribute('aria-pressed', String(option === button));
+        document.getElementById('selection').textContent = `已选 ${button.dataset.choice}`;
+      });
+    }
+  </script>
+</body>
+</html>

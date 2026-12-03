@@ -91,81 +91,92 @@
 }
 
 .panels > section {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.chartCard {
+.panelCard {
+  flex: 1;
+  min-width: 0;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--card);
 }
 
-.masteryChart {
+.chartCard,
+.taskCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.taskCard { gap: 12px; }
+
+.assignmentList {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 8px;
+}
+
+.assignmentRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.chartCanvas {
+  width: 100%;
+  height: 208px;
+}
+
+.chartDemo {
+  margin-inline-start: 4px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.orbitLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.orbitLegend {
+  display: grid;
+  gap: 10px;
   color: var(--ink);
-  text-align: center;
   font-size: 12px;
 }
 
-.masteryChart li {
+.orbitLegend li {
   display: grid;
-  grid-template-rows: auto 104px minmax(2lh, auto) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  justify-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
-.masteryChart small { color: var(--ink-soft); }
-
-.columnTrack,
-.streakTrack {
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--cream-deep);
+.orbitLegend li > :nth-child(2) {
+  overflow-wrap: anywhere;
 }
 
-.columnTrack {
-  display: flex;
-  align-items: flex-end;
-  width: min(30px, 75%);
-  height: 100%;
-}
+.orbitLegend strong { white-space: nowrap; }
+.orbitRank { font-weight: 800; }
 
-.columnTrack span,
-.streakTrack span {
-  display: block;
-  border-radius: inherit;
-  background: var(--grape);
-}
-
-.columnTrack span { width: 100%; }
-
-.streakChart { display: grid; gap: 10px; }
-
-.streakRow {
-  display: grid;
-  grid-template-columns: 24px minmax(60px, 1fr) minmax(24px, 2fr) 44px;
-  align-items: center;
-  gap: 8px;
-}
-
-.streakRow > :last-child { text-align: right; }
-.streakTrack { height: 8px; }
-.streakTrack span { height: 100%; transition: width .18s ease-out; }
-.streakTrack span[data-current] { background: var(--mint-deep); }
-
-.boardHeader {
+.panelHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  min-height: 30px;
+  margin-bottom: 10px;
 }
 
-.boardHeader h2 {
+.panelHeader h2 {
   color: var(--ink);
   font-family: var(--font-cn);
   font-size: 16px;
@@ -202,7 +213,6 @@
   height: calc(2 * var(--task-row-height) + var(--task-row-gap));
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-gutter: stable;
 }
 
 .taskList {
@@ -239,13 +249,14 @@
   gap: 16px;
 }
 
+.panelCard,
 .shortcut,
 .schoolBanner,
 .recentEmpty,
 .recentList {
   border-radius: 16px;
-  background: var(--card);
-  box-shadow: 0 10px 30px -12px rgb(16 24 40 / 20%);
+  background: var(--glass-surface, var(--card));
+  box-shadow: var(--glass-shadow, 0 10px 30px -12px rgb(16 24 40 / 20%));
 }
 
 .shortcut {
@@ -372,6 +383,7 @@
 @media (min-width: 1024px) {
   .panels {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
   }
 
   .mastery { grid-area: 1 / 1; }

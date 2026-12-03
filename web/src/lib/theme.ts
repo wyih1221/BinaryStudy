@@ -1,6 +1,13 @@
 import { create } from 'zustand'
 
-export type ThemeMode = 'light' | 'dark' | 'system'
+export type ThemeMode = 'light' | 'dark' | 'glass' | 'system'
+
+export const nextTheme: Record<ThemeMode, ThemeMode> = {
+  system: 'light',
+  light: 'dark',
+  dark: 'glass',
+  glass: 'system',
+}
 
 const STORAGE_KEY = 'bh.theme'
 
@@ -12,13 +19,14 @@ function resolveDark(mode: ThemeMode): boolean {
   return mode === 'dark' || (mode === 'system' && systemPrefersDark())
 }
 
-function apply(dark: boolean) {
+function apply(mode: ThemeMode, dark: boolean) {
   document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.toggleAttribute('data-glass', mode === 'glass')
 }
 
 function readStored(): ThemeMode {
   const v = localStorage.getItem(STORAGE_KEY)
-  return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
+  return v === 'light' || v === 'dark' || v === 'glass' || v === 'system' ? v : 'system'
 }
 
 interface ThemeState {
@@ -35,7 +43,7 @@ export const useTheme = create<ThemeState>((set, get) => ({
   setMode(mode) {
     const dark = resolveDark(mode)
     localStorage.setItem(STORAGE_KEY, mode)
-    apply(dark)
+    apply(mode, dark)
     set({ mode, dark })
   },
 

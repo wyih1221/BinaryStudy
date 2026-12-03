@@ -1,8 +1,9 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useMemo, useState } from 'react'
+import { GlassLens } from '../../components/GlassLens'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { assignments, boards } from '../../data/demo'
-import { questions, subjects } from '../../data/questions'
+import { questions } from '../../data/questions'
 import { toast } from '../../lib/toast'
 import { fromNow } from '../../lib/time'
 import { useLocalList } from '../../lib/useLocalList'
@@ -10,6 +11,16 @@ import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
+
+const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
+const StreakChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.StreakChart })))
+
+const masteryPreview = [
+  { subject: '数据结构', rate: 86, done: 43, total: 50 },
+  { subject: '计算机组成原理', rate: 64, done: 25, total: 50 },
+  { subject: '操作系统', rate: 78, done: 32, total: 50 },
+  { subject: '计算机网络', rate: 92, done: 36, total: 50 },
+]
 
 type Priority = '高' | '中' | '低'
 
@@ -61,7 +72,6 @@ export function DashboardPage() {
   const [prio, setPrio] = useState<Priority>('中')
   const [boardScope, setBoardScope] = useState<keyof typeof boards>('class')
   const streakBoard = boards[boardScope].streak
-  const maxStreak = Math.max(1, ...streakBoard.map((entry) => entry.value))
 
   const stats = useMemo(() => {
     const today = new Date()
@@ -75,24 +85,6 @@ export function DashboardPage() {
       todayCount: all.filter((a) => a.at >= today.getTime()).length,
     }
   }, [answers])
-
-  const bySubject = useMemo(
-    () =>
-      subjects
-        .filter((s) => s !== '全部')
-        .map((subject) => {
-          const list = questions.filter((q) => q.subject === subject)
-          const done = list.filter((q) => answers[q.id]).length
-          const ok = list.filter((q) => answers[q.id]?.ok).length
-          return {
-            subject,
-            total: list.length,
-            done,
-            rate: done ? Math.round((ok / done) * 100) : null,
-          }
-        }),
-    [answers],
-  )
 
   function addTask(text: string, priority: Priority = prio) {
     const value = text.trim()
@@ -148,7 +140,8 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <section className={styles.hero} aria-labelledby="dashboard-practice-title">
+        <section className={`${styles.hero} glass-hero`} aria-labelledby="dashboard-practice-title">
+          <GlassLens />
           <svg className={styles.heroIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M8 21h8m-4-4v4M7 4h10v8a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4" />
           </svg>
@@ -211,7 +204,7 @@ export function DashboardPage() {
 
         <div className={styles.panels}>
           <section className={styles.tasks}>
-            <div className="mb-3 flex items-center justify-between">
+            <div className={styles.panelHeader}>
               <h2
                 className="text-[16px] font-extrabold"
                 style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
@@ -226,14 +219,8 @@ export function DashboardPage() {
               </Link>
             </div>
 
-            <div className="flex-1 space-y-3">
-              <div
-                className="mb-3 rounded-2xl p-3"
-                style={{
-                  backgroundColor: 'var(--card)',
-                  boxShadow: '0 2px 10px -4px rgba(16,24,40,.12)',
-                }}
-              >
+            <div className={`${styles.panelCard} ${styles.taskCard}`}>
+              <div>
                 <div className="mb-2.5 flex gap-1.5">
                   <button
                     type="button"
@@ -333,41 +320,25 @@ export function DashboardPage() {
           </section>
 
             <section className={styles.mastery}>
-              <h2
-                className="mb-3 text-[16px] font-extrabold"
-                style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-              >
-                📊 四科掌握度
-              </h2>
-              <div className={styles.chartCard}>
-                <ul className={styles.masteryChart} aria-label="各科答题正确率">
-                  {bySubject.map((s) => (
-                    <li key={s.subject}>
-                      <strong>{s.rate === null ? '未作答' : `${s.rate}%`}</strong>
-                      <div className={styles.columnTrack} aria-hidden="true">
-                        <span style={{ height: `${s.rate ?? 0}%` }} />
-                      </div>
-                      <span>{s.subject}</span>
-                      <small>已做 {s.done}/{s.total}</small>
-                    </li>
-                  ))}
-                </ul>
+              <div className={styles.panelHeader}>
+                <h2>📊 四科掌握度 <small className={styles.chartDemo}>示例数据</small></h2>
+              </div>
+              <div className={`${styles.panelCard} ${styles.chartCard}`}>
+                <Suspense fallback={<div className={styles.chartCanvas} />}>
+                  <MasteryChart data={masteryPreview} />
+                </Suspense>
               </div>
             </section>
 
             <section className={styles.assignments}>
-              <h2
-                className="mb-3 text-[16px] font-extrabold"
-                style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-              >
-                📌 作业提醒
-              </h2>
-              <div className="flex flex-col gap-2">
+              <div className={styles.panelHeader}>
+                <h2>📌 作业提醒</h2>
+              </div>
+              <div className={`${styles.panelCard} ${styles.assignmentList}`}>
                 {assignments.slice(0, 3).map((a) => (
                   <div
                     key={a.id}
-                    className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
-                    style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
+                    className={styles.assignmentRow}
                   >
                     <span
                       className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
@@ -412,8 +383,8 @@ export function DashboardPage() {
             </section>
 
             <section className={styles.leaderboard}>
-              <div className={styles.boardHeader}>
-                <h2>🏆 打卡榜</h2>
+              <div className={styles.panelHeader}>
+                <h2>🏆 打卡榜 <small className={styles.chartDemo}>示例数据</small></h2>
                 <div className={styles.boardSwitch} role="group" aria-label="打卡榜范围">
                   <button type="button" aria-pressed={boardScope === 'all'} onClick={() => setBoardScope('all')}>
                     全站
@@ -423,43 +394,10 @@ export function DashboardPage() {
                   </button>
                 </div>
               </div>
-              <div className={`${styles.chartCard} ${styles.streakChart}`}>
-                {streakBoard.map((b, i) => (
-                  <div
-                    key={b.name}
-                    className={styles.streakRow}
-                  >
-                    <span
-                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold"
-                      style={{
-                        background: i < 3 ? 'var(--mango-soft)' : 'var(--cream-deep)',
-                        color: i < 3 ? 'var(--mango-deep)' : 'var(--ink-faint)',
-                      }}
-                    >
-                      {i + 1}
-                    </span>
-                    <span
-                      className="min-w-0 flex-1 truncate text-[12px] font-bold"
-                      style={{ color: 'var(--ink)' }}
-                    >
-                      {b.name}
-                      {b.me ? (
-                        <em
-                          className="ml-1.5 text-[10px] not-italic"
-                          style={{ color: 'var(--grape-deep)' }}
-                        >
-                          我
-                        </em>
-                      ) : null}
-                    </span>
-                    <div className={styles.streakTrack} aria-hidden="true">
-                      <span data-current={b.me || undefined} style={{ width: `${b.value / maxStreak * 100}%` }} />
-                    </div>
-                    <span className="text-[12px] font-bold" style={{ color: 'var(--ink-soft)' }}>
-                      {b.value} 天
-                    </span>
-                  </div>
-                ))}
+              <div className={`${styles.panelCard} ${styles.chartCard}`}>
+                <Suspense fallback={<div className={styles.chartCanvas} />}>
+                  <StreakChart data={streakBoard} />
+                </Suspense>
               </div>
             </section>
         </div>
