@@ -58,6 +58,7 @@ export function DashboardPage() {
   const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
   const [draft, setDraft] = useState('')
   const [prio, setPrio] = useState<Priority>('中')
+  const [boardScope, setBoardScope] = useState<keyof typeof boards>('class')
 
   const stats = useMemo(() => {
     const today = new Date()
@@ -425,17 +426,22 @@ export function DashboardPage() {
             </section>
 
             <section className={styles.leaderboard}>
-              <h2
-                className="mb-3 text-[16px] font-extrabold"
-                style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-              >
-                🏆 班级打卡榜
-              </h2>
+              <div className={styles.boardHeader}>
+                <h2>🏆 打卡榜</h2>
+                <div className={styles.boardSwitch} role="group" aria-label="打卡榜范围">
+                  <button type="button" aria-pressed={boardScope === 'all'} onClick={() => setBoardScope('all')}>
+                    全站
+                  </button>
+                  <button type="button" aria-pressed={boardScope === 'class'} onClick={() => setBoardScope('class')}>
+                    班级
+                  </button>
+                </div>
+              </div>
               <div
                 className="overflow-hidden rounded-2xl"
                 style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
               >
-                {boards.class.streak.map((b, i) => (
+                {boards[boardScope].streak.map((b, i) => (
                   <div
                     key={b.name}
                     className="flex items-center gap-3 px-4 py-2"

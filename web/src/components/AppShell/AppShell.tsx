@@ -81,7 +81,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {children}
 
-      <SiteFooter shell />
+      <SiteFooter />
     </>
   )
 }

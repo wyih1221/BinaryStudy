@@ -94,6 +94,45 @@
   min-width: 0;
 }
 
+.boardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.boardHeader h2 {
+  color: var(--ink);
+  font-family: var(--font-cn);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.boardSwitch {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.boardSwitch button {
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boardSwitch button[aria-pressed='true'] {
+  color: var(--grape-deep);
+  background: var(--grape-soft);
+}
+
 .taskViewport {
   --task-row-height: 46px;
   --task-row-gap: 8px;

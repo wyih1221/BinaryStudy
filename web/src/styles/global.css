@@ -75,3 +75,7 @@ body,
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
+/* Keep the page width stable when dialogs lock document scrolling. */
+html {
+  scrollbar-gutter: stable;
+}

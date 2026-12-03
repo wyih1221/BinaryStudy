@@ -7522,7 +7522,7 @@ button,
   padding: 20px;
   background: rgba(20, 20, 40, .45);
   opacity: 0;
-  transition: opacity .18s ease
+  transition: opacity .12s ease-out
 }
 
 .bh-modal-mask.is-in {
@@ -7540,8 +7540,8 @@ button,
   border-radius: 18px;
   box-shadow: 5px 5px 0 var(--ink);
   overflow: hidden;
-  transform: translateY(10px) scale(.98);
-  transition: transform .2s cubic-bezier(.2, .8, .3, 1)
+  transform: translateY(6px);
+  transition: transform .14s ease-out, opacity .12s ease-out
 }
 
 .bh-modal.is-wide {
@@ -9087,16 +9087,23 @@ a[class*="hover:-translate-y"]{
   opacity: 0;
 }
 
-/* 卡片：默认即「打开」状态，两个过渡态回到下沉缩小 */
+/* 卡片：短距离位移和淡入淡出 */
 .bh-modal {
   transform: none;
 }
 
 .bh-modal[data-starting-style],
 .bh-modal[data-ending-style] {
-  transform: translateY(10px) scale(0.98);
+  transform: translateY(6px);
+  opacity: 0;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .bh-modal,
+  .bh-modal-mask {
+    transition: none;
+  }
+}
 
 /* ==========================================================================
    视觉统一（三）：弹窗 / 提示 / 浮层 / 选中态
@@ -9121,7 +9128,7 @@ html.dark {
   --sh-5: 0 8px 22px -12px rgba(0, 0, 0, .60), 0 28px 64px -26px rgba(0, 0, 0, .80);
 }
 
-/* --- 弹窗：1px 细描边 + 两层扩散影，遮罩轻模糊 --- */
+/* --- 弹窗：1px 细描边 + 两层扩散影 --- */
 .bh-modal {
   border: 1px solid var(--line) !important;
   border-radius: 20px;
@@ -9138,8 +9145,6 @@ html.dark {
 
 .bh-modal-mask {
   background: rgba(17, 24, 39, .34);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
 }
 
 html.dark .bh-modal-mask {
@@ -9203,8 +9208,7 @@ html.dark .bh-auth-card .bh-btn-block {
 
 /* ==========================================================================
    全站页脚：版权 + ICP 备案号
-   备案号按工信部要求链到 beian.miit.gov.cn；壳层页面正文有 260px 侧栏偏移，
-   页脚用 .is-shell 跟上，登录 / 注册等独立页不用偏移。
+   备案号链接到 beian.miit.gov.cn，页脚按页面宽度居中。
    ========================================================================== */
 
 .bh-site-foot {
@@ -9232,12 +9236,6 @@ html.dark .bh-auth-card .bh-btn-block {
 .bh-site-foot a:hover {
   color: var(--grape);
   text-decoration: underline;
-}
-
-@media (min-width: 768px) {
-  .bh-site-foot.is-shell {
-    margin-left: 260px;
-  }
 }
 
 html.dark .bh-site-foot {
