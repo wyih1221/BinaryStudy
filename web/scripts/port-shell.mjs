@@ -32,7 +32,7 @@ while ((m = anchorRe.exec(aside)) !== null) {
   if (!href.startsWith('/')) href = `/${href}`
 
   items.push({
-    label: labelMatch[1].trim(),
+    label: href === '/practice' ? '刷题' : labelMatch[1].trim(),
     href,
     icon: svgMatch[0].replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim(),
   })
@@ -42,6 +42,19 @@ while ((m = anchorRe.exec(aside)) !== null) {
 const LEARNING_COUNT = 6
 const learning = items.slice(0, LEARNING_COUNT)
 const tools = items.slice(LEARNING_COUNT)
+
+const practiceIndex = learning.findIndex((item) => item.href === '/practice')
+if (practiceIndex >= 0 && learning.some((item) => item.href === '/classes')) {
+  const [practice] = learning.splice(practiceIndex, 1)
+  learning.splice(learning.findIndex((item) => item.href === '/classes'), 0, practice)
+}
+
+const libraryIndex = learning.findIndex((item) => item.href === '/library')
+learning.splice(libraryIndex < 0 ? learning.length : libraryIndex + 1, 0, {
+  label: '智能助手',
+  href: '/assistant',
+  icon: '<svg><path d="M7.9 20.5 2 22l1.5-5.9a10 10 0 1 1 4.4 4.4Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg>',
+})
 
 /**
  * 原站漏掉的入口：focus.html 自己的侧边栏里都没有「番茄钟」，
@@ -54,7 +67,7 @@ const EXTRA_TOOLS = [
     item: {
       label: '番茄钟',
       href: '/focus',
-      icon: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-timer size-[18px] shrink-0" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"></line><line x1="12" x2="15" y1="14" y2="11"></line><circle cx="12" cy="14" r="8"></circle></svg>',
+      icon: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-timer size-[18px] shrink-0" aria-hidden="true"><path d="M10 2h4m-2 11 3-3"></path><circle cx="12" cy="13" r="9"></circle></svg>',
     },
   },
 ]

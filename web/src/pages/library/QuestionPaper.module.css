@@ -1,0 +1,19 @@
+.paper {
+  display: grid;
+  gap: 16px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.question {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.question legend { font-weight: 700; }
+.question label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; }
+.question input { flex: none; accent-color: var(--grape); }
+.question p { margin-top: 8px; color: var(--grape-deep); }

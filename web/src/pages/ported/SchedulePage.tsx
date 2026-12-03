@@ -1,13 +1,14 @@
 /* 由 scripts/port-wenguo.mjs 从 wenguo/html/schedule.html 转换而来，请勿手改结构 */
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+
 export function SchedulePage() {
   return (
       <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ "backgroundColor": "var(--color-bg)" }}>
-      <div className="px-6 pb-8 pt-0 md:px-10 md:py-8">
-      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div className="app-page-content">
+      <div className="v3-page-head">
       <div className="flex items-center gap-3">
       <div>
-      <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold text-ink v41-page-title"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-calendar-days size-6" aria-hidden="true" style={{ "color": "var(--grape)" }}><path d="M8 2v4"></path><path d="M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></svg>课程表</h1>
-      <p className="mt-1 text-[13px] text-ink-soft">AI 识别课表 · 批量添加课程 · 一句话生成日程</p>
+      <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold text-ink v41-page-title"><PageTitleIcon route="/schedule" />课程表</h1>
       </div>
       <div className="relative"><button
       className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-bold transition-all"

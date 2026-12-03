@@ -94,6 +94,69 @@
   min-width: 0;
 }
 
+.chartCard {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.masteryChart {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  color: var(--ink);
+  text-align: center;
+  font-size: 12px;
+}
+
+.masteryChart li {
+  display: grid;
+  grid-template-rows: auto 104px minmax(2lh, auto) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 5px;
+}
+
+.masteryChart small { color: var(--ink-soft); }
+
+.columnTrack,
+.streakTrack {
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--cream-deep);
+}
+
+.columnTrack {
+  display: flex;
+  align-items: flex-end;
+  width: min(30px, 75%);
+  height: 100%;
+}
+
+.columnTrack span,
+.streakTrack span {
+  display: block;
+  border-radius: inherit;
+  background: var(--grape);
+}
+
+.columnTrack span { width: 100%; }
+
+.streakChart { display: grid; gap: 10px; }
+
+.streakRow {
+  display: grid;
+  grid-template-columns: 24px minmax(60px, 1fr) minmax(24px, 2fr) 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.streakRow > :last-child { text-align: right; }
+.streakTrack { height: 8px; }
+.streakTrack span { height: 100%; transition: width .18s ease-out; }
+.streakTrack span[data-current] { background: var(--mint-deep); }
+
 .boardHeader {
   display: flex;
   align-items: center;
@@ -219,8 +282,7 @@
 
 .alertIcon { color: #ef6c21; }
 
-.shortcut svg,
-.schoolIcon svg { width: 24px; height: 24px; }
+.shortcut svg { width: 24px; height: 24px; }
 
 .shortcut:hover,
 .schoolBanner:hover { box-shadow: 0 12px 30px -9px rgb(16 24 40 / 30%); }
@@ -236,6 +298,7 @@
 }
 
 .schoolIcon {
+  font-size: 22px;
   border: 2px solid var(--grape);
   border-radius: 14px;
   background: var(--paper);

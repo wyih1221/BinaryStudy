@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { questions } from '../../data/questions'
@@ -81,33 +82,13 @@ export function MistakesPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 pb-5 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <div>
             <h2 className="flex items-center gap-2 v41-page-title">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-circle-alert size-6"
-                aria-hidden="true"
-                style={{ color: 'var(--grape)' }}
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" x2="12" y1="8" y2="12" />
-                <line x1="12" x2="12.01" y1="16" y2="16" />
-              </svg>
+              <PageTitleIcon route="/mistakes" />
               错题本
             </h2>
-            <div className="v3-sub">
-              共 {stats.total} 道错题 · 从错误中学习，稳过每一场考试
-            </div>
           </div>
           {firstId ? (
             <Link

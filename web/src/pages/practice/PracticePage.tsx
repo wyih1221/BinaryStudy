@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
@@ -111,33 +112,13 @@ export function PracticePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 py-3 md:px-10 md:py-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+      <div ref={contentRef} className="app-page-content">
+        <div className="v3-page-head">
           <div>
             <div className="flex items-center gap-2">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-6"
-                style={{ color: 'var(--grape)' }}
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <circle cx="12" cy="12" r="6" />
-                <circle cx="12" cy="12" r="2" />
-              </svg>
-              <h1 className="v41-page-title">专项练习</h1>
+              <PageTitleIcon route="/practice" />
+              <h1 className="v41-page-title">刷题</h1>
             </div>
-            <p className="mt-1 text-xs text-ink-soft md:text-sm">
-              按科目专项突破，选中即判分，答错自动进错题本
-            </p>
           </div>
           <Link
             className="v41-btn-grape inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-bold"

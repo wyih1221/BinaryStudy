@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
@@ -61,20 +62,17 @@ export function FortunePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 py-8 md:px-10">
-        <div className="mb-6 text-center">
+      <div className="app-page-content">
+        <div className="v3-page-head">
           <h1
-            className="font-display text-2xl font-extrabold v41-page-title"
+            className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"
             style={{ color: 'var(--ink)' }}
           >
-            🎋 稳过签
+            <PageTitleIcon route="/fortune" /><span>稳过签</span>
           </h1>
-          <p className="mt-1.5 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
-            考前求一签，图个心安
-          </p>
         </div>
 
-        <div className="mx-auto w-full max-w-lg">
+        <div>
           <div
             className="mb-5 flex flex-col items-center rounded-3xl p-6"
             style={{

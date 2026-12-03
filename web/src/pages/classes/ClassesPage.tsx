@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
@@ -64,18 +65,15 @@ export function ClassesPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 py-8 md:px-10">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div ref={contentRef} className="app-page-content">
+        <div className="v3-page-head">
           <div>
             <h1
               className="flex items-center gap-2 text-2xl font-extrabold v41-page-title"
               style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
             >
-              👥 班级
+              <PageTitleIcon route="/classes" /><span>班级</span>
             </h1>
-            <p className="mt-1.5 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
-              创建班级布置作业，或者加入同学的班
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <button

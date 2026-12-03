@@ -1,8 +1,10 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { questions, subjects } from '../../data/questions'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
+import { QuestionPaper } from './QuestionPaper'
 
 type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
@@ -15,6 +17,7 @@ export function LibraryPage() {
   const [active, setActive] = useState<Tab>('官方题库')
   const [subject, setSubject] = useState('全部')
   const [keyword, setKeyword] = useState('')
+  const [paperOpen, setPaperOpen] = useState(false)
 
   const stats = useMemo(() => {
     const ids = new Set(questions.map((q) => q.id))
@@ -44,30 +47,13 @@ export function LibraryPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 pb-8 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <div>
             <h2 className="flex items-center gap-2 v41-page-title">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-book-open size-6"
-                aria-hidden="true"
-                style={{ color: 'var(--grape)' }}
-              >
-                <path d="M12 7v14" />
-                <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-              </svg>
+              <PageTitleIcon route="/library" />
               题库
             </h2>
-            <p className="v3-sub">管理你的题库，随时开始练习</p>
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -97,28 +83,32 @@ export function LibraryPage() {
           </div>
         </div>
 
-        <div
-          className="mt-2 inline-flex items-center gap-1 rounded-full p-1"
-          style={{ backgroundColor: 'var(--cream-deep)', border: '1px solid var(--line)' }}
-        >
-          {TABS.map((tab) => {
-            const on = tab === active
-            return (
-              <button
-                key={tab}
-                type="button"
-                className="flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-bold transition-all duration-150"
-                style={{
-                  backgroundColor: on ? 'var(--paper)' : 'transparent',
-                  color: on ? 'var(--grape-deep)' : 'var(--ink-soft)',
-                  boxShadow: on ? 'var(--sh-2)' : 'none',
-                }}
-                onClick={() => setActive(tab)}
-              >
-                {tab}
-              </button>
-            )
-          })}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="inline-flex items-center gap-1 rounded-full p-1"
+            style={{ backgroundColor: 'var(--cream-deep)', border: '1px solid var(--line)' }}
+          >
+            {TABS.map((tab) => {
+              const on = tab === active
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  className="flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-bold transition-all duration-150"
+                  style={{
+                    backgroundColor: on ? 'var(--paper)' : 'transparent',
+                    color: on ? 'var(--grape-deep)' : 'var(--ink-soft)',
+                    boxShadow: on ? 'var(--sh-2)' : 'none',
+                  }}
+                  onClick={() => setActive(tab)}
+                >
+                  {tab}
+                </button>
+              )
+            })}
+          </div>
+
+          <button type="button" className="rounded-full px-4 py-2 text-[13px] font-bold text-white v41-btn-grape" onClick={() => setPaperOpen(true)}>组卷</button>
         </div>
 
         <div className="v3-stats mt-5 bh-lib-stats">
@@ -477,6 +467,7 @@ export function LibraryPage() {
           </div>
         )}
       </div>
+      {paperOpen && <QuestionPaper onClose={() => setPaperOpen(false)} />}
     </main>
   )
 }

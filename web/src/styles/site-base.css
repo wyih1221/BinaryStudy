@@ -7463,9 +7463,15 @@ button,
   }
 }
 
-/* 标题距顶栏统一 32px（顶栏 64px）；全屏居中布局的页面不参与 */
-.v41-main>div:first-child:not(.min-h-screen) {
-  padding-top: 32px
+/* 顶栏 64px，应用页面使用统一的内容留白。 */
+.v41-main > .app-page-content {
+  padding: 32px 24px;
+}
+
+@media (min-width: 768px) {
+  .v41-main > .app-page-content {
+    padding-inline: 40px;
+  }
 }
 
 /* ============ 公共组件：轻提示 / 弹窗 / 搜索 / 通知 ============ */

@@ -243,7 +243,9 @@ function main() {
     }
     const html = fs.readFileSync(file, 'utf8')
     const raw = extract(html, name)
-    const jsx = toJsx(raw)
+    const jsx = name === 'schedule'
+      ? toJsx(raw).replace(/(<h1\b[^>]*>)<svg\b[\s\S]*?<\/svg>/, '$1<PageTitleIcon route="/schedule" />')
+      : toJsx(raw)
     const comp = componentOf(name)
     const route = routeOf(name)
     const shell = SHELL_PAGES.includes(name)
@@ -252,8 +254,11 @@ function main() {
       ? indent(jsx)
       : `<>\n${indent(jsx)}\n      </>`
 
+    const titleIconImport = name === 'schedule'
+      ? "import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'\n\n"
+      : ''
     const code = `/* 由 scripts/port-wenguo.mjs 从 wenguo/html/${name}.html 转换而来，请勿手改结构 */
-export function ${comp}() {
+${titleIconImport}export function ${comp}() {
   return (
 ${inner}
   )

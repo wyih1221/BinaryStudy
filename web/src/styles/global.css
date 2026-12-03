@@ -19,6 +19,13 @@ body,
   outline-offset: 2px;
 }
 
+/* 输入控件用内嵌焦点线，覆盖原边框，避免再叠一圈。顶栏搜索由外层显示焦点。 */
+html :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color'], [type='button'], [type='submit'], [type='reset'], .v41-tb-input), textarea, select):focus {
+  outline: 2px solid var(--grape);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

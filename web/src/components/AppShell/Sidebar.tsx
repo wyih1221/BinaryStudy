@@ -3,35 +3,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
+import { useAssistantName } from '../../stores/assistant'
+import { NavigationIcon, sidebarAvatar } from './NavigationIcon'
 import { learningNav, toolNav } from './navData'
 import type { NavItem } from './navData'
-
-function NavIcon({ icon, active }: { icon: string; active: boolean }) {
-  const cls = icon.match(/class="([^"]*)"/)?.[1] ?? 'size-[18px] shrink-0'
-  const inner = icon.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={active ? 2.5 : 2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={cls}
-      aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: inner }}
-    />
-  )
-}
 
 function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   return (
     <Link className={clsx('v41-nav-item', active && 'active')} to={item.href}>
-      <NavIcon icon={item.icon} active={active} />
-      <span className="flex-1">{item.label}</span>
+      <NavigationIcon icon={item.icon} active={active} />
+      <span className="min-w-0 flex-1 truncate" title={item.label}>{item.label}</span>
     </Link>
   )
 }
@@ -60,6 +41,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
   const { mode, setMode } = useTheme()
   const user = useAuth((s) => s.user)
   const logout = useAuth((s) => s.logout)
+  const assistantName = useAssistantName()
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
 
@@ -204,7 +186,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
               <span className="v41-g-txt">学习</span>
             </p>
             {learningNav.map((item) => (
-              <NavLink key={item.href} item={item} active={isActive(item.href)} />
+              <NavLink key={item.href} item={item.href === '/assistant' ? { ...item, label: assistantName } : item} active={isActive(item.href)} />
             ))}
           </div>
 
@@ -244,7 +226,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
                 style={{ width: 36, height: 36 }}
               >
                 <img
-                  src="/images/avatar.jpg"
+                  src={sidebarAvatar}
                   alt=""
                   style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 9999 }}
                 />

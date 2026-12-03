@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useLocalValue } from '../../lib/useLocalList'
 import { useTheme } from '../../lib/theme'
 import type { ThemeMode } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
+import { ASSISTANT_NAME_LIMIT, DEFAULT_ASSISTANT_NAME, useAssistantName, useSetAssistantName } from '../../stores/assistant'
 import { usePracticeStore } from '../../stores/practice'
 
 type Dialog = 'profile' | 'password' | 'aiKey' | 'logout' | 'destroy' | null
@@ -52,10 +54,19 @@ export function SettingsPage() {
   const setUser = useAuth((s) => s.setUser)
   const logout = useAuth((s) => s.logout)
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const { mode, setMode } = useTheme()
   const resetPractice = usePracticeStore((s) => s.reset)
 
   const [aiKey, setAiKey] = useLocalValue<string>('bh.aiKey', '')
+  const assistantName = useAssistantName()
+  const setAssistantName = useSetAssistantName()
+  const [assistantDraft, setAssistantDraft] = useState(assistantName)
+  const assistantInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (hash === '#assistant-name') assistantInput.current?.focus()
+  }, [hash])
   const [dialog, setDialog] = useState<Dialog>(null)
 
   const [name, setName] = useState(user?.username ?? '')
@@ -121,16 +132,15 @@ export function SettingsPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="mx-auto max-w-3xl px-6 py-8 md:px-10">
-        <h1
-          className="text-2xl font-extrabold v41-page-title"
+      <div className="app-page-content">
+        <div className="v3-page-head">
+          <h1
+          className="flex items-center gap-2 text-2xl font-extrabold v41-page-title"
           style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
         >
-          ⚙️ 设置
-        </h1>
-        <p className="mt-1.5 mb-6 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
-          资料、安全、AI 与外观
-        </p>
+            <PageTitleIcon route="/settings" /><span>设置</span>
+          </h1>
+        </div>
 
         <Card title="个人资料">
           <div className="flex items-center gap-4">
@@ -190,10 +200,33 @@ export function SettingsPage() {
               测试连接
             </button>
           </div>
+          <form className="mt-4" onSubmit={(event) => {
+            event.preventDefault()
+            const value = assistantDraft.trim()
+            setAssistantName(value)
+            setAssistantDraft(value || DEFAULT_ASSISTANT_NAME)
+            toast('已保存助手名称', 'ok')
+          }}>
+            <label htmlFor="assistant-name" className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>助手名称</label>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <input
+                ref={assistantInput}
+                id="assistant-name"
+                className="bh-input min-w-0 flex-1"
+                style={{ scrollMarginTop: 80 }}
+                maxLength={ASSISTANT_NAME_LIMIT}
+                placeholder={DEFAULT_ASSISTANT_NAME}
+                value={assistantDraft}
+                onChange={(event) => setAssistantDraft(event.target.value)}
+              />
+              <button type="submit" className="bh-btn bh-btn-grape">保存名称</button>
+            </div>
+            <p className="bh-hint">留空并保存可恢复默认名称。</p>
+          </form>
         </Card>
 
         <Card title="外观" desc="深色模式会同时切换侧栏、卡片与图表配色">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-4">
             {THEMES.map((t) => {
               const on = mode === t.mode
               return (
@@ -201,7 +234,7 @@ export function SettingsPage() {
                   key={t.mode}
                   type="button"
                   onClick={() => setMode(t.mode)}
-                  className="rounded-2xl p-3 text-left transition-transform hover:-translate-y-0.5"
+                  className="min-w-0 rounded-2xl p-3 text-left"
                   style={{
                     background: on ? 'var(--grape-soft)' : 'var(--cream)',
                     border: `2px solid ${on ? 'var(--grape)' : 'var(--line)'}`,

@@ -89,12 +89,6 @@
 .details label { display: grid; gap: 7px; margin: 0; font-size: 13px; font-weight: 700; }
 .details input { min-width: 0; }
 
-.page :is(input, select, textarea):focus {
-  border-color: var(--grape);
-  outline: none;
-  box-shadow: none;
-}
-
 .photoPanel {
   padding: 16px;
   border: 1px solid var(--line);

@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useState } from 'react'
 import { format } from 'date-fns'
 import { Modal } from '../../components/Modal'
@@ -173,11 +174,11 @@ export function DiaryPage() {
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div className={`px-6 py-8 md:px-10 ${styles.page}`}>
+      <div className={`app-page-content ${styles.page}`}>
         {draft ? (
           <form onSubmit={(event) => { event.preventDefault(); save(draft) }}>
-            <header className={styles.header}>
-              <h1>{draft.entry ? '编辑手账' : '写手账'}</h1>
+            <header className={`v3-page-head ${styles.header}`}>
+              <h1 className="flex items-center gap-2"><PageTitleIcon route="/diary" />{draft.entry ? '编辑手账' : '写手账'}</h1>
               <div className={styles.actions}>
                 <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={() => setDraft(null)}>取消</button>
                 <button type="submit" className="bh-btn bh-btn-grape" disabled={loadingPhotos}>保存手账</button>
@@ -241,8 +242,8 @@ export function DiaryPage() {
           </form>
         ) : (
           <>
-            <header className={styles.header}>
-              <h1>手账</h1>
+            <header className={`v3-page-head ${styles.header}`}>
+              <h1 className="flex items-center gap-2"><PageTitleIcon route="/diary" />手账</h1>
               <button type="button" className="bh-btn bh-btn-grape" onClick={() => { setShowDeleted(false); edit() }}>＋ 写手账</button>
             </header>
             <div className={styles.toolbar}>

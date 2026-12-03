@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { assignments, boards } from '../../data/demo'
@@ -59,6 +60,8 @@ export function DashboardPage() {
   const [draft, setDraft] = useState('')
   const [prio, setPrio] = useState<Priority>('中')
   const [boardScope, setBoardScope] = useState<keyof typeof boards>('class')
+  const streakBoard = boards[boardScope].streak
+  const maxStreak = Math.max(1, ...streakBoard.map((entry) => entry.value))
 
   const stats = useMemo(() => {
     const today = new Date()
@@ -133,14 +136,14 @@ export function DashboardPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 pb-8 pt-0 md:px-10 md:py-8">
+      <div ref={contentRef} className="app-page-content">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1
               className="text-[26px] font-extrabold md:text-[30px] v41-page-title"
               style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)', letterSpacing: '-0.5px' }}
             >
-              {greeting()}，{user?.username ?? '弥彦'} <span className="inline-block">👋</span>
+              <span>{greeting()}，{user?.username ?? '弥彦'} <span className="inline-block">👋</span></span>
             </h1>
           </div>
         </div>
@@ -336,36 +339,19 @@ export function DashboardPage() {
               >
                 📊 四科掌握度
               </h2>
-              <div
-                className="rounded-2xl p-4"
-                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
-              >
-                <div className="flex flex-col gap-3">
+              <div className={styles.chartCard}>
+                <ul className={styles.masteryChart} aria-label="各科答题正确率">
                   {bySubject.map((s) => (
-                    <div key={s.subject}>
-                      <div className="mb-1 flex items-center justify-between text-[12px]">
-                        <span className="font-bold" style={{ color: 'var(--ink)' }}>
-                          {s.subject}
-                        </span>
-                        <span style={{ color: 'var(--ink-faint)' }}>
-                          {s.done}/{s.total} · {s.rate === null ? '—' : `${s.rate}%`}
-                        </span>
+                    <li key={s.subject}>
+                      <strong>{s.rate === null ? '未作答' : `${s.rate}%`}</strong>
+                      <div className={styles.columnTrack} aria-hidden="true">
+                        <span style={{ height: `${s.rate ?? 0}%` }} />
                       </div>
-                      <div
-                        className="h-2 overflow-hidden rounded-full"
-                        style={{ background: 'var(--cream-deep)' }}
-                      >
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${s.rate ?? 0}%`,
-                            background: 'linear-gradient(90deg, var(--grape), var(--grape-deep))',
-                          }}
-                        />
-                      </div>
-                    </div>
+                      <span>{s.subject}</span>
+                      <small>已做 {s.done}/{s.total}</small>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </div>
             </section>
 
@@ -437,18 +423,11 @@ export function DashboardPage() {
                   </button>
                 </div>
               </div>
-              <div
-                className="overflow-hidden rounded-2xl"
-                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
-              >
-                {boards[boardScope].streak.map((b, i) => (
+              <div className={`${styles.chartCard} ${styles.streakChart}`}>
+                {streakBoard.map((b, i) => (
                   <div
                     key={b.name}
-                    className="flex items-center gap-3 px-4 py-2"
-                    style={{
-                      borderTop: i === 0 ? 'none' : '1px solid var(--line)',
-                      background: b.me ? 'var(--grape-soft)' : 'transparent',
-                    }}
+                    className={styles.streakRow}
                   >
                     <span
                       className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold"
@@ -473,6 +452,9 @@ export function DashboardPage() {
                         </em>
                       ) : null}
                     </span>
+                    <div className={styles.streakTrack} aria-hidden="true">
+                      <span data-current={b.me || undefined} style={{ width: `${b.value / maxStreak * 100}%` }} />
+                    </div>
                     <span className="text-[12px] font-bold" style={{ color: 'var(--ink-soft)' }}>
                       {b.value} 天
                     </span>
@@ -511,18 +493,13 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <Link to="/library" className={styles.schoolBanner}>
-          <span className={styles.schoolIcon}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 20V10l9-7 9 7v10zM9 20v-5h6v5M6 12h1m10 0h1" />
-              <circle cx="12" cy="9" r="1" />
-            </svg>
-          </span>
+        <Link to="/classes" className={styles.schoolBanner}>
+          <span className={styles.schoolIcon}><PageTitleIcon route="/classes" /></span>
           <div className={styles.schoolCopy}>
-            <b>同校联盟</b>
-            <p>前往题库查看四科练习与知识掌握情况</p>
+            <b>班级</b>
+            <p>创建自己的班级，或通过邀请码加入同学的班级</p>
           </div>
-          <span className={styles.lowerAction}>去题库看看 ›</span>
+          <span className={styles.lowerAction}>前往班级 ›</span>
         </Link>
 
         <section className={styles.lowerSection}>

@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { questions } from '../../data/questions'
@@ -30,8 +31,8 @@ export function RecordsPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="px-6 py-8 md:px-10">
-        <div className="flex items-end justify-between gap-4 flex-wrap">
+      <div ref={contentRef} className="app-page-content">
+        <div className="v3-page-head">
           <div>
             <h1
               className="flex items-center gap-2 text-[26px] font-extrabold md:text-[30px] v41-page-title"
@@ -41,29 +42,9 @@ export function RecordsPage() {
                 letterSpacing: '-0.5px',
               }}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-history size-6"
-                aria-hidden="true"
-                style={{ color: 'var(--grape)' }}
-              >
-                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                <path d="M3 3v5h5" />
-                <path d="M12 7v5l4 2" />
-              </svg>
+              <PageTitleIcon route="/records" />
               做题记录
             </h1>
-            <p className="mt-1.5 text-[14px]" style={{ color: 'var(--ink-soft)' }}>
-              查看你的刷题历史，坚持就是胜利
-            </p>
           </div>
           <Link
             className="flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-all duration-150 text-white v41-btn-grape"

@@ -7,6 +7,7 @@ import { CalendarPage } from './pages/calendar/CalendarPage'
 import { ClassesPage } from './pages/classes/ClassesPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { DiaryPage } from './pages/diary/DiaryPage'
+import { AssistantPage } from './pages/assistant/AssistantPage'
 import { FocusPage } from './pages/focus/FocusPage'
 import { FortunePage } from './pages/fortune/FortunePage'
 import { LibraryPage } from './pages/library/LibraryPage'
@@ -38,6 +39,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
   { path: '/dashboard', Page: DashboardPage },
   { path: '/library', Page: LibraryPage },
   { path: '/classes', Page: ClassesPage },
+  { path: '/assistant', Page: AssistantPage },
   { path: '/practice', Page: PracticePage },
   { path: '/mistakes', Page: MistakesPage },
   { path: '/records', Page: RecordsPage },

@@ -1,0 +1,65 @@
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.heading h1 {
+  color: var(--ink);
+  font-family: var(--font-cn);
+  font-size: 28px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--ink);
+  background: var(--card);
+}
+
+.conversation {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: clamp(220px, 36vh, 360px);
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 16px;
+  color: var(--grape-deep);
+  background: var(--grape-soft);
+}
+
+.panel h2 { font-size: 18px; font-weight: 800; }
+.panel p { color: var(--ink-soft); font-size: 14px; }
+
+.composer {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.composer label { font-size: 13px; font-weight: 700; }
+.composer textarea { min-height: 64px; resize: none; }
+
+.composerActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.composerActions button:disabled { opacity: .5; cursor: default; }

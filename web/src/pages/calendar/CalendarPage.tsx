@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import {
   addDays,
   addMonths,
@@ -33,43 +34,16 @@ export function CalendarPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="px-6 py-8 md:px-10">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="app-page-content">
+        <div className="v3-page-head">
           <div>
             <h1
               className="font-display text-2xl font-extrabold v41-page-title flex items-center gap-2"
               style={{ color: 'var(--ink)' }}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-calendar-days size-6"
-                aria-hidden="true"
-                style={{ color: 'var(--grape)' }}
-              >
-                <path d="M8 2v4" />
-                <path d="M16 2v4" />
-                <rect width="18" height="18" x="3" y="4" rx="2" />
-                <path d="M3 10h18" />
-                <path d="M8 14h.01" />
-                <path d="M12 14h.01" />
-                <path d="M16 14h.01" />
-                <path d="M8 18h.01" />
-                <path d="M12 18h.01" />
-                <path d="M16 18h.01" />
-              </svg>
+              <PageTitleIcon route="/calendar" />
               日历
             </h1>
-            <p className="mt-1 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
-              课程、作业、日程一览
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -1,3 +1,4 @@
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '../../lib/toast'
 import { mmss } from '../../lib/time'
@@ -115,8 +116,16 @@ export function FocusPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-6 py-10">
-        <div className="relative z-10 mx-auto w-full max-w-lg">
+      <div className="app-page-content relative">
+        <div className="relative z-10">
+          <header className="v3-page-head">
+            <h1
+              className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"
+              style={{ color: 'var(--ink)' }}
+            >
+              <PageTitleIcon route="/focus" /><span>番茄钟</span>
+            </h1>
+          </header>
           <div className="mb-10 text-center">
             <div className="relative mx-auto mb-6">
               <div
@@ -172,15 +181,6 @@ export function FocusPage() {
                 </div>
               </div>
             </div>
-            <h2
-              className="font-display text-3xl font-black tracking-tight v41-page-title"
-              style={{ color: 'var(--ink)' }}
-            >
-              番茄钟专注模式
-            </h2>
-            <p className="mt-3 text-[15px]" style={{ color: 'var(--ink-faint)' }}>
-              选一个时长，开启沉浸式刷题之旅 ✨
-            </p>
           </div>
 
           <div
