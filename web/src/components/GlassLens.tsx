@@ -10,7 +10,7 @@ function makeDisplacementMap(width: number, height: number, radius: number) {
   if (!context) return null
 
   const image = context.createImageData(canvas.width, canvas.height)
-  const bevel = Math.min(20, height / 3, radius)
+  const bevel = Math.min(28, height * .42, radius)
 
   for (let row = 0; row < canvas.height; row++) {
     const y = (row + .5) * height / canvas.height - height / 2
@@ -25,7 +25,7 @@ function makeDisplacementMap(width: number, height: number, radius: number) {
       const normalX = cornerLength ? cornerX / cornerLength : Number(innerX >= innerY)
       const normalY = cornerLength ? cornerY / cornerLength : Number(innerY > innerX)
       // Shift along the surface normal at the bevel and leave the flat center undistorted.
-      const bend = depth >= 0 && depth < bevel ? (1 - depth / bevel) ** 2 : 0
+      const bend = depth >= 0 && depth < bevel ? (1 - depth / bevel) ** 1.45 : 0
       const index = (row * canvas.width + col) * 4
       image.data[index] = 128 - 112 * Math.sign(x) * normalX * bend
       image.data[index + 1] = 128 - 112 * Math.sign(y) * normalY * bend
@@ -58,7 +58,7 @@ export function GlassLens() {
       const image = makeDisplacementMap(width, height, radius)
       if (!image) return
       map.setAttribute('href', image)
-      lens.style.setProperty('--lens-filter', `url("#${id}") saturate(155%) blur(1px)`)
+      lens.style.setProperty('--lens-filter', `url("#${id}") saturate(170%) blur(.65px)`)
     })
 
     observer.observe(lens)
@@ -73,7 +73,7 @@ export function GlassLens() {
         <defs>
           <filter id={id} x="0%" y="0%" width="100%" height="100%" colorInterpolationFilters="sRGB">
             <feImage ref={mapRef} x="0%" y="0%" width="100%" height="100%" preserveAspectRatio="none" result="refraction-map" />
-            <feDisplacementMap in="SourceGraphic" in2="refraction-map" scale="52" xChannelSelector="R" yChannelSelector="G" />
+            <feDisplacementMap in="SourceGraphic" in2="refraction-map" scale="72" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </defs>
       </svg>

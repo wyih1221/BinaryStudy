@@ -74,6 +74,11 @@
   box-shadow: var(--sh-2);
 }
 
+:global(html[data-glass]) :is(.entry, .empty, .details, .photoPanel) {
+  background: var(--glass-surface);
+  box-shadow: var(--glass-shadow);
+}
+
 .entryHead { color: var(--ink-soft); font-size: 12px; }
 .entry h2 { margin-top: 10px; font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
 .entry p { margin-top: 8px; color: var(--ink-soft); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,6 +1,13 @@
+:root {
+  --glass-background:
+    radial-gradient(ellipse 94% 112% at 11% -36%, #f8fbfd 0%, #edf4f8 70%, #e2edf4 72%, transparent 73%),
+    radial-gradient(ellipse 92% 108% at 108% 110%, #d0e2eb 1%, #dce9f1 66%, #edf4f7 68%, transparent 69%),
+    linear-gradient(135deg, #e9eef3, #dbe7ef 56%, #eff4f7);
+}
+
 html[data-glass] {
   color-scheme: light;
-  background: #f3f4f6;
+  background: var(--glass-background) fixed;
 }
 
 html[data-glass] body {
@@ -28,10 +35,12 @@ html[data-glass] .v3-theme {
   --line-strong: rgba(75, 105, 154, .47);
   --glass-highlight: rgba(255, 255, 255, .88);
   --glass-edge: rgba(255, 255, 255, .72);
-  --glass-shadow: inset 0 1px 1px rgba(255, 255, 255, .96), inset 0 -1px 1px rgba(81, 131, 158, .28), 0 12px 28px -14px rgba(26, 69, 104, .58);
+  --glass-shadow: inset 0 2px 2px #ffffffed, inset 0 -2px 3px #41688740, inset 0 -10px 18px -13px #6baccd80, 0 14px 26px -17px #284e7580;
   --glass-control-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 -1px 1px rgba(56, 111, 153, .24), 0 4px 12px -7px rgba(38, 68, 126, .42);
   --glass-blur: blur(10px) saturate(145%);
-  --glass-surface: linear-gradient(155deg, rgba(255, 255, 255, .77), rgba(253, 254, 255, .45) 43%, rgba(237, 249, 253, .56));
+  --glass-surface:
+    radial-gradient(ellipse at 12% -18%, #fff9, transparent 62%),
+    linear-gradient(153deg, #fbfdff92, #edf6fa4d 45%, #d6e9f273 92%, #ffffff90);
   --sh-2: var(--glass-control-shadow);
   --sh-3: var(--glass-shadow);
   --sh-4: var(--glass-shadow);
@@ -62,6 +71,14 @@ html[data-glass] :is(.v41-topbar, .bh-modal, .glass-hero) {
   border-color: transparent !important;
 }
 
+/* 镜片独立于内容层，折射背景时保留文字和图表的清晰度。 */
+html[data-glass] :not(.v41-topbar, .bh-modal, .glass-hero):has(> .liquid-lens) {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 html[data-glass] .v41-topbar {
   top: 6px;
   right: 12px;
@@ -82,25 +99,25 @@ html[data-glass] .liquid-lens {
   border-radius: inherit;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 18% 0%, rgba(255, 255, 255, .58), transparent 53%),
-    linear-gradient(166deg, rgba(252, 255, 255, .42), rgba(226, 246, 253, .18) 54%, rgba(241, 250, 255, .42));
+    radial-gradient(ellipse at 15% -17%, #fff9, transparent 59%),
+    linear-gradient(163deg, #fcffff58, #e2f6fd1c 51%, #e7f6fe4a 89%, #fbffff8a);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--lens-filter, var(--glass-blur));
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, .99),
-    inset 1px 0 1px rgba(255, 255, 255, .69),
-    inset -1px -1px 1px rgba(78, 128, 167, .38),
-    inset 0 -5px 12px rgba(118, 178, 207, .23),
-    0 11px 26px -12px rgba(31, 68, 104, .60);
+    inset 0 2px 2px #fffffff5,
+    inset 2px 0 2px #ffffffb5,
+    inset -2px -2px 2px #557a9780,
+    inset 0 -9px 16px -6px #68a6c75c,
+    0 14px 27px -15px #25476c91;
 }
 
 html[data-glass] .liquid-lens::after {
   content: '';
   position: absolute;
-  inset: 3px;
-  border: 1px solid transparent;
-  border-top-color: rgba(255, 255, 255, .62);
-  border-bottom-color: rgba(79, 124, 158, .24);
+  inset: 0;
+  padding: 1.5px;
+  background: conic-gradient(from 38deg at 52% 50%, #fff0, #c8efffd9 14%, #41699487 28%, #fff9 44%, #fff0 60%, #93d4f194 75%, #fffc 88%, #fff0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   border-radius: inherit;
 }
 
@@ -126,9 +143,9 @@ html[data-glass] .glass-hero > :is(svg, a) {
   box-shadow: var(--glass-control-shadow);
 }
 
-html[data-glass] :is(.v3-stat, .bh-diary-item, .bh-task, .bh-opt, .bh-lib-row, .bh-mis-row, .bh-rec-row),
-html[data-glass] .app-page-content :is(div, section, article)[style*="var(--card)"] {
-  background-image: linear-gradient(145deg, rgba(255, 255, 255, .42), transparent 65%);
+html[data-glass] :is(.v3-stat, .bh-diary-item, .bh-task, .bh-opt, .bh-lib-row, .bh-mis-row, .bh-rec-row):not(:has(> .liquid-lens)),
+html[data-glass] .app-page-content :is(div, section, article)[style*="var(--card)"]:not(:has(> .liquid-lens)) {
+  background-image: var(--glass-surface);
   box-shadow: var(--glass-shadow);
 }
 

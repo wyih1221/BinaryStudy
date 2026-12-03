@@ -16,7 +16,7 @@ type Dialog = 'password' | 'aiKey' | 'logout' | 'destroy' | null
 const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: string }> = [
   { mode: 'light', label: '浅色', desc: '米白纸卡', preview: 'linear-gradient(135deg, #fff, #eef2ff)' },
   { mode: 'dark', label: '深色', desc: '深靛夜色', preview: 'linear-gradient(135deg, #262646, #161629)' },
-  { mode: 'glass', label: '液态玻璃', desc: '半透明与柔和高光', preview: 'linear-gradient(160deg, #fff 10%, #e0e9f3 55%, #f8fbff)' },
+  { mode: 'glass', label: '液态玻璃', desc: '半透明与柔和高光', preview: 'var(--glass-background)' },
   { mode: 'system', label: '跟随系统', desc: '随系统切换', preview: 'linear-gradient(135deg, #fff 50%, #262646 50%)' },
 ]
 

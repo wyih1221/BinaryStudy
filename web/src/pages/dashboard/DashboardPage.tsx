@@ -154,6 +154,7 @@ export function DashboardPage() {
 
         <div className={`v3-stats ${styles.stats}`}>
           <div className="v3-stat">
+            <GlassLens />
             <div className="v3-stat-ic" style={{ background: 'var(--grape-soft)' }}>
               📝
             </div>
@@ -166,6 +167,7 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="v3-stat">
+            <GlassLens />
             <div className="v3-stat-ic" style={{ background: 'var(--mint-soft)' }}>
               🔥
             </div>
@@ -177,6 +179,7 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="v3-stat">
+            <GlassLens />
             <div className="v3-stat-ic" style={{ background: 'var(--peach-soft)' }}>
               🎯
             </div>
@@ -189,6 +192,7 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="v3-stat">
+            <GlassLens />
             <div className="v3-stat-ic" style={{ background: 'var(--mango-soft)' }}>
               ❗
             </div>
@@ -220,6 +224,7 @@ export function DashboardPage() {
             </div>
 
             <div className={`${styles.panelCard} ${styles.taskCard}`}>
+              <GlassLens />
               <div>
                 <div className="mb-2.5 flex gap-1.5">
                   <button
@@ -324,6 +329,7 @@ export function DashboardPage() {
                 <h2>📊 四科掌握度 <small className={styles.chartDemo}>示例数据</small></h2>
               </div>
               <div className={`${styles.panelCard} ${styles.chartCard}`}>
+                <GlassLens />
                 <Suspense fallback={<div className={styles.chartCanvas} />}>
                   <MasteryChart data={masteryPreview} />
                 </Suspense>
@@ -335,6 +341,7 @@ export function DashboardPage() {
                 <h2>📌 作业提醒</h2>
               </div>
               <div className={`${styles.panelCard} ${styles.assignmentList}`}>
+                <GlassLens />
                 {assignments.slice(0, 3).map((a) => (
                   <div
                     key={a.id}
@@ -395,6 +402,7 @@ export function DashboardPage() {
                 </div>
               </div>
               <div className={`${styles.panelCard} ${styles.chartCard}`}>
+                <GlassLens />
                 <Suspense fallback={<div className={styles.chartCanvas} />}>
                   <StreakChart data={streakBoard} />
                 </Suspense>
@@ -416,6 +424,7 @@ export function DashboardPage() {
                 to={q.to}
                 className={styles.shortcut}
               >
+                <GlassLens />
                 <span className={q.icon === 'target' ? styles.shortcutIcon : styles.alertIcon}>
                   {q.icon === 'target' ? <TargetIcon /> : (
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -432,6 +441,7 @@ export function DashboardPage() {
         </section>
 
         <Link to="/classes" className={styles.schoolBanner}>
+          <GlassLens />
           <span className={styles.schoolIcon}><PageTitleIcon route="/classes" /></span>
           <div className={styles.schoolCopy}>
             <b>班级</b>
@@ -446,7 +456,9 @@ export function DashboardPage() {
             <Link to="/records">查看全部 ›</Link>
           </div>
           {recent.length ? (
-            <ul className={styles.recentList}>
+            <div className={styles.recentList}>
+              <GlassLens />
+              <ul>
               {recent.map((q) => (
                 <li key={q.id}>
                   <Link to="/records">
@@ -455,9 +467,11 @@ export function DashboardPage() {
                   </Link>
                 </li>
               ))}
-            </ul>
+              </ul>
+            </div>
           ) : (
             <div className={styles.recentEmpty}>
+              <GlassLens />
               <TargetIcon />
               <b>还没有练习记录</b>
               <p>先做一套官方真题，开启你的上分之路吧</p>
