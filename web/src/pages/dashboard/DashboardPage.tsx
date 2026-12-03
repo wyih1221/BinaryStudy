@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import { assignments, boards } from '../../data/demo'
 import { questions, subjects } from '../../data/questions'
 import { toast } from '../../lib/toast'
+import { fromNow } from '../../lib/time'
 import { useLocalList } from '../../lib/useLocalList'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
+import styles from './DashboardPage.module.css'
 
 type Priority = '高' | '中' | '低'
 
@@ -24,11 +26,19 @@ const PRIO_STYLE: Record<Priority, { background: string; color: string }> = {
 }
 
 const QUICK_LINKS = [
-  { to: '/library', label: '题库', desc: '真题与自建题', emoji: '📖' },
-  { to: '/practice', label: '专项练习', desc: '按科目突破', emoji: '🎯' },
-  { to: '/mistakes', label: '错题本', desc: '回看与重做', emoji: '❗' },
-  { to: '/classes', label: '班级', desc: '作业与排行榜', emoji: '👥' },
+  { to: '/library', label: '做官方真题', desc: '官方真题练手', icon: 'target' },
+  { to: '/mistakes', label: '错题本', desc: '复习薄弱点', icon: 'alert' },
 ]
+
+function TargetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" />
+    </svg>
+  )
+}
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -112,6 +122,10 @@ export function DashboardPage() {
   }
 
   const doneCount = tasks.filter((t) => t.done).length
+  const recent = questions
+    .filter((question) => answers[question.id])
+    .sort((a, b) => answers[b.id].at - answers[a.id].at)
+    .slice(0, 3)
 
   return (
     <main
@@ -127,19 +141,21 @@ export function DashboardPage() {
             >
               {greeting()}，{user?.username ?? '弥彦'} <span className="inline-block">👋</span>
             </h1>
-            <p className="mt-1.5 text-[14px]" style={{ color: 'var(--ink-soft)' }}>
-              今天已完成 {stats.todayCount} 道题，继续保持节奏
-            </p>
           </div>
-          <Link
-            to="/practice"
-            className="flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-all duration-150 text-white v41-btn-grape"
-          >
-            开始刷题 →
-          </Link>
         </div>
 
-        <div className="v3-stats mt-5">
+        <section className={styles.hero} aria-labelledby="dashboard-practice-title">
+          <svg className={styles.heroIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8 21h8m-4-4v4M7 4h10v8a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4" />
+          </svg>
+          <div className={styles.heroCopy}>
+            <h2 id="dashboard-practice-title">攻克错题，今天再上一星</h2>
+            <p>今天已完成 {stats.todayCount} 道题</p>
+          </div>
+          <Link to="/library" className={styles.heroAction}>做官方真题 →</Link>
+        </section>
+
+        <div className={`v3-stats ${styles.stats}`}>
           <div className="v3-stat">
             <div className="v3-stat-ic" style={{ background: 'var(--grape-soft)' }}>
               📝
@@ -189,8 +205,8 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
-          <div className="flex h-full flex-col">
+        <div className={styles.panels}>
+          <section className={styles.tasks}>
             <div className="mb-3 flex items-center justify-between">
               <h2
                 className="text-[16px] font-extrabold"
@@ -269,9 +285,9 @@ export function DashboardPage() {
                 </div>
               </div>
 
-              <div className="max-h-[420px] overflow-y-auto pr-1">
+              <div className={styles.taskViewport}>
                 {tasks.length ? (
-                  <div className="bh-task-list">
+                  <div className={`bh-task-list ${styles.taskList}`}>
                     {tasks.map((t, i) => (
                       <div key={`${t.at}-${i}`} className={`bh-task${t.done ? ' is-done' : ''}`}>
                         <button
@@ -282,7 +298,7 @@ export function DashboardPage() {
                         >
                           {t.done ? '✓' : ''}
                         </button>
-                        <span className="bh-task-txt">{t.text}</span>
+                        <span className={`bh-task-txt ${styles.taskText}`} title={t.text}>{t.text}</span>
                         <span className={`bh-task-p is-${t.prio}`}>{t.prio}</span>
                         <button
                           className="bh-task-del"
@@ -297,7 +313,7 @@ export function DashboardPage() {
                   </div>
                 ) : (
                   <div
-                    className="rounded-2xl p-6 text-center"
+                    className={styles.taskEmpty}
                     style={{ backgroundColor: 'var(--card)', border: '1px solid var(--line)' }}
                   >
                     <p className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
@@ -310,10 +326,9 @@ export function DashboardPage() {
                 )}
               </div>
             </div>
-          </div>
+          </section>
 
-          <div className="flex h-full flex-col gap-6">
-            <div>
+            <section className={styles.mastery}>
               <h2
                 className="mb-3 text-[16px] font-extrabold"
                 style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
@@ -351,9 +366,9 @@ export function DashboardPage() {
                   ))}
                 </div>
               </div>
-            </div>
+            </section>
 
-            <div>
+            <section className={styles.assignments}>
               <h2
                 className="mb-3 text-[16px] font-extrabold"
                 style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
@@ -407,9 +422,9 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
 
-            <div>
+            <section className={styles.leaderboard}>
               <h2
                 className="mb-3 text-[16px] font-extrabold"
                 style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
@@ -458,36 +473,77 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-            </div>
-          </div>
+            </section>
         </div>
 
-        <div className="mt-8">
+        <section className={styles.lowerSection}>
           <h2
             className="mb-3 text-[16px] font-extrabold"
             style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
           >
             🚀 快捷功能
           </h2>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className={styles.shortcuts}>
             {QUICK_LINKS.map((q) => (
               <Link
                 key={q.to}
                 to={q.to}
-                className="flex flex-col gap-1 rounded-2xl p-4 transition-transform hover:-translate-y-0.5"
-                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
+                className={styles.shortcut}
               >
-                <span className="text-[20px]">{q.emoji}</span>
-                <b className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
-                  {q.label}
-                </b>
-                <em className="text-[11px] not-italic" style={{ color: 'var(--ink-faint)' }}>
-                  {q.desc}
-                </em>
+                <span className={q.icon === 'target' ? styles.shortcutIcon : styles.alertIcon}>
+                  {q.icon === 'target' ? <TargetIcon /> : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 8v4m0 4h.01" />
+                    </svg>
+                  )}
+                </span>
+                <b>{q.label}</b>
+                <span>{q.desc}</span>
               </Link>
             ))}
           </div>
-        </div>
+        </section>
+
+        <Link to="/library" className={styles.schoolBanner}>
+          <span className={styles.schoolIcon}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 20V10l9-7 9 7v10zM9 20v-5h6v5M6 12h1m10 0h1" />
+              <circle cx="12" cy="9" r="1" />
+            </svg>
+          </span>
+          <div className={styles.schoolCopy}>
+            <b>同校联盟</b>
+            <p>前往题库查看四科练习与知识掌握情况</p>
+          </div>
+          <span className={styles.lowerAction}>去题库看看 ›</span>
+        </Link>
+
+        <section className={styles.lowerSection}>
+          <div className={styles.recentHeader}>
+            <h2>📝 最近练习</h2>
+            <Link to="/records">查看全部 ›</Link>
+          </div>
+          {recent.length ? (
+            <ul className={styles.recentList}>
+              {recent.map((q) => (
+                <li key={q.id}>
+                  <Link to="/records">
+                    <span>{q.stem}</span>
+                    <small>{answers[q.id].ok ? '答对' : '答错'} · {fromNow(answers[q.id].at)}</small>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className={styles.recentEmpty}>
+              <TargetIcon />
+              <b>还没有练习记录</b>
+              <p>先做一套官方真题，开启你的上分之路吧</p>
+              <Link to="/library" className={styles.lowerAction}>做官方真题 →</Link>
+            </div>
+          )}
+        </section>
       </div>
     </main>
   )

@@ -7220,9 +7220,15 @@ button,
   border: 0 !important
 }
 
-/* 侧栏用户卡：左内边距固定 7px，折叠与展开时头像位置都不变（均距左 18px） */
+/* 侧栏用户卡 */
 .v41-rail .v41-side-foot>div {
   padding-left: 7px
+}
+
+@media (min-width:768px) {
+  .v41-rail .v41-side-foot>div>a>div:first-child {
+    margin-left: 2px
+  }
 }
 
 /* 统一主按钮：黏土质感 + 偏蓝渐变 + 柔和投影 + 内高光 + 胶囊形 */
