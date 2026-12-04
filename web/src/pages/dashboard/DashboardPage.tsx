@@ -3,13 +3,12 @@ import { GlassLens } from '../../components/GlassLens'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { assignments, boards } from '../../data/demo'
-import { questions } from '../../data/questions'
 import { toast } from '../../lib/toast'
 import { fromNow } from '../../lib/time'
 import { useLocalList } from '../../lib/useLocalList'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { usePracticeStore } from '../../stores/practice'
+import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
 
 const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
@@ -62,6 +61,7 @@ function greeting(): string {
 }
 
 export function DashboardPage() {
+  const questions = useQuestionsWithHistory()
   const user = useAuth((s) => s.user)
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
@@ -84,7 +84,7 @@ export function DashboardPage() {
       rate: done ? Math.round((ok / done) * 100) : 0,
       todayCount: all.filter((a) => a.at >= today.getTime()).length,
     }
-  }, [answers])
+  }, [questions, answers])
 
   function addTask(text: string, priority: Priority = prio) {
     const value = text.trim()

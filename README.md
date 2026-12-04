@@ -43,20 +43,107 @@ npm run dev
 
 默认使用内置 mock 演示。联调账号功能时，先启动 `server/start-dev.ps1`，再在 `web/.env.development.local` 中设置 `VITE_USE_MOCK=false`，并将 `VITE_API_BASE` 留空，然后重启 Vite。Vite 会把 `/api` 转发给本地 Go 后端（默认 `127.0.0.1:8082`）。如果脚本显示了其他端口，在同一文件中设置 `API_PROXY_TARGET=http://127.0.0.1:实际端口`。
 
-真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。学习记录仍保存在浏览器本地。
+真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。真实模式从后端读取题面和解析，作答、错题和收藏按账号同步。待办、手账等其他学习数据仍保存在浏览器本地。
 
-### 更新已有开发库
+### 更新已有开发库（Windows）
 
-1. 在本地数据库客户端用迁移账号连接 `binarystudy_dev`，对已应用 000001 的库执行一次 [000002_account_settings.up.sql](server/migrations/000002_account_settings.up.sql)。新库按编号依次执行两份 up SQL。
-2. 在 GoLand 打开 **Run → Edit Configurations**，选中 Go 后端配置，保留本机已有的 `MYSQL_DSN`、`JWT_SECRET` 和 `API_ADDR=127.0.0.1:8082`。如需保存 AI Key，在 **Environment variables** 增加 `AI_KEY_ENCRYPTION_KEY`，使用独立、固定的 Base64 编码 32 字节随机密钥。仅在本机保存这些值。点 **Apply → OK**，停止并重新运行后端。
-3. 刷新前端后打开个人中心或设置。已有账号首次读取会收到默认设置。浏览器里旧的演示资料与偏好不会自动上传。
+1. 按 **Windows 键**，搜索并打开 **Windows PowerShell**。看到类似 `PS C:\Users\你的用户名>` 后，把下面这一整行粘贴进去，再按回车。
 
-需要只读确认用户表下一个自增值时，在数据库客户端运行：
+   ```powershell
+   mysql --host=127.0.0.1 --port=3306 --user=root --password --database=binarystudy_dev
+   ```
 
-```sql
-SELECT AUTO_INCREMENT FROM information_schema.TABLES
-WHERE TABLE_SCHEMA = 'binarystudy_dev' AND TABLE_NAME = 'user';
+   如果提示找不到 `mysql`，改用完整路径：
+
+   ```powershell
+   & 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe' --host=127.0.0.1 --port=3306 --user=root --password --database=binarystudy_dev
+   ```
+
+2. 看到 `Enter password:` 后，输入给 **MySQL 的 `root` 账号**设置的密码，再按回车。输入时屏幕不会显示字符。密码留在本机。看到 `mysql>` 就登录成功。MySQL 的 `root` 是数据库管理员，项目在 GoLand 使用的 `binarystudy_app` 负责日常读写。
+3. 如果已经执行过 `000002` 和 `000003`，在 `mysql>` 后输入下面这一行并按回车。看到 `Empty set` 表示还需要执行 `000004`。如果已经有这张表，可以跳到第 5 步。
+
+   ```sql
+   SHOW TABLES LIKE 'practice_question_detail';
+   ```
+
+   如果不确定前两份是否执行过，可以先查：
+
+   ```sql
+   SHOW COLUMNS FROM user LIKE 'session_version';
+   SHOW TABLES LIKE 'user_setting';
+   SHOW TABLES WHERE Tables_in_binarystudy_dev IN
+     ('practice_question', 'answer_record', 'wrong_book', 'favorite');
+   ```
+
+   没有账号列和设置表时先执行 [000002](server/migrations/000002_account_settings.up.sql)。没有四张练习表时，再执行 [000003](server/migrations/000003_practice.up.sql)。在 `mysql>` 后输入 `source`，加一个空格，再接 SQL 文件的完整路径。某组只查到一部分时先停下，记录缺少的列或表。
+
+4. 在 `mysql>` 后粘贴下面这一行并按回车，执行 [000004](server/migrations/000004_practice_catalog.up.sql)。出现 `Query OK` 且没有 `ERROR` 就成功了。遇到报错请先停下并保留报错文字。
+
+   ```text
+   source E:/code/BinaryStudy/server/migrations/000004_practice_catalog.up.sql
+   ```
+
+   可以运行下面的查询复查，预计会看到 `8` 和 `1`。迁移保留已有账号、作答记录和用户表的自增计数。
+
+   ```sql
+   SELECT COUNT(*) FROM practice_question_detail;
+   SELECT id FROM user WHERE id = 1;
+   ```
+
+5. 输入 `exit` 按回车。在 GoLand 右上角选中原来的 Go 后端运行配置，点红色方块停止，再点绿色三角形运行。打开 [后端就绪检查](http://localhost:8082/api/ready) 和 [题库接口](http://localhost:8082/api/questions)，确认有响应，再刷新 [前端](http://localhost:5173)。
+
+### 真题年份与知识点
+
+已有 `000004` 的开发库，在 MySQL 的 `mysql>` 提示符下执行下列命令，再在 GoLand 重启后端。首次搭建时先按编号应用 `000001` 到 `000004`。
+
+```text
+source E:/code/BinaryStudy/server/migrations/000005_exam_topics.up.sql
 ```
+
+题库可以按知识点和年份筛选。真题导入后，题库和练习页会并排显示年份标签（例如「2026 年」）和知识点标签（例如「栈」）。历年真题导入后，原有 8 道练习题从官方列表移除，旧作答和错题记录仍可查看。导入带有 `栈` 标签的题后，筛选框里就会出现「栈」。
+
+批量导入入口为 `server/cmd/import-exams`。本机开发库已从 408-quiz 导入 2009—2026 年 720 道选择题，题库原始数据保存在本机临时目录。项目仓库包含转换器和导入程序。使用有权复用的 UTF-8 JSON 数据，在 GoLand 新建一个 **Go Build** 配置，包路径填写 `binarystudy/server/cmd/import-exams`，工作目录选项目的 `server`，程序参数填写 JSON 文件的绝对路径，并在环境变量中使用现有的本机开发库 `MYSQL_DSN`。导入器要求 18 年每年 40 题，所有检查通过后统一提交。一题一条 JSON 记录，字段如下：
+
+| 字段 | 内容 |
+|---|---|
+| `year`、`number` | 2009—2026、每年题号 1—40 |
+| `chapter`、`difficulty` | 章节、简单 / 中等 / 较难 / 未标注 |
+| `topics` | 知识点数组，例如 `["栈", "括号匹配"]`，同一知识点使用相同名称 |
+| `stem`、`explanation` | 纯文本题干与总解析 |
+| `options`、`answer` | 四个按 A、B、C、D 排列的对象，每项包含 `key`、`text`、`analysis`。答案为一个选项字母 |
+| `sourceUrl` | 可追溯的 HTTPS 来源链接 |
+
+用 `node server/scripts/prepare-408-quiz.mjs <原始 JSON 路径> <导入 JSON 路径>` 可转换 408-quiz 数据。原始数据未提供难度的题标为「未标注」。题干和选项的内嵌 SVG 作为附图加载，解析以纯文本显示。
+
+### 重做全部题目
+
+真实模式需要在 `000005` 之后应用 `000006`。在 PowerShell 登录本机 MySQL 后，等出现 `mysql>`，再执行这一行：
+
+```text
+source E:/code/BinaryStudy/server/migrations/000006_practice_round.up.sql
+```
+
+看到 `Query OK` 且没有 `ERROR` 后，在 GoLand 停止并重新运行原来的后端配置。点击题库页的「重做全部题目」会创建一轮练习。刷新后会继续当前轮，回到题库也可点「继续本轮」。新轮次只清空本轮答题卡，原来的答题记录和收藏会保留。
+
+### 我的题库
+
+在前六份迁移已应用的开发库中，用 MySQL 管理员登录 `binarystudy_dev`。看到 `mysql>` 后，粘贴下行并回车：
+
+```text
+source E:/code/BinaryStudy/server/migrations/000007_custom_question.up.sql
+```
+
+成功后，在 GoLand 停止并重新运行后端。打开「题库 → 我的题库」，可以新建单选、判断或综合题。题目可以查看、编辑、复制或删除，列表支持关键词、科目、题型、章节、难度和知识点筛选，按创建时间排序，每页 10 题。页面刷新后可以继续访问「我的题库」。字段和接口路径见 [设计文档](docs/设计.md)。
+
+### 班级作业与考试
+
+在 MySQL 管理员窗口选中 `binarystudy_dev`，确认迁移 `000007` 已执行。看到 `mysql>` 后，粘贴下面一行并回车：
+
+```text
+source E:/code/BinaryStudy/server/migrations/000008_class_workflow.up.sql
+```
+
+看到 `Query OK` 且没有报错后，在 GoLand 停止并重新运行后端。打开左侧「班级」。组织者或助教进入班级后可以点「布置作业或考试」，再从任务列表进入「提交与批改」。成员进入同一班级后，在「作业与考试」点「打开任务」，可以开始作答、保存当前题、交卷和查看成绩。已应用 000008 的开发库只需重启后端。路径和字段见 [设计文档](docs/设计.md)。
 
 ## 已实现
 
@@ -68,11 +155,11 @@ WHERE TABLE_SCHEMA = 'binarystudy_dev' AND TABLE_NAME = 'user';
 - **番茄钟**：15/25/45 与自定义时长、暂停继续、今日专注统计
 - **日历**：月网格、上/下月与今天、今日高亮
 - **抽签 / 手账**：求签文、写学习日记
-- **班级**：创建班级（生成邀请码）、凭邀请码申请加入
+- **班级**：建班、入班审批、邀请、布置作业或考试、作答与查看成绩
 - **设置**：资料编辑、AI Key、主题切换、修改密码、退出与注销
 - **外壳**：侧栏悬停展开、移动端抽屉、深浅主题、全局轻提示与弹窗
 
-学习进度、错题、收藏、待办、日记、班级均持久化在本地，刷新不丢。
+演示模式在浏览器保存学习进度、错题、收藏、待办、日记和班级数据。
 
 ## 目录结构
 

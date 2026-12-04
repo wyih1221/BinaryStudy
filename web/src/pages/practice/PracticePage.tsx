@@ -1,18 +1,39 @@
+import { Pagination } from '../../components/Pagination'
+import { QuestionTags } from '../../components/QuestionTags'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
-import { questions, subjects } from '../../data/questions'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
-import { summarize, usePracticeStore } from '../../stores/practice'
+import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+
+const ANSWER_CARD_PAGE_SIZE = 30
+
+function ExamFigures({ figures }: { figures?: string[] }) {
+  return figures?.map((svg, index) => (
+    <img key={index} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+      alt={`题目附图 ${index + 1}`} style={{ display: 'block', maxWidth: '100%', height: 'auto', marginBlock: 8 }} />
+  ))
+}
 
 export function PracticePage() {
+  const catalog = usePracticeStore((state) => state.questions)
+  const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const redoAll = searchParams.get('mode') === 'redo-all'
+  const questionId = searchParams.get('q')
+  const legacyQuestion = catalog.some((question) => question.id === questionId)
+    ? undefined
+    : historicalQuestions.find((question) => question.id === questionId)
+  const questions = useMemo(() => legacyQuestion ? [...catalog, legacyQuestion] : catalog, [catalog, legacyQuestion])
+  const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const contentRef = useReveal<HTMLDivElement>()
 
-  const answers = usePracticeStore((s) => s.answers)
+  const savedAnswers = usePracticeStore((s) => s.answers)
+  const round = usePracticeStore((s) => s.round)
+  const answers = redoAll ? round?.answers ?? {} : savedAnswers
   const favorites = usePracticeStore((s) => s.favorites)
   const answerQuestion = usePracticeStore((s) => s.answerQuestion)
   const wrong = usePracticeStore((s) => s.wrong)
@@ -20,7 +41,15 @@ export function PracticePage() {
   const toggleFavorite = usePracticeStore((s) => s.toggleFavorite)
 
   const [subject, setSubject] = useState(() => searchParams.get('subject') ?? '全部')
-  const [cur, setCur] = useState(0)
+  const [cur, setCur] = useState(() => {
+    if (!redoAll || !round) return 0
+    const next = questions.findIndex((question) => !round.answers[question.id])
+    return next === -1 ? 0 : next
+  })
+  const [redoId, setRedoId] = useState<string | null>(null)
+  const [savingAnswer, setSavingAnswer] = useState(false)
+  const [savingFavorite, setSavingFavorite] = useState(false)
+  const [savingWrong, setSavingWrong] = useState(false)
   const [submitOpen, setSubmitOpen] = useState(false)
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
@@ -33,12 +62,13 @@ export function PracticePage() {
     if (index >= 0) {
       setSubject('全部')
       setCur(index)
+      setRedoId(searchParams.get('redo') === '1' ? id : null)
     }
-  }, [searchParams])
+  }, [questions, searchParams])
 
   const list = useMemo(
     () => (subject === '全部' ? questions : questions.filter((q) => q.subject === subject)),
-    [subject],
+    [questions, subject],
   )
 
   // 换科目后把当前题号收进范围内
@@ -46,8 +76,17 @@ export function PracticePage() {
     setCur((prev) => Math.min(prev, Math.max(0, list.length - 1)))
   }, [list.length])
 
+  const [cardPage, setCardPage] = useState(() => Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
+  const cardPageCount = Math.max(1, Math.ceil(list.length / ANSWER_CARD_PAGE_SIZE))
+  const visibleCardPage = Math.min(cardPage, cardPageCount)
+  const cardOffset = (visibleCardPage - 1) * ANSWER_CARD_PAGE_SIZE
+
+  useEffect(() => {
+    setCardPage(Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
+  }, [cur, subject])
+
   const question = list[cur]
-  const record = question ? answers[question.id] : undefined
+  const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
   // 切题时清掉 AI 讲题内容
@@ -69,7 +108,7 @@ export function PracticePage() {
       if (i >= text.length) window.clearInterval(timer)
     }, 22)
     return () => window.clearInterval(timer)
-  }, [aiFor])
+  }, [questions, aiFor])
 
   const stats = summarize(list, answers)
 
@@ -82,17 +121,45 @@ export function PracticePage() {
     return cls
   }
 
-  function handlePick(key: string) {
-    if (!question || record) return
-    const result = answerQuestion(question, key)
-    if (result.removedFromWrong) toast('已从错题本移除这道题', 'ok')
-    toast(result.ok ? '答对了' : (result.addedToWrong ? '答错了，已加入错题本' : '答错了'), result.ok ? 'ok' : 'error')
+  async function handlePick(key: string) {
+    if (!question || record || savingAnswer) return
+    setSavingAnswer(true)
+    try {
+      const result = await answerQuestion(question, key, redoAll ? round?.id : undefined)
+      setRedoId(null)
+      if (result.removedFromWrong) toast('已从错题本移除这道题', 'ok')
+      toast(result.ok ? '答对了' : result.addedToWrong ? '答错了，已加入错题本' : '答错了', result.ok ? 'ok' : 'error')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '提交失败，请重试', 'error')
+    } finally {
+      setSavingAnswer(false)
+    }
   }
 
-  function handleFavorite() {
-    if (!question) return
-    const nowFavorite = toggleFavorite(question.id)
-    toast(nowFavorite ? '已收藏' : '已取消收藏')
+  async function handleFavorite() {
+    if (!question || savingFavorite) return
+    setSavingFavorite(true)
+    try {
+      const nowFavorite = await toggleFavorite(question.id)
+      toast(nowFavorite ? '已收藏' : '已取消收藏')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '收藏更新失败，请重试', 'error')
+    } finally {
+      setSavingFavorite(false)
+    }
+  }
+
+  async function handleAddWrong() {
+    if (!question || !record || savingWrong) return
+    setSavingWrong(true)
+    try {
+      await addWrong(question.id, record.pick)
+      toast('已加入错题本', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '收录失败，请重试', 'error')
+    } finally {
+      setSavingWrong(false)
+    }
   }
 
   function goPrev() {
@@ -108,6 +175,8 @@ export function PracticePage() {
   const answerOption = question?.options.find((o) => o.key === question.answer)
   const pickedOption = record && question ? question.options.find((o) => o.key === record.pick) : undefined
   const showingAi = question !== undefined && aiFor === question.id
+
+  if (redoAll && !round) return <Navigate to="/library" replace />
 
   return (
     <main
@@ -163,6 +232,7 @@ export function PracticePage() {
                 aria-label="收藏本题"
                 title={isFavorite ? '取消收藏' : '收藏本题'}
                 onClick={handleFavorite}
+                disabled={savingFavorite}
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -180,7 +250,9 @@ export function PracticePage() {
               </button>
             </div>
 
-            <p className="bh-q-stem">{question ? question.stem : '这个科目下暂时没有题目'}</p>
+            {question && <QuestionTags year={question.year} topics={question.topics} />}
+            <p className="bh-q-stem" style={{ whiteSpace: 'pre-line' }}>{question ? question.stem : '这个科目下暂时没有题目'}</p>
+            <ExamFigures figures={question?.figures} />
 
             <div className="bh-q-opts">
               {question?.options.map((o) => (
@@ -188,11 +260,11 @@ export function PracticePage() {
                   key={o.key}
                   type="button"
                   className={choiceClass(o.key)}
-                  disabled={Boolean(record)}
+                  disabled={Boolean(record) || savingAnswer}
                   onClick={() => handlePick(o.key)}
                 >
                   <span className="bh-opt-k">{o.key}</span>
-                  <span>{o.text}</span>
+                  <span style={{ whiteSpace: 'pre-line' }}>{o.text}<ExamFigures figures={o.figures} /></span>
                 </button>
               ))}
             </div>
@@ -212,11 +284,9 @@ export function PracticePage() {
                     <br />
                     <b>解析：</b>
                     {answerOption?.analysis ?? ''}
+                    {question.year && question.ai && <p style={{ whiteSpace: 'pre-line' }}>{question.ai}</p>}
                     {!record.ok && !wrong.some((item) => item.id === question.id) && (
-                      <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
-                        addWrong(question.id, record.pick)
-                        toast('已加入错题本', 'ok')
-                      }}>加入错题本</button>
+                      <button type="button" className="bh-btn bh-btn-ghost" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
                     )}
                   </>
                 ) : null}
@@ -226,6 +296,12 @@ export function PracticePage() {
             )}
 
             <div className="bh-q-foot">
+              {question && record && (
+                <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+                  setRedoId(question.id)
+                  setAiFor(null)
+                }}>重做这题</button>
+              )}
               <button type="button" className="bh-btn bh-btn-ghost" onClick={goPrev}>
                 ← 上一题
               </button>
@@ -246,7 +322,8 @@ export function PracticePage() {
             <div className="bh-side-card">
               <div className="bh-side-head">答题卡</div>
               <div className="bh-side-grid">
-                {list.map((item, i) => {
+                {list.slice(cardOffset, cardOffset + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
+                  const i = cardOffset + index
                   const r = answers[item.id]
                   const cls = [
                     'bh-side-num',
@@ -256,12 +333,14 @@ export function PracticePage() {
                     .filter(Boolean)
                     .join(' ')
                   return (
-                    <button key={item.id} type="button" className={cls} onClick={() => setCur(i)}>
+                    <button key={item.id} type="button" className={cls} aria-current={i === cur ? 'true' : undefined} onClick={() => setCur(i)}>
                       {i + 1}
                     </button>
                   )
                 })}
               </div>
+              <Pagination page={visibleCardPage} pageCount={cardPageCount} label="答题卡分页"
+                onChange={setCardPage} compact />
               <div className="bh-side-stat">
                 已答 {stats.done} / {stats.total} · 正确 {stats.ok}
               </div>

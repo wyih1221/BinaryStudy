@@ -1,0 +1,38 @@
+.stack, .card, .answer { display: grid; gap: 14px; min-width: 0; }
+.card, .answer { padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.answer { background: var(--paper); }
+.card h2 { font-size: 19px; font-weight: 800; overflow-wrap: anywhere; }
+.card h3 { font-size: 15px; font-weight: 800; }
+.card p, .sectionHead span { color: var(--ink-soft); overflow-wrap: anywhere; }
+.sectionHead, .row, .actions, .pick { display: flex; align-items: center; gap: 10px; }
+.sectionHead, .row { justify-content: space-between; }
+.sectionHead, .actions { flex-wrap: wrap; }
+.row { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.row > * { min-width: 0; }
+.row > button { flex: none; }
+.actions > input { flex: 0 1 260px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 700; }
+.field :is(input, select, textarea), .answer textarea { width: 100%; min-width: 0; }
+.field textarea, .answer textarea { min-height: 70px; resize: vertical; }
+.pick { padding: 9px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.pick input[type="number"] { width: 70px; flex: none; }
+.pick span { flex: 1; min-width: 0; }
+.textButton, .error { color: var(--err); }
+.analysis { border-left: 3px solid var(--grape); padding-left: 12px; }
+.stem, .analysis { white-space: pre-wrap; }
+.figure { display: block; max-width: 100%; height: auto; margin-block: 8px; }
+@media (max-width: 520px) {
+  .card, .answer { padding: 12px; }
+  .row { align-items: flex-start; flex-wrap: wrap; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.questionNav { display: flex; align-items: center; gap: 8px; }
+.questionNav select { width: auto; max-width: 100%; min-width: 0; }
+.questionNav button { flex: none; }
+@media (max-width: 520px) {
+  .questionNav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .questionNav select { width: 100%; }
+  .questionNav button { padding-inline: 8px; }
+}

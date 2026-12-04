@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
-import { questions, subjects } from '../../data/questions'
+import { usePracticeStore } from '../../stores/practice'
 import type { Question } from '../../data/types'
 import styles from './QuestionPaper.module.css'
 
 export function QuestionPaper({ onClose }: { onClose: () => void }) {
+  const questions = usePracticeStore((state) => state.questions)
+  const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const [subject, setSubject] = useState('全部')
   const [count, setCount] = useState(5)
   const [paper, setPaper] = useState<Question[]>([])

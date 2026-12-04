@@ -1,3 +1,5 @@
+import { USE_MOCK } from '../../api/http'
+import { RealClassesPage } from './RealClassesPage'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
@@ -22,6 +24,10 @@ function makeCode(): string {
 }
 
 export function ClassesPage() {
+  return USE_MOCK ? <DemoClassesPage /> : <RealClassesPage />
+}
+
+function DemoClassesPage() {
   const [classes, setClasses] = useLocalList<ClassItem>('bh.classes', [])
   const [joined, setJoined] = useLocalList<JoinRequest>('bh.joined', [])
   const contentRef = useReveal<HTMLDivElement>()

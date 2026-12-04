@@ -1,0 +1,326 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"regexp"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+type practiceAnswer struct {
+	Pick string `json:"pick"`
+	OK   bool   `json:"ok"`
+	At   int64  `json:"at"`
+}
+
+type practiceWrong struct {
+	ID   string `json:"id"`
+	Pick string `json:"pick"`
+	At   int64  `json:"at"`
+}
+
+type practiceRound struct {
+	ID      string                    `json:"id"`
+	Answers map[string]practiceAnswer `json:"answers"`
+}
+
+type practiceSnapshot struct {
+	Round     *practiceRound            `json:"round"`
+	Answers   map[string]practiceAnswer `json:"answers"`
+	Wrong     []practiceWrong           `json:"wrong"`
+	Favorites []string                  `json:"favorites"`
+}
+
+type practiceChange struct {
+	OK               bool `json:"ok"`
+	AddedToWrong     bool `json:"addedToWrong"`
+	RemovedFromWrong bool `json:"removedFromWrong"`
+}
+
+type practiceAction func(*gin.Context, context.Context, *sql.Tx, int64, *practiceChange) error
+
+var submissionIDPattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+func practiceRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
+	router.GET("/api/me/practice", practiceEndpoint(db, secret, nil))
+	router.POST("/api/me/practice/round", practiceEndpoint(db, secret, startPracticeRound))
+	router.POST("/api/answers", practiceEndpoint(db, secret, submitPracticeAnswer))
+	router.PUT("/api/wrongbook/:qid", practiceEndpoint(db, secret, addPracticeWrong))
+	router.DELETE("/api/wrongbook/:qid", practiceEndpoint(db, secret, removePracticeWrong))
+	router.POST("/api/favorites/:qid", practiceEndpoint(db, secret, addPracticeFavorite))
+	router.DELETE("/api/favorites/:qid", practiceEndpoint(db, secret, removePracticeFavorite))
+}
+
+func practiceEndpoint(db *sql.DB, secret []byte, action practiceAction) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, version, ok := authenticate(c, secret)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+		defer cancel()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		defer tx.Rollback()
+		// Serialize writes for the same account, including credential changes.
+		query := "SELECT 1 FROM " + userTable + " WHERE id=? AND session_version=? AND deleted_at IS NULL"
+		if action != nil {
+			query += " FOR UPDATE"
+		}
+		var active int
+		if err = tx.QueryRowContext(ctx, query, id, version).Scan(&active); err != nil {
+			accountFailure(c, err)
+			return
+		}
+		var change practiceChange
+		if action != nil {
+			if err = action(c, ctx, tx, id, &change); err != nil {
+				accountFailure(c, err)
+				return
+			}
+			if c.Writer.Written() {
+				return
+			}
+		}
+		snapshot, err := readPractice(ctx, tx, id)
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			accountFailure(c, err)
+			return
+		}
+		if action == nil {
+			c.JSON(http.StatusOK, response{Data: snapshot})
+		} else {
+			c.JSON(http.StatusOK, response{Data: gin.H{"practice": snapshot, "result": change}})
+		}
+	}
+}
+
+func readPractice(ctx context.Context, tx *sql.Tx, userID int64) (practiceSnapshot, error) {
+	snapshot := practiceSnapshot{Answers: map[string]practiceAnswer{}, Wrong: []practiceWrong{}, Favorites: []string{}}
+	var err error
+	snapshot.Answers, err = readPracticeAnswers(ctx, tx, userID, nil)
+	if err != nil {
+		return snapshot, err
+	}
+	activeRound, err := readActivePracticeRound(ctx, tx, userID)
+	if err != nil {
+		return snapshot, err
+	}
+	if activeRound.Valid {
+		answers, err := readPracticeAnswers(ctx, tx, userID, &activeRound.String)
+		if err != nil {
+			return snapshot, err
+		}
+		snapshot.Round = &practiceRound{ID: activeRound.String, Answers: answers}
+	}
+	err = scanPracticeRows(ctx, tx, "SELECT question_id,chosen,created_at FROM wrong_book WHERE user_id=? ORDER BY created_at DESC,question_id",
+		func(rows *sql.Rows) error {
+			var item practiceWrong
+			var at time.Time
+			if err := rows.Scan(&item.ID, &item.Pick, &at); err != nil {
+				return err
+			}
+			item.At = at.UTC().UnixMilli()
+			snapshot.Wrong = append(snapshot.Wrong, item)
+			return nil
+		}, userID)
+	if err != nil {
+		return snapshot, err
+	}
+	err = scanPracticeRows(ctx, tx, "SELECT question_id FROM favorite WHERE user_id=? ORDER BY question_id",
+		func(rows *sql.Rows) error {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			snapshot.Favorites = append(snapshot.Favorites, id)
+			return nil
+		}, userID)
+	return snapshot, err
+}
+
+func readActivePracticeRound(ctx context.Context, tx *sql.Tx, userID int64) (sql.NullString, error) {
+	var round sql.NullString
+	err := tx.QueryRowContext(ctx, "SELECT (SELECT practice_round_id FROM user_setting WHERE user_id=?)", userID).Scan(&round)
+	return round, err
+}
+
+func startPracticeRound(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO user_setting (user_id,practice_round_id) VALUES (?,UUID()) ON DUPLICATE KEY UPDATE practice_round_id=UUID()", userID)
+	return err
+}
+
+func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID *string) (map[string]practiceAnswer, error) {
+	answers := make(map[string]practiceAnswer)
+	filter := "user_id=?"
+	args := []any{userID}
+	if roundID != nil {
+		filter += " AND practice_round_id=?"
+		args = append(args, *roundID)
+	}
+	err := scanPracticeRows(ctx, tx, "SELECT a.question_id,a.chosen,a.is_correct,a.created_at FROM answer_record a JOIN "+
+		"(SELECT MAX(id) AS id FROM answer_record WHERE "+filter+" GROUP BY question_id) latest ON latest.id=a.id",
+		func(rows *sql.Rows) error {
+			var id string
+			var at time.Time
+			var answer practiceAnswer
+			if err := rows.Scan(&id, &answer.Pick, &answer.OK, &at); err != nil {
+				return err
+			}
+			answer.At = at.UTC().UnixMilli()
+			answers[id] = answer
+			return nil
+		}, args...)
+	return answers, err
+}
+
+func scanPracticeRows(ctx context.Context, tx *sql.Tx, query string, scan func(*sql.Rows) error, args ...any) error {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if err = scan(rows); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, change *practiceChange) error {
+	var input struct {
+		QuestionID   string
+		Pick         string
+		SubmissionID string
+		RoundID      *string
+	}
+	if !bindAccountInput(c, &input) {
+		return nil
+	}
+	if len(input.QuestionID) > 64 || len(input.Pick) != 1 || !submissionIDPattern.MatchString(input.SubmissionID) {
+		badAccountInput(c, "题目、选项或提交编号无效")
+		return nil
+	}
+	if input.RoundID != nil {
+		activeRound, err := readActivePracticeRound(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if !activeRound.Valid || activeRound.String != *input.RoundID {
+			c.JSON(http.StatusConflict, response{Code: 40903, Message: "重做轮次已更新，请刷新后继续"})
+			return nil
+		}
+	}
+	var oldQuestion, oldPick string
+	var oldRound sql.NullString
+	err := tx.QueryRowContext(ctx, "SELECT question_id,chosen,is_correct,practice_round_id FROM answer_record WHERE user_id=? AND submission_id=?",
+		userID, input.SubmissionID).Scan(&oldQuestion, &oldPick, &change.OK, &oldRound)
+	if err == nil {
+		if input.QuestionID != oldQuestion || input.Pick != oldPick || oldRound.Valid != (input.RoundID != nil) || (input.RoundID != nil && oldRound.String != *input.RoundID) {
+			c.JSON(http.StatusConflict, response{Code: 40902, Message: "提交编号已用于另一份答案"})
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	var allowed bool
+	var answer string
+	err = tx.QueryRowContext(ctx, "SELECT answer, JSON_CONTAINS(choices,JSON_QUOTE(?)) FROM practice_question WHERE id=?",
+		input.Pick, input.QuestionID).Scan(&answer, &allowed)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !allowed) {
+		badAccountInput(c, "题目或选项无效")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	change.OK = input.Pick == answer
+	if _, err = tx.ExecContext(ctx, "INSERT INTO answer_record (user_id,question_id,submission_id,chosen,is_correct,created_at,practice_round_id) VALUES (?,?,?,?,?,?,?)",
+		userID, input.QuestionID, input.SubmissionID, input.Pick, change.OK, now, input.RoundID); err != nil {
+		return err
+	}
+	if change.OK {
+		result, err := deletePracticeWrong(ctx, tx, userID, input.QuestionID)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		change.RemovedFromWrong = count > 0
+		return err
+	}
+	var auto bool
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", userID).Scan(&auto); err != nil {
+		return err
+	}
+	if auto {
+		err = putPracticeWrong(ctx, tx, userID, input.QuestionID, input.Pick, now)
+		change.AddedToWrong = err == nil
+	}
+	return err
+}
+
+func putPracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID, pick string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE chosen=?",
+		userID, questionID, pick, at, pick)
+	return err
+}
+
+func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
+	questionID := c.Param("qid")
+	var pick string
+	var correct bool
+	err := tx.QueryRowContext(ctx, "SELECT chosen,is_correct FROM answer_record WHERE user_id=? AND question_id=? ORDER BY id DESC LIMIT 1",
+		userID, questionID).Scan(&pick, &correct)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && correct) {
+		badAccountInput(c, "只能收录最近一次答错的题目")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return putPracticeWrong(ctx, tx, userID, questionID, pick, time.Now().UTC())
+}
+
+func deletePracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID string) (sql.Result, error) {
+	return tx.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id=?", userID, questionID)
+}
+
+func removePracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
+	_, err := deletePracticeWrong(ctx, tx, userID, c.Param("qid"))
+	return err
+}
+
+func addPracticeFavorite(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
+	questionID := c.Param("qid")
+	var id string
+	err := tx.QueryRowContext(ctx, "SELECT id FROM practice_question WHERE id=?", questionID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		badAccountInput(c, "题目不存在")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO favorite (user_id,question_id) VALUES (?,?) ON DUPLICATE KEY UPDATE user_id=?", userID, id, userID)
+	return err
+}
+
+func removePracticeFavorite(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM favorite WHERE user_id=? AND question_id=?", userID, c.Param("qid"))
+	return err
+}

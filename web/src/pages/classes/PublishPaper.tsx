@@ -1,0 +1,124 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { customQuestionApi, customSubjects } from '../../api/customQuestions'
+import { request } from '../../api/http'
+import type { Paper, PaperPick } from '../../api/study'
+import { studyApi } from '../../api/study'
+import type { Question } from '../../data/types'
+import { useAuth } from '../../stores/auth'
+import { Modal } from '../../components/Modal'
+import styles from './Study.module.css'
+
+type Pick = PaperPick & { label: string; key: string }
+
+export function PublishPaper({ classId, onClose, onPublish }: {
+  classId: number; onClose: () => void; onPublish: (paper: Paper) => void
+}) {
+  const userId = useAuth(s => s.user?.id)
+  const [draft, setDraft] = useState({
+    title: '', kind: 'homework' as Paper['kind'], due: '', duration: 60, attempts: 1,
+    release: 'after_due' as Paper['releaseMode'], showAnalysis: false, totalOnly: false,
+  })
+  const [mode, setMode] = useState<'random' | 'manual'>('random')
+  const [random, setRandom] = useState({ subject: '', topic: '', count: 5, points: 2 })
+  const [source, setSource] = useState<'official' | 'custom'>('official')
+  const [keyword, setKeyword] = useState('')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [picks, setPicks] = useState<Pick[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const available = useQuery({
+    queryKey: ['study', userId, 'paper-picker', classId, source, search, page],
+    enabled: mode === 'manual',
+    queryFn: async () => {
+      if (source === 'custom') {
+        const result = await customQuestionApi.list({
+          keyword: search, subject: '', chapter: '', type: '', difficulty: '', topic: '', sort: 'newest',
+        }, page)
+        return { items: result.items.map((q): Pick => ({ key: 'custom-' + q.id, customId: q.id, label: q.stem, points: 2 })), hasMore: result.hasMore }
+      }
+      const result = await request<{ items: Question[]; hasMore: boolean }>('GET', '/api/questions?' +
+        new URLSearchParams({ keyword: search, page: String(page), pageSize: '8' }))
+      return { items: result.items.filter((q) => q.year).map((q): Pick => ({
+        key: q.id, officialId: q.id, label: q.year + ' 年第 ' + q.number + ' 题 · ' + q.stem, points: 2,
+      })), hasMore: result.hasMore }
+    },
+  })
+
+  async function publish() {
+    if (busy) return
+    if (mode === 'manual' && !picks.length) { setError('请至少选择一道题'); return }
+    const date = new Date(draft.due)
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) { setError('请选择未来的截止时间'); return }
+    setBusy(true)
+    setError('')
+    try {
+      const paper = await studyApi.publish({
+        classId, title: draft.title.trim(), kind: draft.kind, dueAt: date.toISOString(),
+        durationMinutes: draft.kind === 'exam' ? draft.duration : 0, attemptLimit: draft.attempts,
+        releaseMode: draft.release, showAnalysis: draft.showAnalysis, totalOnly: draft.totalOnly,
+        ...(mode === 'manual' ? { questions: picks.map(({ officialId, customId, points }) => ({ officialId, customId, points })) } : { random }),
+      })
+      onPublish(paper)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '发布失败')
+      setBusy(false)
+    }
+  }
+
+  return <Modal open wide title="布置作业或考试" onClose={() => { if (!busy) onClose() }}
+    footer={<>
+      <button className="bh-btn bh-btn-ghost" type="button" disabled={busy} onClick={onClose}>取消</button>
+      <button className="bh-btn bh-btn-grape" type="submit" disabled={busy} form="publish-paper">发布任务</button>
+    </>}>
+    <form id="publish-paper" className={styles.stack} onSubmit={(event) => { event.preventDefault(); void publish() }}>
+      <label className={styles.field}>任务标题<input className="bh-input" required maxLength={100} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+      <div className={styles.grid}>
+        <label className={styles.field}>任务类型<select className="bh-input" value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as Paper['kind'] })}><option value="homework">作业</option><option value="exam">考试</option></select></label>
+        <label className={styles.field}>截止时间<input className="bh-input" type="datetime-local" required value={draft.due} onChange={e => setDraft({ ...draft, due: e.target.value })} /></label>
+        {draft.kind === 'exam' && <label className={styles.field}>限时（分钟）<input className="bh-input" type="number" min="1" max="480" required value={draft.duration} onChange={e => setDraft({ ...draft, duration: Number(e.target.value) })} /></label>}
+        <label className={styles.field}>提交次数<input className="bh-input" type="number" min="1" max="10" required value={draft.attempts} onChange={e => setDraft({ ...draft, attempts: Number(e.target.value) })} /></label>
+        <label className={styles.field}>出分时间<select className="bh-input" value={draft.release} onChange={e => setDraft({ ...draft, release: e.target.value as Paper['releaseMode'] })}><option value="after_due">截止后</option><option value="immediate">交卷后</option></select></label>
+      </div>
+      <div className={styles.actions}>
+        <label><input type="checkbox" checked={draft.showAnalysis} disabled={draft.totalOnly} onChange={e => setDraft({ ...draft, showAnalysis: e.target.checked })} /> 显示解析</label>
+        <label><input type="checkbox" checked={draft.totalOnly} onChange={e => setDraft({ ...draft, totalOnly: e.target.checked, showAnalysis: e.target.checked ? false : draft.showAnalysis })} /> 仅显示总分</label>
+      </div>
+      <label className={styles.field}>组题方式<select className="bh-input" value={mode} onChange={e => setMode(e.target.value === 'manual' ? 'manual' : 'random')}><option value="random">随机组题</option><option value="manual">手动选题</option></select></label>
+      {mode === 'random' ? <div className={styles.grid}>
+        <label className={styles.field}>随机科目<select className="bh-input" value={random.subject} onChange={e => setRandom({ ...random, subject: e.target.value })}><option value="">全部科目</option>{customSubjects.map(s => <option key={s}>{s}</option>)}</select></label>
+        <label className={styles.field}>知识点<input className="bh-input" placeholder="例如 栈" value={random.topic} onChange={e => setRandom({ ...random, topic: e.target.value })} /></label>
+        <label className={styles.field}>题量<input className="bh-input" type="number" min="1" max="60" required value={random.count} onChange={e => setRandom({ ...random, count: Number(e.target.value) })} /></label>
+        <label className={styles.field}>每题分值<input className="bh-input" type="number" min="1" max="100" required value={random.points} onChange={e => setRandom({ ...random, points: Number(e.target.value) })} /></label>
+      </div> : <div className={styles.stack}>
+        <div className={styles.grid}>
+          <label className={styles.field}>题目来源<select className="bh-input" value={source} onChange={e => { setSource(e.target.value === 'custom' ? 'custom' : 'official'); setPage(1) }}><option value="official">官方真题</option><option value="custom">我的题库</option></select></label>
+          <label className={styles.field}>搜题<input className="bh-input" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
+        </div>
+        <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setSearch(keyword.trim()); setPage(1) }}>搜索题目</button>
+        {available.isPending && <p role="status">读取题目中…</p>}
+        {available.isError && <p role="alert">{available.error.message}</p>}
+        {available.data?.items.length === 0 && <p>没有匹配的题目。</p>}
+        {available.data?.items.map(item => <label key={item.key} className={styles.pick}>
+          <input type="checkbox" checked={picks.some(p => p.key === item.key)} disabled={picks.length >= 60 && !picks.some(p => p.key === item.key)}
+            onChange={e => setPicks(e.target.checked ? [...picks, item] : picks.filter(p => p.key !== item.key))} />
+          <span>{item.label}</span>
+        </label>)}
+        <div className={styles.actions}>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</button>
+          <span>第 {page} 页</span>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!available.data?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
+        </div>
+        <strong>已选 {picks.length} 题</strong>
+        {picks.map((p, index) => <label className={styles.pick} key={p.key}>
+          <input className="bh-input" type="number" min="1" max="100" required aria-label={'第 ' + (index + 1) + ' 题分值'} value={p.points}
+            onChange={e => setPicks(picks.map(x => x.key === p.key ? { ...x, points: Number(e.target.value) } : x))} />
+          <span>{p.label}</span>
+          <button type="button" className={styles.textButton} aria-label={'移除第 ' + (index + 1) + ' 题'} onClick={() => setPicks(picks.filter(x => x.key !== p.key))}>移除</button>
+        </label>)}
+      </div>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+    </form>
+  </Modal>
+}

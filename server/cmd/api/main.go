@@ -32,12 +32,18 @@ func main() {
 		db.SetMaxOpenConns(30)
 		db.SetMaxIdleConns(10)
 		db.SetConnMaxLifetime(time.Hour)
+		questionRoutes(router, db)
 
 		if secret := os.Getenv("JWT_SECRET"); len(secret) >= 32 {
 			router.POST("/api/auth/register", register(db, []byte(secret)))
 			router.POST("/api/auth/login", login(db, []byte(secret)))
 			router.GET("/api/me", currentUser(db, []byte(secret)))
 			accountRoutes(router, db, []byte(secret), os.Getenv("AI_KEY_ENCRYPTION_KEY"))
+			practiceRoutes(router, db, []byte(secret))
+			customQuestionRoutes(router, db, []byte(secret))
+			classRoutes(router, db, []byte(secret))
+			studyInviteRoutes(router, db, []byte(secret))
+			paperRoutes(router, db, []byte(secret))
 		}
 
 		router.GET("/api/ready", func(c *gin.Context) {

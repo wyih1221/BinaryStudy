@@ -1,0 +1,60 @@
+.panel { margin-top: 20px; }
+.heading, .row, .meta, .actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+.heading h2 { font-size: 20px; font-weight: 800; }
+.heading p, .meta { color: var(--ink-soft); font-size: 12px; }
+.filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 18px;
+}
+.filters label, .field { display: grid; gap: 5px; font-weight: 700; font-size: 12px; min-width: 0; }
+.filters input, .filters select, .field input, .field select, .field textarea, .option input[type="text"] {
+  width: 100%;
+  min-width: 0;
+}
+.field textarea { resize: vertical; min-height: 72px; }
+.actions { justify-content: flex-end; align-self: end; flex-wrap: wrap; }
+.list { margin-top: 16px; scroll-margin-top: 76px; display: grid; gap: 8px; }
+.row {
+  justify-content: space-between;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 16px;
+}
+.rowContent { min-width: 0; display: grid; gap: 6px; }
+.row > button { flex: none; }
+.meta { flex-wrap: wrap; gap: 5px 10px; }
+.stem { text-align: left; overflow-wrap: anywhere; white-space: pre-wrap; font-weight: 750; }
+.stem:hover { color: var(--grape-deep); }
+.empty { text-align: center; padding: 36px 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.empty button { margin-top: 8px; }
+.editor, .detail { display: grid; gap: 12px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.optionGroup { padding: 9px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.optionGroup legend { padding: 0 4px; font-weight: 700; font-size: 12px; }
+.option { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.removeOption { padding-inline: 4px; color: var(--err); font-weight: 800; }
+.detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail ul, .detail ol { padding-inline-start: 18px; }
+.detail li { margin-bottom: 4px; }
+.detail li[data-correct="true"] { color: var(--mint-deep); font-weight: 800; }
+.deleteStem { margin-bottom: 10px; font-weight: 700; overflow-wrap: anywhere; }
+.discard, .error { color: var(--err); font-weight: 800; }
+.discard { margin-inline-end: auto; padding-inline: 10px; }
+
+@media (max-width: 680px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search, .actions { grid-column: 1 / -1; }
+  .row { align-items: flex-start; padding: 12px; }
+  .row > button { padding-inline: 10px; }
+}

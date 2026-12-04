@@ -7614,6 +7614,9 @@ button,
 }
 
 .bh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 36px;
   padding: 0 16px;
   border-radius: 999px;
@@ -8247,23 +8250,6 @@ html.bh-modal-open {
   border-color: var(--grape);
   color: #fff;
   box-shadow: 2px 2px 0 var(--grape-deep)
-}
-
-.bh-mis-list.is-compact .bh-mis-item {
-  padding: 9px 12px
-}
-
-.bh-mis-list.is-compact .bh-mis-stem {
-  font-size: 13px;
-  margin-top: 5px;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden
-}
-
-.bh-mis-list.is-compact .bh-mis-foot {
-  margin-top: 7px
 }
 
 .bh-empty {

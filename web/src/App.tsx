@@ -36,16 +36,17 @@ import { SettingsPage } from './pages/settings/SettingsPage'
 import { useAuth } from './stores/auth'
 import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
+import { loadPractice, usePracticeStore } from './stores/practice'
 
 /** 带侧边栏/顶栏的应用页 */
-const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
-  { path: '/dashboard', Page: DashboardPage },
-  { path: '/library', Page: LibraryPage },
+const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolean }> = [
+  { path: '/dashboard', Page: DashboardPage, practice: true },
+  { path: '/library', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
   { path: '/assistant', Page: AssistantPage },
-  { path: '/practice', Page: PracticePage },
-  { path: '/mistakes', Page: MistakesPage },
-  { path: '/records', Page: RecordsPage },
+  { path: '/practice', Page: PracticePage, practice: true },
+  { path: '/mistakes', Page: MistakesPage, practice: true },
+  { path: '/records', Page: RecordsPage, practice: true },
   { path: '/calendar', Page: CalendarPage },
   { path: '/focus', Page: FocusPage },
   { path: '/fortune', Page: FortunePage },
@@ -71,6 +72,39 @@ const STANDALONE_ROUTES: Array<{ path: string; Page: ComponentType }> = [
 function RequireAuth({ children }: { children: ReactNode }) {
   const user = useAuth((s) => s.user)
   return user ? <>{children}</> : <Navigate to="/login" replace />
+}
+
+function PracticeGate({ children }: { children: ReactNode }) {
+  const token = useAuth((s) => s.token)
+  const loadedToken = usePracticeStore((s) => s.loadedToken)
+  const [attempt, setAttempt] = useState(0)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    if (USE_MOCK || !token || loadedToken === token) return
+    let active = true
+    void loadPractice(token).catch(() => {
+      if (active) setError(true)
+    })
+    return () => { active = false }
+  }, [attempt, loadedToken, token])
+
+  if (USE_MOCK || (token && loadedToken === token)) return <>{children}</>
+  return (
+    <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
+      <div className="app-page-content">
+        {error ? (
+          <>
+            <p role="alert">暂时无法读取题库或学习记录。</p>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+              setError(false)
+              setAttempt((value) => value + 1)
+            }}>重试</button>
+          </>
+        ) : <p role="status">正在读取题库和学习记录…</p>}
+      </div>
+    </main>
+  )
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
@@ -177,14 +211,14 @@ function AppRoutes() {
         <Route path="/forgot" element={<ForgotPasswordPage />} />
         <Route path="/landing" element={<IndexPage />} />
 
-        {SHELL_ROUTES.map(({ path, Page }) => (
+        {SHELL_ROUTES.map(({ path, Page, practice }) => (
           <Route
             key={path}
             path={path}
             element={
               <RequireAuth>
                 <AppShell>
-                  <Page />
+                  {practice ? <PracticeGate><Page /></PracticeGate> : <Page />}
                 </AppShell>
               </RequireAuth>
             }

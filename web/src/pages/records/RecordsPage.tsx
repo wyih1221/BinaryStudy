@@ -1,12 +1,13 @@
+import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { questions } from '../../data/questions'
 import { fromNow } from '../../lib/time'
 import { useReveal } from '../../lib/useReveal'
-import { usePracticeStore } from '../../stores/practice'
+import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 
 export function RecordsPage() {
+  const questions = useQuestionsWithHistory()
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
   const contentRef = useReveal<HTMLDivElement>()
@@ -20,7 +21,10 @@ export function RecordsPage() {
       })
       .filter((x): x is { question: (typeof questions)[number]; rec: typeof answers[string] } => x !== null)
       .sort((a, b) => b.rec.at - a.rec.at)
-  }, [answers])
+  }, [questions, answers])
+
+  const pagination = useListPagination(rows, '')
+  const listTop = useRef<HTMLDivElement>(null)
 
   const done = rows.length
   const ok = rows.filter((r) => r.rec.ok).length
@@ -189,45 +193,57 @@ export function RecordsPage() {
           </div>
 
           {rows.length ? (
-            <div
-              className="overflow-hidden rounded-2xl"
-              style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
-            >
-              {rows.map(({ question, rec }, i) => (
-                <Link
-                  key={question.id}
-                  to={`/practice?q=${encodeURIComponent(question.id)}`}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors"
-                  style={{
-                    borderTop: i === 0 ? 'none' : '1px solid var(--line)',
-                  }}
-                >
-                  <span
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-extrabold"
+            <div ref={listTop} style={{ scrollMarginTop: 76 }}>
+              <Pagination page={pagination.page} pageCount={pagination.pageCount} label="做题记录分页"
+                onChange={(page) => {
+                  pagination.setPage(page)
+                  listTop.current?.scrollIntoView({ block: 'start' })
+                }} />
+              <div
+                className="overflow-hidden rounded-2xl"
+                style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
+              >
+                {pagination.items.map(({ question, rec }, i) => (
+                  <Link
+                    key={question.id}
+                    to={`/practice?q=${encodeURIComponent(question.id)}`}
+                    className="flex items-center gap-3 px-4 py-3 transition-colors"
                     style={{
-                      background: rec.ok ? 'var(--mint-soft)' : 'var(--err-soft)',
-                      color: rec.ok ? 'var(--mint-deep)' : 'var(--err)',
+                      borderTop: i === 0 ? 'none' : '1px solid var(--line)',
                     }}
                   >
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <b className="block truncate text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
-                      {question.stem}
-                    </b>
-                    <em
-                      className="mt-0.5 block truncate text-[11px] not-italic"
-                      style={{ color: 'var(--ink-faint)' }}
+                    <span
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-extrabold"
+                      style={{
+                        background: rec.ok ? 'var(--mint-soft)' : 'var(--err-soft)',
+                        color: rec.ok ? 'var(--mint-deep)' : 'var(--err)',
+                      }}
                     >
-                      {question.subject} · {question.chapter} · 你的答案 {rec.pick} ·{' '}
-                      {fromNow(rec.at)}
-                    </em>
-                  </span>
-                  <span className={`bh-lib-state ${rec.ok ? 'is-ok' : 'is-bad'}`}>
-                    {rec.ok ? '已答对' : '答错过'}
-                  </span>
-                </Link>
-              ))}
+                      {pagination.offset + i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
+                        {question.stem}
+                      </b>
+                      <em
+                        className="mt-0.5 block truncate text-[11px] not-italic"
+                        style={{ color: 'var(--ink-faint)' }}
+                      >
+                        {question.subject} · {question.chapter} · 你的答案 {rec.pick} ·{' '}
+                        {fromNow(rec.at)}
+                      </em>
+                    </span>
+                    <span className={`bh-lib-state ${rec.ok ? 'is-ok' : 'is-bad'}`}>
+                      {rec.ok ? '已答对' : '答错过'}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+              <Pagination page={pagination.page} pageCount={pagination.pageCount} label="做题记录分页底部"
+                onChange={(page) => {
+                  pagination.setPage(page)
+                  listTop.current?.scrollIntoView({ block: 'start' })
+                }} />
             </div>
           ) : (
             <div

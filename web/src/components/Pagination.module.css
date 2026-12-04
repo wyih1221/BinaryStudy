@@ -1,0 +1,61 @@
+.bar,
+.compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-block: 14px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.compact {
+  gap: 6px;
+  padding: 10px 8px 4px;
+}
+
+.position {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar button,
+.compact button,
+.position select {
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 2px 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.compact button,
+.compact select {
+  padding-inline: 6px;
+}
+
+.bar button:not(:disabled):hover,
+.compact button:not(:disabled):hover,
+.position select:hover {
+  background: var(--grape-soft);
+}
+
+.bar button:focus-visible,
+.compact button:focus-visible,
+.position select:focus-visible {
+  outline: 2px solid var(--grape);
+  outline-offset: 2px;
+}
+
+.bar button:disabled,
+.compact button:disabled {
+  opacity: .45;
+  cursor: default;
+}

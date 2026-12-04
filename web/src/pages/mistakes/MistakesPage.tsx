@@ -1,11 +1,12 @@
+import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { questions } from '../../data/questions'
 import type { Question } from '../../data/types'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
-import { usePracticeStore } from '../../stores/practice'
+import { useAuth } from '../../stores/auth'
+import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 
 type SortKey = 'lib' | 'type' | 'time'
 
@@ -23,14 +24,16 @@ interface Row {
 }
 
 export function MistakesPage() {
+  const questions = useQuestionsWithHistory()
+  const autoCollect = useAuth((s) => s.user?.settings?.wrongbookAuto !== false)
   const wrong = usePracticeStore((s) => s.wrong)
   const removeWrong = usePracticeStore((s) => s.removeWrong)
   const contentRef = useReveal<HTMLDivElement>()
 
+  const [removing, setRemoving] = useState(false)
   const [type, setType] = useState('全部')
   const [keyword, setKeyword] = useState('')
   const [sort, setSort] = useState<SortKey>('lib')
-  const [compact, setCompact] = useState(false)
 
   const all = useMemo<Row[]>(() => {
     const byId = new Map(questions.map((q) => [q.id, q]))
@@ -40,7 +43,7 @@ export function MistakesPage() {
         return q ? { question: q, pick: w.pick, at: w.at } : null
       })
       .filter((x): x is Row => x !== null)
-  }, [wrong])
+  }, [questions, wrong])
 
   const stats = useMemo(() => {
     const week = all.filter((x) => Date.now() - x.at < 7 * 864e5).length
@@ -67,14 +70,25 @@ export function MistakesPage() {
     return list
   }, [all, type, keyword, sort])
 
+  const pagination = useListPagination(shown, JSON.stringify([type, keyword, sort]))
+  const listTop = useRef<HTMLDivElement>(null)
+
   const groups =
     sort === 'lib' ? stats.libs : sort === 'type' ? stats.types : all.length
 
   const firstId = all[0]?.question.id
 
-  function handleRemove(id: string) {
-    removeWrong(id)
-    toast('已移出错题本')
+  async function handleRemove(id: string) {
+    if (removing) return
+    setRemoving(true)
+    try {
+      await removeWrong(id)
+      toast('已移出错题本')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '移出失败，请重试', 'error')
+    } finally {
+      setRemoving(false)
+    }
   }
 
   return (
@@ -92,7 +106,7 @@ export function MistakesPage() {
           </div>
           {firstId ? (
             <Link
-              to={`/practice?q=${encodeURIComponent(firstId)}`}
+              to={`/practice?q=${encodeURIComponent(firstId)}&redo=1`}
               className="inline-flex shrink-0 items-center justify-center gap-2 h-9 px-4 text-sm font-semibold rounded-full v41-btn-grape"
             >
               开始复习 →
@@ -298,54 +312,58 @@ export function MistakesPage() {
               共 {all.length} 题 · {groups} 组
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="mis-filter-chip"
-              onClick={() => setCompact((v) => !v)}
-            >
-              {compact ? '舒适显示' : '紧凑显示'}
-            </button>
-          </div>
         </div>
 
         <div className="pb-10">
           {shown.length ? (
-            <div className={`bh-mis-list${compact ? ' is-compact' : ''}`}>
-              {shown.map(({ question, pick }) => (
-                <article key={question.id} className="bh-mis-item">
-                  <div className="bh-mis-top">
-                    <span className="bh-mis-tag">{question.subject}</span>
-                    <span className="bh-mis-tag">{question.type}</span>
-                    <span className="bh-mis-tag">{question.level}</span>
-                    <span>{question.chapter}</span>
-                  </div>
-                  <p className="bh-mis-stem">{question.stem}</p>
-                  <div className="bh-mis-ans">
-                    <span>
-                      你的答案 <span className="bad">{pick || '未选'}</span>
-                    </span>
-                    <span>
-                      正确答案 <span className="good">{question.answer}</span>
-                    </span>
-                  </div>
-                  <div className="bh-mis-foot">
-                    <Link
-                      className="bh-mis-act is-main"
-                      to={`/practice?q=${encodeURIComponent(question.id)}`}
-                    >
-                      重做这题
-                    </Link>
-                    <button
-                      type="button"
-                      className="bh-mis-act"
-                      onClick={() => handleRemove(question.id)}
-                    >
-                      移出错题本
-                    </button>
-                  </div>
-                </article>
-              ))}
+            <div ref={listTop} style={{ scrollMarginTop: 76 }}>
+              <Pagination page={pagination.page} pageCount={pagination.pageCount} label="错题本分页"
+                onChange={(page) => {
+                  pagination.setPage(page)
+                  listTop.current?.scrollIntoView({ block: 'start' })
+                }} />
+              <div className="bh-mis-list">
+                {pagination.items.map(({ question, pick }) => (
+                  <article key={question.id} className="bh-mis-item">
+                    <div className="bh-mis-top">
+                      <span className="bh-mis-tag">{question.subject}</span>
+                      <span className="bh-mis-tag">{question.type}</span>
+                      <span className="bh-mis-tag">{question.level}</span>
+                      <span>{question.chapter}</span>
+                    </div>
+                    <p className="bh-mis-stem">{question.stem}</p>
+                    <div className="bh-mis-ans">
+                      <span>
+                        你的答案 <span className="bad">{pick || '未选'}</span>
+                      </span>
+                      <span>
+                        正确答案 <span className="good">{question.answer}</span>
+                      </span>
+                    </div>
+                    <div className="bh-mis-foot">
+                      <Link
+                        className="bh-mis-act is-main"
+                        to={`/practice?q=${encodeURIComponent(question.id)}&redo=1`}
+                      >
+                        重做这题
+                      </Link>
+                      <button
+                        type="button"
+                        className="bh-mis-act"
+                        disabled={removing}
+                        onClick={() => handleRemove(question.id)}
+                      >
+                        移出错题本
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <Pagination page={pagination.page} pageCount={pagination.pageCount} label="错题本分页底部"
+                onChange={(page) => {
+                  pagination.setPage(page)
+                  listTop.current?.scrollIntoView({ block: 'start' })
+                }} />
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center py-20">
@@ -377,7 +395,7 @@ export function MistakesPage() {
               <p className="mt-2 text-sm text-[var(--ink-soft)]">
                 {all.length
                   ? '换个筛选条件试试'
-                  : '做完练习后，做错的题目会自动收录到这里'}
+                  : autoCollect ? '做错的题目会自动收录到这里' : '答错后可从题目解析处手动加入'}
               </p>
               {!all.length ? (
                 <div className="mt-6 flex items-center gap-3">

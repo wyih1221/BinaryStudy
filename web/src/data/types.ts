@@ -2,12 +2,13 @@
 
 export type Subject = '数据结构' | '计算机组成原理' | '操作系统' | '计算机网络'
 
-export type QuestionLevel = '简单' | '中等' | '较难'
+export type QuestionLevel = '简单' | '中等' | '较难' | '未标注'
 
 export interface QuestionOption {
   key: string
   text: string
   analysis: string
+  figures?: string[]
 }
 
 export interface Question {
@@ -16,7 +17,12 @@ export interface Question {
   chapter: string
   type: '单选题' | '判断题' | '综合题'
   level: QuestionLevel
+  topics?: string[]
+  year?: number
+  number?: number
+  sourceUrl?: string
   stem: string
+  figures?: string[]
   options: QuestionOption[]
   answer: string
   ai: string

@@ -1,3 +1,8 @@
+import { useMemo } from 'react'
+import { loadQuestionCatalog, practiceApi } from '../api/practice'
+import type { AnswerResult, PracticeRound, PracticeSnapshot } from '../api/practice'
+import { ApiError, USE_MOCK } from '../api/http'
+import { questions as demoQuestions } from '../data/questions'
 import { useAuth } from './auth'
 import { create } from 'zustand'
 import type { AnswerRecord, Question, WrongItem } from '../data/types'
@@ -9,6 +14,7 @@ import type { AnswerRecord, Question, WrongItem } from '../data/types'
 const KEY_ANSWERS = 'bh.answers'
 const KEY_FAV = 'bh.fav'
 const KEY_WRONG = 'bh.wrong'
+const mockRoundKey = () => 'bh.practice.round.' + (useAuth.getState().user?.id ?? 'guest')
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -27,27 +33,49 @@ function writeJson(key: string, value: unknown) {
   }
 }
 
-interface PracticeState {
-  answers: Record<string, AnswerRecord>
-  favorites: string[]
-  wrong: WrongItem[]
+interface PracticeState extends PracticeSnapshot {
+  loadedToken: string | null
+  questions: Question[]
 
   /** 选中即判分；返回是否从错题本移除（用于提示文案） */
-  answerQuestion: (question: Question, pick: string) => { ok: boolean; removedFromWrong: boolean; addedToWrong: boolean }
+  startRound: () => Promise<void>
+  answerQuestion: (question: Question, pick: string, roundId?: string) => Promise<AnswerResult>
   /** 收藏 / 取消收藏；返回操作后是否为已收藏 */
-  toggleFavorite: (questionId: string) => boolean
+  toggleFavorite: (questionId: string) => Promise<boolean>
+  addWrong: (questionId: string, pick: string) => Promise<void>
   /** 从错题本移除（不影响答题记录） */
-  addWrong: (questionId: string, pick: string) => void
-  removeWrong: (questionId: string) => void
+  removeWrong: (questionId: string) => Promise<void>
   reset: () => void
 }
 
 export const usePracticeStore = create<PracticeState>((set, get) => ({
-  answers: readJson<Record<string, AnswerRecord>>(KEY_ANSWERS, {}),
-  favorites: readJson<string[]>(KEY_FAV, []),
-  wrong: readJson<WrongItem[]>(KEY_WRONG, []),
+  loadedToken: null,
+  round: USE_MOCK ? readJson<PracticeRound | null>(mockRoundKey(), null) : null,
+  questions: USE_MOCK ? demoQuestions : [],
+  answers: USE_MOCK ? readJson<Record<string, AnswerRecord>>(KEY_ANSWERS, {}) : {},
+  favorites: USE_MOCK ? readJson<string[]>(KEY_FAV, []) : [],
+  wrong: USE_MOCK ? readJson<WrongItem[]>(KEY_WRONG, []) : [],
 
-  answerQuestion(question, pick) {
+  async startRound() {
+    if (!USE_MOCK) {
+      await queuePractice(() => practiceApi.startRound())
+      return
+    }
+    const round = { id: crypto.randomUUID(), answers: {} }
+    set({ round })
+    writeJson(mockRoundKey(), round)
+  },
+
+  async answerQuestion(question, pick, roundId) {
+    if (!USE_MOCK) {
+      return queuePractice(async () => {
+        const key = [roundId, question.id, pick].join(':')
+        const submissionId = retrySubmissions.get(key) ?? crypto.randomUUID()
+        retrySubmissions.set(key, submissionId)
+        const response = await practiceApi.answer(question.id, pick, submissionId, roundId)
+        return { ...response, finish: () => { retrySubmissions.delete(key) } }
+      })
+    }
     const ok = pick === question.answer
     const answers = {
       ...get().answers,
@@ -59,6 +87,12 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     const addedToWrong = !ok && useAuth.getState().user?.settings?.wrongbookAuto !== false
     const wrong = ok ? rest : addedToWrong ? [...rest, { id: question.id, at: Date.now(), pick }] : before
 
+    const round = get().round
+    if (round && round.id === roundId) {
+      const nextRound = { ...round, answers: { ...round.answers, [question.id]: answers[question.id] } }
+      set({ round: nextRound })
+      writeJson(mockRoundKey(), nextRound)
+    }
     set({ answers, wrong })
     writeJson(KEY_ANSWERS, answers)
     writeJson(KEY_WRONG, wrong)
@@ -66,7 +100,14 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     return { ok, addedToWrong, removedFromWrong: ok && rest.length !== before.length }
   },
 
-  toggleFavorite(questionId) {
+  async toggleFavorite(questionId) {
+    if (!USE_MOCK) {
+      return queuePractice(async () => {
+        const saved = !get().favorites.includes(questionId)
+        const { practice } = await practiceApi.favorite(questionId, saved)
+        return { practice, result: saved }
+      })
+    }
     const current = get().favorites
     const has = current.includes(questionId)
     const favorites = has ? current.filter((id) => id !== questionId) : [...current, questionId]
@@ -75,7 +116,11 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     return !has
   },
 
-  addWrong(questionId, pick) {
+  async addWrong(questionId, pick) {
+    if (!USE_MOCK) {
+      await queuePractice(() => practiceApi.wrong(questionId, true))
+      return
+    }
     const wrong = get().wrong
     if (wrong.some((item) => item.id === questionId)) return
     const next = [...wrong, { id: questionId, at: Date.now(), pick }]
@@ -83,19 +128,99 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     writeJson(KEY_WRONG, next)
   },
 
-  removeWrong(questionId) {
+  async removeWrong(questionId) {
+    if (!USE_MOCK) {
+      await queuePractice(() => practiceApi.wrong(questionId, false))
+      return
+    }
     const wrong = get().wrong.filter((w) => w.id !== questionId)
     set({ wrong })
     writeJson(KEY_WRONG, wrong)
   },
 
   reset() {
-    set({ answers: {}, favorites: [], wrong: [] })
+    if (!USE_MOCK) return
+    set({ answers: {}, favorites: [], wrong: [], round: null })
+    writeJson(mockRoundKey(), null)
     writeJson(KEY_ANSWERS, {})
     writeJson(KEY_FAV, [])
     writeJson(KEY_WRONG, [])
   },
 }))
+
+const retrySubmissions = new Map<string, string>()
+let pendingPracticeWrite: Promise<unknown> = Promise.resolve()
+let pendingPracticeLoad: { token: string; promise: Promise<void> } | undefined
+
+useAuth.subscribe((state, previous) => {
+  if (state.token === previous.token) return
+  if (USE_MOCK) {
+    usePracticeStore.setState({ round: readJson<PracticeRound | null>(mockRoundKey(), null) })
+  } else {
+    retrySubmissions.clear()
+    usePracticeStore.setState({ loadedToken: null, questions: [], answers: {}, favorites: [], wrong: [], round: null })
+  }
+})
+
+function checkPracticeSession(token: string | null) {
+  if (!token || useAuth.getState().token !== token) throw new Error('登录状态已变化')
+}
+
+function handlePracticeError(token: string | null, error: unknown): never {
+  if (error instanceof ApiError && error.code === 40102 && useAuth.getState().token === token) {
+    useAuth.getState().logout()
+  }
+  throw error
+}
+
+export function loadPractice(token: string) {
+  if (pendingPracticeLoad?.token === token) return pendingPracticeLoad.promise
+
+  const promise = Promise.all([practiceApi.load(), loadQuestionCatalog()]).then(([practice, questions]) => {
+    checkPracticeSession(token)
+    usePracticeStore.setState({ ...practice, questions, loadedToken: token })
+  }).catch((error: unknown) => {
+    handlePracticeError(token, error)
+  }).finally(() => {
+    if (pendingPracticeLoad?.promise === promise) pendingPracticeLoad = undefined
+  })
+
+  pendingPracticeLoad = { token, promise }
+  return promise
+}
+
+function queuePractice<T>(action: () => Promise<{ practice: PracticeSnapshot; result: T; finish?: () => void }>) {
+  const token = useAuth.getState().token
+  const next = pendingPracticeWrite.then(async () => {
+    checkPracticeSession(token)
+    try {
+      const { practice, result, finish } = await action()
+      checkPracticeSession(token)
+      finish?.()
+      usePracticeStore.setState(practice)
+      return result
+    } catch (error) {
+      return handlePracticeError(token, error)
+    }
+  })
+  pendingPracticeWrite = next.catch(() => undefined)
+  return next
+}
+
+export function useQuestionsWithHistory() {
+  const questions = usePracticeStore((state) => state.questions)
+  const answers = usePracticeStore((state) => state.answers)
+  const wrong = usePracticeStore((state) => state.wrong)
+  const favorites = usePracticeStore((state) => state.favorites)
+  return useMemo(() => {
+    const listed = new Set(questions.map((question) => question.id))
+    const historical = new Set([...Object.keys(answers), ...wrong.map((item) => item.id), ...favorites])
+    return [
+      ...questions,
+      ...demoQuestions.filter((question) => !listed.has(question.id) && historical.has(question.id)),
+    ]
+  }, [questions, answers, wrong, favorites])
+}
 
 /** 一组题目的练习进度 */
 export function summarize(list: Question[], answers: Record<string, AnswerRecord>) {
