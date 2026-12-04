@@ -28,11 +28,6 @@
     0 28px 64px -26px rgba(0, 0, 0, 0.8);
 }
 
-:global(html[data-glass]) .card {
-  border-color: var(--glass-edge);
-  box-shadow: var(--glass-shadow);
-}
-
 .title {
   margin: 16px 0 0;
   font-size: 26px;

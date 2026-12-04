@@ -19,8 +19,7 @@
   border: 1px solid var(--line);
   border-radius: 20px;
   color: var(--ink);
-  background: var(--glass-surface, var(--card));
-  box-shadow: var(--glass-shadow, none);
+  background: var(--card);
 }
 
 .conversation {

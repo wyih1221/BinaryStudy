@@ -64,7 +64,6 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background-color: var(--card);
-  box-shadow: var(--glass-shadow, none);
 }
 
 .entry {
@@ -72,11 +71,6 @@
   padding: 16px 18px;
   border-top: 4px solid var(--paper-accent);
   box-shadow: var(--sh-2);
-}
-
-:global(html[data-glass]) :is(.entry, .empty, .details, .photoPanel) {
-  background: var(--glass-surface);
-  box-shadow: var(--glass-shadow);
 }
 
 .entryHead { color: var(--ink-soft); font-size: 12px; }

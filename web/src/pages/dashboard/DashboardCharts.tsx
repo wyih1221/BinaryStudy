@@ -25,7 +25,7 @@ interface MasteryEntry {
 function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartOptions) {
   const container = useRef<HTMLDivElement>(null)
   const instance = useRef<EChartsType | null>(null)
-  const appearance = useTheme((state) => state.dark ? 'dark' : state.mode === 'glass' ? 'glass' : 'light')
+  const dark = useTheme((state) => state.dark)
 
   useEffect(() => {
     const element = container.current
@@ -66,7 +66,7 @@ function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartO
         ...options.tooltip,
       },
     }, { notMerge: true })
-  }, [data, buildOptions, appearance])
+  }, [data, buildOptions, dark])
 
   return container
 }

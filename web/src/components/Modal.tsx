@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { GlassLens } from './GlassLens'
 
 interface ModalProps {
   open: boolean
@@ -30,7 +29,6 @@ export function Modal({ open, title, onClose, footer, wide, children }: ModalPro
         <Dialog.Backdrop className="bh-modal-mask" />
         <Dialog.Viewport className="bh-modal-viewport">
           <Dialog.Popup className={wide ? 'bh-modal is-wide' : 'bh-modal'}>
-            <GlassLens />
             <div className="bh-modal-head">
               <Dialog.Title className="bh-modal-title">{title}</Dialog.Title>
               <Dialog.Close className="bh-modal-x" aria-label="关闭">

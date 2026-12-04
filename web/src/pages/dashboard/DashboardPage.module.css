@@ -255,8 +255,8 @@
 .recentEmpty,
 .recentList {
   border-radius: 16px;
-  background: var(--glass-surface, var(--card));
-  box-shadow: var(--glass-shadow, 0 10px 30px -12px rgb(16 24 40 / 20%));
+  background: var(--card);
+  box-shadow: 0 10px 30px -12px rgb(16 24 40 / 20%);
 }
 
 .shortcut {
