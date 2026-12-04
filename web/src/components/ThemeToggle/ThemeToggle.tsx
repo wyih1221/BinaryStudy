@@ -4,7 +4,6 @@ import styles from './ThemeToggle.module.css'
 const LABEL = {
   light: '浅色',
   dark: '深色',
-  glass: '液态玻璃',
   system: '跟随系统',
 } as const
 

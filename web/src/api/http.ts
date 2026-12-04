@@ -1,8 +1,8 @@
-import { getToken } from '../lib/token'
+import { getToken, USE_MOCK } from '../lib/token'
 import { MockError, mockRequest } from './mockRouter'
 
 /** 是否走内置 mock。默认走 mock，接入后端时设置 VITE_USE_MOCK=false */
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false'
+export { USE_MOCK }
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 
 export interface ApiEnvelope<T> {

@@ -1,3 +1,4 @@
+import { useAuth } from './auth'
 import { create } from 'zustand'
 import type { AnswerRecord, Question, WrongItem } from '../data/types'
 
@@ -32,10 +33,11 @@ interface PracticeState {
   wrong: WrongItem[]
 
   /** 选中即判分；返回是否从错题本移除（用于提示文案） */
-  answerQuestion: (question: Question, pick: string) => { ok: boolean; removedFromWrong: boolean }
+  answerQuestion: (question: Question, pick: string) => { ok: boolean; removedFromWrong: boolean; addedToWrong: boolean }
   /** 收藏 / 取消收藏；返回操作后是否为已收藏 */
   toggleFavorite: (questionId: string) => boolean
   /** 从错题本移除（不影响答题记录） */
+  addWrong: (questionId: string, pick: string) => void
   removeWrong: (questionId: string) => void
   reset: () => void
 }
@@ -54,13 +56,14 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
 
     const before = get().wrong
     const rest = before.filter((w) => w.id !== question.id)
-    const wrong = ok ? rest : [...rest, { id: question.id, at: Date.now(), pick }]
+    const addedToWrong = !ok && useAuth.getState().user?.settings?.wrongbookAuto !== false
+    const wrong = ok ? rest : addedToWrong ? [...rest, { id: question.id, at: Date.now(), pick }] : before
 
     set({ answers, wrong })
     writeJson(KEY_ANSWERS, answers)
     writeJson(KEY_WRONG, wrong)
 
-    return { ok, removedFromWrong: ok && rest.length !== before.length }
+    return { ok, addedToWrong, removedFromWrong: ok && rest.length !== before.length }
   },
 
   toggleFavorite(questionId) {
@@ -70,6 +73,14 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     set({ favorites })
     writeJson(KEY_FAV, favorites)
     return !has
+  },
+
+  addWrong(questionId, pick) {
+    const wrong = get().wrong
+    if (wrong.some((item) => item.id === questionId)) return
+    const next = [...wrong, { id: questionId, at: Date.now(), pick }]
+    set({ wrong: next })
+    writeJson(KEY_WRONG, next)
   },
 
   removeWrong(questionId) {

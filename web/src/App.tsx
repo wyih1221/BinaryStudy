@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { Toaster } from './components/Toaster'
@@ -34,6 +34,8 @@ import { RecordsPage } from './pages/records/RecordsPage'
 import { RegisterPage } from './pages/register/Register'
 import { SettingsPage } from './pages/settings/SettingsPage'
 import { useAuth } from './stores/auth'
+import { authApi } from './api/auth'
+import { ApiError, USE_MOCK } from './api/http'
 
 /** 带侧边栏/顶栏的应用页 */
 const SHELL_ROUTES: Array<{ path: string; Page: ComponentType }> = [
@@ -105,7 +107,50 @@ function LinkInterceptor() {
   return null
 }
 
+function SessionGate({ children }: { children: ReactNode }) {
+  const [token] = useState(() => USE_MOCK ? null : useAuth.getState().token)
+  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>(
+    token ? 'pending' : 'ready',
+  )
+
+  useEffect(() => {
+    if (!token || status !== 'pending') return
+
+    let active = true
+    authApi.me().then((user) => {
+      if (!active) return
+      if (useAuth.getState().token === token) useAuth.getState().setUser(user)
+      setStatus('ready')
+    }).catch((error: unknown) => {
+      if (!active) return
+      if (error instanceof ApiError && (error.code === 40102 || error.code === 401)) {
+        if (useAuth.getState().token === token) useAuth.getState().logout()
+        setStatus('ready')
+        return
+      }
+      setStatus('error')
+    })
+
+    return () => { active = false }
+  }, [status, token])
+
+  if (status === 'pending') return <p role="status">正在恢复登录状态…</p>
+  if (status === 'error') {
+    return (
+      <main>
+        <p role="alert">暂时无法验证登录状态，请检查后端是否启动。</p>
+        <button type="button" onClick={() => setStatus('pending')}>重试</button>
+      </main>
+    )
+  }
+  return <>{children}</>
+}
+
 export function App() {
+  return <SessionGate><AppRoutes /></SessionGate>
+}
+
+function AppRoutes() {
   return (
     <>
       <LinkInterceptor />

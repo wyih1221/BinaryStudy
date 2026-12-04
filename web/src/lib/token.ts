@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'bh.token'
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false'
+const STORAGE_KEY = USE_MOCK ? 'bh.token' : 'bh.real.token'
 
 export function getToken(): string | null {
   try {

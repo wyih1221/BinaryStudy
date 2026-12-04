@@ -1,8 +1,10 @@
+import { authApi } from '../api/auth'
+import { ApiError } from '../api/http'
 import { create } from 'zustand'
 import type { AuthResult, User } from '../api/types'
-import { getToken, setToken } from '../lib/token'
+import { getToken, setToken, USE_MOCK } from '../lib/token'
 
-const USER_KEY = 'bh.user'
+const USER_KEY = USE_MOCK ? 'bh.user' : 'bh.real.user'
 
 function readUser(): User | null {
   try {
@@ -51,3 +53,32 @@ export const useAuth = create<AuthState>((set) => ({
     set({ user: null, token: null })
   },
 }))
+
+
+// Serialize account writes so a slower response cannot overwrite a newer snapshot.
+let pendingAccountWrite: Promise<unknown> = Promise.resolve()
+
+export function writeAccount(update: () => Promise<User | null>) {
+  const token = useAuth.getState().token
+  const result = pendingAccountWrite.then(async () => {
+    if (!token || useAuth.getState().token !== token) return false
+    try {
+      const user = await update()
+      if (useAuth.getState().token !== token) return false
+      if (user) useAuth.getState().setUser(user)
+      else useAuth.getState().logout()
+      return true
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 40102 && useAuth.getState().token === token) {
+        useAuth.getState().logout()
+      }
+      throw error
+    }
+  })
+  pendingAccountWrite = result.catch(() => undefined)
+  return result
+}
+
+export function updateAccountSettings(input: Parameters<typeof authApi.updateSettings>[0]) {
+  return writeAccount(() => authApi.updateSettings(input))
+}

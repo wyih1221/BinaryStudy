@@ -7,7 +7,10 @@ import { toast } from '../../lib/toast'
 import { useLocalValue } from '../../lib/useLocalList'
 import { useTheme } from '../../lib/theme'
 import type { ThemeMode } from '../../lib/theme'
-import { useAuth } from '../../stores/auth'
+import { authApi } from '../../api/auth'
+import type { AccountSettings } from '../../api/types'
+import { USE_MOCK } from '../../lib/token'
+import { updateAccountSettings, useAuth, writeAccount } from '../../stores/auth'
 import { ASSISTANT_NAME_LIMIT, DEFAULT_ASSISTANT_NAME, useAssistantName, useSetAssistantName } from '../../stores/assistant'
 import { usePracticeStore } from '../../stores/practice'
 
@@ -16,7 +19,6 @@ type Dialog = 'password' | 'aiKey' | 'logout' | 'destroy' | null
 const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: string }> = [
   { mode: 'light', label: '浅色', desc: '米白纸卡', preview: 'linear-gradient(135deg, #fff, #eef2ff)' },
   { mode: 'dark', label: '深色', desc: '深靛夜色', preview: 'linear-gradient(135deg, #262646, #161629)' },
-  { mode: 'glass', label: '液态玻璃', desc: '半透明与柔和高光', preview: 'var(--glass-background)' },
   { mode: 'system', label: '跟随系统', desc: '随系统切换', preview: 'linear-gradient(135deg, #fff 50%, #262646 50%)' },
 ]
 
@@ -51,6 +53,9 @@ function Card({
 }
 
 export function SettingsPage() {
+  const settings = useAuth((s) => s.user?.settings)
+  const [busy, setBusy] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
   const logout = useAuth((s) => s.logout)
   const navigate = useNavigate()
   const { hash } = useLocation()
@@ -61,6 +66,7 @@ export function SettingsPage() {
   const assistantName = useAssistantName()
   const setAssistantName = useSetAssistantName()
   const [assistantDraft, setAssistantDraft] = useState(assistantName)
+  useEffect(() => setAssistantDraft(assistantName), [assistantName])
   const assistantInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -71,7 +77,26 @@ export function SettingsPage() {
   const [keyDraft, setKeyDraft] = useState(aiKey)
   const [pwd, setPwd] = useState({ old: '', next: '' })
 
+  async function runSave(action: () => Promise<boolean>, onSuccess: () => void) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (await action()) onSuccess()
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '保存失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function savePassword() {
+    if (!USE_MOCK) {
+      void runSave(
+        () => writeAccount(() => authApi.changePassword(pwd.old, pwd.next)),
+        () => { setPwd({ old: '', next: '' }); toast('密码已更新，请重新登录', 'ok') },
+      )
+      return
+    }
     if (pwd.next.length < 6) {
       toast('新密码至少 6 位', 'error')
       return
@@ -82,6 +107,13 @@ export function SettingsPage() {
   }
 
   function saveAiKey() {
+    if (!USE_MOCK) {
+      void runSave(
+        () => writeAccount(() => authApi.saveAIKey(keyDraft)),
+        () => { setKeyDraft(''); setDialog(null); toast('API Key 设置已保存', 'ok') },
+      )
+      return
+    }
     setAiKey(keyDraft.trim())
     setDialog(null)
     toast('已保存到本机', 'ok')
@@ -95,6 +127,13 @@ export function SettingsPage() {
   }
 
   function doDestroy() {
+    if (!USE_MOCK) {
+      void runSave(
+        () => writeAccount(() => authApi.deleteAccount(confirmation)),
+        () => { setConfirmation(''); toast('账号已注销', 'ok') },
+      )
+      return
+    }
     resetPractice()
     try {
       Object.keys(localStorage)
@@ -123,7 +162,7 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <Card title="AI 服务" desc="用于讲题与判分，Key 只保存在本机浏览器">
+        <Card title="AI 服务" desc={USE_MOCK ? "Key 只保存在本机浏览器" : "Key 在服务端加密保存，供后续 AI 功能使用"}>
           <div className="flex flex-wrap items-center gap-3">
             <span
               className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-[12px]"
@@ -133,19 +172,19 @@ export function SettingsPage() {
                 border: '1px solid var(--line)',
               }}
             >
-              {aiKey ? `${aiKey.slice(0, 6)}••••••${aiKey.slice(-4)}` : '未配置 API Key'}
+              {USE_MOCK ? (aiKey ? '已配置 API Key' : '未配置 API Key') : (settings?.hasAIKey ? '已配置 API Key' : '未配置 API Key')}
             </span>
             <button
               type="button"
               onClick={() => {
-                setKeyDraft(aiKey)
+                setKeyDraft(USE_MOCK ? aiKey : '')
                 setDialog('aiKey')
               }}
               className="rounded-full px-4 py-2 text-[12px] font-bold text-white v41-btn-grape"
             >
               配置 Key
             </button>
-            <button
+            {USE_MOCK && <button
               type="button"
               onClick={() =>
                 toast(aiKey ? '测试通过（演示环境不真实请求）' : '先配置 Key 再测试', aiKey ? 'ok' : 'error')
@@ -153,11 +192,18 @@ export function SettingsPage() {
               className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
             >
               测试连接
-            </button>
+            </button>}
           </div>
           <form className="mt-4" onSubmit={(event) => {
             event.preventDefault()
             const value = assistantDraft.trim()
+            if (!USE_MOCK) {
+              void runSave(
+                () => updateAccountSettings({ assistantName: value }),
+                () => { setAssistantDraft(value || DEFAULT_ASSISTANT_NAME); toast('已保存助手名称', 'ok') },
+              )
+              return
+            }
             setAssistantName(value)
             setAssistantDraft(value || DEFAULT_ASSISTANT_NAME)
             toast('已保存助手名称', 'ok')
@@ -174,14 +220,14 @@ export function SettingsPage() {
                 value={assistantDraft}
                 onChange={(event) => setAssistantDraft(event.target.value)}
               />
-              <button type="submit" className="bh-btn bh-btn-grape">保存名称</button>
+              <button type="submit" disabled={busy} className="bh-btn bh-btn-grape">保存名称</button>
             </div>
             <p className="bh-hint">留空并保存可恢复默认名称。</p>
           </form>
         </Card>
 
         <Card title="外观">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4" role="group" aria-label="选择外观">
+          <div className="grid grid-cols-3 gap-4" role="group" aria-label="选择外观">
             {THEMES.map((t) => {
               const on = mode === t.mode
               return (
@@ -215,6 +261,25 @@ export function SettingsPage() {
           </div>
         </Card>
 
+        {!USE_MOCK && settings && (
+          <Card title="学习与隐私">
+            {([
+              ['wrongbookAuto', '答错时自动加入错题本'],
+              ['statsPublic', '公开学习统计'],
+              ['rankOptIn', '参加排行榜'],
+            ] satisfies Array<[keyof Pick<AccountSettings, 'wrongbookAuto' | 'statsPublic' | 'rankOptIn'>, string]>).map(([key, label]) => (
+              <label key={key} className="mb-2 flex items-center gap-2">
+                <input type="checkbox" checked={settings[key]} disabled={busy}
+                  onChange={(event) => {
+                    const checked = event.target.checked
+                    void runSave(() => updateAccountSettings({ [key]: checked }), () => toast('设置已保存', 'ok'))
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </Card>
+        )}
         <Card title="账号与安全">
           <div className="flex flex-wrap gap-3">
             <button
@@ -236,7 +301,7 @@ export function SettingsPage() {
             </button>
             <button
               type="button"
-              onClick={() => setDialog('destroy')}
+              onClick={() => { setConfirmation(''); setDialog('destroy') }}
               className="rounded-full px-4 py-2 text-[12px] font-bold"
               style={{
                 color: 'var(--err)',
@@ -259,7 +324,7 @@ export function SettingsPage() {
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
               取消
             </button>
-            <button type="button" className="bh-btn bh-btn-grape" onClick={savePassword}>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={savePassword}>
               保存
             </button>
           </>
@@ -298,7 +363,7 @@ export function SettingsPage() {
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
               取消
             </button>
-            <button type="button" className="bh-btn bh-btn-grape" onClick={saveAiKey}>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={saveAiKey}>
               保存
             </button>
           </>
@@ -307,14 +372,14 @@ export function SettingsPage() {
         <div className="bh-field">
           <label htmlFor="ai-key">API Key</label>
           <input
-            id="ai-key"
+            id="ai-key" type="password"
             className="bh-input"
             placeholder="sk-..."
             value={keyDraft}
             onChange={(e) => setKeyDraft(e.target.value)}
           />
         </div>
-        <p className="bh-hint">仅保存在本机浏览器，用于演示 AI 讲题与判分。</p>
+        <p className="bh-hint">{USE_MOCK ? '仅保存在本机浏览器。' : '输入新 Key 后保存可替换。留空并保存可移除。'}</p>
       </Modal>
 
       <Modal
@@ -348,7 +413,7 @@ export function SettingsPage() {
               type="button"
               className="bh-btn bh-btn-grape"
               style={{ background: 'var(--err)', boxShadow: '0 4px 12px -4px rgba(239,68,68,.45)' }}
-              onClick={doDestroy}
+              disabled={busy || (!USE_MOCK && !confirmation)} onClick={doDestroy}
             >
               确定注销
             </button>
@@ -356,8 +421,15 @@ export function SettingsPage() {
         }
       >
         <p className="bh-modal-text">
-          注销会清除本机全部学习数据（答题记录、错题、日记等），且无法恢复。
+          {USE_MOCK ? '注销会清除本机全部学习数据，且无法恢复。' : '注销后此账号无法登录，所有会话将失效。'}
         </p>
+        {!USE_MOCK && (
+          <div className="bh-field">
+            <label htmlFor="destroy-password">当前密码</label>
+            <input id="destroy-password" type="password" autoComplete="current-password" className="bh-input"
+              value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          </div>
+        )}
       </Modal>
     </main>
   )

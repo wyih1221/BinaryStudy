@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { USE_MOCK } from '../lib/token'
 import { useAuth } from './auth'
 
 export const DEFAULT_ASSISTANT_NAME = '智能助手'
@@ -20,7 +21,9 @@ const useAssistantPreferences = create<AssistantPreferences>()(persist(
 
 export function useAssistantName() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
-  return useAssistantPreferences((state) => state.names[userId] || DEFAULT_ASSISTANT_NAME)
+  const localName = useAssistantPreferences((state) => state.names[userId])
+  const accountName = useAuth((state) => state.user?.settings?.assistantName)
+  return (USE_MOCK ? localName : accountName) || DEFAULT_ASSISTANT_NAME
 }
 
 export function useSetAssistantName() {

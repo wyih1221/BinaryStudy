@@ -1,10 +1,20 @@
 /** 与 docs/设计.md 第 4 节的数据模型对应，前端只关心展示需要的字段 */
 
+export interface AccountSettings {
+  theme: 'light' | 'dark' | 'system'
+  assistantName: string
+  wrongbookAuto: boolean
+  statsPublic: boolean
+  rankOptIn: boolean
+  hasAIKey: boolean
+}
+
 export interface User {
   id: number
   username: string
   email: string
   createdAt: string
+  settings?: AccountSettings
 }
 
 export interface AuthResult {

@@ -18,7 +18,6 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
 }
 
 const THEME_ICON = {
-  glass: '<path d="M12 2c2.5 4 7 7.9 7 12a7 7 0 0 1-14 0c0-4.1 4.5-8 7-12Z"></path><path d="M9 15a3 3 0 0 0 3 3"></path>',
   light:
     '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
   dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"></path>',
@@ -28,8 +27,7 @@ const THEME_ICON = {
 
 const THEME_TITLE = {
   light: '浅色（点击切到深色）',
-  dark: '深色（点击切到液态玻璃）',
-  glass: '液态玻璃（点击切到跟随系统）',
+  dark: '深色（点击切到跟随系统）',
   system: '跟随系统（点击切到浅色）',
 }
 

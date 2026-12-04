@@ -15,6 +15,8 @@ export function PracticePage() {
   const answers = usePracticeStore((s) => s.answers)
   const favorites = usePracticeStore((s) => s.favorites)
   const answerQuestion = usePracticeStore((s) => s.answerQuestion)
+  const wrong = usePracticeStore((s) => s.wrong)
+  const addWrong = usePracticeStore((s) => s.addWrong)
   const toggleFavorite = usePracticeStore((s) => s.toggleFavorite)
 
   const [subject, setSubject] = useState(() => searchParams.get('subject') ?? '全部')
@@ -84,7 +86,7 @@ export function PracticePage() {
     if (!question || record) return
     const result = answerQuestion(question, key)
     if (result.removedFromWrong) toast('已从错题本移除这道题', 'ok')
-    toast(result.ok ? '答对了' : '答错了，已加入错题本', result.ok ? 'ok' : 'error')
+    toast(result.ok ? '答对了' : (result.addedToWrong ? '答错了，已加入错题本' : '答错了'), result.ok ? 'ok' : 'error')
   }
 
   function handleFavorite() {
@@ -210,6 +212,12 @@ export function PracticePage() {
                     <br />
                     <b>解析：</b>
                     {answerOption?.analysis ?? ''}
+                    {!record.ok && !wrong.some((item) => item.id === question.id) && (
+                      <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+                        addWrong(question.id, record.pick)
+                        toast('已加入错题本', 'ok')
+                      }}>加入错题本</button>
+                    )}
                   </>
                 ) : null}
               </div>

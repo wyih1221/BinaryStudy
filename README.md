@@ -41,7 +41,22 @@ npm run dev
 | `npm run build` | 类型检查 + 打包到 `dist/` |
 | `npm run port` | 从静态站原料批量生成页面（维护用） |
 
-目前没有后端：接口层 `web/src/api/` 内置 mock，数据落在浏览器 `localStorage`。接入真实后端时把 `VITE_USE_MOCK` 设为 `false` 即可，调用签名不变。
+默认使用内置 mock 演示。联调账号功能时，先启动 `server/start-dev.ps1`，再在 `web/.env.development.local` 中设置 `VITE_USE_MOCK=false`，并将 `VITE_API_BASE` 留空，然后重启 Vite。Vite 会把 `/api` 转发给本地 Go 后端（默认 `127.0.0.1:8082`）。如果脚本显示了其他端口，在同一文件中设置 `API_PROXY_TARGET=http://127.0.0.1:实际端口`。
+
+真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。学习记录仍保存在浏览器本地。
+
+### 更新已有开发库
+
+1. 在本地数据库客户端用迁移账号连接 `binarystudy_dev`，对已应用 000001 的库执行一次 [000002_account_settings.up.sql](server/migrations/000002_account_settings.up.sql)。新库按编号依次执行两份 up SQL。
+2. 在 GoLand 打开 **Run → Edit Configurations**，选中 Go 后端配置，保留本机已有的 `MYSQL_DSN`、`JWT_SECRET` 和 `API_ADDR=127.0.0.1:8082`。如需保存 AI Key，在 **Environment variables** 增加 `AI_KEY_ENCRYPTION_KEY`，使用独立、固定的 Base64 编码 32 字节随机密钥。仅在本机保存这些值。点 **Apply → OK**，停止并重新运行后端。
+3. 刷新前端后打开个人中心或设置。已有账号首次读取会收到默认设置。浏览器里旧的演示资料与偏好不会自动上传。
+
+需要只读确认用户表下一个自增值时，在数据库客户端运行：
+
+```sql
+SELECT AUTO_INCREMENT FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'binarystudy_dev' AND TABLE_NAME = 'user';
+```
 
 ## 已实现
 

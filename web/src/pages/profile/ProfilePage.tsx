@@ -3,11 +3,14 @@ import { Link } from 'react-router-dom'
 import { PageTitleIcon, sidebarAvatar } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
-import { useAuth } from '../../stores/auth'
+import { authApi } from '../../api/auth'
+import { USE_MOCK } from '../../lib/token'
+import { useAuth, writeAccount } from '../../stores/auth'
 
 export function ProfilePage() {
   const user = useAuth((state) => state.user)
   const setUser = useAuth((state) => state.setUser)
+  const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -19,17 +22,26 @@ export function ProfilePage() {
     ? '—'
     : registeredAt.toLocaleDateString('zh-CN')
 
-  function saveProfile() {
-    if (!user) return
+  async function saveProfile() {
+    if (!user || saving) return
     const username = name.trim()
     if (!username) {
       toast('昵称不能为空', 'error')
       return
     }
 
-    setUser({ ...user, username, email: email.trim() })
-    setEditing(false)
-    toast('资料已保存', 'ok')
+    const input = { username, email: email.trim() }
+    setSaving(true)
+    try {
+      if (USE_MOCK) setUser({ ...user, ...input })
+      else if (!await writeAccount(() => authApi.updateProfile(input))) return
+      setEditing(false)
+      toast('资料已保存', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -97,18 +109,18 @@ export function ProfilePage() {
         footer={
           <>
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setEditing(false)}>取消</button>
-            <button type="submit" form="profile-form" className="bh-btn bh-btn-grape">保存</button>
+            <button type="submit" form="profile-form" disabled={saving} className="bh-btn bh-btn-grape">保存</button>
           </>
         }
       >
         <form id="profile-form" onSubmit={(event) => { event.preventDefault(); saveProfile() }}>
           <div className="bh-field">
-            <label htmlFor="profile-name">昵称</label>
+            <label htmlFor="profile-name">用户名</label>
             <input id="profile-name" className="bh-input" value={name} onChange={(event) => setName(event.target.value)} />
           </div>
           <div className="bh-field">
             <label htmlFor="profile-email">邮箱</label>
-            <input id="profile-email" className="bh-input" value={email} onChange={(event) => setEmail(event.target.value)} />
+            <input id="profile-email" type="email" required className="bh-input" value={email} onChange={(event) => setEmail(event.target.value)} />
           </div>
         </form>
       </Modal>
