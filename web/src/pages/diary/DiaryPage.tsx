@@ -1,151 +1,121 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useState } from 'react'
-import { format } from 'date-fns'
+import { useEffect, useState } from 'react'
+import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
+import { zhCN } from 'date-fns/locale'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
-import { useLocalValue } from '../../lib/useLocalList'
+import { DiaryCalendar } from './DiaryCalendar'
+import {
+  computeStreak,
+  entryDate,
+  moodIcons,
+  readEntries,
+  readSkipDelete,
+  sortEntries,
+  writeEntries,
+  writeSkipDelete,
+  type DiaryEntry,
+  type Photo,
+} from './diaryStore'
 import styles from './DiaryPage.module.css'
 
-const papers = { cream: '奶油米', rose: '樱花粉', blue: '天空蓝', mint: '薄荷绿' } as const
-type Paper = keyof typeof papers
-const paperOptions = Object.keys(papers) as Paper[]
-const diaryKey = 'bh.diary'
-const maxPhotos = 4
-const moods = ['开心', '平静', '专注', '疲惫', '低落']
-
-interface Photo {
-  id: string
-  src: string
-  name: string
-}
-
-interface DiaryEntry {
-  title: string
-  body: string
-  at: number
-  date?: string
-  paper?: Paper
-  deleted?: boolean
-  photos?: Photo[]
-  mood?: string
-  tags?: string[]
-}
-
-interface Draft {
-  entry?: DiaryEntry
-  title: string
-  body: string
-  date: string
-  paper: Paper
-  photos: Photo[]
-  mood: string
-  tags: string
-}
-
-function readEntries(): DiaryEntry[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(diaryKey) ?? '[]')
-    return Array.isArray(stored) ? stored : []
-  } catch {
-    return []
-  }
-}
-
-async function preparePhoto(file: File): Promise<Photo> {
-  const url = URL.createObjectURL(file)
-  try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    const ratio = Math.min(1, 960 / Math.max(image.naturalWidth, image.naturalHeight))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio))
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('Image processing unavailable')
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return { id: crypto.randomUUID(), src: canvas.toDataURL('image/webp', 0.75), name: file.name }
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
-
-function entryDate(entry: DiaryEntry) {
-  return entry.date ?? format(entry.at, 'yyyy-MM-dd')
-}
+const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
 
 export function DiaryPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const day = searchParams.get('day')
+  const at = Number(searchParams.get('at')) || null
+
   const [entries, setEntries] = useState(readEntries)
-  const [draft, setDraft] = useState<Draft | null>(null)
   const [search, setSearch] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
   const [showDeleted, setShowDeleted] = useState(false)
-  const [skipDeleteConfirmation, setSkipDeleteConfirmation] = useLocalValue('bh.diary.skipDeleteConfirmation', false)
+  const [month, setMonth] = useState(() => startOfMonth(day ? parseISO(day) : new Date()))
+  const [skipDelete, setSkipDelete] = useState(readSkipDelete)
   const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
-  const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
 
+  const today = new Date()
+  const todayKey = format(today, 'yyyy-MM-dd')
+  const monthKey = format(month, 'yyyy-MM')
+
+  const scoped = sortEntries(entries.filter((entry) => Boolean(entry.deleted) === showDeleted))
+  const daysWithEntries = new Set(scoped.map(entryDate))
+  const tagCounts = new Map<string, number>()
+  scoped
+    .filter((entry) => !day || entryDate(entry) === day)
+    .forEach((entry) => entry.tags?.forEach((item) => tagCounts.set(item, (tagCounts.get(item) ?? 0) + 1)))
+  const tags = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([item]) => item)
+  if (tagFilter && !tags.includes(tagFilter)) tags.unshift(tagFilter)
+  const tag = tags.includes(tagFilter) ? tagFilter : null
+  const query = search.trim().toLocaleLowerCase()
+  const visible = scoped.filter((entry) => (!day || entryDate(entry) === day) &&
+    (!tag || entry.tags?.includes(tag)) &&
+    [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
+  const current = visible.find((entry) => entry.at === at) ?? visible[0]
+  const monthCount = scoped.filter((entry) => entryDate(entry).startsWith(monthKey)).length
+  const streak = computeStreak(entries, today)
+  const total = entries.filter((entry) => !entry.deleted).length
+
+  // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
+  useEffect(() => {
+    if (!day) return
+    if (format(parseISO(day), 'yyyy-MM') !== monthKey) setMonth(startOfMonth(parseISO(day)))
+  }, [day]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!current) return
+    const key = entryDate(current).slice(0, 7)
+    if (key !== monthKey) setMonth(startOfMonth(parseISO(entryDate(current))))
+  }, [current?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function setView(next: { day?: string | null; at?: number | null }) {
+    const params = new URLSearchParams(searchParams)
+    if (next.day !== undefined) {
+      if (next.day) params.set('day', next.day)
+      else params.delete('day')
+    }
+    if (next.at !== undefined) {
+      if (next.at) params.set('at', String(next.at))
+      else params.delete('at')
+    }
+    setSearchParams(params, { replace: true })
+  }
+
   function persist(next: DiaryEntry[]) {
-    try {
-      localStorage.setItem(diaryKey, JSON.stringify(next))
-      setEntries(next)
-      return true
-    } catch {
-      toast('无法写入本地存储，请检查浏览器空间或减少照片后重试', 'error')
+    if (!writeEntries(next)) {
+      toast('无法写入本地存储，请减少照片后重试', 'error')
       return false
     }
+    setEntries(next)
+    return true
   }
 
-  function edit(entry?: DiaryEntry) {
-    setDraft({
-      entry,
-      title: entry?.title ?? '',
-      body: entry?.body ?? '',
-      date: entry ? entryDate(entry) : format(new Date(), 'yyyy-MM-dd'),
-      paper: entry?.paper ?? 'cream',
-      photos: entry?.photos ?? [],
-      mood: entry?.mood ?? '',
-      tags: entry?.tags?.join('、') ?? '',
-    })
+  function writeHref(date = day ?? todayKey) {
+    return `/diary/write?day=${date}`
   }
 
-  function save(value: Draft) {
-    const title = value.title.trim()
-    const body = value.body.trim()
-    if (loadingPhotos) return
-    if (!title && !body && !value.photos.length) {
-      toast('写点什么或添加一张照片再保存吧', 'error')
-      return
-    }
-    const tags = [...new Set(value.tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean))]
-    const updated = { title, body, date: value.date, paper: value.paper, photos: value.photos, mood: value.mood, tags }
-    const next = value.entry
-      ? entries.map((item) => item === value.entry ? { ...item, ...updated } : item)
-      : [...entries, { ...updated, at: Date.now() }]
-    if (!persist(next)) return
-    setSearch('')
-    setDraft(null)
-    toast('已保存手账', 'ok')
+  /** 带上当前列表位置，编辑页的「返回」能回到同样的筛选和选中篇目 */
+  function openEditor(path: string) {
+    navigate(path, { state: { from: location.pathname + location.search } })
   }
 
   function setDeleted(entry: DiaryEntry, deleted: boolean) {
     if (!persist(entries.map((item) => item === entry ? { ...item, deleted } : item))) return false
-    toast(deleted ? '已移到最近删除' : '已恢复到全部手账', 'ok')
+    if (at === entry.at) setView({ at: null })
+    toast(deleted ? '已移到最近删除' : '已恢复', 'ok')
     return true
   }
 
-  async function addPhotos(files: File[], available: number) {
-    setLoadingPhotos(true)
-    const results = await Promise.allSettled(files.slice(0, available).map(preparePhoto))
-    const photos = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
-    setDraft((current) => current && { ...current, photos: [...current.photos, ...photos] })
-    setLoadingPhotos(false)
-    if (photos.length < results.length) toast('有照片无法读取，请尝试 JPG、PNG 或 WebP', 'error')
-    else if (files.length > available) toast(`每篇手账最多添加 ${maxPhotos} 张照片`, 'error')
-  }
-
   function requestDelete(entry: DiaryEntry) {
-    if (skipDeleteConfirmation && !entry.deleted) {
+    if (skipDelete && !entry.deleted) {
       setDeleted(entry, true)
       return
     }
@@ -157,148 +127,228 @@ export function DiaryPage() {
     if (!pendingDelete) return
     if (pendingDelete.deleted) {
       if (!persist(entries.filter((item) => item !== pendingDelete))) return
+      if (at === pendingDelete.at) setView({ at: null })
       toast('已永久删除手账', 'ok')
     } else {
       if (!setDeleted(pendingDelete, true)) return
-      if (rememberDeleteChoice) setSkipDeleteConfirmation(true)
+      if (rememberDeleteChoice) {
+        setSkipDelete(true)
+        writeSkipDelete(true)
+      }
     }
     setPendingDelete(null)
   }
 
-  const query = search.trim().toLocaleLowerCase()
-  const visible = entries
-    .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => Boolean(entry.deleted) === showDeleted &&
-      [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
-    .sort((a, b) => entryDate(b.entry).localeCompare(entryDate(a.entry)) || b.entry.at - a.entry.at || b.index - a.index)
+  function changeScope(deleted: boolean) {
+    setShowDeleted(deleted)
+    setTagFilter('')
+    setSearch('')
+    setView({ day: null, at: null })
+  }
+
+  function shiftMonth(offset: number) {
+    setMonth(addMonths(month, offset))
+    setView({ day: null })
+  }
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div className={`app-page-content ${styles.page}`}>
-        {draft ? (
-          <form onSubmit={(event) => { event.preventDefault(); save(draft) }}>
-            <header className={`v3-page-head ${styles.header}`}>
-              <h1 className="flex items-center gap-2"><PageTitleIcon route="/diary" />{draft.entry ? '编辑手账' : '写手账'}</h1>
-              <div className={styles.actions}>
-                <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={() => setDraft(null)}>取消</button>
-                <button type="submit" className="bh-btn bh-btn-grape" disabled={loadingPhotos}>保存手账</button>
-              </div>
-            </header>
-            <div className={styles.editor}>
-              <div className={styles.details}>
-                <label className="bh-field">
-                  <span>标题（可选）</span>
-                  <input className="bh-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="给这篇手账起个名字" />
-                </label>
-                <label className="bh-field">
-                  <span>日期</span>
-                  <input type="date" required className="bh-input" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
-                </label>
-              </div>
-              <fieldset className={styles.paperPicker}>
-                <legend>纸色</legend>
-                {paperOptions.map((paper) => (
-                  <button key={paper} type="button" data-paper={paper} aria-pressed={draft.paper === paper} onClick={() => setDraft({ ...draft, paper })}>
-                    {papers[paper]}
-                  </button>
-                ))}
-              </fieldset>
-              <div className={styles.details}>
-                <label className="bh-field">
-                  <span>标签</span>
-                  <input className="bh-input" value={draft.tags} placeholder="用逗号分隔，如复盘、数据结构" onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
-                </label>
-                <label className="bh-field">
-                  <span>心情</span>
-                  <select className="bh-input" value={draft.mood} onChange={(e) => setDraft({ ...draft, mood: e.target.value })}>
-                    <option value="">选择心情（可选）</option>
-                    {moods.map((mood) => <option key={mood}>{mood}</option>)}
-                  </select>
-                </label>
-              </div>
-              <textarea className={styles.paper} data-paper={draft.paper} aria-label="手账正文" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder="今天学到了什么？" />
-              <section className={styles.photoPanel} aria-label="手账照片">
-                <div className={styles.entryHead}>
-                  <h2>照片 · {draft.photos.length}/{maxPhotos}</h2>
-                  <label className={styles.photoUpload}>
-                    <span>{loadingPhotos ? '正在处理…' : '添加照片'}</span>
-                    <input type="file" accept="image/*" multiple disabled={loadingPhotos || draft.photos.length >= maxPhotos} onChange={(event) => {
-                      const files = Array.from(event.currentTarget.files ?? [])
-                      event.currentTarget.value = ''
-                      if (files.length) void addPhotos(files, maxPhotos - draft.photos.length)
-                    }} />
-                  </label>
-                </div>
-                <div className={styles.gallery}>
-                  {draft.photos.map((photo) => (
-                    <div key={photo.id}>
-                      <button type="button" onClick={() => setPreview(photo)}><img src={photo.src} alt={photo.name} /></button>
-                      <button type="button" className={styles.removePhoto} aria-label={`移除照片 ${photo.name}`} onClick={() => setDraft({ ...draft, photos: draft.photos.filter((item) => item.id !== photo.id) })}>×</button>
-                    </div>
+        <header className={styles.masthead}>
+          <div>
+            <p className={styles.kicker}>{format(today, 'M 月 d 日 · EEEE', { locale: zhCN })}</p>
+            <h1 className={styles.pageTitle}><PageTitleIcon route="/diary" />手账</h1>
+          </div>
+          <div className={styles.mastActions}>
+            <dl className={styles.stats}>
+              <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
+              <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
+              <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
+            </dl>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
+          </div>
+        </header>
+
+        <div className={styles.toolbar}>
+          <div className={styles.scope} role="group" aria-label="手账列表范围">
+            <button type="button" aria-pressed={!showDeleted} onClick={() => changeScope(false)}>全部手账</button>
+            <button type="button" aria-pressed={showDeleted} onClick={() => changeScope(true)}>最近删除</button>
+          </div>
+          <label className={styles.search}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="搜索标题、正文、标签或心情"
+              aria-label="搜索手账"
+            />
+          </label>
+        </div>
+
+        <div className={styles.workspace}>
+          <aside className={styles.rail}>
+            <DiaryCalendar
+              month={month}
+              today={todayKey}
+              selectedDay={day}
+              daysWithEntries={daysWithEntries}
+              onShift={shiftMonth}
+              onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
+              onToday={() => {
+                setMonth(startOfMonth(today))
+                setView({ day: null, at: null })
+              }}
+            />
+            <section className={styles.list} aria-label="手账列表">
+              <header className={styles.listHead}>
+                <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDeleted ? '最近删除' : '全部记录'}</h2>
+                <span>
+                  {day || tag || query
+                    ? `${visible.length} 篇`
+                    : `本月 ${monthCount} 篇`}
+                </span>
+              </header>
+              {(day || tag || query) && (
+                <button
+                  type="button"
+                  className={styles.clearFilter}
+                  onClick={() => {
+                    setView({ day: null })
+                    setTagFilter('')
+                    setSearch('')
+                  }}
+                >
+                  清除筛选
+                </button>
+              )}
+
+              {tags.length > 0 && (
+                <div className={styles.tagRow} role="group" aria-label="按标签筛选">
+                  <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
+                  {tags.map((item) => (
+                    <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
+                      #{item}
+                    </button>
                   ))}
                 </div>
-              </section>
-            </div>
-          </form>
-        ) : (
-          <>
-            <header className={`v3-page-head ${styles.header}`}>
-              <h1 className="flex items-center gap-2"><PageTitleIcon route="/diary" />手账</h1>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => { setShowDeleted(false); edit() }}>＋ 写手账</button>
-            </header>
-            <div className={styles.toolbar}>
-              <div className={styles.actions} role="group" aria-label="手账列表范围">
-                <button type="button" aria-pressed={!showDeleted} onClick={() => setShowDeleted(false)}>全部手账</button>
-                <button type="button" aria-pressed={showDeleted} onClick={() => setShowDeleted(true)}>最近删除</button>
-              </div>
-              <input type="search" className="bh-input" aria-label="搜索手账" placeholder="搜索标题、正文或标签" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            {visible.length ? (
+              )}
               <div className={styles.entries}>
-                {visible.map(({ entry, index }) => (
-                  <article key={`${entry.at}-${index}`} className={styles.entry} data-paper={entry.paper ?? 'cream'}>
-                    <div className={styles.entryHead}>
-                      <time dateTime={entryDate(entry)}>{entryDate(entry)}</time>
-                      <div className={styles.actions}>
-                        {showDeleted ? (
-                          <>
-                            <button type="button" onClick={() => setDeleted(entry, false)}>恢复</button>
-                            <button type="button" onClick={() => requestDelete(entry)}>永久删除</button>
-                          </>
-                        ) : (
-                          <>
-                            <button type="button" onClick={() => edit(entry)}>编辑</button>
-                            <button type="button" onClick={() => requestDelete(entry)}>删除</button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <h2>{entry.title || '无标题'}</h2>
-                    <p>{entry.body}</p>
-                    {(entry.mood || Boolean(entry.tags?.length)) && (
-                      <div className={styles.tags}>
-                        {entry.mood && <span>{entry.mood}</span>}
-                        {entry.tags?.map((tag) => <span key={tag}>#{tag}</span>)}
-                      </div>
-                    )}
-                    {!!entry.photos?.length && (
-                      <div className={styles.gallery}>
-                        {entry.photos.map((photo) => (
-                          <button key={photo.id} type="button" onClick={() => setPreview(photo)}><img loading="lazy" src={photo.src} alt={photo.name} /></button>
-                        ))}
-                      </div>
-                    )}
-                  </article>
+                {visible.map((entry) => (
+                  <button
+                    key={entry.at}
+                    type="button"
+                    className={styles.entryButton}
+                    aria-pressed={entry === current}
+                    data-paper={entry.paper ?? 'cream'}
+                    onClick={() => {
+                      setMonth(startOfMonth(parseISO(entryDate(entry))))
+                      setView({ at: entry.at })
+                    }}
+                  >
+                    <span className={styles.entryMeta}>
+                      {format(parseISO(entryDate(entry)), 'M/d')}
+                      {entry.mood && <em>{moodIcons[entry.mood] ?? ''} {entry.mood}</em>}
+                    </span>
+                    <strong>{entry.title || '无标题'}</strong>
+                    {entry.body && <span className={styles.excerpt}>{entry.body}</span>}
+                  </button>
                 ))}
+                {!visible.length && (
+                  <p className={styles.emptyList}>
+                    {query || tag ? '没有匹配的手账' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
+                  </p>
+                )}
               </div>
-            ) : (
-              <div className={styles.empty}>
-                {query ? '没有匹配的手账' : showDeleted ? '最近删除为空' : '还没有手账，写下今天的一个收获吧。'}
+            </section>
+          </aside>
+
+          {current ? (
+            <article className={styles.paper} data-paper={current.paper ?? 'cream'}>
+              <header className={styles.paperHead}>
+                <time dateTime={entryDate(current)}>
+                  {format(parseISO(entryDate(current)), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
+                </time>
+                <div className={styles.paperActions}>
+                  {showDeleted ? (
+                    <>
+                      <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
+                      <button type="button" onClick={() => requestDelete(current)}>永久删除</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => openEditor(`/diary/write/${current.at}`)}>编辑</button>
+                      <button type="button" onClick={() => requestDelete(current)}>删除</button>
+                    </>
+                  )}
+                </div>
+              </header>
+
+              <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
+
+              {(current.mood || Boolean(current.tags?.length)) && (
+                <div className={styles.chips}>
+                  {current.mood && <span className={styles.moodChip}>{moodIcons[current.mood] ?? '·'} {current.mood}</span>}
+                  {current.tags?.map((item) => <button key={item} type="button" onClick={() => setTagFilter(item)}>#{item}</button>)}
+                </div>
+              )}
+
+              <div className={styles.body}>
+                {current.body
+                  ? current.body.split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)
+                  : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
               </div>
-            )}
-          </>
-        )}
+
+              {!!current.photos?.length && (
+                <div className={styles.gallery}>
+                  {current.photos.map((photo) => (
+                    <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
+                      <img loading="lazy" src={photo.src} alt={photo.name} />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <footer className={styles.paperFoot}>
+                <span>{current.at ? format(new Date(current.at), 'yyyy-MM-dd HH:mm') + ' 记录' : ''}</span>
+                <button type="button" onClick={() => openEditor(writeHref(entryDate(current)))}>继续写这天</button>
+              </footer>
+            </article>
+          ) : (
+            <section className={styles.empty}>
+              <span className={styles.emptyMark} aria-hidden="true">✎</span>
+              <h2>{query || tag ? '没有匹配的手账' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
+              <p>
+                {query || tag
+                  ? '换个关键词，或清除筛选看看。'
+                  : showDeleted
+                    ? '删除的手账会先放在这里，可以随时恢复。'
+                    : '不用写得很好，记下今天发生了什么就够了。'}
+              </p>
+              {!query && !tag && !showDeleted && (
+                <div className={styles.prompts}>
+                  {prompts.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => openEditor(`${writeHref()}&prompt=${encodeURIComponent(prompt)}`)}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!showDeleted && (
+                <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
+              )}
+            </section>
+          )}
+        </div>
       </div>
+
       <Modal
         open={pendingDelete !== null}
         title={pendingDelete?.deleted ? '永久删除手账？' : '删除手账？'}
@@ -316,7 +366,7 @@ export function DiaryPage() {
         {!pendingDelete?.deleted && (
           <label className={styles.deletePreference}>
             <input type="checkbox" checked={rememberDeleteChoice} onChange={(event) => setRememberDeleteChoice(event.target.checked)} />
-            以后移到「最近删除」时不再询问
+            以后删除时不再询问
           </label>
         )}
       </Modal>

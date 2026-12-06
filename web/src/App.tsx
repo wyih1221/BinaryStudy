@@ -7,6 +7,7 @@ import { Toaster } from './components/Toaster'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { ClassesPage } from './pages/classes/ClassesPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
+import { DiaryEditor } from './pages/diary/DiaryEditor'
 import { DiaryPage } from './pages/diary/DiaryPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
 import { FocusPage } from './pages/focus/FocusPage'
@@ -52,6 +53,8 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolea
   { path: '/focus', Page: FocusPage },
   { path: '/fortune', Page: FortunePage },
   { path: '/diary', Page: DiaryPage },
+  { path: '/diary/write', Page: DiaryEditor },
+  { path: '/diary/write/:at', Page: DiaryEditor },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
   { path: '/profile', Page: ProfilePage },
