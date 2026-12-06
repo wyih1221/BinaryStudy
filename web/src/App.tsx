@@ -92,7 +92,7 @@ function PracticeGate({ children }: { children: ReactNode }) {
   }, [attempt, loadedToken, token])
 
   if (USE_MOCK || (token && loadedToken === token && cycleComplete)) return <AppShell>{children}</AppShell>
-  if (!error) return <PageLoading label="正在加载学习数据" onCycleComplete={setCycleComplete} />
+  if (!error) return <PageLoading label="正在加载学习数据" ready={Boolean(token && loadedToken === token)} onCycleComplete={setCycleComplete} />
 
   return (
     <AppShell>
@@ -217,7 +217,7 @@ function SessionGate({ children }: { children: ReactNode }) {
   }
   if (status === 'pending' || status === 'practice' || !cycleComplete) {
     const label = status === 'practice' ? '正在加载学习数据' : '正在加载页面'
-    return <PageLoading label={label} onCycleComplete={setCycleComplete} />
+    return <PageLoading label={label} ready={status === 'ready'} onCycleComplete={setCycleComplete} />
   }
   return <>{children}</>
 }
