@@ -28,7 +28,113 @@
 }
 .retry:hover { background: var(--cream); color: var(--ink); }
 
-/* FullCalendar 自带一套变量，这里整体换成站点的色板与字号 */
+/* 工具栏 */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.nav { display: flex; align-items: center; gap: 6px; }
+
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  transition: background-color .18s ease, color .18s ease;
+}
+.iconBtn:hover { background: var(--cream); color: var(--ink); }
+.iconBtn svg { width: 14px; height: 14px; }
+
+.todayBtn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font: 700 12px/1 var(--font-cn);
+  transition: background-color .18s ease;
+}
+.todayBtn:hover { background: var(--grape-soft2); }
+
+.titleBlock {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+.title {
+  margin: 0;
+  color: var(--ink);
+  font: 800 17px/1.25 var(--font-cn);
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.ganzhi { color: var(--ink-faint); font-size: 11.5px; white-space: nowrap; }
+
+.tools { display: flex; align-items: center; gap: 8px; }
+
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-faint);
+}
+.jump:hover { border-color: var(--grape-soft2); }
+.jump svg { width: 14px; height: 14px; flex: none; }
+.jump input {
+  width: 106px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font: 600 12px/1 var(--font-cn);
+  font-variant-numeric: tabular-nums;
+}
+.jump input::-webkit-calendar-picker-indicator { opacity: .5; cursor: pointer; }
+:global(html.dark) .jump input::-webkit-calendar-picker-indicator { filter: invert(1); }
+
+.switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--cream);
+}
+.switch button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font: 700 12px/1 var(--font-cn);
+  transition: background-color .18s ease, color .18s ease;
+}
+.switch button:hover { color: var(--ink); }
+.switch button[aria-selected='true'] {
+  background: var(--grape);
+  color: #fff;
+  box-shadow: var(--sh-2);
+}
+
+/* 月视图 */
+
 .calendar {
   --fc-border-color: var(--line);
   --fc-page-bg-color: transparent;
@@ -38,13 +144,6 @@
   --fc-highlight-color: color-mix(in srgb, var(--grape) 12%, transparent);
   --fc-now-indicator-color: var(--grape);
   --fc-small-font-size: 11.5px;
-  --fc-button-bg-color: var(--paper-2);
-  --fc-button-border-color: var(--line);
-  --fc-button-text-color: var(--ink-soft);
-  --fc-button-hover-bg-color: var(--cream);
-  --fc-button-hover-border-color: var(--line);
-  --fc-button-active-bg-color: var(--grape);
-  --fc-button-active-border-color: transparent;
   --fc-event-bg-color: var(--grape);
   --fc-event-border-color: transparent;
   --fc-event-text-color: #fff;
@@ -53,52 +152,6 @@
   color: var(--ink);
   font-family: var(--font-cn);
   font-size: 13px;
-}
-
-.calendar :global(.fc .fc-toolbar) {
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.calendar :global(.fc .fc-toolbar-title) {
-  color: var(--ink);
-  font: 800 17px/1.3 var(--font-cn);
-  letter-spacing: -.01em;
-}
-
-.calendar :global(.fc .fc-button) {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border-width: 1px;
-  box-shadow: none;
-  font: 700 12px/1 var(--font-cn);
-  text-transform: none;
-}
-
-.calendar :global(.fc .fc-button .fc-icon) { font-size: 15px; }
-.calendar :global(.fc .fc-button:focus-visible) {
-  outline: 2px solid var(--grape-soft2);
-  outline-offset: 1px;
-  box-shadow: none;
-}
-.calendar :global(.fc .fc-button:disabled) { opacity: .5; }
-
-.calendar :global(.fc .fc-button-primary:not(:disabled).fc-button-active),
-.calendar :global(.fc .fc-button-primary:not(:disabled):active) { color: #fff; }
-.calendar :global(.fc .fc-button .fc-icon) { color: inherit; }
-
-.calendar :global(.fc .fc-button-group > .fc-button) { border-radius: 999px; }
-.calendar :global(.fc .fc-button-group > .fc-button + .fc-button) { margin-left: 4px; }
-.calendar :global(.fc .fc-today-button) {
-  background: var(--grape-soft);
-  border-color: transparent;
-  color: var(--grape-deep);
-}
-.calendar :global(.fc .fc-today-button:hover:not(:disabled)) {
-  background: var(--grape-soft2);
-  color: var(--grape-deep);
 }
 
 .calendar :global(.fc-theme-standard td),
@@ -115,34 +168,63 @@
 }
 
 .calendar :global(.fc .fc-daygrid-day-frame) { min-height: 96px; }
-.calendar :global(.fc .fc-daygrid-day-top) { flex-direction: row; justify-content: flex-start; }
-.calendar :global(.fc .fc-daygrid-day-number) {
-  margin: 4px 6px 2px;
-  padding: 0;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.calendar :global(.fc .fc-day-other .fc-daygrid-day-number) { color: var(--ink-faint); }
-.calendar :global(.fc .fc-daygrid-day-number) { color: var(--ink); }
+.calendar :global(.fc .fc-daygrid-day-top) { display: block; }
 .calendar :global(.fc .fc-daygrid-day:hover) { background: color-mix(in srgb, var(--grape) 4%, transparent); }
 
-.calendar :global(.fc .fc-day-today .fc-daygrid-day-number) {
+.cellTop {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  padding: 4px 6px 0;
+}
+.dayNum {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.lunar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 62%, transparent);
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lunar[data-tone='festival'] { color: var(--peach-deep); }
+.lunar[data-tone='jieqi'] { color: var(--mint-deep); }
+
+.rest {
+  flex: none;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--peach) 24%, transparent);
+  color: var(--peach-deep);
+  font-size: 9px;
+  font-style: normal;
+  line-height: 1.4;
+}
+.rest[data-work='true'] {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink-soft);
+}
+
+.calendar :global(.fc .fc-day-today) .dayNum {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin: 3px 4px 1px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
   background: var(--grape);
   color: #fff;
 }
 
-.calendar :global(.fc .fc-daygrid-event) {
-  margin: 2px 4px 0;
-  padding: 0;
-}
+.calendar :global(.fc .fc-daygrid-event) { margin: 2px 4px 0; padding: 0; }
 
 .calendar :global(.fc .fc-event) {
   border: 0;
@@ -159,12 +241,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.calendar :global(.fc-event).listRow { background: transparent; color: var(--ink); padding: 0; }
-.calendar :global(.fc-list-event).dot_cream :global(.fc-list-event-dot) { border-color: #c9a86a; }
-.calendar :global(.fc-list-event).dot_rose :global(.fc-list-event-dot) { border-color: #cf8298; }
-.calendar :global(.fc-list-event).dot_blue :global(.fc-list-event-dot) { border-color: #6f9fc8; }
-.calendar :global(.fc-list-event).dot_mint :global(.fc-list-event-dot) { border-color: #63b092; }
 
 /* .fc-event-main 自带白字，这里让它跟着胶囊的颜色走 */
 .calendar :global(.fc .fc-event-main) { color: inherit; }
@@ -212,6 +288,8 @@
   font-weight: 700;
 }
 
+/* 列表视图 */
+
 .calendar :global(.fc .fc-list) { border-color: var(--line); }
 .calendar :global(.fc .fc-list-day-cushion) {
   background: var(--cream);
@@ -221,31 +299,114 @@
   font-weight: 700;
 }
 .calendar :global(.fc .fc-list-event td) { padding: 8px 12px; font-size: 12.5px; }
-.calendar :global(.fc .fc-list-event-dot) { border-color: var(--grape); }
+.calendar :global(.fc-event).listRow { background: transparent; color: var(--ink); padding: 0; }
+
+.calendar :global(.fc-list-event).dot_cream :global(.fc-list-event-dot) { border-color: #c9a86a; }
+.calendar :global(.fc-list-event).dot_rose :global(.fc-list-event-dot) { border-color: #cf8298; }
+.calendar :global(.fc-list-event).dot_blue :global(.fc-list-event-dot) { border-color: #6f9fc8; }
+.calendar :global(.fc-list-event).dot_mint :global(.fc-list-event-dot) { border-color: #63b092; }
+
 .calendar :global(.fc .fc-list-empty) {
   background: transparent;
   color: var(--ink-faint);
   font-size: 12.5px;
 }
 
-.calendar :global(.fc .fc-timegrid-slot-label-cushion) { padding: 0 6px; }
-.calendar :global(.fc .fc-timegrid-slot-label-cushion),
-.calendar :global(.fc .fc-timegrid-axis-cushion) { color: var(--ink-faint); font-size: 11px; }
+/* 年视图 */
+
+.yearWrap { padding: 14px 16px 18px; }
+
+.yearGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+.mini { min-width: 0; }
+.miniHead {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font: 800 13px/1.2 var(--font-cn);
+}
+
+.miniWeek,
+.miniGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.miniWeek { margin-bottom: 2px; }
+.miniWeek span {
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
+  font-size: 9.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.miniCell {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  padding: 3px 0 2px;
+  border-radius: 7px;
+  transition: background-color .16s ease;
+}
+.miniCell:hover { background: var(--cream); }
+
+.miniNum {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.miniLunar {
+  max-width: 100%;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 62%, transparent);
+  font-size: 8.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.miniLunar[data-tone='festival'] { color: var(--peach-deep); }
+.miniLunar[data-tone='jieqi'] { color: var(--mint-deep); }
+
+.miniCell[data-outside] .miniNum,
+.miniCell[data-outside] .miniLunar { opacity: .35; }
+.miniCell[data-mark] { background: color-mix(in srgb, var(--grape) 6%, transparent); }
+.miniCell[data-today] { background: color-mix(in srgb, var(--grape) 14%, transparent); }
+.miniCell[data-today] .miniNum {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--grape);
+  color: #fff;
+  font-weight: 800;
+}
+
+@media (max-width: 1080px) {
+  .yearGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (max-width: 720px) {
+  .toolbar { padding: 8px 10px; gap: 8px; }
+  .titleBlock { justify-content: flex-start; }
+  .title { font-size: 15px; }
+  .jump { padding: 0 8px; }
+  .jump input { width: 96px; }
+  .switch button { padding: 0 10px; }
   .calendar { padding: 8px 8px 10px; }
-  .calendar :global(.fc .fc-toolbar-title) { font-size: 15px; }
-  .calendar :global(.fc .fc-button) { height: 28px; padding: 0 10px; font-size: 11.5px; }
-  .calendar :global(.fc .fc-daygrid-day-frame) { min-height: 64px; }
-  .calendar :global(.fc .fc-daygrid-day-number) { margin: 3px 4px 1px; font-size: 11.5px; }
-  .calendar :global(.fc .fc-day-today .fc-daygrid-day-number) { width: 20px; height: 20px; }
+  .calendar :global(.fc .fc-daygrid-day-frame) { min-height: 66px; }
+  .cellTop { padding: 3px 4px 0; }
+  .dayNum { font-size: 11.5px; }
+  .lunar { font-size: 9.5px; }
+
   /* 窄屏放不下文字，只留一条纸色短条 */
   .calendar :global(.fc-event).chip_cream { background: #d8bb7d; }
   .calendar :global(.fc-event).chip_rose { background: #e3a0b6; }
   .calendar :global(.fc-event).chip_blue { background: #92bfe3; }
   .calendar :global(.fc-event).chip_mint { background: #8bc9b2; }
   .calendar :global(.fc .fc-daygrid-event) {
-    height: 9px;
+    height: 8px;
     margin: 2px 5px 0;
     padding: 0;
     border-radius: 999px;
@@ -253,4 +414,11 @@
   }
   .calendar :global(.fc .fc-daygrid-event .fc-event-main),
   .calendar :global(.fc .fc-daygrid-event .fc-event-title) { display: none; }
+
+  .yearWrap { padding: 10px 12px 14px; }
+  .yearGrid { gap: 14px; }
+}
+
+@media (max-width: 560px) {
+  .yearGrid { grid-template-columns: minmax(0, 1fr); }
 }

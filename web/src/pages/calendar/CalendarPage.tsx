@@ -3,29 +3,35 @@ import interactionPlugin from '@fullcalendar/interaction'
 import listPlugin from '@fullcalendar/list'
 import zhCn from '@fullcalendar/core/locales/zh-cn'
 import FullCalendar from '@fullcalendar/react'
-import timeGridPlugin from '@fullcalendar/timegrid'
-import { useEffect, useMemo, useState } from 'react'
+import { format, startOfMonth } from 'date-fns'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import type { EventClickArg } from '@fullcalendar/core'
+import type { DatesSetArg, EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
-import type { DiaryEntry } from '../diary/diaryStore'
+import { entryDate, type DiaryEntry } from '../diary/diaryStore'
+import { dayInfo, yearInfo } from './lunarDay'
+import { YearView } from './YearView'
 import styles from './CalendarPage.module.css'
 
 const papers = ['cream', 'rose', 'blue', 'mint'] as const
+type Mode = 'month' | 'list' | 'year'
 
-/** 手机宽度放不下周视图和三个视图按钮，默认切到列表 */
 function narrowScreen() {
   return window.matchMedia('(max-width: 720px)').matches
 }
 
 export function CalendarPage() {
   const navigate = useNavigate()
+  const calendarRef = useRef<FullCalendar>(null)
+  const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
+  const [anchor, setAnchor] = useState(() => startOfMonth(new Date()))
+  const [year, setYear] = useState(() => new Date().getFullYear())
+  const [jump, setJump] = useState('')
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [reload, setReload] = useState(0)
-  const [narrow] = useState(narrowScreen)
 
   useEffect(() => {
     let alive = true
@@ -44,23 +50,55 @@ export function CalendarPage() {
     return () => { alive = false }
   }, [reload])
 
+  const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
+
   const events = useMemo(
-    () => entries
-      .filter((entry) => !entry.deleted)
-      .map((entry) => ({
-        id: String(entry.at),
-        title: entry.title || '无标题',
-        start: entry.date,
-        allDay: true,
-        extendedProps: { at: entry.at, date: entry.date, paper: entry.paper ?? 'cream' },
-      })),
-    [entries],
+    () => live.map((entry) => ({
+      id: String(entry.at),
+      title: entry.title || '无标题',
+      start: entryDate(entry),
+      allDay: true,
+      extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream' },
+    })),
+    [live],
   )
+
+  const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
+
+  function shift(delta: number) {
+    if (mode === 'year') {
+      setYear((value) => value + delta)
+      return
+    }
+    const api = calendarRef.current?.getApi()
+    if (delta < 0) api?.prev()
+    else api?.next()
+  }
+
+  function goToday() {
+    if (mode === 'year') {
+      setYear(new Date().getFullYear())
+      return
+    }
+    calendarRef.current?.getApi().today()
+  }
+
+  function goto(date: Date) {
+    setAnchor(startOfMonth(date))
+    setJump('')
+    if (mode === 'year') {
+      setMode('month')
+      return
+    }
+    calendarRef.current?.getApi().gotoDate(date)
+  }
 
   function openEntry(info: EventClickArg) {
     const { at, date } = info.event.extendedProps as { at: number; date: string }
     navigate(`/diary?day=${date}&at=${at}`)
   }
+
+  const title = mode === 'year' ? `${year} 年` : format(anchor, 'yyyy 年 M 月')
 
   return (
     <main
@@ -93,6 +131,47 @@ export function CalendarPage() {
         </div>
 
         <div className={styles.wrap}>
+          <div className={styles.toolbar}>
+            <div className={styles.nav}>
+              <button type="button" className={styles.iconBtn} aria-label="上一页" onClick={() => shift(-1)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+              </button>
+              <button type="button" className={styles.iconBtn} aria-label="下一页" onClick={() => shift(1)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+              </button>
+              <button type="button" className={styles.todayBtn} onClick={goToday}>今天</button>
+            </div>
+
+            <div className={styles.titleBlock}>
+              <h2 className={styles.title}>{title}</h2>
+              {mode === 'year' && <span className={styles.ganzhi}>{yearInfo(year)}</span>}
+            </div>
+
+            <div className={styles.tools}>
+              <label className={styles.jump} title="跳到指定日期">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="2" />
+                  <path d="M16 3v4M8 3v4M3 11h18" />
+                </svg>
+                <input
+                  type="date"
+                  value={jump || format(anchor, 'yyyy-MM-dd')}
+                  aria-label="跳转到日期"
+                  onChange={(event) => {
+                    setJump(event.target.value)
+                    if (event.target.value) goto(new Date(event.target.value))
+                  }}
+                />
+              </label>
+
+              <div className={styles.switch} role="tablist" aria-label="切换视图">
+                <button type="button" role="tab" aria-selected={mode === 'month'} onClick={() => setMode('month')}>月</button>
+                <button type="button" role="tab" aria-selected={mode === 'list'} onClick={() => setMode('list')}>列表</button>
+                <button type="button" role="tab" aria-selected={mode === 'year'} onClick={() => setMode('year')}>年</button>
+              </div>
+            </div>
+          </div>
+
           {loading ? (
             <p className={styles.state}>正在读取手账…</p>
           ) : failed ? (
@@ -100,48 +179,53 @@ export function CalendarPage() {
               <span>手账没读出来，先确认后端已启动</span>
               <button type="button" className={styles.retry} onClick={() => setReload((value) => value + 1)}>重试</button>
             </div>
+          ) : mode === 'year' ? (
+            <div className={styles.yearWrap}>
+              <YearView year={year} marks={marks} onPick={goto} />
+            </div>
           ) : (
             <div className={styles.calendar}>
               <FullCalendar
-                plugins={[dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-                initialView={narrow ? 'listMonth' : 'dayGridMonth'}
+                key={mode}
+                ref={calendarRef}
+                plugins={[dayGridPlugin, listPlugin, interactionPlugin]}
+                initialView={mode === 'list' ? 'listMonth' : 'dayGridMonth'}
+                initialDate={anchor}
                 locale={zhCn}
                 firstDay={1}
-                headerToolbar={narrow
-                  ? { left: 'prev,next', center: 'title', right: 'today,dayGridMonth,listMonth' }
-                  : { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}
-                buttonText={{ today: '今天', month: '月', week: '周', list: '列表' }}
+                headerToolbar={false}
                 height="auto"
                 expandRows
                 dayHeaderFormat={{ weekday: 'short' }}
-                views={{
-                  dayGridMonth: { dayMaxEvents: narrow ? 2 : 3, fixedWeekCount: false },
-                  timeGridWeek: {
-                    height: 520,
-                    slotMinTime: '06:00:00',
-                    slotMaxTime: '23:00:00',
-                    slotDuration: '01:00:00',
-                    slotLabelFormat: { hour: '2-digit', hour12: false },
-                  },
-                }}
+                views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
                 moreLinkText={(count) => `还有 ${count} 篇`}
                 noEventsText="这个月还没有手账"
-                allDayText="全天"
                 nowIndicator
                 events={events}
-                dayCellContent={(arg) => String(arg.date.getDate())}
+                dayCellContent={(arg) => {
+                  const info = dayInfo(arg.date)
+                  return (
+                    <div className={styles.cellTop}>
+                      <span className={styles.dayNum}>{arg.date.getDate()}</span>
+                      <span className={styles.lunar} data-tone={info.tone}>
+                        {info.label ?? info.lunar}
+                        {info.rest && <i className={styles.rest} data-work={info.rest === '班'}>{info.rest}</i>}
+                      </span>
+                    </div>
+                  )
+                }}
                 eventDisplay="block"
                 displayEventTime={false}
                 eventClassNames={(arg) => {
                   const paper = arg.event.extendedProps.paper as string
                   const key = (papers as readonly string[]).includes(paper) ? paper : 'cream'
-                  // 列表视图整行不染色，只让圆点带纸色
                   return arg.view.type.startsWith('list')
                     ? [styles.listRow, styles[`dot_${key}`]]
                     : [styles.chip, styles[`chip_${key}`]]
                 }}
                 eventClick={openEntry}
                 dateClick={(info) => navigate(`/diary/write?day=${info.dateStr.slice(0, 10)}`)}
+                datesSet={(arg: DatesSetArg) => setAnchor(startOfMonth(arg.view.currentStart))}
               />
             </div>
           )}
