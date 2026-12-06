@@ -116,6 +116,9 @@ export function DiaryPage() {
   const [drafts, setDrafts] = useState(readDrafts)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
+  const [tagsOpen, setTagsOpen] = useState(false)
+  const [tagsOverflow, setTagsOverflow] = useState(false)
+  const tagRowRef = useRef<HTMLDivElement>(null)
   const [month, setMonth] = useState(() => startOfMonth(day ? parseISO(day) : new Date()))
   const [skipDelete, setSkipDelete] = useState(readSkipDelete)
   const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
@@ -139,12 +142,13 @@ export function DiaryPage() {
     .forEach((entry) => entry.tags?.forEach((item) => tagCounts.set(item, (tagCounts.get(item) ?? 0) + 1)))
   const tags = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 4)
     .map(([item]) => item)
   if (tagFilter && !tags.includes(tagFilter)) tags.unshift(tagFilter)
+  const tagKey = tags.join('\u0000')
   const tag = tags.includes(tagFilter) ? tagFilter : null
   const query = search.trim().toLocaleLowerCase()
-  const visible = scoped.filter((entry) => (!day || recordDate(entry) === day) &&
+  // 搜索是全局的：带关键词时不再受选中日期限制
+  const visible = scoped.filter((entry) => (!day || query || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
   const current = visible.find((entry) => recordId(entry) === at) ?? visible[0]
@@ -158,6 +162,17 @@ export function DiaryPage() {
     [current?.body, currentPhotos, photoTick],
   )
   const total = entries.filter((entry) => !entry.deleted && !draftEntries.has(entry.at)).length
+
+  // 标签折叠成一行，超出宽度才出现展开按钮
+  useLayoutEffect(() => {
+    const node = tagRowRef.current
+    if (!node || tagsOpen) return
+    const measure = () => setTagsOverflow(node.scrollWidth > node.clientWidth + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [tagKey, tagsOpen])
 
   useEffect(() => {
     if (view === scope) return
@@ -299,7 +314,10 @@ export function DiaryPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  if (event.target.value.trim() && day) setView({ day: null })
+                }}
                 placeholder="搜索标题、正文、标签或心情"
                 aria-label="搜索手账"
               />
@@ -326,7 +344,7 @@ export function DiaryPage() {
             />
             <section className={`v3-card ${styles.list}`} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
               <header className={styles.listHead}>
-                <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
+                <h2>{query ? '搜索结果' : day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
                 <div className={styles.listHeadActions}>
                   {(day || tag || query) && (
                     <button
@@ -346,13 +364,28 @@ export function DiaryPage() {
               </header>
 
               {tags.length > 0 && (
-                <div className={styles.tagRow} role="group" aria-label="按标签筛选">
-                  <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
-                  {tags.map((item) => (
-                    <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
-                      #{item}
+                <div className={`${styles.tagBar} ${tagsOpen ? styles.tagBarOpen : ''}`}>
+                  <div className={`${styles.tagRow} ${tagsOverflow && !tagsOpen ? styles.tagFade : ''}`} role="group" aria-label="按标签筛选" ref={tagRowRef}>
+                    <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
+                    {tags.map((item) => (
+                      <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
+                        #{item}
+                      </button>
+                    ))}
+                  </div>
+                  {tagsOverflow && (
+                    <button
+                      type="button"
+                      className={styles.tagToggle}
+                      aria-expanded={tagsOpen}
+                      aria-label={tagsOpen ? '收起标签' : '展开全部标签'}
+                      onClick={() => setTagsOpen((open) => !open)}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
                     </button>
-                  ))}
+                  )}
                 </div>
               )}
               <div className={styles.entries}>

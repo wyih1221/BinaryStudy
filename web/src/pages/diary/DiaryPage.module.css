@@ -104,14 +104,49 @@
 .search:hover,
 .search:focus-within { border-color: var(--grape-soft2); }
 
-.tagRow {
+.tagBar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
+  gap: 4px;
   padding: 0 8px 10px;
 }
 
+.tagRow {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.tagFade {
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+.tagBarOpen .tagRow {
+  flex-wrap: wrap;
+  max-height: 92px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  mask-image: none;
+}
+
+.tagToggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--j-muted);
+}
+.tagToggle:hover { background: var(--j-tint); color: var(--j-ink); }
+.tagToggle svg { width: 14px; height: 14px; transition: transform .18s ease; }
+.tagToggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+
 .tagRow button {
+  flex: none;
   padding: 4px 9px;
   border: 1px solid var(--j-line);
   border-radius: 999px;
@@ -440,11 +475,14 @@
 .md th,
 .md td { padding: 6px 10px; border: 1px solid var(--j-line); text-align: left; }
 .md :global(.katex-display) { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
-.readingSurface {
-  overflow-x: auto;
+.md.readingSurface {
+  max-width: none;
+  max-height: min(62vh, 680px);
+  overflow: auto;
   padding: clamp(14px, 3vw, 24px);
   border-radius: 14px;
   background: var(--paper-bg);
+  scrollbar-width: thin;
 }
 .readingSurface > :last-child { margin-bottom: 0; }
 :global(.bh-md-photo-missing) {
