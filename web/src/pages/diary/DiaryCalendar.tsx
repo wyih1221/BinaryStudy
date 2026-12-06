@@ -8,11 +8,12 @@ interface DiaryCalendarProps {
   today: string
   selectedDay: string | null
   daysWithEntries: ReadonlySet<string>
+  markToday?: boolean
   onShift: (offset: number) => void
   onSelect: (date: string) => void
 }
 
-export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onShift, onSelect }: DiaryCalendarProps) {
+export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, markToday, onShift, onSelect }: DiaryCalendarProps) {
   const start = new Date(month.getFullYear(), month.getMonth(), 1)
   const startOffset = (start.getDay() + 6) % 7
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
@@ -47,7 +48,7 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
               onClick={() => onSelect(key)}
             >
               {day}
-              {hasEntry && <i aria-hidden="true" />}
+              {(hasEntry || (markToday && key === today)) && <i aria-hidden="true" />}
             </button>
           )
         })}

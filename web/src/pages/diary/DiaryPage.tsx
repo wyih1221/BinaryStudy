@@ -323,6 +323,7 @@ export function DiaryPage() {
               today={todayKey}
               selectedDay={day}
               daysWithEntries={daysWithEntries}
+              markToday={showDrafts}
               onShift={shiftMonth}
               onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
             />
