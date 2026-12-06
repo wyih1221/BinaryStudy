@@ -26,6 +26,7 @@ import {
 import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
+const entryTagLimit = 3
 
 function recordDate(record: DiaryEntry | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
@@ -301,8 +302,14 @@ export function DiaryPage() {
                     }}
                   >
                     <span className={styles.entryMeta}>
-                      {format(parseISO(recordDate(entry)), 'M/d')}
+                      <span>{format(parseISO(recordDate(entry)), 'M/d')}</span>
                       {entry.mood && <em>{moodIcons[entry.mood] ?? ''} {entry.mood}</em>}
+                      {!!entry.tags?.length && (
+                        <span className={styles.entryTags}>
+                          {entry.tags.slice(0, entryTagLimit).map((item) => `#${item}`).join(' ')}
+                          {entry.tags.length > entryTagLimit && ' …'}
+                        </span>
+                      )}
                     </span>
                     <strong>{entry.title || '无标题'}</strong>
                     {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
