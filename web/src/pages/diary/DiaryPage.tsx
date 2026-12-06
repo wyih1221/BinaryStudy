@@ -20,11 +20,17 @@ import {
   writeEntries,
   writeSkipDelete,
   type DiaryEntry,
+  type Draft,
   type Photo,
 } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
+
+function recordDate(record: DiaryEntry | Draft) {
+  if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
+  return entryDate(record)
+}
 
 /** 列表摘要只留文字，去掉 Markdown 符号和图片占位 */
 function plainText(body: string) {
@@ -43,14 +49,16 @@ export function DiaryPage() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const day = searchParams.get('day')
-  const at = Number(searchParams.get('at')) || null
-  const showDrafts = searchParams.get('view') === 'drafts'
+  const at = searchParams.get('at')
+  const view = searchParams.get('view')
+  const scope = view === 'drafts' || view === 'deleted' ? view : 'all'
+  const showDrafts = scope === 'drafts'
+  const showDeleted = scope === 'deleted'
 
   const [entries, setEntries] = useState(readEntries)
-  const drafts = showDrafts ? readDrafts() : []
+  const drafts = useMemo(() => showDrafts ? readDrafts() : [], [showDrafts])
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
-  const [showDeleted, setShowDeleted] = useState(false)
   const [month, setMonth] = useState(() => startOfMonth(day ? parseISO(day) : new Date()))
   const [skipDelete, setSkipDelete] = useState(readSkipDelete)
   const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
@@ -62,11 +70,11 @@ export function DiaryPage() {
   const todayKey = format(today, 'yyyy-MM-dd')
   const monthKey = format(month, 'yyyy-MM')
 
-  const scoped = sortEntries(entries.filter((entry) => Boolean(entry.deleted) === showDeleted))
-  const daysWithEntries = new Set(scoped.map(entryDate))
+  const scoped = showDrafts ? drafts : sortEntries(entries.filter((entry) => Boolean(entry.deleted) === showDeleted))
+  const daysWithEntries = new Set(scoped.map(recordDate))
   const tagCounts = new Map<string, number>()
   scoped
-    .filter((entry) => !day || entryDate(entry) === day)
+    .filter((entry) => !day || recordDate(entry) === day)
     .forEach((entry) => entry.tags?.forEach((item) => tagCounts.set(item, (tagCounts.get(item) ?? 0) + 1)))
   const tags = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -75,18 +83,27 @@ export function DiaryPage() {
   if (tagFilter && !tags.includes(tagFilter)) tags.unshift(tagFilter)
   const tag = tags.includes(tagFilter) ? tagFilter : null
   const query = search.trim().toLocaleLowerCase()
-  const visible = scoped.filter((entry) => (!day || entryDate(entry) === day) &&
+  const visible = scoped.filter((entry) => (!day || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
-  const current = visible.find((entry) => entry.at === at) ?? visible[0]
-  const monthCount = scoped.filter((entry) => entryDate(entry).startsWith(monthKey)).length
+  const current = visible.find((entry) => String(entry.at ?? 'new') === at) ?? visible[0]
+  const currentDate = current && recordDate(current)
+  const currentPhotos = current?.photos
+  const monthCount = scoped.filter((entry) => recordDate(entry).startsWith(monthKey)).length
   const streak = computeStreak(entries, today)
   const legacyPhotos = (current?.photos ?? []).filter((photo) => !photo.inline && photoSrc(photo))
   const html = useMemo(
     () => renderDiary(current?.body ?? '', current?.photos ?? []),
-    [current?.at, current?.body, current?.photos, photoTick],
+    [current?.body, currentPhotos, photoTick],
   )
   const total = entries.filter((entry) => !entry.deleted).length
+
+  useEffect(() => {
+    if (view === scope) return
+    const params = new URLSearchParams(searchParams)
+    params.set('view', scope)
+    setSearchParams(params, { replace: true })
+  }, [view, scope, searchParams, setSearchParams])
 
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
   useEffect(() => {
@@ -95,28 +112,27 @@ export function DiaryPage() {
   }, [day]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!current) return
+    if (!currentPhotos?.length) return
     let alive = true
-    void ensurePhotos(current.photos ?? []).then(() => {
+    void ensurePhotos(currentPhotos).then(() => {
       if (alive) setPhotoTick((tick) => tick + 1)
     })
     return () => { alive = false }
-  }, [current?.at])
+  }, [currentPhotos])
 
   useEffect(() => {
-    if (!current) return
-    const key = entryDate(current).slice(0, 7)
-    if (key !== monthKey) setMonth(startOfMonth(parseISO(entryDate(current))))
-  }, [current?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!currentDate) return
+    if (currentDate.slice(0, 7) !== monthKey) setMonth(startOfMonth(parseISO(currentDate)))
+  }, [scope, current?.at, currentDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function setView(next: { day?: string | null; at?: number | null }) {
+  function setView(next: { day?: string | null; at?: string | null }) {
     const params = new URLSearchParams(searchParams)
     if (next.day !== undefined) {
       if (next.day) params.set('day', next.day)
       else params.delete('day')
     }
     if (next.at !== undefined) {
-      if (next.at) params.set('at', String(next.at))
+      if (next.at) params.set('at', next.at)
       else params.delete('at')
     }
     setSearchParams(params, { replace: true })
@@ -142,7 +158,7 @@ export function DiaryPage() {
 
   function setDeleted(entry: DiaryEntry, deleted: boolean) {
     if (!persist(entries.map((item) => item === entry ? { ...item, deleted } : item))) return false
-    if (at === entry.at) setView({ at: null })
+    if (at === String(entry.at)) setView({ at: null })
     toast(deleted ? '已移到最近删除' : '已恢复', 'ok')
     return true
   }
@@ -160,7 +176,7 @@ export function DiaryPage() {
     if (!pendingDelete) return
     if (pendingDelete.deleted) {
       if (!persist(entries.filter((item) => item !== pendingDelete))) return
-      if (at === pendingDelete.at) setView({ at: null })
+      if (at === String(pendingDelete.at)) setView({ at: null })
       void deletePhotos((pendingDelete.photos ?? []).map((photo) => photo.id))
       toast('已永久删除手账', 'ok')
     } else {
@@ -173,16 +189,15 @@ export function DiaryPage() {
     setPendingDelete(null)
   }
 
-  function changeScope(scope: 'all' | 'deleted' | 'drafts') {
-    setShowDeleted(scope === 'deleted')
+  function changeScope(nextScope: 'all' | 'deleted' | 'drafts') {
+    if (scope === nextScope) return
     setTagFilter('')
     setSearch('')
     const params = new URLSearchParams(searchParams)
     params.delete('day')
     params.delete('at')
-    if (scope === 'drafts') params.set('view', 'drafts')
-    else params.delete('view')
-    setSearchParams(params, { replace: true })
+    params.set('view', nextScope)
+    setSearchParams(params)
   }
 
   function shiftMonth(offset: number) {
@@ -213,7 +228,7 @@ export function DiaryPage() {
             <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
             <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
           </div>
-          {!showDrafts && <label className={styles.search}>
+          <label className={styles.search}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="M21 21l-4.3-4.3" />
@@ -225,27 +240,10 @@ export function DiaryPage() {
               placeholder="搜索标题、正文、标签或心情"
               aria-label="搜索手账"
             />
-          </label>}
+          </label>
         </div>
 
-        {showDrafts ? (
-          <section className={styles.draftList} aria-label="手账草稿">
-            {drafts.length === 0 ? <p className={styles.emptyList}>暂无草稿</p> : drafts.map((draft) => (
-              <button
-                key={draft.at ?? 'new'}
-                type="button"
-                className={styles.entryButton}
-                data-paper={draft.paper ?? 'cream'}
-                style={paperColorStyle(draft.paperColor)}
-                onClick={() => openEditor(draft.at === null ? writeHref(draft.date) : `/diary/write/${draft.at}`)}
-              >
-                <strong>{draft.title || '无标题草稿'}</strong>
-                <span className={styles.entryMeta}>{format(draft.savedAt, 'yyyy-MM-dd HH:mm')}</span>
-                {draft.body && <span className={styles.excerpt}>{plainText(draft.body)}</span>}
-              </button>
-            ))}
-          </section>
-        ) : <div className={styles.workspace}>
+        <div className={styles.workspace}>
           <aside className={styles.rail}>
             <DiaryCalendar
               month={month}
@@ -255,9 +253,9 @@ export function DiaryPage() {
               onShift={shiftMonth}
               onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
             />
-            <section className={styles.list} aria-label="手账列表">
+            <section className={styles.list} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
               <header className={styles.listHead}>
-                <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDeleted ? '最近删除' : '全部记录'}</h2>
+                <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
                 <span>
                   {day || tag || query
                     ? `${visible.length} 篇`
@@ -291,19 +289,19 @@ export function DiaryPage() {
               <div className={styles.entries}>
                 {visible.map((entry) => (
                   <button
-                    key={entry.at}
+                    key={entry.at ?? 'new'}
                     type="button"
                     className={styles.entryButton}
                     aria-pressed={entry === current}
                     data-paper={entry.paper ?? 'cream'}
                     style={paperColorStyle(entry.paperColor)}
                     onClick={() => {
-                      setMonth(startOfMonth(parseISO(entryDate(entry))))
-                      setView({ at: entry.at })
+                      setMonth(startOfMonth(parseISO(recordDate(entry))))
+                      setView({ at: String(entry.at ?? 'new') })
                     }}
                   >
                     <span className={styles.entryMeta}>
-                      {format(parseISO(entryDate(entry)), 'M/d')}
+                      {format(parseISO(recordDate(entry)), 'M/d')}
                       {entry.mood && <em>{moodIcons[entry.mood] ?? ''} {entry.mood}</em>}
                     </span>
                     <strong>{entry.title || '无标题'}</strong>
@@ -312,21 +310,23 @@ export function DiaryPage() {
                 ))}
                 {!visible.length && (
                   <p className={styles.emptyList}>
-                    {query || tag ? '没有匹配的手账' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
+                    {query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
                   </p>
                 )}
               </div>
             </section>
           </aside>
 
-          {current ? (
+          {current && currentDate ? (
             <article className={styles.paper}>
               <header className={styles.paperHead}>
-                <time dateTime={entryDate(current)}>
-                  {format(parseISO(entryDate(current)), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
+                <time dateTime={currentDate}>
+                  {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
                 </time>
                 <div className={styles.paperActions}>
-                  {showDeleted ? (
+                  {'savedAt' in current ? (
+                    <button type="button" onClick={() => openEditor(current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}`)}>继续编辑</button>
+                  ) : showDeleted ? (
                     <>
                       <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
                       <button type="button" onClick={() => requestDelete(current)}>永久删除</button>
@@ -368,14 +368,14 @@ export function DiaryPage() {
               )}
 
               <footer className={styles.paperFoot}>
-                <span>{current.at ? format(new Date(current.at), 'yyyy-MM-dd HH:mm') + ' 记录' : ''}</span>
-                <button type="button" onClick={() => openEditor(writeHref(entryDate(current)))}>继续写这天</button>
+                <span>{'savedAt' in current ? `${format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿` : `${format(current.at, 'yyyy-MM-dd HH:mm')} 记录`}</span>
+                {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
               </footer>
             </article>
           ) : (
             <section className={styles.empty}>
-              <h2>{query || tag ? '没有匹配的手账' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
-              {!query && !tag && !showDeleted && (
+              <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
+              {!query && !tag && scope === 'all' && (
                 <div className={styles.prompts}>
                   {prompts.map((prompt) => (
                     <button
@@ -388,12 +388,12 @@ export function DiaryPage() {
                   ))}
                 </div>
               )}
-              {!showDeleted && (
+              {scope === 'all' && (
                 <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
               )}
             </section>
           )}
-        </div>}
+        </div>
       </div>
 
       <Modal
