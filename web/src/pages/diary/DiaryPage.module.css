@@ -456,6 +456,7 @@
 .md pre code { padding: 0; background: none; }
 .md a { color: var(--paper-ink, var(--grape)); text-decoration: underline; text-underline-offset: 3px; }
 .md img { display: block; max-width: 100%; height: auto; margin: .5em 0; border-radius: 12px; }
+.md img[data-diary-photo] { display: inline-block; vertical-align: top; }
 .md hr { margin: 1.6em 0; border: 0; border-top: 1px solid var(--j-line); }
 .md table { width: 100%; margin: 0 0 1em; border-collapse: collapse; font-size: .94em; }
 .md th,
@@ -649,6 +650,7 @@
 .panes .paneHeading { border-bottom: 1px solid var(--j-line); }
 .paneHeading h2 { margin: 0; color: var(--j-ink); font-size: 13px; font-weight: 750; }
 .previewSurface { overflow: auto; background: var(--paper-bg, var(--j-paper)); }
+.previewSurface:focus-within { box-shadow: inset 0 0 0 1px var(--grape); }
 
 .sourceEditor {
   min-height: 0;
@@ -672,7 +674,7 @@
 
 .previewBlocks { display: grid; gap: 4px; padding: 9px; }
 .blockMarkup { min-width: 0; margin: 0; padding: 5px; overflow-x: auto; border-radius: 8px; font-size: 16px; cursor: text; caret-color: currentColor; }
-.blockMarkup:focus { outline: 1px solid currentColor; outline-offset: -1px; }
+.previewSurface .blockMarkup:focus { outline: none; }
 .blockMarkup > :last-child { margin-bottom: 0; }
 .blockMarkup:empty::before { content: attr(data-placeholder); color: var(--paper-ink, var(--j-muted)); pointer-events: none; }
 .blockMarkup img[data-diary-photo] { cursor: pointer; }
@@ -681,7 +683,7 @@
 .sourcePhoto {
   display: inline-grid;
   gap: 5px;
-  width: min(100%, var(--source-photo-width));
+  width: min(var(--source-photo-width), var(--source-photo-height-width, 100%));
   max-width: 100%;
   margin-block: 4px;
   vertical-align: top;
@@ -698,6 +700,7 @@
   border-radius: 10px;
 }
 .sourcePhoto[data-sized='true'] img { max-width: 100%; object-fit: fill; }
+.sourcePhoto[data-sized='true'] { width: var(--source-photo-width); }
 
 .tools {
   display: grid;

@@ -12,7 +12,7 @@ import { DiaryPhotoEditor } from './DiaryPhotoEditor'
 import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
 import { ensurePhotos, persistPhotos } from './photoDb'
-import { photoTokenIds } from './diaryMarkdown'
+import { endsWithDiaryPhoto, joinAdjacentPhotoLines, photoTokenIds, startsWithDiaryPhoto } from './diaryMarkdown'
 import {
   clearDraft,
   entryDate,
@@ -43,9 +43,9 @@ function photoAlt(name: string) {
 function withInlinePhotos(form: Draft): Draft {
   const inserted = photoTokenIds(form.body)
   const legacy = form.photos.filter((photo) => !photo.inline && !inserted.has(photo.id))
-  if (!legacy.length) return form
   const tokens = legacy.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`)
-  return { ...form, body: [form.body, ...tokens].filter(Boolean).join('\n\n') }
+  const body = legacy.length ? [form.body, tokens.join(' ')].filter(Boolean).join('\n\n') : form.body
+  return { ...form, body: joinAdjacentPhotoLines(body) }
 }
 
 function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
@@ -208,8 +208,8 @@ function DiaryEditorForm() {
     const end = position ?? selection?.to ?? start
     const before = body.slice(0, start)
     const after = body.slice(end)
-    const lead = before && !before.endsWith('\n') ? '\n\n' : ''
-    const tail = after && !after.startsWith('\n') ? '\n\n' : ''
+    const lead = endsWithDiaryPhoto.test(before) ? ' ' : before && !before.endsWith('\n') ? '\n\n' : ''
+    const tail = startsWithDiaryPhoto.test(after) ? ' ' : after && !after.startsWith('\n') ? '\n\n' : ''
     const insertedText = `${lead}${text}${tail}`
     if (view) {
       view.dispatch({
@@ -243,7 +243,7 @@ function DiaryEditorForm() {
     const refs: Photo[] = next.map((photo) => stored.has(photo.id)
       ? { id: photo.id, name: photo.name, width: photo.width, inline: true }
       : photo)
-    const tokens = refs.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`).join('\n\n')
+    const tokens = refs.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`).join(' ')
     setForm((current) => ({ ...current, photos: [...current.photos, ...refs] }))
     setLoadingPhotos(false)
     photoTask.current = false
@@ -449,9 +449,9 @@ function DiaryEditorForm() {
             <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
           </div>
           <div className={styles.panes} data-mobile-pane={mobilePane}>
-            <section className={styles.sourcePane} aria-label="Markdown 原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
+            <section className={styles.sourcePane} aria-label="原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
               <div className={styles.paneHeading}>
-                <h2>Markdown 原文</h2>
+                <h2>原文</h2>
                 <span className={styles.count}>{chars} 字</span>
               </div>
               <DiarySource

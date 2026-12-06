@@ -34,9 +34,34 @@ export function photoTokenIds(body: string): Set<string> {
   return ids
 }
 
+export const startsWithDiaryPhoto = /^!\[[^\]\n]*\]\(photo:[\w-]+\)/
+export const endsWithDiaryPhoto = /!\[[^\]\n]*\]\(photo:[\w-]+\)[ \t]*$/
+
+export function joinAdjacentPhotoLines(body: string): string {
+  const tokens = marked.lexer(body)
+  if (tokens.map((token) => token.raw).join('') !== body) return body
+  let afterPhoto = false
+  return tokens.reduce((result, token) => {
+    if (token.type === 'space') return result + token.raw
+    if (token.type !== 'paragraph') {
+      afterPhoto = false
+      return result + token.raw
+    }
+    const prefix = afterPhoto && startsWithDiaryPhoto.test(token.raw) ? result.trimEnd() + ' ' : result
+    let previousLineWasPhoto = false
+    const paragraph = token.raw.split('\n').map((line, index) => {
+      const separator = index === 0 ? '' : previousLineWasPhoto && startsWithDiaryPhoto.test(line) ? ' ' : '\n'
+      previousLineWasPhoto = endsWithDiaryPhoto.test(line)
+      return separator + line
+    }).join('')
+    afterPhoto = endsWithDiaryPhoto.test(token.raw.trimEnd())
+    return prefix + paragraph
+  }, '')
+}
+
 export function renderDiary(body: string, photos: Photo[] = []): string {
   if (!body.trim()) return ''
-  const html = marked.parse(body, { async: false }) as string
+  const html = marked.parse(joinAdjacentPhotoLines(body), { async: false }) as string
   return resolvePhotos(html, photos)
 }
 
