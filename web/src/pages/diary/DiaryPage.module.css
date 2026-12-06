@@ -651,7 +651,7 @@
 .sourcePhoto {
   display: inline-grid;
   gap: 5px;
-  width: min(var(--source-photo-width), var(--source-photo-height-width, 100%));
+  width: var(--source-photo-width);
   max-width: 100%;
   margin-block: 4px;
   vertical-align: top;
@@ -663,12 +663,10 @@
 }
 .sourcePhotoOpen img {
   width: 100%;
-  max-width: min(100%, var(--source-photo-height-width, 100%));
   height: auto;
   border-radius: 10px;
 }
-.sourcePhoto[data-sized='true'] img { max-width: 100%; object-fit: fill; }
-.sourcePhoto[data-sized='true'] { width: var(--source-photo-width); }
+.sourcePhoto[data-sized='true'] img { object-fit: fill; }
 
 .tools {
   display: grid;

@@ -45,11 +45,6 @@ class PhotoWidget extends WidgetType {
     const image = document.createElement('img')
     open.onclick = () => this.actions.current.onEditPhoto(this.photo, image)
     image.src = this.src
-    const updateRatio = () => {
-      if (image.naturalHeight) wrap.style.setProperty('--source-photo-height-width', `${300 * image.naturalWidth / image.naturalHeight}px`)
-    }
-    image.onload = updateRatio
-    updateRatio()
     image.alt = this.photo.name
     image.draggable = false
     open.append(image)
