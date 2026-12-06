@@ -1,5 +1,5 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -28,6 +28,57 @@ import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
 const entryTagLimit = 3
+
+function EntryMeta({ entry }: { entry: DiaryEntry | Draft }) {
+  const row = useRef<HTMLSpanElement>(null)
+  const [visibleTags, setVisibleTags] = useState(0)
+  const tags = entry.tags ?? []
+  const shownTags = tags.slice(0, entryTagLimit)
+  const shownCount = shownTags.filter((_, index) => visibleTags & (1 << index)).length
+  const date = recordDate(entry)
+
+  useLayoutEffect(() => {
+    const element = row.current
+    if (!element || !tags.length) return
+    const more = element.lastElementChild!
+    const chips = Array.from(element.querySelectorAll('[data-entry-tag]'))
+    const fixed = Array.from(element.children).filter((child) => child !== more && !chips.includes(child))
+    const measure = () => {
+      const gap = Number.parseFloat(getComputedStyle(element).columnGap)
+      const width = (chip: Element) => chip.getBoundingClientRect().width + gap
+      let available = element.clientWidth - fixed.reduce((total, chip) => total + width(chip), -gap)
+      if (tags.length === chips.length && chips.reduce((total, chip) => total + width(chip), 0) <= available) {
+        setVisibleTags((1 << chips.length) - 1)
+        return
+      }
+      available -= width(more)
+      let mask = 0
+      chips.forEach((chip, index) => {
+        const needed = width(chip)
+        if (needed > available) return
+        available -= needed
+        mask |= 1 << index
+      })
+      setVisibleTags(mask)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    for (const child of element.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [tags.length, entry.tags, date, entry.mood])
+
+  return (
+    <span ref={row} className={styles.entryMeta}>
+      <time dateTime={date}>{format(parseISO(date), 'M/d')}</time>
+      {entry.mood && <span className={styles.entryMood}>{moodIcons[entry.mood] ?? ''} {entry.mood}</span>}
+      {shownTags.map((tag, index) => (
+        <span key={tag} data-entry-tag aria-hidden={!(visibleTags & (1 << index))}>#{tag}</span>
+      ))}
+      {!!tags.length && <span aria-hidden={shownCount === tags.length} aria-label="更多标签">…</span>}
+    </span>
+  )
+}
 
 function recordDate(record: DiaryEntry | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
@@ -292,7 +343,7 @@ export function DiaryPage() {
                       清除筛选
                     </button>
                   )}
-                  <span>{day || tag || query ? `${visible.length} 篇` : `本月 ${monthCount} 篇`}</span>
+                  <span>本月 {monthCount} 篇</span>
                 </div>
               </header>
 
@@ -320,12 +371,7 @@ export function DiaryPage() {
                       setView({ at: recordId(entry) })
                     }}
                   >
-                    <span className={styles.entryMeta}>
-                      <time dateTime={recordDate(entry)}>{format(parseISO(recordDate(entry)), 'M/d')}</time>
-                      {entry.mood && <span className={styles.entryMood}>{moodIcons[entry.mood] ?? ''} {entry.mood}</span>}
-                      {entry.tags?.slice(0, entryTagLimit).map((item) => <span key={item}>#{item}</span>)}
-                      {entry.tags && entry.tags.length > entryTagLimit && <span className={styles.entryMore} aria-label="更多标签">…</span>}
-                    </span>
+                    <EntryMeta entry={entry} />
                     <strong>{entry.title || '无标题'}</strong>
                     {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
                   </button>
