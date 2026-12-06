@@ -5,8 +5,9 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
+import { DiaryPreview } from './DiaryPreview'
 import { ensurePhotos, persistPhotos, photoSrc } from './photoDb'
-import { photoTokenIds, renderDiary } from './diaryMarkdown'
+import { photoTokenIds } from './diaryMarkdown'
 import {
   clearDraft,
   entryDate,
@@ -90,12 +91,12 @@ export function DiaryEditor() {
   const [entries, setEntries] = useState(readEntries)
   const [touched, setTouched] = useState(initial.restored)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
-  const [preview, setPreview] = useState(false)
+  const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
   const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
   const [pendingDelete, setPendingDelete] = useState(false)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
-  const caretRef = useRef<number | null>(null)
+  const caretRef = useRef<{ start: number; end: number } | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
   const touchedRef = useRef(touched)
@@ -107,10 +108,6 @@ export function DiaryEditor() {
   const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
   const isPresetMood = (moods as readonly string[]).includes(form.mood)
   const inserted = useMemo(() => photoTokenIds(form.body), [form.body])
-  const previewHtml = useMemo(
-    () => renderDiary(form.body, form.photos),
-    [form.body, form.photos, photoTick],
-  )
   const tagPool = useMemo(() => {
     const counts = new Map<string, number>()
     entries.forEach((entry) => entry.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
@@ -147,16 +144,9 @@ export function DiaryEditor() {
     return () => window.clearTimeout(timer)
   }, [form, touched])
 
-  // 正文随内容长高，纸面不留死板的滚动框
-  useEffect(() => {
-    const node = bodyRef.current
-    if (!node || preview) return
-    node.style.height = 'auto'
-    node.style.height = `${Math.max(node.scrollHeight, 320)}px`
-  }, [form.body, preview])
-
   function trackCaret(event: React.SyntheticEvent<HTMLTextAreaElement>) {
-    caretRef.current = event.currentTarget.selectionStart
+    const { selectionStart, selectionEnd } = event.currentTarget
+    caretRef.current = { start: selectionStart, end: selectionEnd }
   }
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -189,21 +179,21 @@ export function DiaryEditor() {
 
   /** 在光标处插入一段文本，并把光标放到插入内容后面 */
   function insertAtCursor(text: string) {
-    const el = bodyRef.current
-    const start = caretRef.current ?? el?.selectionStart ?? form.body.length
-    const end = caretRef.current ?? el?.selectionEnd ?? start
-    const before = form.body.slice(0, start)
-    const after = form.body.slice(end)
+    const body = latest.current.body
+    const start = caretRef.current?.start ?? body.length
+    const end = caretRef.current?.end ?? start
+    const before = body.slice(0, start)
+    const after = body.slice(end)
     const lead = before && !before.endsWith('\n') ? '\n\n' : ''
     const tail = after && !after.startsWith('\n') ? '\n\n' : ''
     const insertedText = `${lead}${text}${tail}`
-    setPreview(false)
     set('body', before + insertedText + after)
     window.requestAnimationFrame(() => {
       const node = bodyRef.current
-      if (!node) return
-      node.focus()
       const caret = start + insertedText.length
+      caretRef.current = { start: caret, end: caret }
+      if (!node?.getClientRects().length) return
+      node.focus()
       node.setSelectionRange(caret, caret)
     })
   }
@@ -250,6 +240,7 @@ export function DiaryEditor() {
   }
 
   async function save() {
+    if (loadingPhotos) return
     if (!form.date) {
       toast('先选一个日期', 'error')
       return
@@ -322,15 +313,12 @@ export function DiaryEditor() {
             返回手账
           </button>
           <div className={styles.barActions}>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPreview((value) => !value)}>
-              {preview ? '继续写' : '预览'}
-            </button>
             {editing && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
-            <button type="button" className="bh-btn bh-btn-grape" onClick={() => void save()}>保存</button>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>保存</button>
           </div>
         </div>
 
-        <section className={styles.sheet} data-paper={form.paper}>
+        <section className={styles.sheet} aria-label="撰写手账">
           <div className={styles.sheetHead}>
             <label className={styles.dateField}>
               <input
@@ -358,26 +346,49 @@ export function DiaryEditor() {
             aria-label="标题"
           />
 
-          {preview ? (
-            <div className={styles.md} dangerouslySetInnerHTML={{ __html: previewHtml }} />
-          ) : (
-            <>
+          <div className={styles.paneSwitch} role="group" aria-label="正文视图">
+            <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
+            <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
+          </div>
+          <div className={styles.panes} data-mobile-pane={mobilePane}>
+            <section className={styles.sourcePane} aria-label="Markdown 原文">
+              <div className={styles.paneHeading}>
+                <h2>Markdown 原文</h2>
+                <span className={styles.count}>{chars} 字</span>
+              </div>
               <textarea
                 ref={bodyRef}
                 className={styles.textarea}
                 value={form.body}
-                onChange={(event) => set('body', event.target.value)}
+                onChange={(event) => {
+                  trackCaret(event)
+                  set('body', event.target.value)
+                }}
                 onSelect={trackCaret}
                 onKeyUp={trackCaret}
                 onClick={trackCaret}
-                placeholder="今天发生了什么？支持 Markdown，公式用 $...$ 或 $$...$$"
+                placeholder="今天发生了什么？"
                 aria-label="手账正文"
               />
-              <div className={styles.count}>{chars} 字</div>
-            </>
-          )}
+            </section>
+            <section className={styles.previewPane} aria-label="实时预览">
+              <div className={styles.paneHeading}>
+                <h2>实时预览</h2>
+                <span>点铅笔编辑本段</span>
+              </div>
+              <div className={styles.previewSurface} data-paper={form.paper}>
+                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => {
+                  caretRef.current = null
+                  set('body', body)
+                }} />
+              </div>
+            </section>
+          </div>
+        </section>
 
-          {!preview && form.photos.length > 0 && (
+        <section className={styles.tools} aria-label="手账详情">
+          <div className={styles.paneHeading}><h2>手账详情</h2></div>
+          {form.photos.length > 0 && (
             <div className={styles.photoTray} aria-label="这篇手账的照片">
               {form.photos.map((photo) => {
                 const src = photoSrc(photo)
@@ -407,8 +418,6 @@ export function DiaryEditor() {
             </div>
           )}
 
-          {!preview && (
-          <div className={styles.tools}>
             <fieldset className={styles.moodPicker}>
               <legend>心情</legend>
               {moods.map((mood) => (
@@ -474,8 +483,6 @@ export function DiaryEditor() {
                 </label>
               </div>
             </div>
-          </div>
-          )}
         </section>
       </div>
 

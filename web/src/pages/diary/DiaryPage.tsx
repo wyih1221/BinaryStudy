@@ -296,7 +296,7 @@ export function DiaryPage() {
           </aside>
 
           {current ? (
-            <article className={styles.paper} data-paper={current.paper ?? 'cream'}>
+            <article className={styles.paper}>
               <header className={styles.paperHead}>
                 <time dateTime={entryDate(current)}>
                   {format(parseISO(entryDate(current)), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
@@ -330,7 +330,7 @@ export function DiaryPage() {
               )}
 
               {html
-                ? <div className={styles.md} dangerouslySetInnerHTML={{ __html: html }} />
+                ? <div className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} dangerouslySetInnerHTML={{ __html: html }} />
                 : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
 
               {legacyPhotos.length > 0 && (

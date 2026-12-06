@@ -37,6 +37,10 @@ export function photoTokenIds(body: string): Set<string> {
 export function renderDiary(body: string, photos: Photo[] = []): string {
   if (!body.trim()) return ''
   const html = marked.parse(body, { async: false }) as string
+  return resolvePhotos(html, photos)
+}
+
+function resolvePhotos(html: string, photos: Photo[]): string {
   return html.replace(/<img\b[^>]*?src="photo:([\w-]+)"[^>]*>/g, (tag, id: string) => {
     const photo = photos.find((item) => item.id === id)
     const src = photo ? photoSrc(photo) : undefined
@@ -44,5 +48,24 @@ export function renderDiary(body: string, photos: Photo[] = []): string {
     const alt = (tag.match(/alt="([^"]*)"/)?.[1] ?? '').replace(/"/g, '&quot;')
     const width = Math.min(100, Math.max(20, photo?.width ?? 100))
     return `<img src="${src}" alt="${alt}" style="width:${width}%" loading="lazy" />`
+  })
+}
+
+export function renderDiaryBlocks(body: string, photos: Photo[]) {
+  const tokens = marked.lexer(body)
+  // If the lexer normalized the source, editing the entire source is safer than
+  // trying to apply a token's offsets to the original text.
+  if (tokens.map((token) => token.raw).join('') !== body) {
+    return [{ start: 0, end: body.length, html: renderDiary(body, photos) }]
+  }
+
+  let offset = 0
+  return tokens.flatMap((token) => {
+    const start = offset
+    offset += token.raw.length
+    if (token.type === 'space' || token.type === 'def') return []
+    const end = start + token.raw.replace(/\n+$/, '').length
+    const html = resolvePhotos(marked.parser([token]), photos)
+    return html ? [{ start, end, html }] : []
   })
 }
