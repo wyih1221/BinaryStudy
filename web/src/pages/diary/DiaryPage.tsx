@@ -370,10 +370,12 @@ export function DiaryPage() {
                 </div>
               )}
 
-              <footer className={styles.paperFoot}>
-                <span>{'savedAt' in current ? `${format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿` : `${format(current.at, 'yyyy-MM-dd HH:mm')} 记录`}</span>
-                {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
-              </footer>
+              {!showDeleted && (
+                <footer className={styles.paperFoot}>
+                  <span>{'savedAt' in current ? `${format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿` : `${format(current.at, 'yyyy-MM-dd HH:mm')} 记录`}</span>
+                  {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
+                </footer>
+              )}
             </article>
           ) : (
             <section className={styles.empty}>
