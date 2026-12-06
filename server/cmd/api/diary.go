@@ -345,6 +345,15 @@ type diaryScanner interface {
 	Scan(dest ...any) error
 }
 
+// utcWall 把表的 DATETIME 值按墙钟重新标记为 UTC。
+// 时间列写入时用的是 UTC_TIMESTAMP，存的就是 UTC 墙钟；但驱动会按 DSN 的 loc
+// 给它贴时区，loc 不是 UTC 时读出来会整体偏移。这样读就不依赖连接串怎么配。
+func utcWall(t time.Time) time.Time {
+	year, month, day := t.Date()
+	hour, minute, second := t.Clock()
+	return time.Date(year, month, day, hour, minute, second, t.Nanosecond(), time.UTC)
+}
+
 func scanDiaryEntry(row diaryScanner) (diaryEntry, error) {
 	var entry diaryEntry
 	var date time.Time
@@ -355,10 +364,10 @@ func scanDiaryEntry(row diaryScanner) (diaryEntry, error) {
 		return entry, err
 	}
 	entry.Date = date.Format("2006-01-02")
-	entry.CreatedAt = entry.CreatedAt.UTC()
-	entry.UpdatedAt = entry.UpdatedAt.UTC()
+	entry.CreatedAt = utcWall(entry.CreatedAt)
+	entry.UpdatedAt = utcWall(entry.UpdatedAt)
 	if deleted.Valid {
-		at := deleted.Time.UTC()
+		at := utcWall(deleted.Time)
 		entry.DeletedAt = &at
 	}
 	if err := json.Unmarshal(tags, &entry.Tags); err != nil {
