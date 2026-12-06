@@ -283,7 +283,7 @@ export function DiaryPage() {
       <div className={`app-page-content ${styles.page}`}>
         <header className={styles.masthead}>
           <div>
-            <h1 className={styles.pageTitle}><PageTitleIcon route="/diary" />手账</h1>
+            <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
           </div>
           <div className={styles.mastActions}>
             <label className={styles.search}>
