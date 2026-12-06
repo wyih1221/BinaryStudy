@@ -43,7 +43,7 @@ npm run dev
 
 默认使用内置 mock 演示。联调账号功能时，先启动 `server/start-dev.ps1`，再在 `web/.env.development.local` 中设置 `VITE_USE_MOCK=false`，并将 `VITE_API_BASE` 留空，然后重启 Vite。Vite 会把 `/api` 转发给本地 Go 后端（默认 `127.0.0.1:8082`）。如果脚本显示了其他端口，在同一文件中设置 `API_PROXY_TARGET=http://127.0.0.1:实际端口`。
 
-真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。真实模式从后端读取题面和解析，作答、错题和收藏按账号同步。待办、手账等其他学习数据仍保存在浏览器本地。
+真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。真实模式从后端读取题面和解析，作答、错题和收藏按账号同步。手账也已接入后端，正文、标签、心情和照片按账号存在 `diary_entry` / `diary_photo` 两张表里。待办等其他学习数据仍保存在浏览器本地。
 
 ### 更新已有开发库（Windows）
 
@@ -90,7 +90,9 @@ npm run dev
    SELECT id FROM user WHERE id = 1;
    ```
 
-5. 输入 `exit` 按回车。在 GoLand 右上角选中原来的 Go 后端运行配置，点红色方块停止，再点绿色三角形运行。打开 [后端就绪检查](http://localhost:8082/api/ready) 和 [题库接口](http://localhost:8082/api/questions)，确认有响应，再刷新 [前端](http://localhost:5173)。
+5. 已经有手账功能时，再执行一次 [000011](server/migrations/000011_create_diary.up.sql)，建 `diary_entry` 和 `diary_photo` 两张表。命令和第 4 步一样，把文件名换成 `000011_create_diary.up.sql`。跳过这一步，手账页会读不到数据。
+
+6. 输入 `exit` 按回车。在 GoLand 右上角选中原来的 Go 后端运行配置，点红色方块停止，再点绿色三角形运行。打开 [后端就绪检查](http://localhost:8082/api/ready) 和 [题库接口](http://localhost:8082/api/questions)，确认有响应，再刷新 [前端](http://localhost:5173)。
 
 ### 真题年份与知识点
 
