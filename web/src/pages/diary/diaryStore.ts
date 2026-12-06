@@ -33,6 +33,8 @@ export interface Photo {
   src?: string
   /** 正文里的显示宽度（百分比） */
   width?: number
+  /** 独立调整后的高度（像素），省略时等比显示 */
+  height?: number
   /** 新流程插入正文的照片；旧照片没有这个标记，仍按末尾相册展示 */
   inline?: boolean
 }

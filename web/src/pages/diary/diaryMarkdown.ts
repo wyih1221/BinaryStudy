@@ -47,8 +47,9 @@ function resolvePhotos(html: string, photos: Photo[]): string {
     const alt = tag.match(/alt="([^"]*)"/)?.[1] ?? ''
     const metadata = `data-diary-photo="${id}" data-diary-alt="${alt}"`
     if (!src) return `<span class="bh-md-photo-missing" ${metadata}>图片已删除</span>`
-    const width = Math.min(100, Math.max(20, photo?.width ?? 100))
-    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%" loading="lazy" />`
+    const width = Math.min(100, Math.max(10, photo?.width ?? 100))
+    const height = photo?.height && Number.isFinite(photo.height) ? `;height:${Math.min(1200, Math.max(24, photo.height))}px;object-fit:fill` : ''
+    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%${height}" loading="lazy" />`
   })
 }
 

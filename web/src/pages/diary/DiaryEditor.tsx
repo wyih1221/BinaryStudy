@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
@@ -7,8 +7,9 @@ import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
 import { DiaryPreview } from './DiaryPreview'
+import { DiaryPhotoEditor } from './DiaryPhotoEditor'
 import { DiarySource } from './DiarySource'
-import { colorChannels, paperColorStyle } from './paperColor'
+import { paperColorStyle } from './paperColor'
 import { ensurePhotos, persistPhotos, photoSrc } from './photoDb'
 import { photoTokenIds } from './diaryMarkdown'
 import {
@@ -113,6 +114,8 @@ function DiaryEditorForm() {
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
   const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
+  const [dropPane, setDropPane] = useState<'source' | 'preview' | null>(null)
+  const photoTask = useRef(false)
   const [pendingDelete, setPendingDelete] = useState(false)
   const sourceRef = useRef<EditorView | null>(null)
   const restoredRef = useRef(initial.restored)
@@ -139,7 +142,6 @@ function DiaryEditorForm() {
   const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
   const isPresetMood = (moods as readonly string[]).includes(form.mood)
   const customPaper = paperColorStyle(form.paperColor)
-  const rgb = colorChannels(customPaper && form.paperColor ? form.paperColor : '#fcf3dd')
   const tagPool = useMemo(() => {
     const counts = new Map<string, number>()
     entries.forEach((entry) => entry.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
@@ -196,12 +198,12 @@ function DiaryEditorForm() {
   }
 
   /** 在光标处插入一段文本，并把光标放到插入内容后面 */
-  function insertAtCursor(text: string) {
+  function insertAtCursor(text: string, position?: number) {
     const view = sourceRef.current
     const selection = view?.state.selection.main
     const body = latest.current.body
-    const start = selection?.from ?? body.length
-    const end = selection?.to ?? start
+    const start = position ?? selection?.from ?? body.length
+    const end = position ?? selection?.to ?? start
     const before = body.slice(0, start)
     const after = body.slice(end)
     const lead = before && !before.endsWith('\n') ? '\n\n' : ''
@@ -213,18 +215,22 @@ function DiaryEditorForm() {
         selection: { anchor: start + insertedText.length },
         scrollIntoView: true,
       })
-      if (view.dom.getClientRects().length) view.focus()
+      if (position === undefined && view.dom.getClientRects().length) view.focus()
     } else {
       set('body', before + insertedText + after)
     }
   }
 
-  async function addPhotos(files: File[]) {
+  async function addPhotos(files: File[], position?: number) {
+    if (photoTask.current) return
+    photoTask.current = true
+    const original = latest.current.body
     setTouched(true)
     setLoadingPhotos(true)
     const results = await Promise.allSettled(files.map(preparePhoto))
     const prepared = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
     if (!prepared.length) {
+      photoTask.current = false
       setLoadingPhotos(false)
       toast('照片读取失败，请尝试 JPG、PNG 或 WebP', 'error')
       return
@@ -238,16 +244,57 @@ function DiaryEditorForm() {
     const tokens = refs.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`).join('\n\n')
     setForm((current) => ({ ...current, photos: [...current.photos, ...refs] }))
     setLoadingPhotos(false)
-    insertAtCursor(tokens)
+    photoTask.current = false
+    insertAtCursor(tokens, original === latest.current.body ? position : undefined)
     if (prepared.length < results.length) toast('有照片无法读取，请尝试 JPG、PNG 或 WebP', 'error')
   }
 
-  function updatePhotoWidth(id: string, width: number) {
+  function fileDropHandlers(pane: 'source' | 'preview') {
+    return {
+      onDragOverCapture(event: DragEvent<HTMLElement>) {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = photoTask.current ? 'none' : 'copy'
+        setDropPane(pane)
+      },
+      onDragLeave(event: DragEvent<HTMLElement>) {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropPane(null)
+      },
+      onDropCapture(event: DragEvent<HTMLElement>) {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.stopPropagation()
+        setDropPane(null)
+        const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'))
+        if (!files.length) {
+          toast('请拖入图片文件', 'error')
+          return
+        }
+        const target = event.target as Element
+        const position = pane === 'source'
+          ? sourceRef.current?.posAtCoords({ x: event.clientX, y: event.clientY })
+          : target.closest<HTMLElement>('[data-diary-end]')?.dataset.diaryEnd
+        void addPhotos(files, position == null ? latest.current.body.length : Number(position))
+      },
+    }
+  }
+
+  async function applyPhotoChanges(changes: Pick<Photo, 'width' | 'height'>, source?: string) {
+    if (!previewPhoto) return
+    const id = previewPhoto.id
+    // 给新像素分配单独的 ID，放弃编辑时旧手账和已存草稿仍引用原图。
+    let updated = { ...previewPhoto, ...changes }
+    if (source) {
+      updated = { ...updated, id: crypto.randomUUID(), src: source }
+      if ((await persistPhotos([updated])).has(updated.id)) updated = { ...updated, src: undefined }
+    }
     setTouched(true)
     setForm((current) => ({
       ...current,
-      photos: current.photos.map((photo) => photo.id === id ? { ...photo, width } : photo),
+      photos: current.photos.map((photo) => photo.id === id ? updated : photo),
+      body: source ? current.body.replaceAll(`](photo:${id})`, `](photo:${updated.id})`) : current.body,
     }))
+    setPreviewPhoto(null)
   }
 
   function removePhoto(photo: Photo) {
@@ -273,7 +320,7 @@ function DiaryEditorForm() {
     const referencedPhotos = form.photos.filter((photo) => inserted.has(photo.id))
     const persisted = await persistPhotos(referencedPhotos)
     const photos = referencedPhotos.map((photo) => persisted.has(photo.id)
-      ? { id: photo.id, name: photo.name, width: photo.width, inline: true }
+      ? { id: photo.id, name: photo.name, width: photo.width, height: photo.height, inline: true }
       : { ...photo, inline: true })
     const saved: DiaryEntry = {
       at: editing?.at ?? Date.now(),
@@ -375,7 +422,7 @@ function DiaryEditorForm() {
             <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
           </div>
           <div className={styles.panes} data-mobile-pane={mobilePane}>
-            <section className={styles.sourcePane} aria-label="Markdown 原文">
+            <section className={styles.sourcePane} aria-label="Markdown 原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
               <div className={styles.paneHeading}>
                 <h2>Markdown 原文</h2>
                 <span className={styles.count}>{chars} 字</span>
@@ -386,18 +433,17 @@ function DiaryEditorForm() {
                 photos={form.photos}
                 photoTick={photoTick}
                 onChange={(body) => set('body', body)}
-                onPreview={setPreviewPhoto}
-                onResize={updatePhotoWidth}
+                onEditPhoto={(photo) => setPreviewPhoto(form.photos.find((item) => item.id === photo.id) ?? null)}
                 onRemove={removePhoto}
               />
             </section>
-            <section className={styles.previewPane} aria-label="实时预览">
+            <section className={styles.previewPane} aria-label="实时预览" data-photo-drop={dropPane === 'preview'} {...fileDropHandlers('preview')}>
               <div className={styles.paneHeading}>
                 <h2>实时预览</h2>
                 <span>点击正文直接编辑</span>
               </div>
               <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
-                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} />
+                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={setPreviewPhoto} />
               </div>
             </section>
           </div>
@@ -459,27 +505,6 @@ function DiaryEditorForm() {
                     onChange={(event) => set('paperColor', event.target.value)}
                   />
                 </div>
-                <div className={styles.colorChannels} role="group" aria-label="自定义纸色 RGB">
-                  {['R', 'G', 'B'].map((channel, index) => (
-                    <label key={channel}>
-                      {channel}
-                      <input
-                        type="number"
-                        aria-label={`纸色 ${channel}`}
-                        min={0}
-                        max={255}
-                        step={1}
-                        value={rgb[index]}
-                        onChange={(event) => {
-                          const value = event.currentTarget.valueAsNumber
-                          if (!Number.isInteger(value) || value < 0 || value > 255) return
-                          const color = rgb.map((part, i) => (i === index ? value : part).toString(16).padStart(2, '0')).join('')
-                          set('paperColor', `#${color}`)
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
               </div>
 
               <div className={styles.photoField}>
@@ -530,12 +555,10 @@ function DiaryEditorForm() {
       >
         <p className="bh-modal-text">「{editing?.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
       </Modal>
-      <Modal open={previewPhoto !== null} title="照片预览" onClose={() => setPreviewPhoto(null)}>
-        {previewPhoto && (() => {
-          const src = photoSrc(previewPhoto)
-          return src ? <img className={styles.preview} src={src} alt={previewPhoto.name} /> : <p className="bh-modal-text">这张照片已不在本地。</p>
-        })()}
-      </Modal>
+      {previewPhoto && (() => {
+        const src = photoSrc(previewPhoto)
+        return src && <DiaryPhotoEditor key={previewPhoto.id} photo={previewPhoto} src={src} onApply={applyPhotoChanges} onClose={() => setPreviewPhoto(null)} />
+      })()}
     </main>
   )
 }

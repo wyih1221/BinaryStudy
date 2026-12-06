@@ -1,6 +1,6 @@
 import { Annotation, EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { history, historyKeymap } from '@codemirror/commands'
-import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view'
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { photoSrc } from './photoDb'
 import type { Photo } from './diaryStore'
@@ -15,8 +15,7 @@ interface SourceProps {
   photoTick: number
   viewRef: MutableRefObject<EditorView | null>
   onChange: (body: string) => void
-  onPreview: (photo: Photo) => void
-  onResize: (id: string, width: number) => void
+  onEditPhoto: (photo: Photo) => void
   onRemove: (photo: Photo) => void
 }
 
@@ -31,7 +30,7 @@ class PhotoWidget extends WidgetType {
 
   eq(other: WidgetType) {
     return other instanceof PhotoWidget && this.photo.id === other.photo.id && this.photo.width === other.photo.width &&
-      this.photo.name === other.photo.name && this.src === other.src
+      this.photo.height === other.photo.height && this.photo.name === other.photo.name && this.src === other.src
   }
 
   toDOM() {
@@ -42,29 +41,27 @@ class PhotoWidget extends WidgetType {
     const open = document.createElement('button')
     open.type = 'button'
     open.className = styles.sourcePhotoOpen
-    open.setAttribute('aria-label', `查看照片 ${this.photo.name}`)
-    open.onclick = () => this.actions.current.onPreview(this.photo)
+    open.setAttribute('aria-label', `调整图片 ${this.photo.name}`)
+    open.onclick = () => this.actions.current.onEditPhoto(this.photo)
     const image = document.createElement('img')
     image.src = this.src
     image.alt = this.photo.name
+    image.draggable = false
     open.append(image)
 
     const controls = document.createElement('span')
     controls.className = styles.sourcePhotoControls
-    const size = document.createElement('input')
-    size.type = 'range'
-    size.min = '30'
-    size.max = '100'
-    size.step = '5'
-    size.setAttribute('aria-label', `${this.photo.name} 显示宽度`)
-    size.oninput = () => this.actions.current.onResize(this.photo.id, Number(size.value))
+    const adjust = document.createElement('button')
+    adjust.type = 'button'
+    adjust.textContent = '调整图片'
+    adjust.onclick = () => this.actions.current.onEditPhoto(this.photo)
 
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.textContent = '移除'
     remove.setAttribute('aria-label', `移除照片 ${this.photo.name}`)
     remove.onclick = () => this.actions.current.onRemove(this.photo)
-    controls.append(size, remove)
+    controls.append(adjust, remove)
     wrap.append(open, controls)
     this.updateDOM(wrap)
     return wrap
@@ -75,8 +72,9 @@ class PhotoWidget extends WidgetType {
       (previous.photo.id !== this.photo.id || previous.photo.name !== this.photo.name || previous.src !== this.src)) return false
     const width = this.photo.width ?? 100
     wrap.style.setProperty('--source-photo-width', `${width}%`)
-    const size = wrap.querySelector('input')
-    if (size) size.value = String(width)
+    const image = wrap.querySelector('img')
+    if (image) image.style.height = this.photo.height ? `${this.photo.height}px` : ''
+    wrap.dataset.sized = String(Boolean(this.photo.height))
     return true
   }
 }
@@ -118,6 +116,7 @@ export function DiarySource(props: SourceProps) {
           history(),
           keymap.of(historyKeymap),
           EditorView.lineWrapping,
+          placeholder('在这里输入正文，也可以直接拖入图片'),
           EditorView.contentAttributes.of({ 'aria-label': '手账正文', 'aria-multiline': 'true' }),
           photosField,
           EditorView.updateListener.of((update) => {

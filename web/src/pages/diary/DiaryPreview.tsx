@@ -28,6 +28,7 @@ interface PreviewProps {
   photos: Photo[]
   photoTick: number
   onChange: (body: string) => void
+  onEditPhoto: (photo: Photo) => void
 }
 
 interface BlockEdit {
@@ -40,13 +41,15 @@ interface BlockEdit {
 interface EditableBlockProps {
   html: string
   index: number
+  end: number
   active: boolean
   onFocus: () => void
   onBlur: () => void
   onChange: (value: string) => void
+  onEditPhoto: (id: string) => void
 }
 
-function EditableBlock({ html, index, active, onFocus, onBlur, onChange }: EditableBlockProps) {
+function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, onEditPhoto }: EditableBlockProps) {
   const ref = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -55,6 +58,11 @@ function EditableBlock({ html, index, active, onFocus, onBlur, onChange }: Edita
     element.innerHTML = html
     element.querySelectorAll<HTMLElement>('.katex, .katex-display, .katex-error, [data-diary-photo]').forEach((atom) => {
       atom.contentEditable = 'false'
+    })
+    element.querySelectorAll<HTMLImageElement>('img[data-diary-photo]').forEach((img) => {
+      img.draggable = false
+      img.tabIndex = 0
+      img.title = '调整图片'
     })
   }, [html, active])
 
@@ -66,6 +74,7 @@ function EditableBlock({ html, index, active, onFocus, onBlur, onChange }: Edita
       aria-label={`预览第 ${index + 1} 段`}
       aria-multiline="true"
       data-placeholder={html ? undefined : '在这里输入正文'}
+      data-diary-end={end}
       contentEditable
       onFocus={onFocus}
       onBlur={onBlur}
@@ -79,13 +88,22 @@ function EditableBlock({ html, index, active, onFocus, onBlur, onChange }: Edita
       }}
       onDrop={(event) => event.preventDefault()}
       onClick={(event) => {
-        if ((event.target as HTMLElement).closest('a')) event.preventDefault()
+        const target = event.target as HTMLElement
+        if (target.closest('a')) event.preventDefault()
+        if (target instanceof HTMLImageElement && target.dataset.diaryPhoto) onEditPhoto(target.dataset.diaryPhoto)
+      }}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement
+        if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLImageElement && target.dataset.diaryPhoto) {
+          event.preventDefault()
+          onEditPhoto(target.dataset.diaryPhoto)
+        }
       }}
     />
   )
 }
 
-export function DiaryPreview({ body, photos, photoTick, onChange }: PreviewProps) {
+export function DiaryPreview({ body, photos, photoTick, onChange, onEditPhoto }: PreviewProps) {
   const [editing, setEditing] = useState<BlockEdit | null>(null)
   const active = editing?.current === body ? editing : null
   const source = active ? active.original : body
@@ -99,9 +117,14 @@ export function DiaryPreview({ body, photos, photoTick, onChange }: PreviewProps
           key={start}
           html={html}
           index={index}
+          end={active && start >= active.start ? end + body.length - source.length : end}
           active={active?.start === start}
           onFocus={() => setEditing({ start, end, original: body, current: body })}
           onBlur={() => setEditing(null)}
+          onEditPhoto={(id) => {
+            const photo = photos.find((item) => item.id === id)
+            if (photo) onEditPhoto(photo)
+          }}
           onChange={(value) => {
             const edit = active?.start === start ? active : { start, end, original: body }
             const current = edit.original.slice(0, edit.start) + value + edit.original.slice(edit.end)
