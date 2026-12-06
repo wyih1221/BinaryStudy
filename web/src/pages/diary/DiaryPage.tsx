@@ -350,15 +350,7 @@ export function DiaryPage() {
             </article>
           ) : (
             <section className={styles.empty}>
-              <span className={styles.emptyMark} aria-hidden="true">✎</span>
               <h2>{query || tag ? '没有匹配的手账' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
-              <p>
-                {query || tag
-                  ? '换个关键词，或清除筛选看看。'
-                  : showDeleted
-                    ? '删除的手账会先放在这里，可以随时恢复。'
-                    : '不用写得很好，记下今天发生了什么就够了。'}
-              </p>
               {!query && !tag && !showDeleted && (
                 <div className={styles.prompts}>
                   {prompts.map((prompt) => (
