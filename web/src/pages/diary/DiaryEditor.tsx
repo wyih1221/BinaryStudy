@@ -1,17 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
+import { TagInput } from './TagInput'
+import { ensurePhotos, persistPhotos, photoSrc } from './photoDb'
+import { photoTokenIds, renderDiary } from './diaryMarkdown'
 import {
   clearDraft,
   entryDate,
-  maxPhotos,
   moodIcons,
   moods,
   paperOptions,
   papers,
+  presetTags,
   preparePhoto,
   readDraft,
   readEntries,
@@ -27,6 +30,10 @@ const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000
 
 function hasContent(form: Draft) {
   return Boolean(form.title.trim() || form.body.trim() || form.photos.length)
+}
+
+function photoAlt(name: string) {
+  return name.replace(/[[\]()]/g, '').slice(0, 40) || '照片'
 }
 
 function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
@@ -48,7 +55,7 @@ function buildInitial(atParam: string | undefined, searchParams: URLSearchParams
           paper: entry.paper ?? 'cream',
           photos: entry.photos ?? [],
           mood: entry.mood ?? '',
-          tags: entry.tags?.join('、') ?? '',
+          tags: entry.tags ?? [],
           savedAt: Date.now(),
         },
         restored: false,
@@ -66,7 +73,7 @@ function buildInitial(atParam: string | undefined, searchParams: URLSearchParams
       paper: 'cream',
       photos: [],
       mood: '',
-      tags: '',
+      tags: [],
       savedAt: Date.now(),
     },
     restored: false,
@@ -82,11 +89,13 @@ export function DiaryEditor() {
   const [form, setForm] = useState<Draft>(initial.form)
   const [entries, setEntries] = useState(readEntries)
   const [touched, setTouched] = useState(initial.restored)
-  const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle')
   const [loadingPhotos, setLoadingPhotos] = useState(false)
-  const [preview, setPreview] = useState<Photo | null>(null)
+  const [preview, setPreview] = useState(false)
+  const [photoTick, setPhotoTick] = useState(0)
+  const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
   const [pendingDelete, setPendingDelete] = useState(false)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const caretRef = useRef<number | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
   const touchedRef = useRef(touched)
@@ -95,7 +104,19 @@ export function DiaryEditor() {
 
   const editing = atParam ? entries.find((entry) => String(entry.at) === atParam) : undefined
   const date = parseISO(form.date)
-  const chars = form.body.replace(/\s/g, '').length
+  const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
+  const isPresetMood = (moods as readonly string[]).includes(form.mood)
+  const inserted = useMemo(() => photoTokenIds(form.body), [form.body])
+  const previewHtml = useMemo(
+    () => renderDiary(form.body, form.photos),
+    [form.body, form.photos, photoTick],
+  )
+  const tagPool = useMemo(() => {
+    const counts = new Map<string, number>()
+    entries.forEach((entry) => entry.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
+    const history = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag)
+    return [...new Set([...history, ...presetTags])]
+  }, [entries])
 
   useEffect(() => {
     if (restoredRef.current) {
@@ -104,16 +125,24 @@ export function DiaryEditor() {
     }
   }, [])
 
+  // 照片可能只在 IndexedDB 里，读进缓存后再刷新一次缩略图和预览
+  useEffect(() => {
+    let alive = true
+    void ensurePhotos(form.photos).then(() => {
+      if (alive) setPhotoTick((tick) => tick + 1)
+    })
+    return () => { alive = false }
+  }, [form.photos])
+
   // 没保存的内容 500ms 后落到草稿，返回、切页都不会丢
   useEffect(() => {
     if (!touched) return
     if (!hasContent(form)) {
       clearDraft()
-      setSaveState('idle')
       return
     }
     const timer = window.setTimeout(() => {
-      setSaveState(writeDraft({ ...form, savedAt: Date.now() }) ? 'saved' : 'error')
+      writeDraft({ ...form, savedAt: Date.now() })
     }, 500)
     return () => window.clearTimeout(timer)
   }, [form, touched])
@@ -121,10 +150,14 @@ export function DiaryEditor() {
   // 正文随内容长高，纸面不留死板的滚动框
   useEffect(() => {
     const node = bodyRef.current
-    if (!node) return
+    if (!node || preview) return
     node.style.height = 'auto'
     node.style.height = `${Math.max(node.scrollHeight, 320)}px`
-  }, [form.body])
+  }, [form.body, preview])
+
+  function trackCaret(event: React.SyntheticEvent<HTMLTextAreaElement>) {
+    caretRef.current = event.currentTarget.selectionStart
+  }
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setTouched(true)
@@ -154,18 +187,69 @@ export function DiaryEditor() {
     navigate(from, { replace: true })
   }
 
+  /** 在光标处插入一段文本，并把光标放到插入内容后面 */
+  function insertAtCursor(text: string) {
+    const el = bodyRef.current
+    const start = caretRef.current ?? el?.selectionStart ?? form.body.length
+    const end = caretRef.current ?? el?.selectionEnd ?? start
+    const before = form.body.slice(0, start)
+    const after = form.body.slice(end)
+    const lead = before && !before.endsWith('\n') ? '\n\n' : ''
+    const tail = after && !after.startsWith('\n') ? '\n\n' : ''
+    const insertedText = `${lead}${text}${tail}`
+    setPreview(false)
+    set('body', before + insertedText + after)
+    window.requestAnimationFrame(() => {
+      const node = bodyRef.current
+      if (!node) return
+      node.focus()
+      const caret = start + insertedText.length
+      node.setSelectionRange(caret, caret)
+    })
+  }
+
+  function insertPhoto(photo: Photo) {
+    insertAtCursor(`![${photoAlt(photo.name)}](photo:${photo.id})`)
+  }
+
   async function addPhotos(files: File[]) {
     setTouched(true)
     setLoadingPhotos(true)
-    const results = await Promise.allSettled(files.slice(0, maxPhotos - form.photos.length).map(preparePhoto))
-    const photos = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
-    setForm((current) => ({ ...current, photos: [...current.photos, ...photos] }))
+    const results = await Promise.allSettled(files.map(preparePhoto))
+    const prepared = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+    if (!prepared.length) {
+      setLoadingPhotos(false)
+      toast('照片读取失败，请尝试 JPG、PNG 或 WebP', 'error')
+      return
+    }
+    const next: Photo[] = prepared.map((photo) => ({ ...photo, width: 100, inline: true }))
+    // 先落 IndexedDB，条目和草稿里只留引用，避免 localStorage 被撑爆
+    const stored = await persistPhotos(next)
+    const refs: Photo[] = next.map((photo) => stored.has(photo.id)
+      ? { id: photo.id, name: photo.name, width: photo.width, inline: true }
+      : photo)
+    const tokens = refs.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`).join('\n\n')
+    setForm((current) => ({ ...current, photos: [...current.photos, ...refs] }))
     setLoadingPhotos(false)
-    if (photos.length < results.length) toast('有照片无法读取，请尝试 JPG、PNG 或 WebP', 'error')
-    else if (files.length > maxPhotos - form.photos.length) toast(`每篇手账最多添加 ${maxPhotos} 张照片`, 'error')
+    insertAtCursor(tokens)
+    if (prepared.length < results.length) toast('有照片无法读取，请尝试 JPG、PNG 或 WebP', 'error')
   }
 
-  function save() {
+  function updatePhotoWidth(id: string, width: number) {
+    set('photos', form.photos.map((photo) => photo.id === id ? { ...photo, width } : photo))
+  }
+
+  function removePhoto(photo: Photo) {
+    const pattern = new RegExp(`\\n*!\\[[^\\]]*\\]\\(photo:${photo.id}\\)\\n*`, 'g')
+    setTouched(true)
+    setForm((current) => ({
+      ...current,
+      photos: current.photos.filter((item) => item.id !== photo.id),
+      body: current.body.replace(pattern, '\n\n'),
+    }))
+  }
+
+  async function save() {
     if (!form.date) {
       toast('先选一个日期', 'error')
       return
@@ -174,16 +258,19 @@ export function DiaryEditor() {
       toast('写点什么或添加一张照片再保存吧', 'error')
       return
     }
-    const tags = [...new Set(form.tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean))]
+    const persisted = await persistPhotos(form.photos)
+    const photos = form.photos.map((photo) => persisted.has(photo.id)
+      ? { id: photo.id, name: photo.name, width: photo.width, inline: photo.inline }
+      : photo)
     const saved: DiaryEntry = {
       at: editing?.at ?? Date.now(),
       title: form.title.trim(),
       body: form.body.trim(),
       date: form.date,
       paper: form.paper,
-      photos: form.photos,
+      photos,
       mood: form.mood,
-      tags,
+      tags: [...new Set(form.tags.map((tag) => tag.trim()).filter(Boolean))],
     }
     const next = editing
       ? entries.map((entry) => entry.at === editing.at ? saved : entry)
@@ -216,7 +303,7 @@ export function DiaryEditor() {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
-        save()
+        void save()
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -234,14 +321,12 @@ export function DiaryEditor() {
             </svg>
             返回手账
           </button>
-          <span className={styles.saveState} data-state={saveState} aria-live="polite">
-            {!touched
-              ? editing ? '已是最新' : '新的一页'
-              : saveState === 'saved' ? '草稿已保存' : saveState === 'error' ? '草稿保存失败' : '正在保存…'}
-          </span>
           <div className={styles.barActions}>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPreview((value) => !value)}>
+              {preview ? '继续写' : '预览'}
+            </button>
             {editing && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
-            <button type="button" className="bh-btn bh-btn-grape" onClick={save}>保存</button>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={() => void save()}>保存</button>
           </div>
         </div>
 
@@ -273,36 +358,56 @@ export function DiaryEditor() {
             aria-label="标题"
           />
 
-          <textarea
-            ref={bodyRef}
-            className={styles.textarea}
-            value={form.body}
-            onChange={(event) => set('body', event.target.value)}
-            placeholder="今天发生了什么？"
-            aria-label="手账正文"
-          />
-          <div className={styles.count}>{chars} 字</div>
+          {preview ? (
+            <div className={styles.md} dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          ) : (
+            <>
+              <textarea
+                ref={bodyRef}
+                className={styles.textarea}
+                value={form.body}
+                onChange={(event) => set('body', event.target.value)}
+                onSelect={trackCaret}
+                onKeyUp={trackCaret}
+                onClick={trackCaret}
+                placeholder="今天发生了什么？支持 Markdown，公式用 $...$ 或 $$...$$"
+                aria-label="手账正文"
+              />
+              <div className={styles.count}>{chars} 字</div>
+            </>
+          )}
 
-          {form.photos.length > 0 && (
-            <div className={styles.photos}>
-              {form.photos.map((photo) => (
-                <div key={photo.id}>
-                  <button type="button" onClick={() => setPreview(photo)}>
-                    <img src={photo.src} alt={photo.name} />
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.removePhoto}
-                    aria-label={`移除照片 ${photo.name}`}
-                    onClick={() => set('photos', form.photos.filter((item) => item.id !== photo.id))}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
+          {!preview && form.photos.length > 0 && (
+            <div className={styles.photoTray} aria-label="这篇手账的照片">
+              {form.photos.map((photo) => {
+                const src = photoSrc(photo)
+                return (
+                  <figure key={photo.id} className={styles.photoItem}>
+                    <button type="button" className={styles.photoThumb} title="插入到光标位置" onClick={() => insertPhoto(photo)}>
+                      {src ? <img src={src} alt={photo.name} /> : <span>读取中…</span>}
+                    </button>
+                    <button type="button" className={styles.removePhoto} aria-label={`移除照片 ${photo.name}`} onClick={() => removePhoto(photo)}>×</button>
+                    <input
+                      type="range"
+                      min={30}
+                      max={100}
+                      step={5}
+                      value={photo.width ?? 100}
+                      aria-label={`${photo.name} 显示宽度`}
+                      onChange={(event) => updatePhotoWidth(photo.id, Number(event.target.value))}
+                    />
+                    <figcaption>
+                      <span>{photo.width ?? 100}%</span>
+                      <button type="button" onClick={() => setPreviewPhoto(photo)}>看大图</button>
+                      <button type="button" onClick={() => insertPhoto(photo)}>{inserted.has(photo.id) ? '再插入' : '插入'}</button>
+                    </figcaption>
+                  </figure>
+                )
+              })}
             </div>
           )}
 
+          {!preview && (
           <div className={styles.tools}>
             <fieldset className={styles.moodPicker}>
               <legend>心情</legend>
@@ -317,17 +422,22 @@ export function DiaryEditor() {
                   {mood}
                 </button>
               ))}
+              <label className={styles.moodCustom}>
+                <span>自定义</span>
+                <input
+                  value={isPresetMood ? '' : form.mood}
+                  placeholder="比如 期待"
+                  aria-label="自定义心情"
+                  onChange={(event) => set('mood', event.target.value)}
+                />
+              </label>
             </fieldset>
 
             <div className={styles.toolRow}>
-              <label className={styles.tagsField}>
+              <div className={styles.tagsField}>
                 <span>标签</span>
-                <input
-                  value={form.tags}
-                  placeholder="复盘、数据结构"
-                  onChange={(event) => set('tags', event.target.value)}
-                />
-              </label>
+                <TagInput value={form.tags} onChange={(tags) => set('tags', tags)} suggestions={tagPool} />
+              </div>
 
               <div className={styles.paperField}>
                 <span>纸色</span>
@@ -349,12 +459,12 @@ export function DiaryEditor() {
               <div className={styles.photoField}>
                 <span>照片</span>
                 <label className={styles.photoAdd}>
-                  {loadingPhotos ? '正在处理…' : form.photos.length >= maxPhotos ? `${maxPhotos}/${maxPhotos}` : `＋ 添加 ${form.photos.length}/${maxPhotos}`}
+                  {loadingPhotos ? '正在处理…' : '＋ 添加照片'}
                   <input
                     type="file"
                     accept="image/*"
                     multiple
-                    disabled={loadingPhotos || form.photos.length >= maxPhotos}
+                    disabled={loadingPhotos}
                     onChange={(event) => {
                       const files = Array.from(event.currentTarget.files ?? [])
                       event.currentTarget.value = ''
@@ -365,6 +475,7 @@ export function DiaryEditor() {
               </div>
             </div>
           </div>
+          )}
         </section>
       </div>
 
@@ -381,8 +492,11 @@ export function DiaryEditor() {
       >
         <p className="bh-modal-text">「{editing?.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
       </Modal>
-      <Modal open={preview !== null} title="照片预览" onClose={() => setPreview(null)}>
-        {preview && <img className={styles.preview} src={preview.src} alt={preview.name} />}
+      <Modal open={previewPhoto !== null} title="照片预览" onClose={() => setPreviewPhoto(null)}>
+        {previewPhoto && (() => {
+          const src = photoSrc(previewPhoto)
+          return src ? <img className={styles.preview} src={src} alt={previewPhoto.name} /> : <p className="bh-modal-text">这张照片已不在本地。</p>
+        })()}
       </Modal>
     </main>
   )

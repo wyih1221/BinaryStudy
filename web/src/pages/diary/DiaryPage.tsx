@@ -1,11 +1,13 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
+import { deletePhotos, ensurePhotos, photoSrc } from './photoDb'
+import { renderDiary } from './diaryMarkdown'
 import {
   computeStreak,
   entryDate,
@@ -21,6 +23,18 @@ import {
 import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
+
+/** 列表摘要只留文字，去掉 Markdown 符号和图片占位 */
+function plainText(body: string) {
+  return body
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\$\$[\s\S]*?\$\$/g, '')
+    .replace(/\$[^$\n]*\$/g, '')
+    .replace(/^\s*(#{1,6}|[-+*]|\d+\.)\s+/gm, '')
+    .replace(/[`*_~>\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 export function DiaryPage() {
   const navigate = useNavigate()
@@ -38,6 +52,7 @@ export function DiaryPage() {
   const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
+  const [photoTick, setPhotoTick] = useState(0)
 
   const today = new Date()
   const todayKey = format(today, 'yyyy-MM-dd')
@@ -62,6 +77,11 @@ export function DiaryPage() {
   const current = visible.find((entry) => entry.at === at) ?? visible[0]
   const monthCount = scoped.filter((entry) => entryDate(entry).startsWith(monthKey)).length
   const streak = computeStreak(entries, today)
+  const legacyPhotos = (current?.photos ?? []).filter((photo) => !photo.inline && photoSrc(photo))
+  const html = useMemo(
+    () => renderDiary(current?.body ?? '', current?.photos ?? []),
+    [current?.at, current?.body, current?.photos, photoTick],
+  )
   const total = entries.filter((entry) => !entry.deleted).length
 
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
@@ -69,6 +89,15 @@ export function DiaryPage() {
     if (!day) return
     if (format(parseISO(day), 'yyyy-MM') !== monthKey) setMonth(startOfMonth(parseISO(day)))
   }, [day]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!current) return
+    let alive = true
+    void ensurePhotos(current.photos ?? []).then(() => {
+      if (alive) setPhotoTick((tick) => tick + 1)
+    })
+    return () => { alive = false }
+  }, [current?.at])
 
   useEffect(() => {
     if (!current) return
@@ -128,6 +157,7 @@ export function DiaryPage() {
     if (pendingDelete.deleted) {
       if (!persist(entries.filter((item) => item !== pendingDelete))) return
       if (at === pendingDelete.at) setView({ at: null })
+      void deletePhotos((pendingDelete.photos ?? []).map((photo) => photo.id))
       toast('已永久删除手账', 'ok')
     } else {
       if (!setDeleted(pendingDelete, true)) return
@@ -156,7 +186,6 @@ export function DiaryPage() {
       <div className={`app-page-content ${styles.page}`}>
         <header className={styles.masthead}>
           <div>
-            <p className={styles.kicker}>{format(today, 'M 月 d 日 · EEEE', { locale: zhCN })}</p>
             <h1 className={styles.pageTitle}><PageTitleIcon route="/diary" />手账</h1>
           </div>
           <div className={styles.mastActions}>
@@ -254,7 +283,7 @@ export function DiaryPage() {
                       {entry.mood && <em>{moodIcons[entry.mood] ?? ''} {entry.mood}</em>}
                     </span>
                     <strong>{entry.title || '无标题'}</strong>
-                    {entry.body && <span className={styles.excerpt}>{entry.body}</span>}
+                    {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
                   </button>
                 ))}
                 {!visible.length && (
@@ -291,22 +320,24 @@ export function DiaryPage() {
 
               {(current.mood || Boolean(current.tags?.length)) && (
                 <div className={styles.chips}>
-                  {current.mood && <span className={styles.moodChip}>{moodIcons[current.mood] ?? '·'} {current.mood}</span>}
+                  {current.mood && (
+                    <span className={styles.moodChip}>
+                      {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
+                    </span>
+                  )}
                   {current.tags?.map((item) => <button key={item} type="button" onClick={() => setTagFilter(item)}>#{item}</button>)}
                 </div>
               )}
 
-              <div className={styles.body}>
-                {current.body
-                  ? current.body.split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)
-                  : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
-              </div>
+              {html
+                ? <div className={styles.md} dangerouslySetInnerHTML={{ __html: html }} />
+                : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
 
-              {!!current.photos?.length && (
+              {legacyPhotos.length > 0 && (
                 <div className={styles.gallery}>
-                  {current.photos.map((photo) => (
+                  {legacyPhotos.map((photo) => (
                     <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
-                      <img loading="lazy" src={photo.src} alt={photo.name} />
+                      <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
                     </button>
                   ))}
                 </div>
@@ -371,7 +402,10 @@ export function DiaryPage() {
         )}
       </Modal>
       <Modal open={preview !== null} title="照片预览" onClose={() => setPreview(null)}>
-        {preview && <img className={styles.preview} src={preview.src} alt={preview.name} />}
+        {preview && (() => {
+          const src = photoSrc(preview)
+          return src ? <img className={styles.preview} src={src} alt={preview.name} /> : <p className="bh-modal-text">这张照片已不在本地。</p>
+        })()}
       </Modal>
     </main>
   )

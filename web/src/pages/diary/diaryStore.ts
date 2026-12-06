@@ -19,12 +19,22 @@ export const moodIcons: Record<string, string> = {
   低落: '🌧️',
 }
 
-export const maxPhotos = 4
+/** 写标签时给 # 弹窗用的候选词，历史标签会排在前面 */
+export const presetTags = [
+  '数据结构', '计算机网络', '操作系统', '计算机组成原理',
+  '数学', '英语', '政治', '真题', '复盘', '错题',
+  '开心', '平静', '专注', '疲惫', '低落',
+]
 
 export interface Photo {
   id: string
-  src: string
   name: string
+  /** 旧数据直接存 dataURL；新数据落 IndexedDB，这里只在内存里出现 */
+  src?: string
+  /** 正文里的显示宽度（百分比） */
+  width?: number
+  /** 新流程插入正文的照片；旧照片没有这个标记，仍按末尾相册展示 */
+  inline?: boolean
 }
 
 export interface DiaryEntry {
@@ -47,7 +57,7 @@ export interface Draft {
   paper: Paper
   photos: Photo[]
   mood: string
-  tags: string
+  tags: string[]
   savedAt: number
 }
 
@@ -102,8 +112,16 @@ export function readDraft(): Draft | null {
   try {
     const raw = localStorage.getItem(DRAFT_KEY)
     if (!raw) return null
-    const draft = JSON.parse(raw) as Draft
-    return typeof draft?.body === 'string' && typeof draft?.title === 'string' ? draft : null
+    const draft = JSON.parse(raw) as Omit<Draft, 'tags'> & { tags?: string[] | string }
+    if (typeof draft?.body !== 'string' || typeof draft?.title !== 'string') return null
+    return {
+      ...draft,
+      tags: Array.isArray(draft.tags)
+        ? draft.tags
+        : typeof draft.tags === 'string'
+          ? draft.tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean)
+          : [],
+    }
   } catch {
     return null
   }
@@ -149,14 +167,14 @@ export async function preparePhoto(file: File): Promise<Photo> {
     const image = new Image()
     image.src = url
     await image.decode()
-    const ratio = Math.min(1, 960 / Math.max(image.naturalWidth, image.naturalHeight))
+    const ratio = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio))
     canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio))
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Image processing unavailable')
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return { id: crypto.randomUUID(), src: canvas.toDataURL('image/webp', 0.75), name: file.name }
+    return { id: crypto.randomUUID().slice(0, 8), src: canvas.toDataURL('image/webp', 0.8), name: file.name }
   } finally {
     URL.revokeObjectURL(url)
   }
