@@ -19,8 +19,8 @@ export function YearView({ year, marks, onPick }: Props) {
       {Array.from({ length: 12 }, (_, index) => {
         const first = startOfMonth(new Date(year, index, 1))
         const start = startOfWeek(first, { weekStartsOn: 1 })
-        const weeks = Math.ceil((first.getDay() === 0 ? 6 : first.getDay() - 1 + new Date(year, index + 1, 0).getDate()) / 7)
-        const cells = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
+        // 固定 6 行：月初落在周日时也要有完整的 5~6 行，否则整个月只画出第一行
+        const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i))
 
         return (
           <section key={index} className={styles.mini}>
