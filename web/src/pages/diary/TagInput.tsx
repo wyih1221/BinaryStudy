@@ -7,7 +7,9 @@ interface TagInputProps {
   suggestions: string[]
 }
 
-/** 输入 # 就弹出候选（历史标签 + 预设），回车或点击收下 */
+const tagSeparators = /[\s,，、]+/u
+
+/** 输入 # 就弹出候选，空白字符也可以确认标签 */
 export function TagInput({ value, onChange, suggestions }: TagInputProps) {
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
@@ -36,16 +38,31 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
   }, [open])
 
   function add(raw: string) {
-    const tag = raw.replace(/^#+/, '').replace(/[,，、\s]/g, '').trim()
-    if (!tag) return
-    if (!value.includes(tag)) onChange([...value, tag])
+    const tags = raw.split(tagSeparators).map((tag) => tag.replace(/^#+/, '')).filter(Boolean)
+    const next = [...new Set([...value, ...tags])]
+    if (next.length !== value.length) onChange(next)
     setText('')
     setOpen(false)
     inputRef.current?.focus()
   }
 
+  function updateText(next: string, composing: boolean) {
+    if (!composing && tagSeparators.test(next)) {
+      add(next)
+      return
+    }
+    setText(next)
+    setOpen(true)
+  }
+
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Tab' || event.key === ' ' || event.key === '　') {
+      if (event.key !== 'Tab') event.preventDefault()
+      if (text) add(text)
+      else if (event.key === 'Tab') setOpen(false)
+      return
+    }
     if (event.key === 'Backspace' && !text && value.length) {
       onChange(value.slice(0, -1))
       return
@@ -79,12 +96,17 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
       <input
         ref={inputRef}
         value={text}
-        placeholder={value.length ? '' : '输入 # 选标签'}
+        placeholder={value.length ? '' : '输入标签，空格或回车确认'}
         aria-label="标签"
         autoComplete="off"
-        onChange={(event) => {
-          setText(event.target.value)
-          setOpen(true)
+        onChange={(event) => updateText(event.target.value, (event.nativeEvent as InputEvent).isComposing)}
+        onCompositionEnd={(event) => updateText(event.currentTarget.value, false)}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData('text')
+          if (!tagSeparators.test(pasted)) return
+          event.preventDefault()
+          const input = event.currentTarget
+          add(text.slice(0, input.selectionStart ?? text.length) + pasted + text.slice(input.selectionEnd ?? text.length))
         }}
         onKeyDown={onKeyDown}
       />
