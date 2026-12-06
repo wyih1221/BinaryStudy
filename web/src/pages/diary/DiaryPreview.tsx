@@ -1,7 +1,27 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import TurndownService from 'turndown'
+import { gfm } from 'turndown-plugin-gfm'
 import { renderDiaryBlocks } from './diaryMarkdown'
 import type { Photo } from './diaryStore'
 import styles from './DiaryPage.module.css'
+
+const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' })
+turndown.use(gfm)
+turndown.addRule('diaryPhoto', {
+  filter: (node) => node.hasAttribute('data-diary-photo'),
+  replacement: (_, node) => {
+    const alt = node.getAttribute('data-diary-alt')?.replace(/[\[\]()]/g, '') ?? ''
+    return `![${alt}](photo:${node.getAttribute('data-diary-photo')})`
+  },
+})
+turndown.addRule('diaryMath', {
+  filter: (node) => node.matches('.katex-display, .katex, .katex-error'),
+  replacement: (_, node) => {
+    const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+    if (tex == null) return node.textContent ?? ''
+    return node.classList.contains('katex-display') ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`
+  },
+})
 
 interface PreviewProps {
   body: string
@@ -14,8 +34,55 @@ interface BlockEdit {
   start: number
   end: number
   original: string
-  value: string
   current: string
+}
+
+interface EditableBlockProps {
+  html: string
+  index: number
+  active: boolean
+  onFocus: () => void
+  onBlur: () => void
+  onChange: (value: string) => void
+}
+
+function EditableBlock({ html, index, active, onFocus, onBlur, onChange }: EditableBlockProps) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element || active) return
+    element.innerHTML = html
+    element.querySelectorAll<HTMLElement>('.katex, .katex-display, .katex-error, [data-diary-photo]').forEach((atom) => {
+      atom.contentEditable = 'false'
+    })
+  }, [html, active])
+
+  return (
+    <div
+      ref={ref}
+      className={`${styles.md} ${styles.blockMarkup}`}
+      role="textbox"
+      aria-label={`预览第 ${index + 1} 段`}
+      aria-multiline="true"
+      data-placeholder={html ? undefined : '在这里输入正文'}
+      contentEditable
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onInput={(event) => {
+        if (!(event.nativeEvent as InputEvent).isComposing) onChange(turndown.turndown(event.currentTarget))
+      }}
+      onCompositionEnd={(event) => onChange(turndown.turndown(event.currentTarget))}
+      onPaste={(event) => {
+        event.preventDefault()
+        document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
+      }}
+      onDrop={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('a')) event.preventDefault()
+      }}
+    />
+  )
 }
 
 export function DiaryPreview({ body, photos, photoTick, onChange }: PreviewProps) {
@@ -25,55 +92,23 @@ export function DiaryPreview({ body, photos, photoTick, onChange }: PreviewProps
   const blocks = useMemo(() => renderDiaryBlocks(source, photos), [source, photos, photoTick])
   const visible = blocks.length ? blocks : [{ start: 0, end: source.length, html: '' }]
 
-  function startEditing(start: number, end: number) {
-    setEditing({ start, end, original: body, current: body, value: body.slice(start, end) })
-  }
-
-  function updateBlock(value: string) {
-    if (!active) return
-    const current = active.original.slice(0, active.start) + value + active.original.slice(active.end)
-    setEditing({ ...active, current, value })
-    onChange(current)
-  }
-
   return (
     <div className={styles.previewBlocks}>
       {visible.map(({ start, end, html }, index) => (
-        <div key={start} className={styles.previewBlock}>
-          {active?.start === start ? (
-            <>
-              <textarea
-                autoFocus
-                aria-label={`编辑预览第 ${index + 1} 段`}
-                className={styles.blockSource}
-                rows={Math.min(12, Math.max(3, active.value.split('\n').length + 1))}
-                value={active.value}
-                onChange={(event) => updateBlock(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && !event.nativeEvent.isComposing) setEditing(null)
-                }}
-              />
-              <button type="button" className={styles.blockDone} onClick={() => setEditing(null)}>完成</button>
-            </>
-          ) : (
-            <>
-              {html
-                ? <div className={`${styles.md} ${styles.blockMarkup}`} dangerouslySetInnerHTML={{ __html: html }} />
-                : <p className={styles.previewEmpty}>写下正文，即可在这里预览。</p>}
-              <button
-                type="button"
-                className={styles.blockEdit}
-                aria-label={html ? `编辑第 ${index + 1} 段` : '在预览中写正文'}
-                title={html ? '编辑本段' : '在预览中写正文'}
-                onClick={() => startEditing(start, end)}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
-                </svg>
-              </button>
-            </>
-          )}
-        </div>
+        <EditableBlock
+          key={start}
+          html={html}
+          index={index}
+          active={active?.start === start}
+          onFocus={() => setEditing({ start, end, original: body, current: body })}
+          onBlur={() => setEditing(null)}
+          onChange={(value) => {
+            const edit = active?.start === start ? active : { start, end, original: body }
+            const current = edit.original.slice(0, edit.start) + value + edit.original.slice(edit.end)
+            setEditing({ ...edit, current })
+            onChange(current)
+          }}
+        />
       ))}
     </div>
   )

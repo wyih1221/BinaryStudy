@@ -44,10 +44,11 @@ function resolvePhotos(html: string, photos: Photo[]): string {
   return html.replace(/<img\b[^>]*?src="photo:([\w-]+)"[^>]*>/g, (tag, id: string) => {
     const photo = photos.find((item) => item.id === id)
     const src = photo ? photoSrc(photo) : undefined
-    if (!src) return '<span class="bh-md-photo-missing">图片已删除</span>'
-    const alt = (tag.match(/alt="([^"]*)"/)?.[1] ?? '').replace(/"/g, '&quot;')
+    const alt = tag.match(/alt="([^"]*)"/)?.[1] ?? ''
+    const metadata = `data-diary-photo="${id}" data-diary-alt="${alt}"`
+    if (!src) return `<span class="bh-md-photo-missing" ${metadata}>图片已删除</span>`
     const width = Math.min(100, Math.max(20, photo?.width ?? 100))
-    return `<img src="${src}" alt="${alt}" style="width:${width}%" loading="lazy" />`
+    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%" loading="lazy" />`
   })
 }
 

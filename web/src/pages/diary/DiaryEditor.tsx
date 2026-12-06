@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { EditorView } from '@codemirror/view'
 import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -6,6 +7,8 @@ import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
 import { DiaryPreview } from './DiaryPreview'
+import { DiarySource } from './DiarySource'
+import { colorChannels, paperColorStyle } from './paperColor'
 import { ensurePhotos, persistPhotos, photoSrc } from './photoDb'
 import { photoTokenIds } from './diaryMarkdown'
 import {
@@ -17,7 +20,7 @@ import {
   papers,
   presetTags,
   preparePhoto,
-  readDraft,
+  readDrafts,
   readEntries,
   writeDraft,
   writeEntries,
@@ -27,8 +30,6 @@ import {
 } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
-const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000
-
 function hasContent(form: Draft) {
   return Boolean(form.title.trim() || form.body.trim() || form.photos.length)
 }
@@ -37,28 +38,37 @@ function photoAlt(name: string) {
   return name.replace(/[[\]()]/g, '').slice(0, 40) || '照片'
 }
 
+function withInlinePhotos(form: Draft): Draft {
+  const inserted = photoTokenIds(form.body)
+  const legacy = form.photos.filter((photo) => !photo.inline && !inserted.has(photo.id))
+  if (!legacy.length) return form
+  const tokens = legacy.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`)
+  return { ...form, body: [form.body, ...tokens].filter(Boolean).join('\n\n') }
+}
+
 function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
   const targetAt = atParam ? Number(atParam) : null
-  const draft = readDraft()
-  if (draft && draft.at === targetAt && Date.now() - draft.savedAt < DRAFT_TTL) {
-    return { form: draft, restored: true }
+  const draft = readDrafts().find((item) => item.at === targetAt)
+  if (draft) {
+    return { form: withInlinePhotos(draft), restored: true }
   }
 
   if (targetAt) {
     const entry = readEntries().find((item) => item.at === targetAt)
     if (entry) {
       return {
-        form: {
+        form: withInlinePhotos({
           at: entry.at,
           title: entry.title,
           body: entry.body,
           date: entryDate(entry),
           paper: entry.paper ?? 'cream',
+          paperColor: entry.paperColor,
           photos: entry.photos ?? [],
           mood: entry.mood ?? '',
           tags: entry.tags ?? [],
           savedAt: Date.now(),
-        },
+        }),
         restored: false,
       }
     }
@@ -95,8 +105,7 @@ export function DiaryEditor() {
   const [photoTick, setPhotoTick] = useState(0)
   const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
   const [pendingDelete, setPendingDelete] = useState(false)
-  const bodyRef = useRef<HTMLTextAreaElement>(null)
-  const caretRef = useRef<{ start: number; end: number } | null>(null)
+  const sourceRef = useRef<EditorView | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
   const touchedRef = useRef(touched)
@@ -107,7 +116,8 @@ export function DiaryEditor() {
   const date = parseISO(form.date)
   const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
   const isPresetMood = (moods as readonly string[]).includes(form.mood)
-  const inserted = useMemo(() => photoTokenIds(form.body), [form.body])
+  const customPaper = paperColorStyle(form.paperColor)
+  const rgb = colorChannels(customPaper && form.paperColor ? form.paperColor : '#fcf3dd')
   const tagPool = useMemo(() => {
     const counts = new Map<string, number>()
     entries.forEach((entry) => entry.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
@@ -135,7 +145,7 @@ export function DiaryEditor() {
   useEffect(() => {
     if (!touched) return
     if (!hasContent(form)) {
-      clearDraft()
+      clearDraft(form.at)
       return
     }
     const timer = window.setTimeout(() => {
@@ -143,11 +153,6 @@ export function DiaryEditor() {
     }, 500)
     return () => window.clearTimeout(timer)
   }, [form, touched])
-
-  function trackCaret(event: React.SyntheticEvent<HTMLTextAreaElement>) {
-    const { selectionStart, selectionEnd } = event.currentTarget
-    caretRef.current = { start: selectionStart, end: selectionEnd }
-  }
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setTouched(true)
@@ -160,46 +165,61 @@ export function DiaryEditor() {
   }, [form, touched])
 
   // 浏览器后退或直接离开时，防抖还没落盘，这里补一次
-  useEffect(() => () => {
-    if (finished.current) return
-    if (touchedRef.current && hasContent(latest.current)) {
-      writeDraft({ ...latest.current, savedAt: Date.now() })
+  useEffect(() => {
+    function flushDraft() {
+      if (finished.current || !touchedRef.current) return
+      if (hasContent(latest.current)) writeDraft({ ...latest.current, savedAt: Date.now() })
+      else clearDraft(latest.current.at)
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') flushDraft()
+    }
+    window.addEventListener('pagehide', flushDraft)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.removeEventListener('pagehide', flushDraft)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      flushDraft()
     }
   }, [])
 
-  function leave() {
-    if (hasContent(form)) {
-      const ok = writeDraft({ ...form, savedAt: Date.now() })
-      toast(ok ? '已保存草稿，下次可以接着写' : '草稿保存失败，建议先点保存', ok ? 'ok' : 'error')
-    } else {
-      clearDraft()
+  function saveDraft() {
+    if (!hasContent(form)) {
+      toast('写点什么或添加一张照片再存草稿吧', 'error')
+      return false
     }
+    const ok = writeDraft({ ...form, savedAt: Date.now() })
+    toast(ok ? '草稿已保存' : '草稿保存失败，请检查本地空间', ok ? 'ok' : 'error')
+    return ok
+  }
+
+  function leave() {
+    if (touched && hasContent(form) && !saveDraft()) return
     navigate(from, { replace: true })
   }
 
   /** 在光标处插入一段文本，并把光标放到插入内容后面 */
   function insertAtCursor(text: string) {
+    const view = sourceRef.current
+    const selection = view?.state.selection.main
     const body = latest.current.body
-    const start = caretRef.current?.start ?? body.length
-    const end = caretRef.current?.end ?? start
+    const start = selection?.from ?? body.length
+    const end = selection?.to ?? start
     const before = body.slice(0, start)
     const after = body.slice(end)
     const lead = before && !before.endsWith('\n') ? '\n\n' : ''
     const tail = after && !after.startsWith('\n') ? '\n\n' : ''
     const insertedText = `${lead}${text}${tail}`
-    set('body', before + insertedText + after)
-    window.requestAnimationFrame(() => {
-      const node = bodyRef.current
-      const caret = start + insertedText.length
-      caretRef.current = { start: caret, end: caret }
-      if (!node?.getClientRects().length) return
-      node.focus()
-      node.setSelectionRange(caret, caret)
-    })
-  }
-
-  function insertPhoto(photo: Photo) {
-    insertAtCursor(`![${photoAlt(photo.name)}](photo:${photo.id})`)
+    if (view) {
+      view.dispatch({
+        changes: { from: start, to: end, insert: insertedText },
+        selection: { anchor: start + insertedText.length },
+        scrollIntoView: true,
+      })
+      if (view.dom.getClientRects().length) view.focus()
+    } else {
+      set('body', before + insertedText + after)
+    }
   }
 
   async function addPhotos(files: File[]) {
@@ -226,16 +246,19 @@ export function DiaryEditor() {
   }
 
   function updatePhotoWidth(id: string, width: number) {
-    set('photos', form.photos.map((photo) => photo.id === id ? { ...photo, width } : photo))
+    setTouched(true)
+    setForm((current) => ({
+      ...current,
+      photos: current.photos.map((photo) => photo.id === id ? { ...photo, width } : photo),
+    }))
   }
 
   function removePhoto(photo: Photo) {
-    const pattern = new RegExp(`\\n*!\\[[^\\]]*\\]\\(photo:${photo.id}\\)\\n*`, 'g')
     setTouched(true)
     setForm((current) => ({
       ...current,
       photos: current.photos.filter((item) => item.id !== photo.id),
-      body: current.body.replace(pattern, '\n\n'),
+      body: current.body.replace(/!\[[^\]\n]*\]\(photo:([\w-]+)\)/g, (token, id) => id === photo.id ? '' : token),
     }))
   }
 
@@ -249,16 +272,19 @@ export function DiaryEditor() {
       toast('写点什么或添加一张照片再保存吧', 'error')
       return
     }
-    const persisted = await persistPhotos(form.photos)
-    const photos = form.photos.map((photo) => persisted.has(photo.id)
-      ? { id: photo.id, name: photo.name, width: photo.width, inline: photo.inline }
-      : photo)
+    const inserted = photoTokenIds(form.body)
+    const referencedPhotos = form.photos.filter((photo) => inserted.has(photo.id))
+    const persisted = await persistPhotos(referencedPhotos)
+    const photos = referencedPhotos.map((photo) => persisted.has(photo.id)
+      ? { id: photo.id, name: photo.name, width: photo.width, inline: true }
+      : { ...photo, inline: true })
     const saved: DiaryEntry = {
       at: editing?.at ?? Date.now(),
       title: form.title.trim(),
       body: form.body.trim(),
       date: form.date,
       paper: form.paper,
+      paperColor: form.paperColor,
       photos,
       mood: form.mood,
       tags: [...new Set(form.tags.map((tag) => tag.trim()).filter(Boolean))],
@@ -271,7 +297,7 @@ export function DiaryEditor() {
       return
     }
     finished.current = true
-    clearDraft()
+    clearDraft(form.at)
     setEntries(next)
     toast('已保存手账', 'ok')
     navigate(`/diary?day=${saved.date}&at=${saved.at}`, { replace: true })
@@ -284,7 +310,7 @@ export function DiaryEditor() {
       return
     }
     finished.current = true
-    clearDraft()
+    clearDraft(form.at)
     setPendingDelete(false)
     toast('已移到最近删除', 'ok')
     navigate('/diary', { replace: true })
@@ -314,6 +340,7 @@ export function DiaryEditor() {
           </button>
           <div className={styles.barActions}>
             {editing && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={saveDraft}>存草稿</button>
             <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>保存</button>
           </div>
         </div>
@@ -356,31 +383,24 @@ export function DiaryEditor() {
                 <h2>Markdown 原文</h2>
                 <span className={styles.count}>{chars} 字</span>
               </div>
-              <textarea
-                ref={bodyRef}
-                className={styles.textarea}
-                value={form.body}
-                onChange={(event) => {
-                  trackCaret(event)
-                  set('body', event.target.value)
-                }}
-                onSelect={trackCaret}
-                onKeyUp={trackCaret}
-                onClick={trackCaret}
-                placeholder="今天发生了什么？"
-                aria-label="手账正文"
+              <DiarySource
+                viewRef={sourceRef}
+                body={form.body}
+                photos={form.photos}
+                photoTick={photoTick}
+                onChange={(body) => set('body', body)}
+                onPreview={setPreviewPhoto}
+                onResize={updatePhotoWidth}
+                onRemove={removePhoto}
               />
             </section>
             <section className={styles.previewPane} aria-label="实时预览">
               <div className={styles.paneHeading}>
                 <h2>实时预览</h2>
-                <span>点铅笔编辑本段</span>
+                <span>点击正文直接编辑</span>
               </div>
-              <div className={styles.previewSurface} data-paper={form.paper}>
-                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => {
-                  caretRef.current = null
-                  set('body', body)
-                }} />
+              <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
+                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} />
               </div>
             </section>
           </div>
@@ -388,36 +408,6 @@ export function DiaryEditor() {
 
         <section className={styles.tools} aria-label="手账详情">
           <div className={styles.paneHeading}><h2>手账详情</h2></div>
-          {form.photos.length > 0 && (
-            <div className={styles.photoTray} aria-label="这篇手账的照片">
-              {form.photos.map((photo) => {
-                const src = photoSrc(photo)
-                return (
-                  <figure key={photo.id} className={styles.photoItem}>
-                    <button type="button" className={styles.photoThumb} title="插入到光标位置" onClick={() => insertPhoto(photo)}>
-                      {src ? <img src={src} alt={photo.name} /> : <span>读取中…</span>}
-                    </button>
-                    <button type="button" className={styles.removePhoto} aria-label={`移除照片 ${photo.name}`} onClick={() => removePhoto(photo)}>×</button>
-                    <input
-                      type="range"
-                      min={30}
-                      max={100}
-                      step={5}
-                      value={photo.width ?? 100}
-                      aria-label={`${photo.name} 显示宽度`}
-                      onChange={(event) => updatePhotoWidth(photo.id, Number(event.target.value))}
-                    />
-                    <figcaption>
-                      <span>{photo.width ?? 100}%</span>
-                      <button type="button" onClick={() => setPreviewPhoto(photo)}>看大图</button>
-                      <button type="button" onClick={() => insertPhoto(photo)}>{inserted.has(photo.id) ? '再插入' : '插入'}</button>
-                    </figcaption>
-                  </figure>
-                )
-              })}
-            </div>
-          )}
-
             <fieldset className={styles.moodPicker}>
               <legend>心情</legend>
               {moods.map((mood) => (
@@ -435,7 +425,6 @@ export function DiaryEditor() {
                 <span>自定义</span>
                 <input
                   value={isPresetMood ? '' : form.mood}
-                  placeholder="比如 期待"
                   aria-label="自定义心情"
                   onChange={(event) => set('mood', event.target.value)}
                 />
@@ -457,10 +446,41 @@ export function DiaryEditor() {
                       type="button"
                       data-paper={paper}
                       aria-label={papers[paper]}
-                      aria-pressed={form.paper === paper}
+                      aria-pressed={!customPaper && form.paper === paper}
                       title={papers[paper]}
-                      onClick={() => set('paper', paper)}
+                      onClick={() => {
+                        setTouched(true)
+                        setForm((current) => ({ ...current, paper, paperColor: undefined }))
+                      }}
                     />
+                  ))}
+                  <input
+                    type="color"
+                    className={styles.customColor}
+                    aria-label="自定义纸色"
+                    value={customPaper && form.paperColor ? form.paperColor : '#fcf3dd'}
+                    onChange={(event) => set('paperColor', event.target.value)}
+                  />
+                </div>
+                <div className={styles.colorChannels} role="group" aria-label="自定义纸色 RGB">
+                  {['R', 'G', 'B'].map((channel, index) => (
+                    <label key={channel}>
+                      {channel}
+                      <input
+                        type="number"
+                        aria-label={`纸色 ${channel}`}
+                        min={0}
+                        max={255}
+                        step={1}
+                        value={rgb[index]}
+                        onChange={(event) => {
+                          const value = event.currentTarget.valueAsNumber
+                          if (!Number.isInteger(value) || value < 0 || value > 255) return
+                          const color = rgb.map((part, i) => (i === index ? value : part).toString(16).padStart(2, '0')).join('')
+                          set('paperColor', `#${color}`)
+                        }}
+                      />
+                    </label>
                   ))}
                 </div>
               </div>

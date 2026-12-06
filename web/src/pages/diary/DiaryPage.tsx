@@ -8,11 +8,13 @@ import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
 import { deletePhotos, ensurePhotos, photoSrc } from './photoDb'
 import { renderDiary } from './diaryMarkdown'
+import { paperColorStyle } from './paperColor'
 import {
   computeStreak,
   entryDate,
   moodIcons,
   readEntries,
+  readDrafts,
   readSkipDelete,
   sortEntries,
   writeEntries,
@@ -42,8 +44,10 @@ export function DiaryPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const day = searchParams.get('day')
   const at = Number(searchParams.get('at')) || null
+  const showDrafts = searchParams.get('view') === 'drafts'
 
   const [entries, setEntries] = useState(readEntries)
+  const drafts = showDrafts ? readDrafts() : []
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
   const [showDeleted, setShowDeleted] = useState(false)
@@ -169,11 +173,16 @@ export function DiaryPage() {
     setPendingDelete(null)
   }
 
-  function changeScope(deleted: boolean) {
-    setShowDeleted(deleted)
+  function changeScope(scope: 'all' | 'deleted' | 'drafts') {
+    setShowDeleted(scope === 'deleted')
     setTagFilter('')
     setSearch('')
-    setView({ day: null, at: null })
+    const params = new URLSearchParams(searchParams)
+    params.delete('day')
+    params.delete('at')
+    if (scope === 'drafts') params.set('view', 'drafts')
+    else params.delete('view')
+    setSearchParams(params, { replace: true })
   }
 
   function shiftMonth(offset: number) {
@@ -200,10 +209,11 @@ export function DiaryPage() {
 
         <div className={styles.toolbar}>
           <div className={styles.scope} role="group" aria-label="手账列表范围">
-            <button type="button" aria-pressed={!showDeleted} onClick={() => changeScope(false)}>全部手账</button>
-            <button type="button" aria-pressed={showDeleted} onClick={() => changeScope(true)}>最近删除</button>
+            <button type="button" aria-pressed={!showDeleted && !showDrafts} onClick={() => changeScope('all')}>全部手账</button>
+            <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
+            <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
           </div>
-          <label className={styles.search}>
+          {!showDrafts && <label className={styles.search}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="M21 21l-4.3-4.3" />
@@ -215,10 +225,27 @@ export function DiaryPage() {
               placeholder="搜索标题、正文、标签或心情"
               aria-label="搜索手账"
             />
-          </label>
+          </label>}
         </div>
 
-        <div className={styles.workspace}>
+        {showDrafts ? (
+          <section className={styles.draftList} aria-label="手账草稿">
+            {drafts.length === 0 ? <p className={styles.emptyList}>暂无草稿</p> : drafts.map((draft) => (
+              <button
+                key={draft.at ?? 'new'}
+                type="button"
+                className={styles.entryButton}
+                data-paper={draft.paper ?? 'cream'}
+                style={paperColorStyle(draft.paperColor)}
+                onClick={() => openEditor(draft.at === null ? writeHref(draft.date) : `/diary/write/${draft.at}`)}
+              >
+                <strong>{draft.title || '无标题草稿'}</strong>
+                <span className={styles.entryMeta}>{format(draft.savedAt, 'yyyy-MM-dd HH:mm')}</span>
+                {draft.body && <span className={styles.excerpt}>{plainText(draft.body)}</span>}
+              </button>
+            ))}
+          </section>
+        ) : <div className={styles.workspace}>
           <aside className={styles.rail}>
             <DiaryCalendar
               month={month}
@@ -273,6 +300,7 @@ export function DiaryPage() {
                     className={styles.entryButton}
                     aria-pressed={entry === current}
                     data-paper={entry.paper ?? 'cream'}
+                    style={paperColorStyle(entry.paperColor)}
                     onClick={() => {
                       setMonth(startOfMonth(parseISO(entryDate(entry))))
                       setView({ at: entry.at })
@@ -330,7 +358,7 @@ export function DiaryPage() {
               )}
 
               {html
-                ? <div className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} dangerouslySetInnerHTML={{ __html: html }} />
+                ? <div className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
                 : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
 
               {legacyPhotos.length > 0 && (
@@ -369,7 +397,7 @@ export function DiaryPage() {
               )}
             </section>
           )}
-        </div>
+        </div>}
       </div>
 
       <Modal

@@ -43,6 +43,7 @@ export interface DiaryEntry {
   at: number
   date?: string
   paper?: Paper
+  paperColor?: string
   deleted?: boolean
   photos?: Photo[]
   mood?: string
@@ -55,6 +56,7 @@ export interface Draft {
   body: string
   date: string
   paper: Paper
+  paperColor?: string
   photos: Photo[]
   mood: string
   tags: string[]
@@ -108,37 +110,38 @@ export function computeStreak(entries: DiaryEntry[], today: Date): number {
   return streak
 }
 
-export function readDraft(): Draft | null {
+export function readDrafts(): Draft[] {
   try {
     const raw = localStorage.getItem(DRAFT_KEY)
-    if (!raw) return null
-    const draft = JSON.parse(raw) as Omit<Draft, 'tags'> & { tags?: string[] | string }
-    if (typeof draft?.body !== 'string' || typeof draft?.title !== 'string') return null
-    return {
-      ...draft,
-      tags: Array.isArray(draft.tags)
-        ? draft.tags
-        : typeof draft.tags === 'string'
-          ? draft.tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean)
-          : [],
-    }
+    if (!raw) return []
+    const stored = JSON.parse(raw) as Draft | Draft[]
+    return (Array.isArray(stored) ? stored : [stored]).flatMap((draft) => {
+      if (typeof draft?.body !== 'string' || typeof draft?.title !== 'string') return []
+      const tags = draft.tags as string[] | string | undefined
+      return [{
+        ...draft,
+        tags: Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean) : [],
+      }]
+    }).sort((a, b) => b.savedAt - a.savedAt)
   } catch {
-    return null
+    return []
   }
 }
 
 export function writeDraft(draft: Draft): boolean {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+    localStorage.setItem(DRAFT_KEY, JSON.stringify([draft, ...readDrafts().filter((item) => item.at !== draft.at)]))
     return true
   } catch {
     return false
   }
 }
 
-export function clearDraft() {
+export function clearDraft(at: Draft['at']) {
   try {
-    localStorage.removeItem(DRAFT_KEY)
+    const remaining = readDrafts().filter((item) => item.at !== at)
+    if (remaining.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(remaining))
+    else localStorage.removeItem(DRAFT_KEY)
   } catch {
     /* 隐私模式忽略 */
   }
