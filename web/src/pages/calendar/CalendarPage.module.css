@@ -1,0 +1,256 @@
+.wrap {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+.retry {
+  padding: 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+.retry:hover { background: var(--cream); color: var(--ink); }
+
+/* FullCalendar 自带一套变量，这里整体换成站点的色板与字号 */
+.calendar {
+  --fc-border-color: var(--line);
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: var(--cream);
+  --fc-neutral-text-color: var(--ink-faint);
+  --fc-today-bg-color: color-mix(in srgb, var(--grape) 5%, transparent);
+  --fc-highlight-color: color-mix(in srgb, var(--grape) 12%, transparent);
+  --fc-now-indicator-color: var(--grape);
+  --fc-small-font-size: 11.5px;
+  --fc-button-bg-color: var(--paper-2);
+  --fc-button-border-color: var(--line);
+  --fc-button-text-color: var(--ink-soft);
+  --fc-button-hover-bg-color: var(--cream);
+  --fc-button-hover-border-color: var(--line);
+  --fc-button-active-bg-color: var(--grape);
+  --fc-button-active-border-color: transparent;
+  --fc-event-bg-color: var(--grape);
+  --fc-event-border-color: transparent;
+  --fc-event-text-color: #fff;
+  --fc-list-event-hover-bg-color: var(--cream);
+  padding: 10px 14px 12px;
+  color: var(--ink);
+  font-family: var(--font-cn);
+  font-size: 13px;
+}
+
+.calendar :global(.fc .fc-toolbar) {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.calendar :global(.fc .fc-toolbar-title) {
+  color: var(--ink);
+  font: 800 17px/1.3 var(--font-cn);
+  letter-spacing: -.01em;
+}
+
+.calendar :global(.fc .fc-button) {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-width: 1px;
+  box-shadow: none;
+  font: 700 12px/1 var(--font-cn);
+  text-transform: none;
+}
+
+.calendar :global(.fc .fc-button .fc-icon) { font-size: 15px; }
+.calendar :global(.fc .fc-button:focus-visible) {
+  outline: 2px solid var(--grape-soft2);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+.calendar :global(.fc .fc-button:disabled) { opacity: .5; }
+
+.calendar :global(.fc .fc-button-primary:not(:disabled).fc-button-active),
+.calendar :global(.fc .fc-button-primary:not(:disabled):active) { color: #fff; }
+.calendar :global(.fc .fc-button .fc-icon) { color: inherit; }
+
+.calendar :global(.fc .fc-button-group > .fc-button) { border-radius: 999px; }
+.calendar :global(.fc .fc-button-group > .fc-button + .fc-button) { margin-left: 4px; }
+.calendar :global(.fc .fc-today-button) {
+  background: var(--grape-soft);
+  border-color: transparent;
+  color: var(--grape-deep);
+}
+.calendar :global(.fc .fc-today-button:hover:not(:disabled)) {
+  background: var(--grape-soft2);
+  color: var(--grape-deep);
+}
+
+.calendar :global(.fc-theme-standard td),
+.calendar :global(.fc-theme-standard th),
+.calendar :global(.fc-scrollgrid) { border-color: var(--line); }
+
+.calendar :global(.fc .fc-col-header-cell) { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.calendar :global(.fc .fc-col-header-cell-cushion) {
+  padding: 7px 0;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.calendar :global(.fc .fc-daygrid-day-frame) { min-height: 96px; }
+.calendar :global(.fc .fc-daygrid-day-top) { flex-direction: row; justify-content: flex-start; }
+.calendar :global(.fc .fc-daygrid-day-number) {
+  margin: 4px 6px 2px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.calendar :global(.fc .fc-day-other .fc-daygrid-day-number) { color: var(--ink-faint); }
+.calendar :global(.fc .fc-daygrid-day-number) { color: var(--ink); }
+.calendar :global(.fc .fc-daygrid-day:hover) { background: color-mix(in srgb, var(--grape) 4%, transparent); }
+
+.calendar :global(.fc .fc-day-today .fc-daygrid-day-number) {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 3px 4px 1px;
+  border-radius: 999px;
+  background: var(--grape);
+  color: #fff;
+}
+
+.calendar :global(.fc .fc-daygrid-event) {
+  margin: 2px 4px 0;
+  padding: 0;
+}
+
+.calendar :global(.fc .fc-event) {
+  border: 0;
+  border-radius: 7px;
+  padding: 1px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.calendar :global(.fc .fc-event-title) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar :global(.fc-event).listRow { background: transparent; color: var(--ink); padding: 0; }
+.calendar :global(.fc-list-event).dot_cream :global(.fc-list-event-dot) { border-color: #c9a86a; }
+.calendar :global(.fc-list-event).dot_rose :global(.fc-list-event-dot) { border-color: #cf8298; }
+.calendar :global(.fc-list-event).dot_blue :global(.fc-list-event-dot) { border-color: #6f9fc8; }
+.calendar :global(.fc-list-event).dot_mint :global(.fc-list-event-dot) { border-color: #63b092; }
+
+/* .fc-event-main 自带白字，这里让它跟着胶囊的颜色走 */
+.calendar :global(.fc .fc-event-main) { color: inherit; }
+
+.calendar :global(.fc-event).chip_cream { background: #fcf3dd; color: #6b5a2e; }
+.calendar :global(.fc-event).chip_rose { background: #fdeef3; color: #7d4457; }
+.calendar :global(.fc-event).chip_blue { background: #ebf3fd; color: #33587c; }
+.calendar :global(.fc-event).chip_mint { background: #e9f7ef; color: #2f6b52; }
+
+:global(html.dark) .calendar :global(.fc-event).chip_cream {
+  background: color-mix(in srgb, #d8bb7d 22%, var(--paper));
+  color: #f0e6cc;
+}
+:global(html.dark) .calendar :global(.fc-event).chip_rose {
+  background: color-mix(in srgb, #e3a0b6 24%, var(--paper));
+  color: #f4dde5;
+}
+:global(html.dark) .calendar :global(.fc-event).chip_blue {
+  background: color-mix(in srgb, #92bfe3 24%, var(--paper));
+  color: #d9e8f8;
+}
+:global(html.dark) .calendar :global(.fc-event).chip_mint {
+  background: color-mix(in srgb, #8bc9b2 24%, var(--paper));
+  color: #d6efe3;
+}
+
+.calendar :global(.fc .fc-daygrid-more-link) {
+  margin: 1px 5px 3px;
+  color: var(--grape-deep);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.calendar :global(.fc .fc-popover) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-4);
+}
+.calendar :global(.fc .fc-popover-header) {
+  padding: 6px 10px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.calendar :global(.fc .fc-list) { border-color: var(--line); }
+.calendar :global(.fc .fc-list-day-cushion) {
+  background: var(--cream);
+  padding: 6px 12px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+.calendar :global(.fc .fc-list-event td) { padding: 8px 12px; font-size: 12.5px; }
+.calendar :global(.fc .fc-list-event-dot) { border-color: var(--grape); }
+.calendar :global(.fc .fc-list-empty) {
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+
+.calendar :global(.fc .fc-timegrid-slot-label-cushion) { padding: 0 6px; }
+.calendar :global(.fc .fc-timegrid-slot-label-cushion),
+.calendar :global(.fc .fc-timegrid-axis-cushion) { color: var(--ink-faint); font-size: 11px; }
+
+@media (max-width: 720px) {
+  .calendar { padding: 8px 8px 10px; }
+  .calendar :global(.fc .fc-toolbar-title) { font-size: 15px; }
+  .calendar :global(.fc .fc-button) { height: 28px; padding: 0 10px; font-size: 11.5px; }
+  .calendar :global(.fc .fc-daygrid-day-frame) { min-height: 64px; }
+  .calendar :global(.fc .fc-daygrid-day-number) { margin: 3px 4px 1px; font-size: 11.5px; }
+  .calendar :global(.fc .fc-day-today .fc-daygrid-day-number) { width: 20px; height: 20px; }
+  /* 窄屏放不下文字，只留一条纸色短条 */
+  .calendar :global(.fc-event).chip_cream { background: #d8bb7d; }
+  .calendar :global(.fc-event).chip_rose { background: #e3a0b6; }
+  .calendar :global(.fc-event).chip_blue { background: #92bfe3; }
+  .calendar :global(.fc-event).chip_mint { background: #8bc9b2; }
+  .calendar :global(.fc .fc-daygrid-event) {
+    height: 9px;
+    margin: 2px 5px 0;
+    padding: 0;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .calendar :global(.fc .fc-daygrid-event .fc-event-main),
+  .calendar :global(.fc .fc-daygrid-event .fc-event-title) { display: none; }
+}
