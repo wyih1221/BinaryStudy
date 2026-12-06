@@ -12,7 +12,7 @@ import { DiaryPhotoEditor } from './DiaryPhotoEditor'
 import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
 import { ensurePhotos, persistPhotos } from './photoDb'
-import { endsWithDiaryPhoto, joinAdjacentPhotoLines, photoTokenIds, startsWithDiaryPhoto } from './diaryMarkdown'
+import { photoTokenIds, photoInsertion } from './diaryMarkdown'
 import {
   clearDraft,
   entryDate,
@@ -45,7 +45,7 @@ function withInlinePhotos(form: Draft): Draft {
   const legacy = form.photos.filter((photo) => !photo.inline && !inserted.has(photo.id))
   const tokens = legacy.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`)
   const body = legacy.length ? [form.body, tokens.join(' ')].filter(Boolean).join('\n\n') : form.body
-  return { ...form, body: joinAdjacentPhotoLines(body) }
+  return { ...form, body }
 }
 
 function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
@@ -208,9 +208,7 @@ function DiaryEditorForm() {
     const end = position ?? selection?.to ?? start
     const before = body.slice(0, start)
     const after = body.slice(end)
-    const lead = endsWithDiaryPhoto.test(before) ? ' ' : before && !before.endsWith('\n') ? '\n\n' : ''
-    const tail = startsWithDiaryPhoto.test(after) ? ' ' : after && !after.startsWith('\n') ? '\n\n' : ''
-    const insertedText = `${lead}${text}${tail}`
+    const insertedText = photoInsertion(text, before, after)
     if (view) {
       view.dispatch({
         changes: { from: start, to: end, insert: insertedText },

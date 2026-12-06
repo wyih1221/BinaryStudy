@@ -286,6 +286,19 @@ export function DiaryPage() {
             <h1 className={styles.pageTitle}><PageTitleIcon route="/diary" />手账</h1>
           </div>
           <div className={styles.mastActions}>
+            <label className={styles.search}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索标题、正文、标签或心情"
+                aria-label="搜索手账"
+              />
+            </label>
             <dl className={styles.stats}>
               <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
               <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
@@ -301,19 +314,6 @@ export function DiaryPage() {
             <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
             <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
           </div>
-          <label className={styles.search}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.3-4.3" />
-            </svg>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索标题、正文、标签或心情"
-              aria-label="搜索手账"
-            />
-          </label>
         </div>
 
         <div className={styles.workspace}>

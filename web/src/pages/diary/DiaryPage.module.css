@@ -42,8 +42,9 @@
   letter-spacing: -.02em;
 }
 
-.mastActions { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.stats { display: flex; gap: 22px; margin: 0; }
+.mastActions { display: flex; align-items: center; gap: 18px; flex: 0 1 620px; min-width: 0; max-width: 100%; }
+.mastActions > button { flex-shrink: 0; white-space: nowrap; }
+.stats { display: flex; flex-shrink: 0; gap: 18px; margin: 0; white-space: nowrap; }
 .stats div { display: grid; gap: 3px; }
 .stats dt { color: var(--j-muted); font-size: 11px; letter-spacing: .1em; }
 .stats dd {
@@ -92,7 +93,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(100%, 340px);
+  flex: 1 1 340px;
+  min-width: 0;
   height: 38px;
   padding: 0 12px 0 14px;
   border: 2px solid var(--line);
@@ -984,10 +986,11 @@
 
 @media (max-width: 640px) {
   .masthead { align-items: flex-start; flex-direction: column; }
-  .mastActions { width: 100%; justify-content: space-between; gap: 14px; }
-  .stats { gap: 18px; }
+  .mastActions { width: 100%; flex: none; gap: 8px; }
+  .stats { gap: 9px; }
   .stats dd { font-size: 20px; }
-  .search { width: 100%; }
+  .search { gap: 5px; padding-inline: 8px; }
+  .search input { text-overflow: ellipsis; }
   .toolbar { align-items: stretch; }
   .scope { align-self: flex-start; }
   .tagRow { gap: 5px; }
