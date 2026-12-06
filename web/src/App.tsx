@@ -10,6 +10,7 @@ import { DiaryPage } from './pages/diary/DiaryPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
 import { FocusPage } from './pages/focus/FocusPage'
 import { FortunePage } from './pages/fortune/FortunePage'
+import { ForgotPasswordPage } from './pages/forgot/ForgotPassword'
 import { LibraryPage } from './pages/library/LibraryPage'
 import { LoginPage } from './pages/login/Login'
 import { MistakesPage } from './pages/mistakes/MistakesPage'
@@ -20,7 +21,6 @@ import {
   ContentPage,
   DemoPage,
   EventsPage,
-  ForgotPasswordPage,
   IndexPage,
   PrivacyPage,
   ReportsPage,
@@ -90,18 +90,16 @@ function PracticeGate({ children }: { children: ReactNode }) {
   }, [attempt, loadedToken, token])
 
   if (USE_MOCK || (token && loadedToken === token)) return <>{children}</>
+  if (!error) return null
+
   return (
     <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
       <div className="app-page-content">
-        {error ? (
-          <>
-            <p role="alert">暂时无法读取题库或学习记录。</p>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
-              setError(false)
-              setAttempt((value) => value + 1)
-            }}>重试</button>
-          </>
-        ) : <p role="status">正在读取题库和学习记录…</p>}
+        <p role="alert">暂时无法读取题库或学习记录。</p>
+        <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+          setError(false)
+          setAttempt((value) => value + 1)
+        }}>重试</button>
       </div>
     </main>
   )

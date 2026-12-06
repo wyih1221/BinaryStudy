@@ -12,6 +12,7 @@ export const nextTheme: Record<ThemeMode, ThemeMode> = {
 }
 
 const STORAGE_KEY = USE_MOCK ? 'bh.theme' : 'bh.real.theme'
+const GUEST_MODE_KEY = 'bh.real.guest-theme'
 
 function systemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -25,9 +26,19 @@ function apply(dark: boolean) {
   document.documentElement.classList.toggle('dark', dark)
 }
 
-function readStored(): ThemeMode {
-  const v = localStorage.getItem(STORAGE_KEY)
-  return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
+function readStored(key: string): ThemeMode | null {
+  try {
+    const value = localStorage.getItem(key)
+    return value === 'light' || value === 'dark' || value === 'system' ? value : null
+  } catch {
+    return null
+  }
+}
+
+function saveAccountMode(mode: ThemeMode) {
+  void updateAccountSettings({ theme: mode }).catch((error: unknown) => {
+    toast(error instanceof Error ? error.message : '主题保存失败', 'error')
+  })
 }
 
 interface ThemeState {
@@ -44,18 +55,25 @@ function applyMode(mode: ThemeMode) {
   useTheme.setState({ mode, dark })
 }
 
+let guestMode = USE_MOCK ? null : readStored(GUEST_MODE_KEY)
+const initialMode = readStored(STORAGE_KEY) ?? 'system'
+const initialDark = resolveDark(initialMode)
+apply(initialDark)
+
 export const useTheme = create<ThemeState>((_set, get) => ({
-  mode: readStored(),
-  dark: resolveDark(readStored()),
+  mode: initialMode,
+  dark: initialDark,
 
   setMode(mode) {
     if (USE_MOCK || !useAuth.getState().token) {
+      if (!USE_MOCK) {
+        guestMode = mode
+        try { localStorage.setItem(GUEST_MODE_KEY, mode) } catch { /* storage unavailable */ }
+      }
       applyMode(mode)
       return
     }
-    void updateAccountSettings({ theme: mode }).catch((error: unknown) => {
-      toast(error instanceof Error ? error.message : '主题保存失败', 'error')
-    })
+    saveAccountMode(mode)
   },
 
   toggle() {
@@ -72,7 +90,14 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
 if (!USE_MOCK) {
   useAuth.subscribe((state, previous) => {
     const mode = state.user?.settings?.theme
+    if (state.token && !previous.token && guestMode) {
+      const preferredMode = guestMode
+      guestMode = null
+      try { localStorage.removeItem(GUEST_MODE_KEY) } catch { /* storage unavailable */ }
+      applyMode(preferredMode)
+      if (preferredMode !== mode) saveAccountMode(preferredMode)
+      return
+    }
     if (mode && mode !== useTheme.getState().mode) applyMode(mode)
-    if (!state.user && previous.user) applyMode('system')
   })
 }

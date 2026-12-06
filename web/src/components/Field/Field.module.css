@@ -28,6 +28,22 @@
   color: var(--ink-faint);
 }
 
+.control {
+  position: relative;
+}
+
+.withTrailing {
+  padding-inline-end: 76px;
+}
+
+.trailing {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+}
+
 .input:focus {
   border-color: var(--grape);
 }

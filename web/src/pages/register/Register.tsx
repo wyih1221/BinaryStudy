@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
@@ -7,7 +8,7 @@ import { authApi } from '../../api/auth'
 import { ApiError } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthLayout } from '../../layouts/AuthLayout'
+import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
 import { useAuth } from '../../stores/auth'
 import styles from './Register.module.css'
 
@@ -32,11 +33,13 @@ type FormValues = z.infer<typeof schema>
 export function RegisterPage() {
   const navigate = useNavigate()
   const setSession = useAuth((s) => s.setSession)
+  const [showPassword, setShowPassword] = useState(false)
 
   const {
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -63,8 +66,10 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      title="注册"
-      subtitle="创建账号，开始记录你的复习"
+      title="创建账号"
+      subtitle="开始记录你的复习进度"
+      passwordLength={Math.max(watch('password').length, watch('confirm').length)}
+      showPassword={showPassword}
       footer={
         <>
           <span>已经有账号了？</span>
@@ -90,7 +95,8 @@ export function RegisterPage() {
         />
         <Field
           label="密码"
-          type="password"
+          type={showPassword ? 'text' : 'password'}
+          trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
           placeholder="至少 6 位"
           autoComplete="new-password"
           error={errors.password?.message}
@@ -98,7 +104,7 @@ export function RegisterPage() {
         />
         <Field
           label="确认密码"
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           placeholder="再输入一次"
           autoComplete="new-password"
           error={errors.confirm?.message}

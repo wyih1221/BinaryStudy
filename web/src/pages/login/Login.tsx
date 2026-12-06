@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
@@ -7,7 +8,7 @@ import { authApi } from '../../api/auth'
 import { ApiError, USE_MOCK } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthLayout } from '../../layouts/AuthLayout'
+import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
 import { useAuth } from '../../stores/auth'
 import styles from './Login.module.css'
 
@@ -21,11 +22,13 @@ type FormValues = z.infer<typeof schema>
 export function LoginPage() {
   const navigate = useNavigate()
   const setSession = useAuth((s) => s.setSession)
+  const [showPassword, setShowPassword] = useState(false)
 
   const {
     register,
     handleSubmit,
     setError,
+    watch,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -47,8 +50,10 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      title="登录"
-      subtitle="登录后继续你的学习进度"
+      title="欢迎回来"
+      showThemeToggle={false}
+      passwordLength={watch('password').length}
+      showPassword={showPassword}
       footer={
         <>
           <Link to="/forgot">忘记密码</Link>
@@ -67,7 +72,8 @@ export function LoginPage() {
         />
         <Field
           label="密码"
-          type="password"
+          type={showPassword ? 'text' : 'password'}
+          trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
           placeholder="至少 6 位"
           autoComplete="current-password"
           error={errors.password?.message}
