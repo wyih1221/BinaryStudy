@@ -51,6 +51,7 @@ export interface DiaryEntry {
 }
 
 export interface Draft {
+  id: string
   at: number | null
   title: string
   body: string
@@ -120,6 +121,7 @@ export function readDrafts(): Draft[] {
       const tags = draft.tags as string[] | string | undefined
       return [{
         ...draft,
+        id: draft.id ?? (draft.at === null ? 'new' : String(draft.at)),
         tags: Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean) : [],
       }]
     }).sort((a, b) => b.savedAt - a.savedAt)
@@ -130,20 +132,21 @@ export function readDrafts(): Draft[] {
 
 export function writeDraft(draft: Draft): boolean {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify([draft, ...readDrafts().filter((item) => item.at !== draft.at)]))
+    localStorage.setItem(DRAFT_KEY, JSON.stringify([draft, ...readDrafts().filter((item) => item.id !== draft.id && (draft.at === null || item.at !== draft.at))]))
     return true
   } catch {
     return false
   }
 }
 
-export function clearDraft(at: Draft['at']) {
+export function clearDraft(id: string, at: Draft['at'] = null) {
   try {
-    const remaining = readDrafts().filter((item) => item.at !== at)
+    const remaining = readDrafts().filter((item) => item.id !== id && (at === null || item.at !== at))
     if (remaining.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(remaining))
     else localStorage.removeItem(DRAFT_KEY)
+    return true
   } catch {
-    /* 隐私模式忽略 */
+    return false
   }
 }
 

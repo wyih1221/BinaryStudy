@@ -10,6 +10,7 @@ import { deletePhotos, ensurePhotos, photoSrc } from './photoDb'
 import { renderDiary } from './diaryMarkdown'
 import { paperColorStyle } from './paperColor'
 import {
+  clearDraft,
   computeStreak,
   entryDate,
   moodIcons,
@@ -31,6 +32,10 @@ const entryTagLimit = 3
 function recordDate(record: DiaryEntry | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
   return entryDate(record)
+}
+
+function recordId(record: DiaryEntry | Draft) {
+  return 'savedAt' in record ? record.id : String(record.at)
 }
 
 /** 列表摘要只留文字，去掉 Markdown 符号和图片占位 */
@@ -57,12 +62,13 @@ export function DiaryPage() {
   const showDeleted = scope === 'deleted'
 
   const [entries, setEntries] = useState(readEntries)
-  const drafts = useMemo(() => showDrafts ? readDrafts() : [], [showDrafts])
+  const [drafts, setDrafts] = useState(readDrafts)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
   const [month, setMonth] = useState(() => startOfMonth(day ? parseISO(day) : new Date()))
   const [skipDelete, setSkipDelete] = useState(readSkipDelete)
   const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
+  const [pendingDraftDelete, setPendingDraftDelete] = useState<Draft | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
   const [photoTick, setPhotoTick] = useState(0)
@@ -71,7 +77,10 @@ export function DiaryPage() {
   const todayKey = format(today, 'yyyy-MM-dd')
   const monthKey = format(month, 'yyyy-MM')
 
-  const scoped = showDrafts ? drafts : sortEntries(entries.filter((entry) => Boolean(entry.deleted) === showDeleted))
+  const draftEntries = new Set(drafts.map((draft) => draft.at))
+  const scoped = showDrafts ? drafts : sortEntries(entries.filter((entry) => (
+    showDeleted ? entry.deleted : !entry.deleted && !draftEntries.has(entry.at)
+  )))
   const daysWithEntries = new Set(scoped.map(recordDate))
   const tagCounts = new Map<string, number>()
   scoped
@@ -87,7 +96,7 @@ export function DiaryPage() {
   const visible = scoped.filter((entry) => (!day || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
-  const current = visible.find((entry) => String(entry.at ?? 'new') === at) ?? visible[0]
+  const current = visible.find((entry) => recordId(entry) === at) ?? visible[0]
   const currentDate = current && recordDate(current)
   const currentPhotos = current?.photos
   const monthCount = scoped.filter((entry) => recordDate(entry).startsWith(monthKey)).length
@@ -97,7 +106,7 @@ export function DiaryPage() {
     () => renderDiary(current?.body ?? '', current?.photos ?? []),
     [current?.body, currentPhotos, photoTick],
   )
-  const total = entries.filter((entry) => !entry.deleted).length
+  const total = entries.filter((entry) => !entry.deleted && !draftEntries.has(entry.at)).length
 
   useEffect(() => {
     if (view === scope) return
@@ -173,6 +182,18 @@ export function DiaryPage() {
     setPendingDelete(entry)
   }
 
+  function deleteDraft() {
+    if (!pendingDraftDelete) return
+    if (!clearDraft(pendingDraftDelete.id)) {
+      toast('删除草稿失败，请稍后重试', 'error')
+      return
+    }
+    setDrafts(readDrafts())
+    if (at === pendingDraftDelete.id) setView({ at: null })
+    setPendingDraftDelete(null)
+    toast('已删除草稿', 'ok')
+  }
+
   function confirmDelete() {
     if (!pendingDelete) return
     if (pendingDelete.deleted) {
@@ -225,7 +246,7 @@ export function DiaryPage() {
 
         <div className={styles.toolbar}>
           <div className={styles.scope} role="group" aria-label="手账列表范围">
-            <button type="button" aria-pressed={!showDeleted && !showDrafts} onClick={() => changeScope('all')}>全部手账</button>
+            <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
             <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
             <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
           </div>
@@ -290,7 +311,7 @@ export function DiaryPage() {
               <div className={styles.entries}>
                 {visible.map((entry) => (
                   <button
-                    key={entry.at ?? 'new'}
+                    key={recordId(entry)}
                     type="button"
                     className={styles.entryButton}
                     aria-pressed={entry === current}
@@ -298,7 +319,7 @@ export function DiaryPage() {
                     style={paperColorStyle(entry.paperColor)}
                     onClick={() => {
                       setMonth(startOfMonth(parseISO(recordDate(entry))))
-                      setView({ at: String(entry.at ?? 'new') })
+                      setView({ at: recordId(entry) })
                     }}
                   >
                     <span className={styles.entryMeta}>
@@ -328,7 +349,13 @@ export function DiaryPage() {
                 </time>
                 <div className={styles.paperActions}>
                   {'savedAt' in current ? (
-                    <button type="button" onClick={() => openEditor(current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}`)}>继续编辑</button>
+                    <>
+                      <button type="button" onClick={() => {
+                        const path = current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}?day=${currentDate}`
+                        openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
+                      }}>继续编辑</button>
+                      <button type="button" onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
+                    </>
                   ) : showDeleted ? (
                     <>
                       <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
@@ -421,6 +448,19 @@ export function DiaryPage() {
             以后删除时不再询问
           </label>
         )}
+      </Modal>
+      <Modal
+        open={pendingDraftDelete !== null}
+        title="删除草稿？"
+        onClose={() => setPendingDraftDelete(null)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDraftDelete(null)}>取消</button>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={deleteDraft}>确认删除</button>
+          </>
+        }
+      >
+        <p className="bh-modal-text">「{pendingDraftDelete?.title || '无标题'}」的草稿将被删除。</p>
       </Modal>
       <Modal open={preview !== null} title="照片预览" onClose={() => setPreview(null)}>
         {preview && (() => {

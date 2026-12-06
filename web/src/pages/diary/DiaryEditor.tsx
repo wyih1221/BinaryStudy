@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useBeforeUnload, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
@@ -48,16 +48,18 @@ function withInlinePhotos(form: Draft): Draft {
 
 function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
   const targetAt = atParam ? Number(atParam) : null
-  const draft = readDrafts().find((item) => item.at === targetAt)
+  const draftId = searchParams.get('draft')
+  const draft = draftId ? readDrafts().find((item) => item.id === draftId && item.at === targetAt) : undefined
   if (draft) {
     return { form: withInlinePhotos(draft), restored: true }
   }
 
   if (targetAt) {
-    const entry = readEntries().find((item) => item.at === targetAt)
+    const entry = readEntries().find((item) => item.at === targetAt && !item.deleted)
     if (entry) {
       return {
         form: withInlinePhotos({
+          id: String(entry.at),
           at: entry.at,
           title: entry.title,
           body: entry.body,
@@ -77,6 +79,7 @@ function buildInitial(atParam: string | undefined, searchParams: URLSearchParams
   const prompt = searchParams.get('prompt')
   return {
     form: {
+      id: crypto.randomUUID(),
       at: null,
       title: '',
       body: prompt ? `${prompt}\n\n` : '',
@@ -92,6 +95,12 @@ function buildInitial(atParam: string | undefined, searchParams: URLSearchParams
 }
 
 export function DiaryEditor() {
+  const { at } = useParams()
+  const [params] = useSearchParams()
+  return <DiaryEditorForm key={JSON.stringify([at, params.get('draft'), params.get('prompt')])} />
+}
+
+function DiaryEditorForm() {
   const navigate = useNavigate()
   const location = useLocation()
   const { at: atParam } = useParams()
@@ -99,7 +108,7 @@ export function DiaryEditor() {
   const [initial] = useState(() => buildInitial(atParam, searchParams))
   const [form, setForm] = useState<Draft>(initial.form)
   const [entries, setEntries] = useState(readEntries)
-  const [touched, setTouched] = useState(initial.restored)
+  const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
@@ -108,11 +117,24 @@ export function DiaryEditor() {
   const sourceRef = useRef<EditorView | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
-  const touchedRef = useRef(touched)
   const finished = useRef(false)
   const from = (location.state as { from?: string } | null)?.from ?? '/diary'
 
-  const editing = atParam ? entries.find((entry) => String(entry.at) === atParam) : undefined
+  const editing = entries.find((entry) => entry.at === form.at && !entry.deleted)
+  const needsDraftChoice = touched && (hasContent(form) || loadingPhotos)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (finished.current || !needsDraftChoice) return false
+    const currentParams = new URLSearchParams(currentLocation.search)
+    const nextParams = new URLSearchParams(nextLocation.search)
+    return currentLocation.pathname !== nextLocation.pathname ||
+      currentParams.get('draft') !== nextParams.get('draft') ||
+      currentParams.get('prompt') !== nextParams.get('prompt')
+  })
+  useBeforeUnload((event) => {
+    if (finished.current || !needsDraftChoice) return
+    event.preventDefault()
+    event.returnValue = true
+  })
   const date = parseISO(form.date)
   const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
   const isPresetMood = (moods as readonly string[]).includes(form.mood)
@@ -141,19 +163,6 @@ export function DiaryEditor() {
     return () => { alive = false }
   }, [form.photos])
 
-  // 没保存的内容 500ms 后落到草稿，返回、切页都不会丢
-  useEffect(() => {
-    if (!touched) return
-    if (!hasContent(form)) {
-      clearDraft(form.at)
-      return
-    }
-    const timer = window.setTimeout(() => {
-      writeDraft({ ...form, savedAt: Date.now() })
-    }, 500)
-    return () => window.clearTimeout(timer)
-  }, [form, touched])
-
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setTouched(true)
     setForm((current) => ({ ...current, [key]: value }))
@@ -169,27 +178,7 @@ export function DiaryEditor() {
 
   useLayoutEffect(() => {
     latest.current = form
-    touchedRef.current = touched
-  }, [form, touched])
-
-  // 浏览器后退或直接离开时，防抖还没落盘，这里补一次
-  useEffect(() => {
-    function flushDraft() {
-      if (finished.current || !touchedRef.current) return
-      if (hasContent(latest.current)) writeDraft({ ...latest.current, savedAt: Date.now() })
-      else clearDraft(latest.current.at)
-    }
-    function onVisibilityChange() {
-      if (document.visibilityState === 'hidden') flushDraft()
-    }
-    window.addEventListener('pagehide', flushDraft)
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => {
-      window.removeEventListener('pagehide', flushDraft)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      flushDraft()
-    }
-  }, [])
+  }, [form])
 
   function saveDraft() {
     if (!hasContent(form)) {
@@ -197,12 +186,12 @@ export function DiaryEditor() {
       return false
     }
     const ok = writeDraft({ ...form, savedAt: Date.now() })
+    if (ok) setTouched(false)
     toast(ok ? '草稿已保存' : '草稿保存失败，请检查本地空间', ok ? 'ok' : 'error')
     return ok
   }
 
   function leave() {
-    if (touched && hasContent(form) && !saveDraft()) return
     navigate(from, { replace: true })
   }
 
@@ -305,7 +294,7 @@ export function DiaryEditor() {
       return
     }
     finished.current = true
-    clearDraft(form.at)
+    clearDraft(form.id, form.at)
     setEntries(next)
     toast('已保存手账', 'ok')
     navigate(`/diary?day=${saved.date}&at=${saved.at}`, { replace: true })
@@ -318,7 +307,7 @@ export function DiaryEditor() {
       return
     }
     finished.current = true
-    clearDraft(form.at)
+    clearDraft(form.id, form.at)
     setPendingDelete(false)
     toast('已移到最近删除', 'ok')
     navigate('/diary', { replace: true })
@@ -514,6 +503,20 @@ export function DiaryEditor() {
         </section>
       </div>
 
+      <Modal
+        open={blocker.state === 'blocked'}
+        title="保存为草稿？"
+        onClose={() => blocker.reset?.()}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.reset?.()}>继续写</button>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.proceed?.()}>不保存</button>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>
+          </>
+        }
+      >
+        <p className="bh-modal-text">本次修改尚未保存。要保存为草稿后再离开吗？</p>
+      </Modal>
       <Modal
         open={pendingDelete}
         title="删除手账？"
