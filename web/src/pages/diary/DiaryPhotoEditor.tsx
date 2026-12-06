@@ -1,111 +1,167 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+
 import ReactCrop, { type PercentCrop } from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
-import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import type { Photo } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
+const handles = [
+  ['nw', -1, -1, '左上'], ['n', 0, -1, '上'], ['ne', 1, -1, '右上'],
+  ['w', -1, 0, '左'], ['e', 1, 0, '右'],
+  ['sw', -1, 1, '左下'], ['s', 0, 1, '下'], ['se', 1, 1, '右下'],
+] as const
+
 interface Props {
-  photo: Photo
-  src: string
+  image: HTMLImageElement
   onClose: () => void
-  onApply: (changes: Pick<Photo, 'width' | 'height'>, source?: string) => Promise<void>
+  onApply: (changes: Partial<Pick<Photo, 'width' | 'height'>>, source?: string) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ photo, src, onClose, onApply }: Props) {
-  const image = useRef<HTMLImageElement>(null)
-  const drag = useRef<{ x: number; y: number; width: number; height: number }>()
-  const [widthInput, setWidth] = useState(String(photo.width ?? 100))
-  const [heightInput, setHeight] = useState(photo.height ? String(photo.height) : '')
-  const [flipX, setFlipX] = useState(false)
-  const [flipY, setFlipY] = useState(false)
+export function DiaryPhotoEditor({ image, onClose, onApply }: Props) {
+  const overlay = useRef<HTMLDivElement>(null)
+  const [rect, setRect] = useState(() => image.getBoundingClientRect())
+  const [size, setSize] = useState<{ width: number; height: number }>()
+  const sizeRef = useRef<typeof size>()
+  const drag = useRef<{ x: number; y: number; width: number; height: number; max: number }>()
   const [cropping, setCropping] = useState(false)
   const [crop, setCrop] = useState<PercentCrop>()
   const [busy, setBusy] = useState(false)
-  const [naturalRatio, setNaturalRatio] = useState(1)
-  const width = Math.min(100, Math.max(10, Number(widthInput) || 100))
-  const height = heightInput ? Math.min(1200, Math.max(24, Number(heightInput))) : 0
-  const validCrop = crop && crop.width > 0 && crop.height > 0 ? crop : undefined
-  const transform = `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`
 
-  async function apply() {
-    if (busy || !image.current?.naturalWidth) return
+  useLayoutEffect(() => {
+    const update = () => setRect(image.getBoundingClientRect())
+    const observer = new ResizeObserver(update)
+    observer.observe(image)
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    update()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [image])
+
+  useLayoutEffect(() => {
+    function outside(event: globalThis.PointerEvent) {
+      if (event.target instanceof Node && !overlay.current?.contains(event.target) && event.target !== image) onClose()
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      if (cropping) { setCropping(false); setCrop(undefined) }
+      else onClose()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [image, onClose, cropping])
+
+  function containerWidth() {
+    return image.closest<HTMLElement>('[data-source-photo]')?.parentElement?.clientWidth ?? image.closest<HTMLElement>('[data-diary-end]')?.querySelector('p')?.clientWidth ?? image.parentElement?.clientWidth ?? rect.width
+  }
+
+  function startResize(event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    drag.current = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height, max: containerWidth() }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveResize(event: PointerEvent<HTMLButtonElement>, x: number, y: number) {
+    const start = drag.current
+    if (!start) return
+    const next = {
+      width: Math.min(start.max, Math.max(start.max * .1, start.width + x * (event.clientX - start.x))),
+      height: Math.min(1200, Math.max(24, start.height + y * (event.clientY - start.y))),
+    }
+    sizeRef.current = next
+    setSize(next)
+  }
+
+  function endResize(x: number, y: number, cancel: boolean) {
+    const start = drag.current
+    const next = sizeRef.current
+    drag.current = undefined
+    sizeRef.current = undefined
+    setSize(undefined)
+    if (!cancel && start && next) {
+      void onApply({
+        ...(x ? { width: Math.round(Math.min(100, next.width / start.max * 100)) } : {}),
+        ...(y ? { height: Math.round(next.height) } : {}),
+      })
+    }
+  }
+
+  async function transform(flipX = false, flipY = false) {
+    if (busy || !image.naturalWidth) return
     setBusy(true)
     try {
-      let source: string | undefined
-      if (validCrop || flipX || flipY) {
-        const img = image.current
-        const { naturalWidth, naturalHeight } = img
-        const x = validCrop ? (flipX ? 100 - validCrop.x - validCrop.width : validCrop.x) * naturalWidth / 100 : 0
-        const y = validCrop ? (flipY ? 100 - validCrop.y - validCrop.height : validCrop.y) * naturalHeight / 100 : 0
-        const w = validCrop ? validCrop.width * naturalWidth / 100 : naturalWidth
-        const h = validCrop ? validCrop.height * naturalHeight / 100 : naturalHeight
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(w))
-        canvas.height = Math.max(1, Math.round(h))
-        const ctx = canvas.getContext('2d')
-        if (!ctx) throw new Error('Canvas unavailable')
-        ctx.translate(flipX ? canvas.width : 0, flipY ? canvas.height : 0)
-        ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
-        ctx.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height)
-        source = canvas.toDataURL('image/webp', 0.92)
-      }
-      await onApply({ width, height: height || undefined }, source)
+      const { naturalWidth: width, naturalHeight: height } = image
+      const area = flipX || flipY ? undefined : crop
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(width * (area?.width ?? 100) / 100))
+      canvas.height = Math.max(1, Math.round(height * (area?.height ?? 100) / 100))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Canvas unavailable')
+      ctx.translate(flipX ? canvas.width : 0, flipY ? canvas.height : 0)
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
+      ctx.drawImage(image, width * (area?.x ?? 0) / 100, height * (area?.y ?? 0) / 100,
+        width * (area?.width ?? 100) / 100, height * (area?.height ?? 100) / 100,
+        0, 0, canvas.width, canvas.height)
+      await onApply({}, canvas.toDataURL('image/webp', .92))
+      setCropping(false)
+      setCrop(undefined)
     } catch {
       toast('图片调整失败，请重试', 'error')
+    } finally {
       setBusy(false)
     }
   }
 
-  return (
-    <Modal open wide title="调整图片" onClose={() => { if (!busy) onClose() }} footer={
-      <>
-        <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={onClose}>取消</button>
-        <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void apply()}>应用调整</button>
-      </>
-    }>
-      <div className={styles.photoEditor}>
-        <div className={styles.photoStage}>
-          <ReactCrop crop={crop} disabled={!cropping} onChange={(_, percent) => setCrop(percent)}>
-            <img ref={image} src={src} alt={photo.name} draggable={false} style={{ transform }} onLoad={(event) => {
-              const img = event.currentTarget
-              setNaturalRatio(img.naturalWidth / img.naturalHeight)
-            }} />
-          </ReactCrop>
-        </div>
-        <div className={styles.photoEditTools}>
-          <button type="button" className="bh-btn bh-btn-ghost" aria-pressed={flipX} onClick={() => { setFlipX(!flipX); setCrop(undefined) }}>水平翻转</button>
-          <button type="button" className="bh-btn bh-btn-ghost" aria-pressed={flipY} onClick={() => { setFlipY(!flipY); setCrop(undefined) }}>垂直翻转</button>
-          <button type="button" className="bh-btn bh-btn-ghost" aria-pressed={cropping} onClick={() => { setCropping(!cropping); if (cropping) setCrop(undefined) }}>裁剪</button>
-        </div>
-        {cropping ? <p className={styles.photoEditorHint}>在图片上拖出裁剪框，拖动边角调整范围。</p> : (
+  if (!rect.width || !rect.height) return null
+  const activeWidth = size?.width ?? rect.width
+  const toolbarInside = rect.left + activeWidth + 48 > window.innerWidth
+  return createPortal(
+    <div ref={overlay} className={styles.photoSelection} role="group" aria-label="图片调整"
+      style={{ left: rect.left, top: rect.top, width: activeWidth, height: size?.height ?? rect.height }}>
+      {size && <img className={styles.photoResizeGhost} src={image.src} alt="" />}
+      {cropping ? (
+        <ReactCrop className={styles.photoInlineCrop} crop={crop} onChange={(_, percent) => setCrop(percent)}>
+          <img src={image.src} alt="裁剪预览" draggable={false} style={{ width: rect.width, height: rect.height }} />
+        </ReactCrop>
+      ) : handles.map(([position, x, y, label]) => (
+        <button key={position} className={styles.photoHandle} data-position={position} type="button"
+          aria-label={`拖动${label}调整图片`}
+          onPointerDown={startResize} onPointerMove={(event) => moveResize(event, x, y)}
+          onPointerUp={() => endResize(x, y, false)} onPointerCancel={() => endResize(x, y, true)}
+          onKeyDown={(event) => {
+            const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -8 : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 8 : 0
+            if (!delta) return
+            event.preventDefault()
+            const max = containerWidth()
+            void onApply({
+              ...(x ? { width: Math.round(Math.min(100, Math.max(10, (rect.width + delta) / max * 100))) } : {}),
+              ...(y ? { height: Math.round(Math.min(1200, Math.max(24, rect.height + delta))) } : {}),
+            })
+          }} />
+      ))}
+      <div className={styles.photoToolbar} data-inside={toolbarInside} role="toolbar" aria-label="图片工具">
+        {cropping ? (
           <>
-            <div className={styles.photoEditTools}>
-              <label>宽度 (%) <input type="number" min={10} max={100} value={widthInput} onChange={(event) => setWidth(event.currentTarget.value)} onBlur={() => setWidth(String(width))} /></label>
-              <label>高度 (px) <input type="number" min={24} max={1200} value={heightInput} placeholder="自动" onChange={(event) => setHeight(event.currentTarget.value)} onBlur={() => setHeight(height ? String(height) : '')} /></label>
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setHeight('')}>等比高度</button>
-            </div>
-            <div className={styles.photoSizeTrack}>
-              <div className={styles.photoSizeBox} style={{ width: `${width}%`, height: height || undefined, aspectRatio: height ? undefined : naturalRatio }}>
-                <img src={src} alt="" draggable={false} style={{ transform }} />
-                <span className={styles.photoSizeHandle} title="拖动调整宽高" onPointerDown={(event) => {
-                  const box = event.currentTarget.parentElement!
-                  drag.current = { x: event.clientX, y: event.clientY, width, height: box.offsetHeight }
-                  event.currentTarget.setPointerCapture(event.pointerId)
-                }} onPointerMove={(event) => {
-                  const start = drag.current
-                  if (!start) return
-                  const track = event.currentTarget.parentElement?.parentElement
-                  if (!track?.clientWidth) return
-                  setWidth(String(Math.round(Math.min(100, Math.max(10, start.width + (event.clientX - start.x) / track.clientWidth * 100)))))
-                  setHeight(String(Math.round(Math.min(1200, Math.max(24, start.height + event.clientY - start.y)))))
-                }} onLostPointerCapture={() => { drag.current = undefined }} />
-              </div>
-            </div>
+            <button type="button" title="应用裁剪" aria-label="应用裁剪" disabled={busy || !crop?.width || !crop.height} onClick={() => void transform()}>✓</button>
+            <button type="button" title="取消裁剪" aria-label="取消裁剪" disabled={busy} onClick={() => { setCropping(false); setCrop(undefined) }}>×</button>
+          </>
+        ) : (
+          <>
+            <button type="button" title="裁剪" aria-label="裁剪" disabled={busy} onClick={() => setCropping(true)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 2v16h16M2 6h16v16" /></svg></button>
+            <button type="button" title="水平翻转" aria-label="水平翻转" disabled={busy} onClick={() => void transform(true)}>↔</button>
+            <button type="button" title="垂直翻转" aria-label="垂直翻转" disabled={busy} onClick={() => void transform(false, true)}>↕</button>
           </>
         )}
       </div>
-    </Modal>
+    </div>, document.body,
   )
 }

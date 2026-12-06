@@ -10,7 +10,7 @@ import { DiaryPreview } from './DiaryPreview'
 import { DiaryPhotoEditor } from './DiaryPhotoEditor'
 import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
-import { ensurePhotos, persistPhotos, photoSrc } from './photoDb'
+import { ensurePhotos, persistPhotos } from './photoDb'
 import { photoTokenIds } from './diaryMarkdown'
 import {
   clearDraft,
@@ -113,7 +113,8 @@ function DiaryEditorForm() {
   const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
-  const [previewPhoto, setPreviewPhoto] = useState<Photo | null>(null)
+  const [selectedPhoto, setSelectedPhoto] = useState<{ id: string; pane: HTMLElement } | null>(null)
+  const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
   const [dropPane, setDropPane] = useState<'source' | 'preview' | null>(null)
   const photoTask = useRef(false)
   const [pendingDelete, setPendingDelete] = useState(false)
@@ -279,11 +280,25 @@ function DiaryEditorForm() {
     }
   }
 
-  async function applyPhotoChanges(changes: Pick<Photo, 'width' | 'height'>, source?: string) {
-    if (!previewPhoto) return
-    const id = previewPhoto.id
+  useLayoutEffect(() => {
+    if (!selectedPhoto) return
+    const id = CSS.escape(selectedPhoto.id)
+    setSelectedImage(selectedPhoto.pane.querySelector<HTMLImageElement>(`[data-source-photo="${id}"] img, img[data-diary-photo="${id}"]`))
+  }, [selectedPhoto, form.photos, form.body])
+
+  function selectPhoto(photo: Photo, image: HTMLImageElement) {
+    const pane = image.closest('section')
+    if (!pane) return
+    setSelectedImage(image)
+    setSelectedPhoto({ id: photo.id, pane })
+  }
+
+  async function applyPhotoChanges(changes: Partial<Pick<Photo, 'width' | 'height'>>, source?: string) {
+    const photo = form.photos.find((item) => item.id === selectedPhoto?.id)
+    if (!photo) return
+    const id = photo.id
     // 给新像素分配单独的 ID，放弃编辑时旧手账和已存草稿仍引用原图。
-    let updated = { ...previewPhoto, ...changes }
+    let updated = { ...photo, ...changes }
     if (source) {
       updated = { ...updated, id: crypto.randomUUID(), src: source }
       if ((await persistPhotos([updated])).has(updated.id)) updated = { ...updated, src: undefined }
@@ -294,7 +309,7 @@ function DiaryEditorForm() {
       photos: current.photos.map((photo) => photo.id === id ? updated : photo),
       body: source ? current.body.replaceAll(`](photo:${id})`, `](photo:${updated.id})`) : current.body,
     }))
-    setPreviewPhoto(null)
+    if (source) setSelectedPhoto((current) => current?.id === id ? { ...current, id: updated.id } : current)
   }
 
   function removePhoto(photo: Photo) {
@@ -433,7 +448,7 @@ function DiaryEditorForm() {
                 photos={form.photos}
                 photoTick={photoTick}
                 onChange={(body) => set('body', body)}
-                onEditPhoto={(photo) => setPreviewPhoto(form.photos.find((item) => item.id === photo.id) ?? null)}
+                onEditPhoto={selectPhoto}
                 onRemove={removePhoto}
               />
             </section>
@@ -443,7 +458,7 @@ function DiaryEditorForm() {
                 <span>点击正文直接编辑</span>
               </div>
               <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
-                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={setPreviewPhoto} />
+                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={selectPhoto} />
               </div>
             </section>
           </div>
@@ -555,10 +570,7 @@ function DiaryEditorForm() {
       >
         <p className="bh-modal-text">「{editing?.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
       </Modal>
-      {previewPhoto && (() => {
-        const src = photoSrc(previewPhoto)
-        return src && <DiaryPhotoEditor key={previewPhoto.id} photo={previewPhoto} src={src} onApply={applyPhotoChanges} onClose={() => setPreviewPhoto(null)} />
-      })()}
+      {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onClose={() => setSelectedPhoto(null)} />}
     </main>
   )
 }

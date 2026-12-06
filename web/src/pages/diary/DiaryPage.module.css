@@ -879,18 +879,32 @@
   cursor: pointer;
 }
 
-.photoEditor { display: grid; gap: 12px; }
-.photoStage { display: grid; justify-items: center; padding: 12px; border-radius: 12px; background: var(--color-bg); }
-.photoStage img { max-width: 100%; max-height: min(36vh, 360px); }
-.photoEditTools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.photoEditTools label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.photoEditTools input { width: 70px; min-height: 32px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; color: inherit; }
-.photoEditTools [aria-pressed='true'] { outline: 1px solid var(--grape); }
-.photoEditorHint { margin: 0; font-size: 13px; }
-.photoSizeTrack { max-height: 150px; overflow: auto; padding: 8px; border: 1px dashed var(--grape); border-radius: 8px; }
-.photoSizeBox { position: relative; }
-.photoSizeBox img { display: block; width: 100%; height: 100%; object-fit: fill; }
-.photoSizeHandle { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; border: 2px solid white; border-radius: 4px; background: var(--grape); cursor: nwse-resize; touch-action: none; }
+.photoSelection { position: fixed; z-index: 40; outline: 1px solid var(--grape); pointer-events: none; }
+.photoResizeGhost { display: block; width: 100%; height: 100%; object-fit: fill; opacity: .75; }
+.photoHandle {
+  position: absolute;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  touch-action: none;
+}
+.photoHandle::after { content: ''; display: block; width: 10px; height: 10px; margin: auto; border: 1.5px solid var(--grape); border-radius: 50%; background: white; }
+.photoHandle[data-position='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.photoHandle[data-position='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.photoHandle[data-position='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.photoHandle[data-position='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.photoHandle[data-position='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.photoHandle[data-position='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.photoHandle[data-position='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.photoHandle[data-position='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.photoInlineCrop { display: block; pointer-events: auto; }
+.photoToolbar { position: absolute; top: 8px; left: calc(100% + 12px); display: grid; gap: 4px; pointer-events: auto; }
+.photoToolbar[data-inside='true'] { left: auto; right: 12px; }
+.photoToolbar button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--color-bg); color: var(--ink); box-shadow: var(--sh-1); }
+.photoToolbar button:hover { color: var(--grape); border-color: var(--grape); }
+.photoToolbar button:disabled { opacity: .45; }
 
 .photoAdd {
   position: relative;

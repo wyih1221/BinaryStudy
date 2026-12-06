@@ -344,7 +344,7 @@ export function DiaryPage() {
                       清除筛选
                     </button>
                   )}
-                  <span>本月 {monthCount} 篇</span>
+                  <span>{day || tag || query ? `${visible.length} 篇` : `本月 ${monthCount} 篇`}</span>
                 </div>
               </header>
 

@@ -15,7 +15,7 @@ interface SourceProps {
   photoTick: number
   viewRef: MutableRefObject<EditorView | null>
   onChange: (body: string) => void
-  onEditPhoto: (photo: Photo) => void
+  onEditPhoto: (photo: Photo, image: HTMLImageElement) => void
   onRemove: (photo: Photo) => void
 }
 
@@ -36,14 +36,15 @@ class PhotoWidget extends WidgetType {
   toDOM() {
     const wrap = document.createElement('span')
     wrap.className = styles.sourcePhoto
+    wrap.dataset.sourcePhoto = this.photo.id
     wrap.contentEditable = 'false'
 
     const open = document.createElement('button')
     open.type = 'button'
     open.className = styles.sourcePhotoOpen
     open.setAttribute('aria-label', `调整图片 ${this.photo.name}`)
-    open.onclick = () => this.actions.current.onEditPhoto(this.photo)
     const image = document.createElement('img')
+    open.onclick = () => this.actions.current.onEditPhoto(this.photo, image)
     image.src = this.src
     image.alt = this.photo.name
     image.draggable = false
@@ -51,17 +52,12 @@ class PhotoWidget extends WidgetType {
 
     const controls = document.createElement('span')
     controls.className = styles.sourcePhotoControls
-    const adjust = document.createElement('button')
-    adjust.type = 'button'
-    adjust.textContent = '调整图片'
-    adjust.onclick = () => this.actions.current.onEditPhoto(this.photo)
-
     const remove = document.createElement('button')
     remove.type = 'button'
     remove.textContent = '移除'
     remove.setAttribute('aria-label', `移除照片 ${this.photo.name}`)
     remove.onclick = () => this.actions.current.onRemove(this.photo)
-    controls.append(adjust, remove)
+    controls.append(remove)
     wrap.append(open, controls)
     this.updateDOM(wrap)
     return wrap

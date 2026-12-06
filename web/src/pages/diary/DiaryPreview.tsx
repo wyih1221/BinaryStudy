@@ -28,7 +28,7 @@ interface PreviewProps {
   photos: Photo[]
   photoTick: number
   onChange: (body: string) => void
-  onEditPhoto: (photo: Photo) => void
+  onEditPhoto: (photo: Photo, image: HTMLImageElement) => void
 }
 
 interface BlockEdit {
@@ -46,7 +46,7 @@ interface EditableBlockProps {
   onFocus: () => void
   onBlur: () => void
   onChange: (value: string) => void
-  onEditPhoto: (id: string) => void
+  onEditPhoto: (image: HTMLImageElement) => void
 }
 
 function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, onEditPhoto }: EditableBlockProps) {
@@ -90,13 +90,13 @@ function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, on
       onClick={(event) => {
         const target = event.target as HTMLElement
         if (target.closest('a')) event.preventDefault()
-        if (target instanceof HTMLImageElement && target.dataset.diaryPhoto) onEditPhoto(target.dataset.diaryPhoto)
+        if (target instanceof HTMLImageElement && target.dataset.diaryPhoto) onEditPhoto(target)
       }}
       onKeyDown={(event) => {
         const target = event.target as HTMLElement
         if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLImageElement && target.dataset.diaryPhoto) {
           event.preventDefault()
-          onEditPhoto(target.dataset.diaryPhoto)
+          onEditPhoto(target)
         }
       }}
     />
@@ -121,9 +121,9 @@ export function DiaryPreview({ body, photos, photoTick, onChange, onEditPhoto }:
           active={active?.start === start}
           onFocus={() => setEditing({ start, end, original: body, current: body })}
           onBlur={() => setEditing(null)}
-          onEditPhoto={(id) => {
-            const photo = photos.find((item) => item.id === id)
-            if (photo) onEditPhoto(photo)
+          onEditPhoto={(image) => {
+            const photo = photos.find((item) => item.id === image.dataset.diaryPhoto)
+            if (photo) onEditPhoto(photo, image)
           }}
           onChange={(value) => {
             const edit = active?.start === start ? active : { start, end, original: body }
