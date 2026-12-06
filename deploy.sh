@@ -42,8 +42,9 @@ fi
 
 echo "==> Node $(node -v) / npm $(npm -v)"
 
-echo "==> 拉取最新代码"
-git pull --ff-only
+echo "==> 拉取最新代码（浅拉取，慢网络下不补齐完整历史）"
+git fetch --depth=1 origin main
+git reset --hard FETCH_HEAD
 
 cd "$REPO_DIR/web"
 
@@ -56,7 +57,7 @@ npm run build
 echo "==> 同步产物到 $SITE_ROOT"
 # --delete 清掉上一次构建残留的旧哈希文件
 # 排除 .user.ini：宝塔生成的防跨站文件，删了会自动重建，但会导致目录暂时不可用
-rsync -a --delete --exclude '.user.ini' "$REPO_DIR/web/dist/" "$SITE_ROOT/"
+rsync -a --delete --chown=www:www --exclude '.user.ini' "$REPO_DIR/web/dist/" "$SITE_ROOT/"
 
 echo "==> 完成 $(date '+%Y-%m-%d %H:%M:%S')"
 du -sh "$SITE_ROOT"
