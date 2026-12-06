@@ -16,7 +16,6 @@ interface SourceProps {
   viewRef: MutableRefObject<EditorView | null>
   onChange: (body: string) => void
   onEditPhoto: (photo: Photo, image: HTMLImageElement) => void
-  onRemove: (photo: Photo) => void
 }
 
 class PhotoWidget extends WidgetType {
@@ -46,19 +45,16 @@ class PhotoWidget extends WidgetType {
     const image = document.createElement('img')
     open.onclick = () => this.actions.current.onEditPhoto(this.photo, image)
     image.src = this.src
+    const updateRatio = () => {
+      if (image.naturalHeight) wrap.style.setProperty('--source-photo-height-width', `${300 * image.naturalWidth / image.naturalHeight}px`)
+    }
+    image.onload = updateRatio
+    updateRatio()
     image.alt = this.photo.name
     image.draggable = false
     open.append(image)
 
-    const controls = document.createElement('span')
-    controls.className = styles.sourcePhotoControls
-    const remove = document.createElement('button')
-    remove.type = 'button'
-    remove.textContent = '移除'
-    remove.setAttribute('aria-label', `移除照片 ${this.photo.name}`)
-    remove.onclick = () => this.actions.current.onRemove(this.photo)
-    controls.append(remove)
-    wrap.append(open, controls)
+    wrap.append(open)
     this.updateDOM(wrap)
     return wrap
   }

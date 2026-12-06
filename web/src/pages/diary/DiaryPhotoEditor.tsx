@@ -16,10 +16,11 @@ const handles = [
 interface Props {
   image: HTMLImageElement
   onClose: () => void
+  onDelete: () => void
   onApply: (changes: Partial<Pick<Photo, 'width' | 'height'>>, source?: string) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ image, onClose, onApply }: Props) {
+export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
   const overlay = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState(() => image.getBoundingClientRect())
   const [size, setSize] = useState<{ width: number; height: number }>()
@@ -47,18 +48,28 @@ export function DiaryPhotoEditor({ image, onClose, onApply }: Props) {
     function outside(event: globalThis.PointerEvent) {
       if (event.target instanceof Node && !overlay.current?.contains(event.target) && event.target !== image) onClose()
     }
-    function escape(event: KeyboardEvent) {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        const target = event.target as HTMLElement
+        if (!cropping && !busy && (target === document.body || target === image || target.contains(image) || overlay.current?.contains(target))) {
+          event.preventDefault()
+          event.stopPropagation()
+          onDelete()
+        }
+        return
+      }
       if (event.key !== 'Escape') return
       if (cropping) { setCropping(false); setCrop(undefined) }
       else onClose()
     }
     document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [image, onClose, cropping])
+  }, [image, onClose, onDelete, cropping, busy])
 
   function containerWidth() {
     return image.closest<HTMLElement>('[data-source-photo]')?.parentElement?.clientWidth ?? image.closest<HTMLElement>('[data-diary-end]')?.querySelector('p')?.clientWidth ?? image.parentElement?.clientWidth ?? rect.width

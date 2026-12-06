@@ -693,17 +693,11 @@
 }
 .sourcePhotoOpen img {
   width: 100%;
-  max-width: 100%;
-  max-height: 300px;
-  object-fit: contain;
-  object-position: left;
+  max-width: min(100%, var(--source-photo-height-width, 100%));
+  height: auto;
   border-radius: 10px;
 }
-.sourcePhoto[data-sized='true'] img { max-height: none; object-fit: fill; }
-.sourcePhotoControls { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--j-muted); font-size: 12px; }
-.sourcePhotoControls button { flex: none; }
-.sourcePhotoControls { width: max-content; }
-.sourcePhotoControls button:hover { color: var(--j-ink); }
+.sourcePhoto[data-sized='true'] img { max-width: 100%; object-fit: fill; }
 
 .tools {
   display: grid;

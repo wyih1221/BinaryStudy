@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { EditorView } from '@codemirror/view'
+import { isolateHistory } from '@codemirror/commands'
 import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useBeforeUnload, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -32,7 +33,7 @@ import {
 import styles from './DiaryPage.module.css'
 
 function hasContent(form: Draft) {
-  return Boolean(form.title.trim() || form.body.trim() || form.photos.length)
+  return Boolean(form.title.trim() || form.body.trim())
 }
 
 function photoAlt(name: string) {
@@ -312,13 +313,24 @@ function DiaryEditorForm() {
     if (source) setSelectedPhoto((current) => current?.id === id ? { ...current, id: updated.id } : current)
   }
 
-  function removePhoto(photo: Photo) {
-    setTouched(true)
-    setForm((current) => ({
-      ...current,
-      photos: current.photos.filter((item) => item.id !== photo.id),
-      body: current.body.replace(/!\[[^\]\n]*\]\(photo:([\w-]+)\)/g, (token, id) => id === photo.id ? '' : token),
-    }))
+  function removeSelectedPhoto() {
+    if (!selectedPhoto) return
+    const view = sourceRef.current
+    const body = view?.state.doc.toString() ?? latest.current.body
+    const matches = [...body.matchAll(/!\[[^\]\n]*\]\(photo:([\w-]+)\)/g)].filter((match) => match[1] === selectedPhoto.id)
+    setSelectedPhoto(null)
+    if (!matches.length) return
+    if (!view) {
+      set('body', body.replace(/!\[[^\]\n]*\]\(photo:([\w-]+)\)/g, (token, id) => id === selectedPhoto.id ? '' : token))
+      return
+    }
+    view.dispatch({
+      changes: matches.map((match) => ({ from: match.index, to: match.index + match[0].length })),
+      selection: { anchor: matches[0].index },
+      annotations: isolateHistory.of('full'),
+      userEvent: 'delete',
+    })
+    if (view.dom.getClientRects().length) view.focus()
   }
 
   async function save() {
@@ -449,7 +461,6 @@ function DiaryEditorForm() {
                 photoTick={photoTick}
                 onChange={(body) => set('body', body)}
                 onEditPhoto={selectPhoto}
-                onRemove={removePhoto}
               />
             </section>
             <section className={styles.previewPane} aria-label="实时预览" data-photo-drop={dropPane === 'preview'} {...fileDropHandlers('preview')}>
@@ -570,7 +581,7 @@ function DiaryEditorForm() {
       >
         <p className="bh-modal-text">「{editing?.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
       </Modal>
-      {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onClose={() => setSelectedPhoto(null)} />}
+      {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onDelete={removeSelectedPhoto} onClose={() => setSelectedPhoto(null)} />}
     </main>
   )
 }
