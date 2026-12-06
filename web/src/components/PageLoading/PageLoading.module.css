@@ -6,16 +6,6 @@
   place-items: center;
 }
 
-.inShell {
-  padding-top: 64px;
-}
-
-@media (min-width: 768px) {
-  .inShell {
-    margin-left: 72px;
-  }
-}
-
 .label {
   position: absolute;
   width: 1px;

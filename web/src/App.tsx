@@ -91,14 +91,18 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  if (USE_MOCK || (token && loadedToken === token && cycleComplete)) return <>{children}</>
-  if (!error) return <PageLoading label="正在加载学习数据" inShell onCycleComplete={setCycleComplete} />
+  if (USE_MOCK || (token && loadedToken === token && cycleComplete)) return <AppShell>{children}</AppShell>
+  if (!error) return <PageLoading label="正在加载学习数据" onCycleComplete={setCycleComplete} />
 
-  return <PracticeLoadError onRetry={() => {
-    setCycleComplete(false)
-    setError(false)
-    setAttempt((value) => value + 1)
-  }} />
+  return (
+    <AppShell>
+      <PracticeLoadError onRetry={() => {
+        setCycleComplete(false)
+        setError(false)
+        setAttempt((value) => value + 1)
+      }} />
+    </AppShell>
+  )
 }
 
 function PracticeLoadError({ onRetry }: { onRetry: () => void }) {
@@ -255,9 +259,7 @@ function AppRoutes() {
             path={path}
             element={
               <RequireAuth>
-                <AppShell>
-                  {practice ? <PracticeGate><Page /></PracticeGate> : <Page />}
-                </AppShell>
+                {practice ? <PracticeGate><Page /></PracticeGate> : <AppShell><Page /></AppShell>}
               </RequireAuth>
             }
           />

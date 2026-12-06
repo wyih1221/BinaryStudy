@@ -9,11 +9,9 @@ const FIRST_SWEEP_MS = 960
 
 export function PageLoading({
   label,
-  inShell = false,
   onCycleComplete,
 }: {
   label: string
-  inShell?: boolean
   onCycleComplete: (complete: true) => void
 }) {
   useEffect(() => {
@@ -28,7 +26,7 @@ export function PageLoading({
   }, [onCycleComplete])
 
   return (
-    <main className={clsx(styles.page, inShell && styles.inShell)}>
+    <main className={styles.page}>
       <div role="status">
         <span className={styles.label}>{label}</span>
         <svg className={styles.loader} width="240" height="240" viewBox="0 0 240 240" aria-hidden="true">
