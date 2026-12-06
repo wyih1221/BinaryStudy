@@ -414,7 +414,7 @@ function DiaryEditorForm() {
           </div>
         </div>
 
-        <section className={styles.sheet} aria-label="撰写手账">
+        <section className={`v3-card ${styles.sheet}`} aria-label="撰写手账">
           <div className={styles.sheetHead}>
             <label className={styles.dateField}>
               <input
@@ -473,7 +473,7 @@ function DiaryEditorForm() {
           </div>
         </section>
 
-        <section className={styles.tools} aria-label="手账详情">
+        <section className={`v3-card ${styles.tools}`} aria-label="手账详情">
           <div className={styles.paneHeading}><h2>手账详情</h2></div>
             <fieldset className={styles.moodPicker}>
               <legend>心情</legend>

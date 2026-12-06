@@ -28,23 +28,18 @@
 }
 
 /* ---------- 页头 ---------- */
-.masthead {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 16px;
-}
+.page .masthead { align-items: center; }
+.mastTitle { display: flex; align-items: center; gap: 14px; min-width: 0; }
 
 .pageTitle {
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 0;
+  white-space: nowrap;
 }
 
-.mastActions { display: flex; align-items: center; gap: 18px; flex: 0 1 620px; min-width: 0; max-width: 100%; }
+.mastActions { display: flex; align-items: center; gap: 18px; flex: 0 1 540px; min-width: 0; max-width: 100%; }
 .mastActions > button { flex-shrink: 0; white-space: nowrap; }
 .stats { display: flex; flex-shrink: 0; gap: 18px; margin: 0; white-space: nowrap; }
 .stats div { display: grid; gap: 3px; }
@@ -57,23 +52,14 @@
 }
 .stats small { margin-left: 3px; color: var(--j-muted); font: 500 var(--j-text-small)/1 var(--font-cn); }
 
-/* ---------- 工具条 ---------- */
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--j-line);
-}
-
 .scope {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--j-tint);
+  background: var(--cream-deep);
+  white-space: nowrap;
 }
 
 .scope button {
@@ -86,9 +72,8 @@
 }
 
 .scope button[aria-pressed='true'] {
-  background: var(--j-paper);
-  color: var(--j-ink);
-  box-shadow: var(--sh-1);
+  background: var(--grape);
+  color: white;
 }
 
 .search {
@@ -145,7 +130,6 @@
   grid-template-columns: 320px minmax(0, 1fr);
   align-items: start;
   gap: 28px;
-  margin-top: 20px;
 }
 
 .rail {
@@ -158,13 +142,9 @@
   min-height: 0;
 }
 
-.calendar,
-.list {
-  border: 1px solid var(--j-line);
-  border-radius: 18px;
-  background: var(--j-paper);
-  box-shadow: var(--sh-2);
-}
+.page :is(.calendar, .list, .paper, .empty),
+.editorPage :is(.sheet, .tools) { border-radius: var(--r-lg); }
+.editorPage .tools { overflow: visible; }
 
 /* ---------- 日历 ---------- */
 .calendar { padding: 16px 14px 12px; flex: none; }
@@ -371,10 +351,6 @@
   width: 100%;
   min-height: 560px;
   padding: var(--j-card-padding);
-  border: 1px solid var(--j-line);
-  border-radius: 20px;
-  background: var(--j-paper);
-  box-shadow: var(--sh-3);
 }
 
 .paperHead {
@@ -520,10 +496,6 @@
   gap: 10px;
   min-height: 520px;
   padding: 48px 24px;
-  border: 1px solid var(--j-line);
-  border-radius: 20px;
-  background: var(--j-paper);
-  box-shadow: var(--sh-3);
   text-align: center;
 }
 .empty h2 { margin: 0; font: 800 var(--j-text-heading)/1.3 var(--font-cn); }
@@ -571,10 +543,6 @@
 
 .sheet {
   padding: var(--j-card-padding);
-  border: 1px solid var(--j-line);
-  border-radius: 20px;
-  background: var(--j-paper);
-  box-shadow: var(--sh-3);
 }
 
 .sheetHead {
@@ -707,10 +675,6 @@
   gap: 16px;
   margin-top: 14px;
   padding: var(--j-card-padding);
-  border: 1px solid var(--j-line);
-  border-radius: 16px;
-  background: var(--j-paper);
-  box-shadow: var(--sh-2);
 }
 .tools > .paneHeading { min-height: 0; padding: 0; }
 
@@ -987,15 +951,14 @@
 }
 
 @media (max-width: 640px) {
-  .masthead { align-items: flex-start; flex-direction: column; }
+  .page .masthead { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .mastTitle { width: 100%; gap: 8px; }
+  .scope button { padding-inline: 8px; }
   .mastActions { width: 100%; flex: none; gap: 8px; }
   .stats { gap: 9px; }
   .search { gap: 5px; padding-inline: 8px; }
   .search input { text-overflow: ellipsis; }
-  .toolbar { align-items: stretch; }
-  .scope { align-self: flex-start; }
   .tagRow { gap: 5px; }
-  .paper { border-radius: 16px; }
   .body { font-size: var(--j-text-body); line-height: 1.9; }
   .paperHead { flex-direction: column; gap: 8px; }
   .paperActions { align-self: flex-start; }
@@ -1006,7 +969,6 @@
   .editorBar { flex-wrap: wrap; gap: 8px; }
   .back { padding-right: 4px; }
   .barActions { gap: 6px; }
-  .sheet { border-radius: 16px; }
   .toolRow { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .paperPicker { padding-top: 0; }
   .photoAdd { justify-self: start; }

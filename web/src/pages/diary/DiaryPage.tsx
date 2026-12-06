@@ -281,9 +281,14 @@ export function DiaryPage() {
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div className={`app-page-content ${styles.page}`}>
-        <header className={styles.masthead}>
-          <div>
+        <header className={`v3-page-head ${styles.masthead}`}>
+          <div className={styles.mastTitle}>
             <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
+            <div className={styles.scope} role="group" aria-label="手账列表范围">
+              <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
+              <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
+              <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
+            </div>
           </div>
           <div className={styles.mastActions}>
             <label className={styles.search}>
@@ -308,14 +313,6 @@ export function DiaryPage() {
           </div>
         </header>
 
-        <div className={styles.toolbar}>
-          <div className={styles.scope} role="group" aria-label="手账列表范围">
-            <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
-            <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
-            <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
-          </div>
-        </div>
-
         <div className={styles.workspace}>
           <aside className={styles.rail}>
             <DiaryCalendar
@@ -327,7 +324,7 @@ export function DiaryPage() {
               onShift={shiftMonth}
               onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
             />
-            <section className={styles.list} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
+            <section className={`v3-card ${styles.list}`} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
               <header className={styles.listHead}>
                 <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
                 <div className={styles.listHeadActions}>
@@ -387,7 +384,7 @@ export function DiaryPage() {
           </aside>
 
           {current && currentDate ? (
-            <article className={styles.paper}>
+            <article className={`v3-card ${styles.paper}`}>
               <header className={styles.paperHead}>
                 <time dateTime={currentDate}>
                   {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
@@ -450,7 +447,7 @@ export function DiaryPage() {
               )}
             </article>
           ) : (
-            <section className={styles.empty}>
+            <section className={`v3-card ${styles.empty}`}>
               <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
               {!query && !tag && scope === 'all' && (
                 <div className={styles.prompts}>

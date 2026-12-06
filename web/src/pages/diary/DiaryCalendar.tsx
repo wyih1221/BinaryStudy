@@ -20,7 +20,7 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, mark
   const monthKey = format(month, 'yyyy-MM')
 
   return (
-    <section className={styles.calendar} aria-label="手账日历">
+    <section className={`v3-card ${styles.calendar}`} aria-label="手账日历">
       <div className={styles.calendarHead}>
         <h2>{format(month, 'yyyy 年 M 月')}</h2>
         <div className={styles.calendarControls}>
