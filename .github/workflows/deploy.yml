@@ -12,10 +12,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: web
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -28,11 +25,27 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build web
+        working-directory: web
+        env:
+          VITE_USE_MOCK: 'false'
+        run: |
+          npm ci
+          npm run build
 
-      - name: Typecheck and build
-        run: npm run build
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build API
+        working-directory: server
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -trimpath -ldflags='-s -w' -o ../binarystudy-api ./cmd/api
 
       - name: Configure SSH
         run: |
@@ -41,13 +54,43 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Upload dist to server
+      - name: Upload API and migrations
+        run: |
+          rsync -avz -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            binarystudy-api "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/api/binarystudy-api.new"
+          rsync -avz --delete -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            server/migrations/ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/api/migrations/"
+
+      - name: Migrate and restart API
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" '
+            set -euo pipefail
+            set -a; . /www/wwwroot/api/.env; set +a
+            /usr/local/bin/migrate -path /www/wwwroot/api/migrations -database "$MIGRATE_DSN" up
+            chown www:www /www/wwwroot/api/binarystudy-api.new
+            chmod 755 /www/wwwroot/api/binarystudy-api.new
+            mv -f /www/wwwroot/api/binarystudy-api.new /www/wwwroot/api/binarystudy-api
+            systemctl restart binarystudy-api
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8082/api/ready >/dev/null 2>&1; then
+                echo "API ready"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "API health check failed"
+            systemctl status binarystudy-api --no-pager || true
+            exit 1
+          '
+
+      - name: Upload web
         run: |
           rsync -avz --delete --chown=www:www --exclude='.user.ini' \
             -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
-            dist/ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/miyan.me/"
+            web/dist/ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/miyan.me/"
 
       - name: Smoke test
         run: |
           sleep 2
+          curl -fsS https://miyan.me/api/ready
           curl -sS -o /dev/null -w "https://miyan.me/ → HTTP %{http_code}\n" --max-time 15 https://miyan.me/
