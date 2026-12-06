@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
+import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { ClassesPage } from './pages/classes/ClassesPage'
@@ -90,7 +91,7 @@ function PracticeGate({ children }: { children: ReactNode }) {
   }, [attempt, loadedToken, token])
 
   if (USE_MOCK || (token && loadedToken === token)) return <>{children}</>
-  if (!error) return null
+  if (!error) return <PageLoading label="正在加载学习数据" inShell />
 
   return (
     <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
@@ -166,7 +167,7 @@ function SessionGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [status, token])
 
-  if (status === 'pending') return <p role="status">正在恢复登录状态…</p>
+  if (status === 'pending') return <PageLoading label="正在恢复登录状态" />
   if (status === 'error') {
     return (
       <main>
