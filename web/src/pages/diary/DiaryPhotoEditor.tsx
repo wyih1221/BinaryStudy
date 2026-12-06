@@ -17,7 +17,7 @@ interface Props {
   image: HTMLImageElement
   onClose: () => void
   onDelete: () => void
-  onApply: (changes: Partial<Pick<Photo, 'width' | 'height'>>, source?: string) => Promise<void>
+  onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string) => Promise<void>
 }
 
 export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
@@ -92,7 +92,7 @@ export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
     setSize(next)
   }
 
-  function endResize(x: number, y: number, cancel: boolean) {
+  function endResize(x: number, _y: number, cancel: boolean) {
     const start = drag.current
     const next = sizeRef.current
     drag.current = undefined
@@ -101,7 +101,7 @@ export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
     if (!cancel && start && next) {
       void onApply({
         ...(x ? { width: Math.round(Math.min(100, next.width / start.max * 100)) } : {}),
-        ...(y ? { height: Math.round(next.height) } : {}),
+        ratio: Number((next.height / Math.max(1, next.width)).toFixed(4)),
       })
     }
   }
@@ -153,9 +153,11 @@ export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
             if (!delta) return
             event.preventDefault()
             const max = containerWidth()
+            const nextWidth = x ? Math.max(1, rect.width + delta) : rect.width
+            const nextHeight = y ? Math.max(1, rect.height + delta) : rect.height
             void onApply({
-              ...(x ? { width: Math.round(Math.min(100, Math.max(10, (rect.width + delta) / max * 100))) } : {}),
-              ...(y ? { height: Math.round(Math.min(1200, Math.max(24, rect.height + delta))) } : {}),
+              ...(x ? { width: Math.round(Math.min(100, Math.max(10, nextWidth / max * 100))) } : {}),
+              ratio: Number((nextHeight / nextWidth).toFixed(4)),
             })
           }} />
       ))}

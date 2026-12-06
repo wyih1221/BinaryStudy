@@ -29,7 +29,7 @@ class PhotoWidget extends WidgetType {
 
   eq(other: WidgetType) {
     return other instanceof PhotoWidget && this.photo.id === other.photo.id && this.photo.width === other.photo.width &&
-      this.photo.height === other.photo.height && this.photo.name === other.photo.name && this.src === other.src
+      this.photo.ratio === other.photo.ratio && this.photo.name === other.photo.name && this.src === other.src
   }
 
   toDOM() {
@@ -60,8 +60,11 @@ class PhotoWidget extends WidgetType {
     const width = this.photo.width ?? 100
     wrap.style.setProperty('--source-photo-width', `${width}%`)
     const image = wrap.querySelector('img')
-    if (image) image.style.height = this.photo.height ? `${this.photo.height}px` : ''
-    wrap.dataset.sized = String(Boolean(this.photo.height))
+    if (image) {
+      const ratio = this.photo.ratio && Number.isFinite(this.photo.ratio) ? Math.min(5, Math.max(0.05, this.photo.ratio)) : 0
+      image.style.aspectRatio = ratio ? String((1 / ratio).toFixed(4)) : ''
+      image.style.objectFit = ratio ? 'fill' : ''
+    }
     return true
   }
 }

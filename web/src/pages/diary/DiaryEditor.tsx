@@ -292,7 +292,7 @@ function DiaryEditorForm() {
     setSelectedPhoto({ id: photo.id, pane })
   }
 
-  async function applyPhotoChanges(changes: Partial<Pick<Photo, 'width' | 'height'>>, source?: string) {
+  async function applyPhotoChanges(changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string) {
     const photo = form.photos.find((item) => item.id === selectedPhoto?.id)
     if (!photo) return
     const id = photo.id
@@ -345,7 +345,7 @@ function DiaryEditorForm() {
     const referencedPhotos = form.photos.filter((photo) => inserted.has(photo.id))
     const persisted = await persistPhotos(referencedPhotos)
     const photos = referencedPhotos.map((photo) => persisted.has(photo.id)
-      ? { id: photo.id, name: photo.name, width: photo.width, height: photo.height, inline: true }
+      ? { id: photo.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true }
       : { ...photo, inline: true })
     const saved: DiaryEntry = {
       at: editing?.at ?? Date.now(),

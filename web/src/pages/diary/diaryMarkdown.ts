@@ -55,8 +55,10 @@ function resolvePhotos(html: string, photos: Photo[]): string {
     const metadata = `data-diary-photo="${id}" data-diary-alt="${alt}"`
     if (!src) return `<span class="bh-md-photo-missing" ${metadata}>图片已删除</span>`
     const width = Math.min(100, Math.max(10, photo?.width ?? 100))
-    const height = photo?.height && Number.isFinite(photo.height) ? `;height:${Math.min(1200, Math.max(24, photo.height))}px;object-fit:fill` : ''
-    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%${height}" loading="lazy" />`
+    const ratio = photo?.ratio && Number.isFinite(photo.ratio) ? Math.min(5, Math.max(0.05, photo.ratio)) : 0
+    // 用宽高比而不是固定像素高度，卡片变宽变窄时都不会被拉伸
+    const fixed = ratio ? `;aspect-ratio:${(1 / ratio).toFixed(4)};height:auto;object-fit:fill` : ''
+    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%${fixed}" loading="lazy" />`
   })
 }
 

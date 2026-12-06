@@ -7,7 +7,7 @@ import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
 import { deletePhotos, ensurePhotos, photoSrc } from './photoDb'
-import { renderDiary } from './diaryMarkdown'
+import { photoTokenIds, renderDiary } from './diaryMarkdown'
 import { paperColorStyle } from './paperColor'
 import {
   clearDraft,
@@ -156,7 +156,8 @@ export function DiaryPage() {
   const currentPhotos = current?.photos
   const monthCount = scoped.filter((entry) => recordDate(entry).startsWith(monthKey)).length
   const streak = computeStreak(entries, today)
-  const legacyPhotos = (current?.photos ?? []).filter((photo) => !photo.inline && photoSrc(photo))
+  const referencedPhotos = photoTokenIds(current?.body ?? '')
+  const legacyPhotos = (current?.photos ?? []).filter((photo) => !photo.inline && !referencedPhotos.has(photo.id) && photoSrc(photo))
   const html = useMemo(
     () => renderDiary(current?.body ?? '', current?.photos ?? []),
     [current?.body, currentPhotos, photoTick],
