@@ -19,8 +19,11 @@ export function YearView({ year, marks, onPick }: Props) {
       {Array.from({ length: 12 }, (_, index) => {
         const first = startOfMonth(new Date(year, index, 1))
         const start = startOfWeek(first, { weekStartsOn: 1 })
-        // 固定 6 行：月初落在周日时也要有完整的 5~6 行，否则整个月只画出第一行
-        const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i))
+        // 先铺满 6 行，再把「整行都属于下个月」的尾巴裁掉
+        const all = Array.from({ length: 42 }, (_, i) => addDays(start, i))
+        let size = all.length
+        while (size > 7 && all.slice(size - 7, size).every((date) => !isSameMonth(date, first))) size -= 7
+        const cells = all.slice(0, size)
 
         return (
           <section key={index} className={styles.mini}>

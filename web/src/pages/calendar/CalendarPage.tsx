@@ -136,19 +136,20 @@ export function CalendarPage() {
               <button type="button" className={styles.iconBtn} aria-label="上一页" onClick={() => shift(-1)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
               </button>
+
+              <div className={styles.titleBlock}>
+                <h2 className={styles.title}>{title}</h2>
+                <span className={styles.ganzhi}>{yearInfo(mode === 'year' ? year : anchor.getFullYear())}</span>
+              </div>
+
               <button type="button" className={styles.iconBtn} aria-label="下一页" onClick={() => shift(1)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
               </button>
-            </div>
 
-            <div className={styles.titleBlock}>
-              <h2 className={styles.title}>{title}</h2>
-              <span className={styles.ganzhi}>{yearInfo(mode === 'year' ? year : anchor.getFullYear())}</span>
+              <button type="button" className={styles.todayBtn} onClick={goToday}>今天</button>
             </div>
 
             <div className={styles.right}>
-              <button type="button" className={styles.todayBtn} onClick={goToday}>今天</button>
-
               <label className={styles.jump} title="跳到指定日期">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <rect x="3" y="5" width="18" height="16" rx="2" />
