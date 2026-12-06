@@ -206,7 +206,6 @@
 }
 
 .calendarControls button:hover { background: var(--j-tint); }
-.calendarControls .todayButton { font-size: 12px; color: var(--j-muted); padding: 0 9px; }
 
 .weekdays,
 .calendarGrid {

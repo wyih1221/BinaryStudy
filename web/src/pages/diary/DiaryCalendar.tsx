@@ -10,10 +10,9 @@ interface DiaryCalendarProps {
   daysWithEntries: ReadonlySet<string>
   onShift: (offset: number) => void
   onSelect: (date: string) => void
-  onToday: () => void
 }
 
-export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onShift, onSelect, onToday }: DiaryCalendarProps) {
+export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onShift, onSelect }: DiaryCalendarProps) {
   const start = new Date(month.getFullYear(), month.getMonth(), 1)
   const startOffset = (start.getDay() + 6) % 7
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
@@ -26,7 +25,6 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
         <div className={styles.calendarControls}>
           <button type="button" aria-label="上个月" onClick={() => onShift(-1)}>‹</button>
           <button type="button" aria-label="下个月" onClick={() => onShift(1)}>›</button>
-          <button type="button" className={styles.todayButton} onClick={onToday}>今天</button>
         </div>
       </div>
       <div className={styles.weekdays} aria-hidden="true">

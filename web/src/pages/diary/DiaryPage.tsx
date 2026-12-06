@@ -254,10 +254,6 @@ export function DiaryPage() {
               daysWithEntries={daysWithEntries}
               onShift={shiftMonth}
               onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
-              onToday={() => {
-                setMonth(startOfMonth(today))
-                setView({ day: null, at: null })
-              }}
             />
             <section className={styles.list} aria-label="手账列表">
               <header className={styles.listHead}>
