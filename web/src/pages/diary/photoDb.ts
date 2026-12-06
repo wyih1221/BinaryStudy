@@ -82,7 +82,7 @@ export async function ensurePhotos(photos: Photo[]): Promise<void> {
 }
 
 export function photoSrc(photo: Photo): string | undefined {
-  return photo.src ?? photoCache.get(photo.id)
+  return photo.url ?? photo.src ?? photoCache.get(photo.id)
 }
 
 /** 保存前把内存里的 dataURL 落到 IndexedDB，返回已落盘的 id */

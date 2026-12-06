@@ -29,6 +29,8 @@ export const presetTags = [
 export interface Photo {
   id: string
   name: string
+  /** 服务端地址；有值时优先用它显示 */
+  url?: string
   /** 旧数据直接存 dataURL；新数据落 IndexedDB，这里只在内存里出现 */
   src?: string
   /** 正文里的显示宽度（百分比） */
@@ -42,7 +44,9 @@ export interface Photo {
 export interface DiaryEntry {
   title: string
   body: string
+  /** 服务端 id；本地旧数据里是创建时间戳 */
   at: number
+  createdAt?: string
   date?: string
   paper?: Paper
   paperColor?: string
@@ -149,6 +153,20 @@ export function clearDraft(id: string, at: Draft['at'] = null) {
     return true
   } catch {
     return false
+  }
+}
+
+/** 导入后把草稿指向服务端 id */
+export function remapDrafts(map: Record<string, number>) {
+  try {
+    const drafts = readDrafts().map((draft) => {
+      if (draft.at === null) return draft
+      const mapped = map[String(draft.at)]
+      return mapped ? { ...draft, at: mapped, id: String(mapped) } : draft
+    })
+    if (drafts.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts))
+  } catch {
+    /* 隐私模式忽略 */
   }
 }
 

@@ -1,0 +1,483 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
+)
+
+type diaryPhoto struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Width  int     `json:"width,omitempty"`
+	Ratio  float64 `json:"ratio,omitempty"`
+	Inline bool    `json:"inline,omitempty"`
+}
+
+type diaryEntry struct {
+	ID         int64        `json:"id"`
+	Title      string       `json:"title"`
+	Body       string       `json:"body"`
+	Date       string       `json:"date"`
+	Paper      string       `json:"paper"`
+	PaperColor string       `json:"paperColor"`
+	Mood       string       `json:"mood"`
+	Tags       []string     `json:"tags"`
+	Photos     []diaryPhoto `json:"photos"`
+	DeletedAt  *time.Time   `json:"deletedAt"`
+	CreatedAt  time.Time    `json:"createdAt"`
+	UpdatedAt  time.Time    `json:"updatedAt"`
+}
+
+type diaryInput struct {
+	Title      string       `json:"title"`
+	Body       string       `json:"body"`
+	Date       string       `json:"date"`
+	Paper      string       `json:"paper"`
+	PaperColor string       `json:"paperColor"`
+	Mood       string       `json:"mood"`
+	Tags       []string     `json:"tags"`
+	Photos     []diaryPhoto `json:"photos"`
+}
+
+type diaryInputError string
+
+func (err diaryInputError) Error() string { return string(err) }
+
+var (
+	diaryPhotoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{6,40}$`)
+	diaryColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	diaryTokenPattern = regexp.MustCompile(`\(photo:([A-Za-z0-9_-]{6,40})\)`)
+)
+
+const selectDiaryEntry = "SELECT id,title,body,entry_date,paper,COALESCE(paper_color,''),mood,tags,photos,deleted_at,created_at,updated_at FROM diary_entry"
+
+type diaryAction func(*gin.Context, context.Context, *sql.DB, int64) (any, error)
+
+func diaryRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
+	router.GET("/api/diary/entries", diaryEndpoint(db, secret, http.StatusOK, diaryList))
+	router.GET("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryDetail))
+	router.POST("/api/diary/entries", diaryEndpoint(db, secret, http.StatusCreated, diaryCreate))
+	router.PATCH("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryUpdate))
+	router.DELETE("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryDelete))
+	router.POST("/api/diary/entries/:id/restore", diaryEndpoint(db, secret, http.StatusOK, diaryRestore))
+	router.POST("/api/diary/photos", diaryEndpoint(db, secret, http.StatusCreated, diaryUploadPhoto))
+	// 照片要放进 <img src>，带不了 Authorization；id 是 24 位随机串，不提供列表接口
+	router.GET("/api/diary/photos/:id", diaryReadPhoto(db))
+}
+
+func diaryEndpoint(db *sql.DB, secret []byte, status int, action diaryAction) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		owner, version, ok := authenticate(c, secret)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		var active int
+		err := db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				unauthorized(c)
+			} else {
+				diaryFailure(c, err)
+			}
+			return
+		}
+		data, err := action(c, ctx, db, owner)
+		if err != nil {
+			diaryFailure(c, err)
+			return
+		}
+		if c.Writer.Written() {
+			return
+		}
+		c.JSON(status, response{Data: data})
+	}
+}
+
+func diaryFailure(c *gin.Context, err error) {
+	var inputErr diaryInputError
+	switch {
+	case errors.As(err, &inputErr):
+		c.JSON(http.StatusBadRequest, response{Code: 40001, Message: inputErr.Error()})
+	case errors.Is(err, sql.ErrNoRows):
+		c.JSON(http.StatusNotFound, response{Code: 40401, Message: "手账不存在"})
+	default:
+		c.JSON(http.StatusInternalServerError, response{Code: 50001, Message: "手账操作失败，请稍后重试"})
+	}
+}
+
+func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	where := " WHERE owner_id=?"
+	switch c.DefaultQuery("scope", "active") {
+	case "active":
+		where += " AND deleted_at IS NULL"
+	case "deleted":
+		where += " AND deleted_at IS NOT NULL"
+	case "all":
+	default:
+		return nil, diaryInputError("范围不对")
+	}
+	rows, err := db.QueryContext(ctx, selectDiaryEntry+where+" ORDER BY entry_date DESC, id DESC LIMIT 1000", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]diaryEntry, 0, 32)
+	for rows.Next() {
+		entry, err := scanDiaryEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return gin.H{"items": items}, nil
+}
+
+func diaryDetail(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	id, err := diaryID(c)
+	if err != nil {
+		return nil, err
+	}
+	return readDiaryEntry(ctx, db, owner, id)
+}
+
+func diaryCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	input, err := bindDiaryInput(c)
+	if err != nil {
+		return nil, err
+	}
+	tags, _ := json.Marshal(input.Tags)
+	photos, _ := json.Marshal(input.Photos)
+	result, err := db.ExecContext(ctx, "INSERT INTO diary_entry (owner_id,title,body,entry_date,paper,paper_color,mood,tags,photos,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
+		owner, input.Title, input.Body, input.Date, input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos)
+	if err != nil {
+		return nil, err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return readDiaryEntry(ctx, db, owner, id)
+}
+
+func diaryUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	id, err := diaryID(c)
+	if err != nil {
+		return nil, err
+	}
+	input, err := bindDiaryInput(c)
+	if err != nil {
+		return nil, err
+	}
+	tags, _ := json.Marshal(input.Tags)
+	photos, _ := json.Marshal(input.Photos)
+	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
+		input.Title, input.Body, input.Date, input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos, id, owner)
+	if err != nil {
+		return nil, err
+	}
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return readDiaryEntry(ctx, db, owner, id)
+}
+
+func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	id, err := diaryID(c)
+	if err != nil {
+		return nil, err
+	}
+	if c.Query("permanent") != "1" {
+		result, err := db.ExecContext(ctx, "UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL", id, owner)
+		if err != nil {
+			return nil, err
+		}
+		if changed, _ := result.RowsAffected(); changed == 0 {
+			return nil, sql.ErrNoRows
+		}
+		return gin.H{"id": id}, nil
+	}
+	entry, err := readDiaryEntry(ctx, db, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	if entry.DeletedAt == nil {
+		return nil, diaryInputError("先移到最近删除，再永久删除")
+	}
+	if _, err = db.ExecContext(ctx, "DELETE FROM diary_entry WHERE id=? AND owner_id=?", id, owner); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entry.Photos))
+	seen := make(map[string]bool)
+	for _, photo := range entry.Photos {
+		seen[photo.ID] = true
+		ids = append(ids, photo.ID)
+	}
+	for _, match := range diaryTokenPattern.FindAllStringSubmatch(entry.Body, -1) {
+		if !seen[match[1]] {
+			seen[match[1]] = true
+			ids = append(ids, match[1])
+		}
+	}
+	if len(ids) > 0 {
+		args := make([]any, 0, len(ids)+1)
+		args = append(args, owner)
+		for _, photoID := range ids {
+			args = append(args, photoID)
+		}
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		if _, err = db.ExecContext(ctx, "DELETE FROM diary_photo WHERE owner_id=? AND id IN ("+placeholders+")", args...); err != nil {
+			return nil, err
+		}
+	}
+	return gin.H{"id": id}, nil
+}
+
+func diaryRestore(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	id, err := diaryID(c)
+	if err != nil {
+		return nil, err
+	}
+	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET deleted_at=NULL,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, owner)
+	if err != nil {
+		return nil, err
+	}
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return readDiaryEntry(ctx, db, owner, id)
+}
+
+func diaryUploadPhoto(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 9<<20)
+	if err := c.Request.ParseMultipartForm(9 << 20); err != nil {
+		return nil, diaryInputError("图片太大或格式不对")
+	}
+	file, _, err := c.Request.FormFile("file")
+	if err != nil {
+		return nil, diaryInputError("没有收到图片")
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 8<<20+1))
+	if err != nil {
+		return nil, diaryInputError("图片读取失败")
+	}
+	if len(data) == 0 || len(data) > 8<<20 {
+		return nil, diaryInputError("单张图片不能超过 8MB")
+	}
+	contentType := http.DetectContentType(data)
+	switch contentType {
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+	default:
+		return nil, diaryInputError("只支持 JPG、PNG、WebP 或 GIF")
+	}
+	id := strings.TrimSpace(c.PostForm("id"))
+	if !diaryPhotoPattern.MatchString(id) {
+		id, err = newDiaryPhotoID()
+		if err != nil {
+			return nil, err
+		}
+	}
+	var existing int64
+	err = db.QueryRowContext(ctx, "SELECT owner_id FROM diary_photo WHERE id=?", id).Scan(&existing)
+	switch {
+	case err == nil && existing == owner:
+		_, err = db.ExecContext(ctx, "UPDATE diary_photo SET content_type=?,bytes=? WHERE id=?", contentType, data, id)
+	case err == nil:
+		id, err = newDiaryPhotoID()
+		if err != nil {
+			return nil, err
+		}
+		_, err = db.ExecContext(ctx, "INSERT INTO diary_photo (id,owner_id,content_type,bytes) VALUES (?,?,?,?)", id, owner, contentType, data)
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = db.ExecContext(ctx, "INSERT INTO diary_photo (id,owner_id,content_type,bytes) VALUES (?,?,?,?)", id, owner, contentType, data)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return gin.H{"id": id, "url": "/api/diary/photos/" + id}, nil
+}
+
+func diaryReadPhoto(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := c.Param("id")
+		if !diaryPhotoPattern.MatchString(id) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		var contentType string
+		var data []byte
+		if err := db.QueryRowContext(ctx, "SELECT content_type,bytes FROM diary_photo WHERE id=?", id).Scan(&contentType, &data); err != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Data(http.StatusOK, contentType, data)
+	}
+}
+
+func readDiaryEntry(ctx context.Context, db *sql.DB, owner, id int64) (diaryEntry, error) {
+	return scanDiaryEntry(db.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=?", id, owner))
+}
+
+type diaryScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanDiaryEntry(row diaryScanner) (diaryEntry, error) {
+	var entry diaryEntry
+	var date time.Time
+	var tags, photos []byte
+	var deleted sql.NullTime
+	if err := row.Scan(&entry.ID, &entry.Title, &entry.Body, &date, &entry.Paper, &entry.PaperColor, &entry.Mood,
+		&tags, &photos, &deleted, &entry.CreatedAt, &entry.UpdatedAt); err != nil {
+		return entry, err
+	}
+	entry.Date = date.Format("2006-01-02")
+	entry.CreatedAt = entry.CreatedAt.UTC()
+	entry.UpdatedAt = entry.UpdatedAt.UTC()
+	if deleted.Valid {
+		at := deleted.Time.UTC()
+		entry.DeletedAt = &at
+	}
+	if err := json.Unmarshal(tags, &entry.Tags); err != nil {
+		return entry, err
+	}
+	if err := json.Unmarshal(photos, &entry.Photos); err != nil {
+		return entry, err
+	}
+	if entry.Tags == nil {
+		entry.Tags = []string{}
+	}
+	if entry.Photos == nil {
+		entry.Photos = []diaryPhoto{}
+	}
+	return entry, nil
+}
+
+func diaryID(c *gin.Context) (int64, error) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, sql.ErrNoRows
+	}
+	return id, nil
+}
+
+func bindDiaryInput(c *gin.Context) (diaryInput, error) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+	var input diaryInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		return input, diaryInputError("请检查提交内容")
+	}
+	if err := input.normalize(); err != nil {
+		return input, err
+	}
+	return input, nil
+}
+
+func (input *diaryInput) normalize() error {
+	input.Title = strings.TrimSpace(input.Title)
+	if utf8.RuneCountInString(input.Title) > 200 {
+		return diaryInputError("标题最多 200 个字")
+	}
+	if utf8.RuneCountInString(input.Body) > 200000 {
+		return diaryInputError("正文太长了，先拆成两篇吧")
+	}
+	if _, err := time.Parse("2006-01-02", input.Date); err != nil {
+		return diaryInputError("日期格式不对")
+	}
+	switch input.Paper {
+	case "cream", "rose", "blue", "mint":
+	default:
+		return diaryInputError("纸色不对")
+	}
+	input.PaperColor = strings.TrimSpace(input.PaperColor)
+	if input.PaperColor != "" && !diaryColorPattern.MatchString(input.PaperColor) {
+		return diaryInputError("自定义纸色格式不对")
+	}
+	input.Mood = strings.TrimSpace(input.Mood)
+	if utf8.RuneCountInString(input.Mood) > 40 {
+		return diaryInputError("心情最多 40 个字")
+	}
+	tags := make([]string, 0, len(input.Tags))
+	seen := make(map[string]bool, len(input.Tags))
+	for _, tag := range input.Tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			continue
+		}
+		if utf8.RuneCountInString(tag) > 30 {
+			return diaryInputError("单个标签最多 30 个字")
+		}
+		if !seen[tag] {
+			seen[tag] = true
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) > 20 {
+		return diaryInputError("标签最多 20 个")
+	}
+	input.Tags = tags
+	if len(input.Photos) > 50 {
+		return diaryInputError("一篇手账最多 50 张照片")
+	}
+	for index := range input.Photos {
+		photo := &input.Photos[index]
+		photo.ID = strings.TrimSpace(photo.ID)
+		if !diaryPhotoPattern.MatchString(photo.ID) {
+			return diaryInputError("照片标识不对")
+		}
+		if photo.Width == 0 {
+			photo.Width = 100
+		}
+		if photo.Width < 10 || photo.Width > 100 {
+			return diaryInputError("照片宽度需在 10% 到 100% 之间")
+		}
+		if photo.Ratio < 0 || photo.Ratio > 5 {
+			return diaryInputError("照片比例不对")
+		}
+		if utf8.RuneCountInString(photo.Name) > 120 {
+			return diaryInputError("照片名太长")
+		}
+	}
+	if input.Photos == nil {
+		input.Photos = []diaryPhoto{}
+	}
+	return nil
+}
+
+func newDiaryPhotoID() (string, error) {
+	buffer := make([]byte, 12)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buffer), nil
+}
+
+func nullIfEmpty(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}

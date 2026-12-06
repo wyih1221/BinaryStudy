@@ -6,7 +6,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
-import { deletePhotos, ensurePhotos, photoSrc } from './photoDb'
+import { photoSrc } from './photoDb'
 import { photoTokenIds, renderDiary } from './diaryMarkdown'
 import { paperColorStyle } from './paperColor'
 import {
@@ -14,16 +14,17 @@ import {
   computeStreak,
   entryDate,
   moodIcons,
-  readEntries,
   readDrafts,
   readSkipDelete,
   sortEntries,
-  writeEntries,
   writeSkipDelete,
   type DiaryEntry,
   type Draft,
   type Photo,
 } from './diaryStore'
+import { diaryApi, toDiaryEntry } from '../../api/diary'
+import { importLocalDiary } from './diaryImport'
+import { ApiError } from '../../api/http'
 import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
@@ -112,7 +113,10 @@ export function DiaryPage() {
   const showDrafts = scope === 'drafts'
   const showDeleted = scope === 'deleted'
 
-  const [entries, setEntries] = useState(readEntries)
+  const [entries, setEntries] = useState<DiaryEntry[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [reload, setReload] = useState(0)
   const [drafts, setDrafts] = useState(readDrafts)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
@@ -125,7 +129,6 @@ export function DiaryPage() {
   const [pendingDraftDelete, setPendingDraftDelete] = useState<Draft | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
-  const [photoTick, setPhotoTick] = useState(0)
 
   const today = new Date()
   const todayKey = format(today, 'yyyy-MM-dd')
@@ -160,8 +163,44 @@ export function DiaryPage() {
   const legacyPhotos = (current?.photos ?? []).filter((photo) => !photo.inline && !referencedPhotos.has(photo.id) && photoSrc(photo))
   const html = useMemo(
     () => renderDiary(current?.body ?? '', current?.photos ?? []),
-    [current?.body, currentPhotos, photoTick],
+    [current?.body, currentPhotos],
   )
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setLoadError(false)
+    diaryApi.list('all')
+      .then(({ items }) => {
+        if (!alive) return
+        setEntries(items.map(toDiaryEntry))
+      })
+      .catch((error: unknown) => {
+        if (!alive) return
+        setLoadError(true)
+        toast(error instanceof ApiError ? error.message : '读取手账失败，请检查后端', 'error')
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => { alive = false }
+  }, [reload])
+
+  // 第一次连后端时，把旧版本存在浏览器里的手账搬进账号
+  useEffect(() => {
+    let alive = true
+    importLocalDiary()
+      .then((count) => {
+        if (!alive || count === 0) return
+        toast(`已把本地 ${count} 篇手账导入账号`, 'ok')
+        setReload((value) => value + 1)
+      })
+      .catch(() => {
+        if (alive) toast('本地手账导入失败，刷新后会再试一次', 'error')
+      })
+    return () => { alive = false }
+  }, [])
+
   const total = entries.filter((entry) => !entry.deleted && !draftEntries.has(entry.at)).length
 
   // 标签折叠成一行，超出宽度才出现展开按钮
@@ -189,15 +228,6 @@ export function DiaryPage() {
   }, [day]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!currentPhotos?.length) return
-    let alive = true
-    void ensurePhotos(currentPhotos).then(() => {
-      if (alive) setPhotoTick((tick) => tick + 1)
-    })
-    return () => { alive = false }
-  }, [currentPhotos])
-
-  useEffect(() => {
     if (!currentDate) return
     if (currentDate.slice(0, 7) !== monthKey) setMonth(startOfMonth(parseISO(currentDate)))
   }, [scope, current?.at, currentDate]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -215,15 +245,6 @@ export function DiaryPage() {
     setSearchParams(params, { replace: true })
   }
 
-  function persist(next: DiaryEntry[]) {
-    if (!writeEntries(next)) {
-      toast('无法写入本地存储，请减少照片后重试', 'error')
-      return false
-    }
-    setEntries(next)
-    return true
-  }
-
   function writeHref(date = day ?? todayKey) {
     return `/diary/write?day=${date}`
   }
@@ -233,8 +254,15 @@ export function DiaryPage() {
     navigate(path, { state: { from: location.pathname + location.search } })
   }
 
-  function setDeleted(entry: DiaryEntry, deleted: boolean) {
-    if (!persist(entries.map((item) => item === entry ? { ...item, deleted } : item))) return false
+  async function setDeleted(entry: DiaryEntry, deleted: boolean) {
+    try {
+      if (deleted) await diaryApi.remove(entry.at)
+      else await diaryApi.restore(entry.at)
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : '操作失败，请稍后重试', 'error')
+      return false
+    }
+    setEntries((current) => current.map((item) => item.at === entry.at ? { ...item, deleted } : item))
     if (at === String(entry.at)) setView({ at: null })
     toast(deleted ? '已移到最近删除' : '已恢复', 'ok')
     return true
@@ -261,15 +289,20 @@ export function DiaryPage() {
     toast('已删除草稿', 'ok')
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!pendingDelete) return
     if (pendingDelete.deleted) {
-      if (!persist(entries.filter((item) => item !== pendingDelete))) return
+      try {
+        await diaryApi.purge(pendingDelete.at)
+      } catch (error) {
+        toast(error instanceof ApiError ? error.message : '删除失败，请稍后重试', 'error')
+        return
+      }
+      setEntries((current) => current.filter((item) => item.at !== pendingDelete.at))
       if (at === String(pendingDelete.at)) setView({ at: null })
-      void deletePhotos((pendingDelete.photos ?? []).map((photo) => photo.id))
       toast('已永久删除手账', 'ok')
     } else {
-      if (!setDeleted(pendingDelete, true)) return
+      if (!(await setDeleted(pendingDelete, true))) return
       if (rememberDeleteChoice) {
         setSkipDelete(true)
         writeSkipDelete(true)
@@ -410,7 +443,7 @@ export function DiaryPage() {
                 ))}
                 {!visible.length && (
                   <p className={styles.emptyList}>
-                    {query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
+                    {loading ? '正在读取手账…' : loadError ? '读取失败，稍后再试' : query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
                   </p>
                 )}
               </div>
@@ -481,6 +514,16 @@ export function DiaryPage() {
               )}
             </article>
           ) : (
+            loading ? (
+            <section className={`v3-card ${styles.empty}`}>
+              <h2>正在读取手账…</h2>
+            </section>
+            ) : loadError ? (
+            <section className={`v3-card ${styles.empty}`}>
+              <h2>暂时读不到手账</h2>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setReload((value) => value + 1)}>重试</button>
+            </section>
+            ) : (
             <section className={`v3-card ${styles.empty}`}>
               <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
               {!query && !tag && scope === 'all' && (
@@ -500,6 +543,7 @@ export function DiaryPage() {
                 <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
               )}
             </section>
+            )
           )}
         </div>
       </div>

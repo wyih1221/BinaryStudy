@@ -52,6 +52,10 @@ export async function request<T>(
     throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
   }
 
+  return readEnvelope<T>(res)
+}
+
+async function readEnvelope<T>(res: Response): Promise<T> {
   let payload: ApiEnvelope<T> | null = null
   try {
     payload = (await res.json()) as ApiEnvelope<T>
@@ -64,4 +68,19 @@ export async function request<T>(
   }
 
   return payload.data
+}
+
+/** 上传文件（目前只有手账照片用） */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  if (USE_MOCK) throw new ApiError(50000, '本地示例模式不能上传照片，请连接后端')
+  const token = getToken()
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form })
+  } catch {
+    throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
+  }
+  return readEnvelope<T>(res)
 }

@@ -44,6 +44,7 @@ func main() {
 			classRoutes(router, db, []byte(secret))
 			studyInviteRoutes(router, db, []byte(secret))
 			paperRoutes(router, db, []byte(secret))
+			diaryRoutes(router, db, []byte(secret))
 		}
 
 		router.GET("/api/ready", func(c *gin.Context) {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { isolateHistory } from '@codemirror/commands'
 import { format, parseISO } from 'date-fns'
@@ -11,11 +11,12 @@ import { DiaryPreview } from './DiaryPreview'
 import { DiaryPhotoEditor } from './DiaryPhotoEditor'
 import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
-import { ensurePhotos, persistPhotos } from './photoDb'
+import { ensurePhotos } from './photoDb'
 import { photoTokenIds, photoInsertion } from './diaryMarkdown'
+import { diaryApi, photoUrl, type DiaryEntryDto, type DiaryInput } from '../../api/diary'
+import { ApiError } from '../../api/http'
 import {
   clearDraft,
-  entryDate,
   moodIcons,
   moods,
   paperOptions,
@@ -23,10 +24,7 @@ import {
   presetTags,
   preparePhoto,
   readDrafts,
-  readEntries,
   writeDraft,
-  writeEntries,
-  type DiaryEntry,
   type Draft,
   type Photo,
 } from './diaryStore'
@@ -40,6 +38,12 @@ function photoAlt(name: string) {
   return name.replace(/[[\]()]/g, '').slice(0, 40) || '照片'
 }
 
+async function toBlob(src: string) {
+  const res = await fetch(src)
+  if (!res.ok) throw new Error('image unavailable')
+  return res.blob()
+}
+
 function withInlinePhotos(form: Draft): Draft {
   const inserted = photoTokenIds(form.body)
   const legacy = form.photos.filter((photo) => !photo.inline && !inserted.has(photo.id))
@@ -48,41 +52,19 @@ function withInlinePhotos(form: Draft): Draft {
   return { ...form, body }
 }
 
-function buildInitial(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean } {
+function initialDraft(atParam: string | undefined, searchParams: URLSearchParams): { form: Draft; restored: boolean; needsLoad: boolean } {
   const targetAt = atParam ? Number(atParam) : null
   const draftId = searchParams.get('draft')
   const draft = draftId ? readDrafts().find((item) => item.id === draftId && item.at === targetAt) : undefined
   if (draft) {
-    return { form: withInlinePhotos(draft), restored: true }
-  }
-
-  if (targetAt) {
-    const entry = readEntries().find((item) => item.at === targetAt && !item.deleted)
-    if (entry) {
-      return {
-        form: withInlinePhotos({
-          id: String(entry.at),
-          at: entry.at,
-          title: entry.title,
-          body: entry.body,
-          date: entryDate(entry),
-          paper: entry.paper ?? 'cream',
-          paperColor: entry.paperColor,
-          photos: entry.photos ?? [],
-          mood: entry.mood ?? '',
-          tags: entry.tags ?? [],
-          savedAt: Date.now(),
-        }),
-        restored: false,
-      }
-    }
+    return { form: withInlinePhotos(draft), restored: true, needsLoad: false }
   }
 
   const prompt = searchParams.get('prompt')
   return {
     form: {
       id: crypto.randomUUID(),
-      at: null,
+      at: targetAt,
       title: '',
       body: prompt ? `${prompt}\n\n` : '',
       date: searchParams.get('day') ?? format(new Date(), 'yyyy-MM-dd'),
@@ -93,6 +75,23 @@ function buildInitial(atParam: string | undefined, searchParams: URLSearchParams
       savedAt: Date.now(),
     },
     restored: false,
+    needsLoad: targetAt !== null,
+  }
+}
+
+function entryToDraft(dto: DiaryEntryDto): Draft {
+  return {
+    id: String(dto.id),
+    at: dto.id,
+    title: dto.title,
+    body: dto.body,
+    date: dto.date,
+    paper: dto.paper as Draft['paper'],
+    paperColor: dto.paperColor || undefined,
+    photos: dto.photos.map((photo) => ({ ...photo, url: photoUrl(photo.id) })),
+    mood: dto.mood,
+    tags: dto.tags,
+    savedAt: Date.now(),
   }
 }
 
@@ -107,9 +106,10 @@ function DiaryEditorForm() {
   const location = useLocation()
   const { at: atParam } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [initial] = useState(() => buildInitial(atParam, searchParams))
+  const [initial] = useState(() => initialDraft(atParam, searchParams))
   const [form, setForm] = useState<Draft>(initial.form)
-  const [entries, setEntries] = useState(readEntries)
+  const [loaded, setLoaded] = useState(!initial.needsLoad)
+  const [tagPool, setTagPool] = useState<string[]>([...presetTags])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
@@ -125,7 +125,42 @@ function DiaryEditorForm() {
   const finished = useRef(false)
   const from = (location.state as { from?: string } | null)?.from ?? '/diary'
 
-  const editing = entries.find((entry) => entry.at === form.at && !entry.deleted)
+  useEffect(() => {
+    if (!initial.needsLoad || !atParam) return
+    let alive = true
+    diaryApi.detail(Number(atParam))
+      .then((dto) => {
+        if (!alive) return
+        if (dto.deletedAt) {
+          toast('这篇手账在最近删除里，先恢复再编辑', 'error')
+          navigate('/diary', { replace: true })
+          return
+        }
+        setForm(withInlinePhotos(entryToDraft(dto)))
+        setLoaded(true)
+      })
+      .catch((error: unknown) => {
+        if (!alive) return
+        toast(error instanceof ApiError ? error.message : '读取手账失败，请检查后端', 'error')
+        navigate('/diary', { replace: true })
+      })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    diaryApi.list('all')
+      .then(({ items }) => {
+        if (!alive) return
+        const counts = new Map<string, number>()
+        items.forEach((item) => item.tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
+        const history = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag)
+        setTagPool([...new Set([...history, ...presetTags])])
+      })
+      .catch(() => { /* 候选拿不到就用预设 */ })
+    return () => { alive = false }
+  }, [])
+
   const needsDraftChoice = touched && (hasContent(form) || loadingPhotos)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (finished.current || !needsDraftChoice) return false
@@ -144,12 +179,6 @@ function DiaryEditorForm() {
   const chars = form.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
   const isPresetMood = (moods as readonly string[]).includes(form.mood)
   const customPaper = paperColorStyle(form.paperColor)
-  const tagPool = useMemo(() => {
-    const counts = new Map<string, number>()
-    entries.forEach((entry) => entry.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
-    const history = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag)
-    return [...new Set([...history, ...presetTags])]
-  }, [entries])
 
   useEffect(() => {
     if (restoredRef.current) {
@@ -236,11 +265,21 @@ function DiaryEditorForm() {
       return
     }
     const next: Photo[] = prepared.map((photo) => ({ ...photo, width: 100, inline: true }))
-    // 先落 IndexedDB，条目和草稿里只留引用，避免 localStorage 被撑爆
-    const stored = await persistPhotos(next)
-    const refs: Photo[] = next.map((photo) => stored.has(photo.id)
-      ? { id: photo.id, name: photo.name, width: photo.width, inline: true }
-      : photo)
+    const refs: Photo[] = []
+    for (const photo of next) {
+      try {
+        const uploaded = await diaryApi.uploadPhoto(await toBlob(photo.src ?? ''), photo.id)
+        refs.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true, url: uploaded.url })
+      } catch {
+        /* 单张失败先跳过，最后统一提示 */
+      }
+    }
+    if (!refs.length) {
+      photoTask.current = false
+      setLoadingPhotos(false)
+      toast('照片上传失败，请检查网络后重试', 'error')
+      return
+    }
     const tokens = refs.map((photo) => `![${photoAlt(photo.name)}](photo:${photo.id})`).join(' ')
     setForm((current) => ({ ...current, photos: [...current.photos, ...refs] }))
     setLoadingPhotos(false)
@@ -299,8 +338,13 @@ function DiaryEditorForm() {
     // 给新像素分配单独的 ID，放弃编辑时旧手账和已存草稿仍引用原图。
     let updated = { ...photo, ...changes }
     if (source) {
-      updated = { ...updated, id: crypto.randomUUID(), src: source }
-      if ((await persistPhotos([updated])).has(updated.id)) updated = { ...updated, src: undefined }
+      try {
+        const uploaded = await diaryApi.uploadPhoto(await toBlob(source))
+        updated = { id: uploaded.id, name: photo.name, width: updated.width, ratio: updated.ratio, inline: photo.inline, url: uploaded.url }
+      } catch {
+        toast('图片上传失败，请稍后重试', 'error')
+        return
+      }
     }
     setTouched(true)
     setForm((current) => ({
@@ -342,40 +386,46 @@ function DiaryEditorForm() {
       return
     }
     const inserted = photoTokenIds(form.body)
-    const referencedPhotos = form.photos.filter((photo) => inserted.has(photo.id))
-    const persisted = await persistPhotos(referencedPhotos)
-    const photos = referencedPhotos.map((photo) => persisted.has(photo.id)
-      ? { id: photo.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true }
-      : { ...photo, inline: true })
-    const saved: DiaryEntry = {
-      at: editing?.at ?? Date.now(),
-      title: form.title.trim(),
-      body: form.body.trim(),
-      date: form.date,
-      paper: form.paper,
-      paperColor: form.paperColor,
-      photos,
-      mood: form.mood,
-      tags: [...new Set(form.tags.map((tag) => tag.trim()).filter(Boolean))],
+    const referenced = form.photos.filter((photo) => inserted.has(photo.id))
+    const photos: DiaryInput['photos'] = []
+    let body = form.body
+    try {
+      for (const photo of referenced) {
+        // 旧数据里可能还有没上传的 dataURL，保存前补传
+        if (!photo.url && photo.src) {
+          const uploaded = await diaryApi.uploadPhoto(await toBlob(photo.src), photo.id)
+          if (uploaded.id !== photo.id) body = body.split(`photo:${photo.id}`).join(`photo:${uploaded.id}`)
+          photos.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true })
+        } else {
+          photos.push({ id: photo.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true })
+        }
+      }
+      const input = {
+        title: form.title.trim(),
+        body: body.trim(),
+        date: form.date,
+        paper: form.paper,
+        paperColor: form.paperColor ?? '',
+        mood: form.mood,
+        tags: [...new Set(form.tags.map((tag) => tag.trim()).filter(Boolean))],
+        photos,
+      }
+      const saved = form.at ? await diaryApi.update(form.at, input) : await diaryApi.create(input)
+      finished.current = true
+      clearDraft(form.id, form.at)
+      toast('已保存手账', 'ok')
+      navigate(`/diary?day=${saved.date}&at=${saved.id}`, { replace: true })
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
     }
-    const next = editing
-      ? entries.map((entry) => entry.at === editing.at ? saved : entry)
-      : [...entries, saved]
-    if (!writeEntries(next)) {
-      toast('保存失败，本地空间可能已满，请减少照片后重试', 'error')
-      return
-    }
-    finished.current = true
-    clearDraft(form.id, form.at)
-    setEntries(next)
-    toast('已保存手账', 'ok')
-    navigate(`/diary?day=${saved.date}&at=${saved.at}`, { replace: true })
   }
 
-  function remove() {
-    if (!editing) return
-    if (!writeEntries(entries.map((entry) => entry.at === editing.at ? { ...entry, deleted: true } : entry))) {
-      toast('删除失败，请稍后重试', 'error')
+  async function remove() {
+    if (!form.at) return
+    try {
+      await diaryApi.remove(form.at)
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : '删除失败，请稍后重试', 'error')
       return
     }
     finished.current = true
@@ -396,6 +446,18 @@ function DiaryEditorForm() {
     return () => document.removeEventListener('keydown', onKeyDown)
   })
 
+  if (!loaded) {
+    return (
+      <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
+        <div className={`app-page-content ${styles.editorPage}`}>
+          <section className={`v3-card ${styles.sheet}`}>
+            <p className={styles.bodyEmpty}>正在读取手账…</p>
+          </section>
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div className={`app-page-content ${styles.editorPage}`}>
@@ -408,7 +470,7 @@ function DiaryEditorForm() {
             返回手账
           </button>
           <div className={styles.barActions}>
-            {editing && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
+            {form.at !== null && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
             <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={saveDraft}>存草稿</button>
             <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>保存</button>
           </div>
@@ -577,7 +639,7 @@ function DiaryEditorForm() {
           </>
         }
       >
-        <p className="bh-modal-text">「{editing?.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
+        <p className="bh-modal-text">「{form.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
       </Modal>
       {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onDelete={removeSelectedPhoto} onClose={() => setSelectedPhoto(null)} />}
     </main>
