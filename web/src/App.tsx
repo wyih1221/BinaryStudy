@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
@@ -80,6 +80,7 @@ function PracticeGate({ children }: { children: ReactNode }) {
   const loadedToken = usePracticeStore((s) => s.loadedToken)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
+  const [cycleComplete, setCycleComplete] = useState(() => loadedToken === token)
 
   useEffect(() => {
     if (USE_MOCK || !token || loadedToken === token) return
@@ -90,17 +91,22 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  if (USE_MOCK || (token && loadedToken === token)) return <>{children}</>
-  if (!error) return <PageLoading label="正在加载学习数据" inShell />
+  if (USE_MOCK || (token && loadedToken === token && cycleComplete)) return <>{children}</>
+  if (!error) return <PageLoading label="正在加载学习数据" inShell onCycleComplete={setCycleComplete} />
 
+  return <PracticeLoadError onRetry={() => {
+    setCycleComplete(false)
+    setError(false)
+    setAttempt((value) => value + 1)
+  }} />
+}
+
+function PracticeLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
       <div className="app-page-content">
         <p role="alert">暂时无法读取题库或学习记录。</p>
-        <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
-          setError(false)
-          setAttempt((value) => value + 1)
-        }}>重试</button>
+        <button type="button" className="bh-btn bh-btn-ghost" onClick={onRetry}>重试</button>
       </div>
     </main>
   )
@@ -141,8 +147,13 @@ function LinkInterceptor() {
 }
 
 function SessionGate({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const routePath = pathname.toLowerCase().replace(/\/+$/, '')
+  const needsPractice = !routePath || SHELL_ROUTES.some((route) => route.path === routePath && route.practice)
+  const currentToken = useAuth((s) => s.token)
   const [token] = useState(() => USE_MOCK ? null : useAuth.getState().token)
-  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>(
+  const [cycleComplete, setCycleComplete] = useState(!token)
+  const [status, setStatus] = useState<'pending' | 'practice' | 'ready' | 'error' | 'practice-error'>(
     token ? 'pending' : 'ready',
   )
 
@@ -152,8 +163,9 @@ function SessionGate({ children }: { children: ReactNode }) {
     let active = true
     authApi.me().then((user) => {
       if (!active) return
-      if (useAuth.getState().token === token) useAuth.getState().setUser(user)
-      setStatus('ready')
+      const sameSession = useAuth.getState().token === token
+      if (sameSession) useAuth.getState().setUser(user)
+      setStatus(sameSession && needsPractice ? 'practice' : 'ready')
     }).catch((error: unknown) => {
       if (!active) return
       if (error instanceof ApiError && (error.code === 40102 || error.code === 401)) {
@@ -165,16 +177,43 @@ function SessionGate({ children }: { children: ReactNode }) {
     })
 
     return () => { active = false }
+  }, [needsPractice, status, token])
+
+  useEffect(() => {
+    if (!token || status !== 'practice') return
+    let active = true
+    void loadPractice(token).then(() => {
+      if (active) setStatus('ready')
+    }, () => {
+      if (active) setStatus(useAuth.getState().token === token ? 'practice-error' : 'ready')
+    })
+    return () => { active = false }
   }, [status, token])
 
-  if (status === 'pending') return <PageLoading label="正在恢复登录状态" />
   if (status === 'error') {
     return (
       <main>
         <p role="alert">暂时无法验证登录状态，请检查后端是否启动。</p>
-        <button type="button" onClick={() => setStatus('pending')}>重试</button>
+        <button type="button" onClick={() => {
+          setCycleComplete(false)
+          setStatus('pending')
+        }}>重试</button>
       </main>
     )
+  }
+  if (status === 'practice-error') {
+    return needsPractice && currentToken === token ? (
+      <AppShell>
+        <PracticeLoadError onRetry={() => {
+          setCycleComplete(false)
+          setStatus('practice')
+        }} />
+      </AppShell>
+    ) : <>{children}</>
+  }
+  if (status === 'pending' || status === 'practice' || !cycleComplete) {
+    const label = status === 'practice' ? '正在加载学习数据' : '正在加载页面'
+    return <PageLoading label={label} onCycleComplete={setCycleComplete} />
   }
   return <>{children}</>
 }
