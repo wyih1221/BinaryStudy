@@ -302,18 +302,31 @@
 
 .entryMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 3px 4px;
   color: var(--j-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
-.entryMeta > :first-child { flex-shrink: 0; }
-.entryMeta em { font-style: normal; }
-.entryMeta em:has(+ .entryTags) { max-width: 35%; }
-.entryMeta em,
-.entryTags {
-  min-width: 0;
+.entryMeta > * {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--j-ink) 8%, transparent);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.entryMeta .entryMood {
+  background: color-mix(in srgb, var(--grape) 14%, var(--j-tint));
+  color: var(--j-ink);
+}
+
+.tagRow button,
+.chips button {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

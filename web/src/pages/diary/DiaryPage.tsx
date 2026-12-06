@@ -302,14 +302,10 @@ export function DiaryPage() {
                     }}
                   >
                     <span className={styles.entryMeta}>
-                      <span>{format(parseISO(recordDate(entry)), 'M/d')}</span>
-                      {entry.mood && <em>{moodIcons[entry.mood] ?? ''} {entry.mood}</em>}
-                      {!!entry.tags?.length && (
-                        <span className={styles.entryTags}>
-                          {entry.tags.slice(0, entryTagLimit).map((item) => `#${item}`).join(' ')}
-                          {entry.tags.length > entryTagLimit && ' …'}
-                        </span>
-                      )}
+                      <time dateTime={recordDate(entry)}>{format(parseISO(recordDate(entry)), 'M/d')}</time>
+                      {entry.mood && <span className={styles.entryMood}>{moodIcons[entry.mood] ?? ''} {entry.mood}</span>}
+                      {entry.tags?.slice(0, entryTagLimit).map((item) => <span key={item}>#{item}</span>)}
+                      {entry.tags && entry.tags.length > entryTagLimit && <span aria-label="更多标签">…</span>}
                     </span>
                     <strong>{entry.title || '无标题'}</strong>
                     {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
