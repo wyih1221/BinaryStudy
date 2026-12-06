@@ -95,7 +95,7 @@ export function DiaryEditor() {
   const navigate = useNavigate()
   const location = useLocation()
   const { at: atParam } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [initial] = useState(() => buildInitial(atParam, searchParams))
   const [form, setForm] = useState<Draft>(initial.form)
   const [entries, setEntries] = useState(readEntries)
@@ -157,6 +157,14 @@ export function DiaryEditor() {
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setTouched(true)
     setForm((current) => ({ ...current, [key]: value }))
+  }
+
+  function changeDate(value: string) {
+    set('date', value)
+    const params = new URLSearchParams(searchParams)
+    if (value) params.set('day', value)
+    else params.delete('day')
+    setSearchParams(params, { replace: true, state: location.state })
   }
 
   useLayoutEffect(() => {
@@ -355,7 +363,7 @@ export function DiaryEditor() {
                 onClick={(event) => {
                   try { event.currentTarget.showPicker() } catch { /* 旧浏览器退回原生行为 */ }
                 }}
-                onChange={(event) => set('date', event.target.value)}
+                onChange={(event) => changeDate(event.target.value)}
               />
               <span>{date.getTime() ? format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN }) : '选择日期'}</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
