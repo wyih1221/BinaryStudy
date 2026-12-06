@@ -278,25 +278,23 @@ export function DiaryPage() {
             <section className={styles.list} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
               <header className={styles.listHead}>
                 <h2>{day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
-                <span>
-                  {day || tag || query
-                    ? `${visible.length} 篇`
-                    : `本月 ${monthCount} 篇`}
-                </span>
+                <div className={styles.listHeadActions}>
+                  {(day || tag || query) && (
+                    <button
+                      type="button"
+                      className={styles.clearFilter}
+                      onClick={() => {
+                        setView({ day: null })
+                        setTagFilter('')
+                        setSearch('')
+                      }}
+                    >
+                      清除筛选
+                    </button>
+                  )}
+                  <span>{day || tag || query ? `${visible.length} 篇` : `本月 ${monthCount} 篇`}</span>
+                </div>
               </header>
-              {(day || tag || query) && (
-                <button
-                  type="button"
-                  className={styles.clearFilter}
-                  onClick={() => {
-                    setView({ day: null })
-                    setTagFilter('')
-                    setSearch('')
-                  }}
-                >
-                  清除筛选
-                </button>
-              )}
 
               {tags.length > 0 && (
                 <div className={styles.tagRow} role="group" aria-label="按标签筛选">
@@ -326,7 +324,7 @@ export function DiaryPage() {
                       <time dateTime={recordDate(entry)}>{format(parseISO(recordDate(entry)), 'M/d')}</time>
                       {entry.mood && <span className={styles.entryMood}>{moodIcons[entry.mood] ?? ''} {entry.mood}</span>}
                       {entry.tags?.slice(0, entryTagLimit).map((item) => <span key={item}>#{item}</span>)}
-                      {entry.tags && entry.tags.length > entryTagLimit && <span aria-label="更多标签">…</span>}
+                      {entry.tags && entry.tags.length > entryTagLimit && <span className={styles.entryMore} aria-label="更多标签">…</span>}
                     </span>
                     <strong>{entry.title || '无标题'}</strong>
                     {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
