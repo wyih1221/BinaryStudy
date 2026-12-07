@@ -51,6 +51,7 @@ func statsRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/stats/summary", statsEndpoint(db, secret, readStatsSummary))
 	router.GET("/api/stats/heatmap", statsEndpoint(db, secret, readStatsHeatmap))
 	router.GET("/api/stats/weak", statsEndpoint(db, secret, readWeakChapters))
+	router.GET("/api/leaderboard", statsEndpoint(db, secret, readLeaderboard))
 }
 
 func statsEndpoint(db *sql.DB, secret []byte, action statsAction) gin.HandlerFunc {
