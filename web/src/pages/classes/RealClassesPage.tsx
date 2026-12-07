@@ -171,6 +171,7 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
   const [status, setStatus] = useState<PaperStatus>('')
   const [page, setPage] = useState(1)
   const [invite, setInvite] = useState('')
+  const [inviteBy, setInviteBy] = useState('username')
   const [inviteLink, setInviteLink] = useState('')
   const [remove, setRemove] = useState<{ id: number; username: string } | null>(null)
   const client = useQueryClient()
@@ -195,11 +196,21 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
     {activeSection === 'members' && <section className={styles.card}>
       <h2>班级成员</h2>
       {manager && <>
-        <form className={styles.actions} onSubmit={e => { e.preventDefault(); const target = invite.trim(); if (!target) return; void act(async () => {
-          await studyApi.invite(data.id, /^\d+$/.test(target) ? { userId: Number(target) } : { username: target })
+        <form className={`${styles.actions} ${styles.inviteForm}`} onSubmit={e => { e.preventDefault(); const target = invite.trim(); if (!target) return; void act(async () => {
+          const userId = Number(target)
+          if (inviteBy === 'userId' && (!Number.isSafeInteger(userId) || userId < 1)) throw new Error('请输入有效的用户 ID')
+          await studyApi.invite(data.id, inviteBy === 'userId' ? { userId } : inviteBy === 'email' ? { email: target } : { username: target })
           setInvite('')
         }, '邀请已发送') }}>
-          <input className="bh-input" value={invite} onChange={e => setInvite(e.target.value)} aria-label="受邀用户名或 ID" placeholder="用户名或 ID" required />
+          <select className="bh-select" aria-label="邀请方式" value={inviteBy} onChange={e => { setInviteBy(e.target.value); setInvite('') }}>
+            <option value="username">用户名</option>
+            <option value="userId">用户 ID</option>
+            <option value="email">邮箱</option>
+          </select>
+          <input className="bh-input" value={invite} onChange={e => setInvite(e.target.value)} aria-label="受邀账号"
+            placeholder={inviteBy === 'userId' ? '输入用户 ID' : inviteBy === 'email' ? '输入注册邮箱' : '输入用户名'}
+            inputMode={inviteBy === 'userId' ? 'numeric' : inviteBy === 'email' ? 'email' : 'text'}
+            pattern={inviteBy === 'userId' ? '[0-9]+' : undefined} required />
           <button type="submit" className="bh-btn bh-btn-ghost" disabled={busy}>直接邀请</button>
         </form>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void act(async () => {

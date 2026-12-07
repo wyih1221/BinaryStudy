@@ -40,7 +40,7 @@ export const studyApi = {
   classDetail: (id: number) => request<StudyClass & { members: Member[] }>('GET', '/api/classes/' + id),
   join: (id: number, token?: string) => request<{ status: string }>('POST', '/api/classes/' + id + '/join', { token }),
   link: (id: number) => request<{ token: string }>('POST', '/api/classes/' + id + '/invite-link'),
-  invite: (id: number, field: { userId: number } | { username: string }) =>
+  invite: (id: number, field: { userId: number } | { email: string } | { username: string }) =>
     request<unknown>('POST', '/api/classes/' + id + '/invitations', field),
   invitations: (page: number) => request<Page<Invitation>>('GET', '/api/me/class-invitations?page=' + page),
   respond: (id: number, accept: boolean) => request<unknown>('POST', '/api/me/class-invitations/' + id, { accept }),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -22,21 +23,30 @@ func sendStudyInvite(c *gin.Context, ctx context.Context, tx *sql.Tx, actor int6
 		return nil, err
 	}
 	var in struct {
-		UserID   int64
+		UserID   *int64
 		Username string
+		Email    string
 	}
 	if err = readStudyJSON(c, &in, false); err != nil {
 		return nil, err
 	}
 	in.Username = strings.TrimSpace(in.Username)
-	if (in.UserID > 0) == (in.Username != "") || in.UserID < 0 {
-		return nil, invalidStudy("请输入用户 ID 或用户名中的一项")
-	}
+	in.Email = strings.TrimSpace(in.Email)
+	const findUser = "SELECT id FROM " + userTable + " WHERE deleted_at IS NULL AND "
 	var target int64
-	if in.UserID > 0 {
-		err = tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE id=? AND deleted_at IS NULL", in.UserID).Scan(&target)
-	} else {
-		err = tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE username=? AND deleted_at IS NULL", in.Username).Scan(&target)
+	switch {
+	case in.UserID != nil && *in.UserID > 0 && in.Username == "" && in.Email == "":
+		err = tx.QueryRowContext(ctx, findUser+"id=?", *in.UserID).Scan(&target)
+	case in.UserID == nil && in.Username != "" && in.Email == "":
+		err = tx.QueryRowContext(ctx, findUser+"username=?", in.Username).Scan(&target)
+	case in.UserID == nil && in.Username == "" && in.Email != "":
+		address, parseErr := mail.ParseAddress(in.Email)
+		if len(in.Email) > 254 || parseErr != nil || address.Address != in.Email {
+			return nil, invalidStudy("请输入有效的邮箱地址")
+		}
+		err = tx.QueryRowContext(ctx, findUser+"email=?", in.Email).Scan(&target)
+	default:
+		return nil, invalidStudy("请输入有效的用户 ID、邮箱或用户名中的一项")
 	}
 	if err != nil {
 		return nil, err

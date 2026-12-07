@@ -11,6 +11,8 @@
 .row > * { min-width: 0; }
 .row > button { flex: none; }
 .actions > input { flex: 0 1 260px; }
+.inviteForm select { width: auto; }
+.inviteForm > input { flex: 0 1 220px; min-width: 0; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .field { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 700; }
 .field :is(input, select, textarea), .answer textarea { width: 100%; min-width: 0; }
