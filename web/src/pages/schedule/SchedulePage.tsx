@@ -5,7 +5,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
-import { dateKey, download, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
+import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
 
@@ -19,14 +19,13 @@ export function SchedulePage() {
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
   const [reload,setReload] = useState(0)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const drag = useRef<{ day: number; start: number }>()
   const skipClick = useRef(false)
   const query = new URLSearchParams(useLocation().search)
   const requested = query.get('day')
   const initialDay = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(+parseISO(requested)) ? parseISO(requested) : new Date()
   const [week,setWeek] = useState(1)
-  const [day,setDay] = useState(getISODay(initialDay))
-  const [view,setView] = useState<'week'|'day'>(() => matchMedia('(max-width: 767px)').matches ? 'day' : 'week')
   const table = data?.document.tables.find(t => t.id===data.document.active)
   useEffect(() => {
     let active=true
@@ -56,7 +55,7 @@ export function SchedulePage() {
     const saved=await save({active:value.id,tables:exists?data.document.tables.map(t=>t.id===value.id?value:t):[...data.document.tables,value]})
     if(saved)setWeek(exists?clamp(week,value.weeks):clamp(weekAt(value,new Date()),value.weeks))
   }
-  function addCourse(selectedDay=day, start=1, end=start) {
+  function addCourse(selectedDay=getISODay(initialDay), start=1, end=start) {
     if(!table)return
     setEditor({type:'course',exists:false,course:{id:crypto.randomUUID(),name:'',teacher:'',color:'#6657de',
       meetings:[{day:selectedDay,start,end,weeks:weeksOf(table.weeks),room:''}]}})
@@ -86,11 +85,8 @@ export function SchedulePage() {
       <header className="v3-page-head">
         <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
         {data&&<div className={styles.actions}>
-          <label className={styles.file}>导入课表<input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importFile(file)}}/></label>
-          <a href="/samples/course-schedule.xlsx" download className="bh-btn bh-btn-ghost">Excel 样例</a>
-          <a href="/samples/course-schedule.md" download className="bh-btn bh-btn-ghost">Markdown 样例</a>
-          <button className="bh-btn bh-btn-ghost" disabled={busy||!data.document.tables.length} onClick={()=>download('BinaryStudy-课表.json',JSON.stringify(data.document,null,2),'application/json')}>备份 JSON</button>
-          <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>setEditor({type:'term',table:newTable()})}>新建课表</button>
+          <button className="bh-btn bh-btn-ghost" onClick={()=>setToolsOpen(true)}>课表管理</button>
+          {table&&<button className="bh-btn bh-btn-grape" disabled={busy||table.courses.length>=200} onClick={()=>addCourse()}>添加课程</button>}
         </div>}
       </header>
       {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>{setError('');setReload(n=>n+1)}}>重试</button></section>:
@@ -99,44 +95,25 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">
         <div className={styles.toolbar}>
-          <div className={styles.actions}>
-            <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
+          <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
               if(next&&await save({...data.document,active:id}))setWeek(clamp(weekAt(next,new Date()),next.weeks))
             }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
-            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>setEditor({type:'term',table})}>学期设置</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}>复制课表</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>setEditor({type:'delete'})}>删除课表</button>
+          <div className={styles.weekNav}>
+            <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
+            <div className={styles.weekLabel}>
+              <select aria-label="跳到第几周" value={week} onChange={e=>setWeek(+e.target.value)}>{weeksOf(table.weeks).map(w=><option key={w} value={w}>第 {w} 周</option>)}</select>
+              {first&&<span className={styles.range}>{format(first,'M/d')} – {format(addDays(first,6),'M/d')}</span>}
+            </div>
+            <button type="button" aria-label="下一周" disabled={week===table.weeks} onClick={()=>setWeek(week+1)}>›</button>
           </div>
-          <div className={styles.actions}>
-            <button className="bh-btn bh-btn-ghost" onClick={()=>exportCalendar(table)}>导出 ICS</button>
-            <button className="bh-btn bh-btn-grape" disabled={busy||table.courses.length>=200} onClick={()=>addCourse()}>添加课程</button>
-          </div>
+          <button type="button" className={styles.currentWeek} onClick={()=>setWeek(clamp(weekAt(table,new Date()),table.weeks))}>回到本周</button>
         </div>
-        <div className={styles.toolbar}>
-          <div className={styles.actions}>
-            <button className="bh-btn bh-btn-ghost" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
-            <select aria-label="跳到第几周" value={week} onChange={e=>setWeek(+e.target.value)}>{weeksOf(table.weeks).map(w=><option key={w} value={w}>第 {w} 周</option>)}</select>
-            <button className="bh-btn bh-btn-ghost" aria-label="下一周" disabled={week===table.weeks} onClick={()=>setWeek(week+1)}>›</button>
-            {first&&<span className={styles.range}>{format(first,'M/d')} – {format(addDays(first,6),'M/d')}</span>}
-            <button className="bh-btn bh-btn-ghost" onClick={()=>{setWeek(clamp(weekAt(table,new Date()),table.weeks));setDay(getISODay(new Date()))}}>回到本周</button>
-          </div>
-          <div className={styles.actions} role="group" aria-label="课表视图">
-            <button className="bh-btn bh-btn-ghost" aria-pressed={view==='week'} onClick={()=>setView('week')}>周视图</button>
-            <button className="bh-btn bh-btn-ghost" aria-pressed={view==='day'} onClick={()=>setView('day')}>日视图</button>
-          </div>
-        </div>
-        {view==='day'?<>
-          <div className={styles.days} role="group" aria-label="选择星期">{weekdays.map((name,i)=><button type="button" key={name} aria-pressed={day===i+1} onClick={()=>setDay(i+1)}>{name}</button>)}</div>
-          <div className={styles.dayList}>
-            {meetings.filter(m=>m.meeting.day===day).map(item=>classCard(item))}
-            {!meetings.some(m=>m.meeting.day===day)&&<p>{isOff(day)?'当天停课':'当天没有课程'}</p>}
-          </div>
-        </>:<div className={styles.scroll}><div className={styles.grid} role="group" aria-label="周课表">
+        <div className={styles.scroll}><div className={styles.grid} role="group" aria-label="周课表">
           <div className={styles.column}><b className={styles.columnHead}>节次</b>{table.periods.map((p,i)=><div className={styles.period} key={i}><b>{i+1}</b><span>{p.start}</span><span>{p.end}</span></div>)}</div>
           {weekdays.map((name,i)=><div className={styles.column} key={name}>
-            <b className={styles.columnHead}>{name} <small>{dateFor(i+1)?.getDate()}{isOff(i+1)&&' · 停课'}</small></b>
+            <b className={styles.columnHead} data-current={dateFor(i+1) && dateKey(dateFor(i+1)!) === (requested || dateKey(new Date())) || undefined}>{name}<small>{dateFor(i+1)?.getDate()}{isOff(i+1)&&' · 停课'}</small></b>
             {table.periods.map((_,j)=>{
               const covered=meetings.some(m=>m.meeting.day===i+1&&m.meeting.start<=j+1&&m.meeting.end>=j+1)
               return <div className={styles.cell} key={j} style={{gridRow:j+2,gridColumn:1}}>
@@ -156,8 +133,24 @@ export function SchedulePage() {
             {placeDay(meetings.filter(m=>m.meeting.day===i+1)).map(({item,lane,lanes})=><div key={item.course.id+'-'+item.index} className={styles.placement}
                 style={{gridColumn:1,gridRow:(item.meeting.start+1)+' / '+(item.meeting.end+2),width:100/lanes+'%',marginInlineStart:lane*100/lanes+'%'}}>{classCard(item)}</div>)}
           </div>)}
-        </div></div>}
+        </div></div>
       </section>}
+      {toolsOpen&&data&&<Modal open title="课表管理" onClose={()=>setToolsOpen(false)}>
+        <div className={styles.tools}>
+          <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
+          {table&&<>
+            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
+            <button className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
+            <button className="bh-btn bh-btn-ghost" onClick={()=>exportCalendar(table)}>导出 ICS</button>
+            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'delete'})}}>删除课表</button>
+          </>}
+        </div>
+        <div className={styles.importTools}>
+          <label className={styles.file}>导入课表<input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setToolsOpen(false);void importFile(file)}}}/></label>
+          <a href="/samples/course-schedule.xlsx" download className="bh-btn bh-btn-ghost">Excel 样例</a>
+          <a href="/samples/course-schedule.md" download className="bh-btn bh-btn-ghost">Markdown 样例</a>
+        </div>
+      </Modal>}
       {editor?.type==='term'&&<TermEditor initial={editor.table} onClose={()=>setEditor(undefined)} onSave={saveTable}/>}
       {editor?.type==='course'&&table&&<CourseEditor table={table} initial={editor.course} onClose={()=>setEditor(undefined)}
         onSave={course=>saveTable({...table,courses:editor.exists?table.courses.map(c=>c.id===course.id?course:c):[...table.courses,course]})}
