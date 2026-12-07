@@ -98,7 +98,7 @@ VITE_API_BASE=
 
 ### 更新已有开发库（Windows）
 
-数据库迁移共有 `000001` ~ `000012` 十二份，维护在 `server/migrations/`。**推荐用 golang-migrate 一次跑完**，而不是手工逐份 `source`：
+数据库迁移 `000001` ~ `000014` 维护在 `server/migrations/`。**推荐用 golang-migrate 一次跑完**，而不是手工逐份 `source`：
 
 ```powershell
 migrate -path E:/code/BinaryStudy/server/migrations -database "mysql://root:你的密码@tcp(127.0.0.1:3306)/binarystudy_dev" up
@@ -195,6 +195,7 @@ migrate -path E:/code/BinaryStudy/server/migrations -database "mysql://root:你�
 - **我的题库**：自建单选 / 判断 / 综合题，可增删改查与复制，按关键词、科目、题型、章节、难度筛选
 - **错题本**：自动收录、按题型 / 科目筛选、按题库 / 题型 / 时间排序、重做、移出
 - **做题记录**：累计做题、平均正确率、逐题历史与相对时间
+- **个人统计 API**：按北京时间汇总今日答题量、连续答题天数、四科正确率、热力图和章节薄弱点
 - **组卷自测**：按科目选题量随机抽题，交卷后给出得分与正确答案
 - **工作台**：今日题量、连续打卡、总正确率、待复习错题、今日待办、今日课程、班级入口，四科掌握度饼图与班级打卡榜柱状图（ECharts）
 
@@ -235,7 +236,7 @@ migrate -path E:/code/BinaryStudy/server/migrations -database "mysql://root:你�
 ├─ server/                  Go 后端
 │  ├─ cmd/api/              服务入口
 │  ├─ cmd/import-exams/     真题批量导入器（仅更新本地库）
-│  ├─ migrations/           数据库迁移 000001 ~ 000012
+│  ├─ migrations/           数据库迁移 000001 ~ 000014
 │  ├─ scripts/              数据转换脚本
 │  └─ start-dev.ps1         本地启动（找空闲端口、生成 JWT 密钥）
 └─ web/

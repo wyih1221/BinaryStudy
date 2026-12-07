@@ -40,6 +40,7 @@ func main() {
 			router.GET("/api/me", currentUser(db, []byte(secret)))
 			accountRoutes(router, db, []byte(secret), os.Getenv("AI_KEY_ENCRYPTION_KEY"))
 			practiceRoutes(router, db, []byte(secret))
+			statsRoutes(router, db, []byte(secret))
 			customQuestionRoutes(router, db, []byte(secret))
 			classRoutes(router, db, []byte(secret))
 			studyInviteRoutes(router, db, []byte(secret))
