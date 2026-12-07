@@ -3,10 +3,10 @@ import interactionPlugin from '@fullcalendar/interaction'
 import listPlugin from '@fullcalendar/list'
 import zhCn from '@fullcalendar/core/locales/zh-cn'
 import FullCalendar from '@fullcalendar/react'
-import { format, startOfMonth } from 'date-fns'
+import { addMonths, addYears, format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import type { DatesSetArg, EventClickArg } from '@fullcalendar/core'
+import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
@@ -25,9 +25,7 @@ export function CalendarPage() {
   const navigate = useNavigate()
   const calendarRef = useRef<FullCalendar>(null)
   const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
-  const [anchor, setAnchor] = useState(() => startOfMonth(new Date()))
-  const [year, setYear] = useState(() => new Date().getFullYear())
-  const [jump, setJump] = useState('')
+  const [anchor, setAnchor] = useState(() => new Date())
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -66,30 +64,15 @@ export function CalendarPage() {
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
 
   function shift(delta: number) {
-    if (mode === 'year') {
-      setYear((value) => value + delta)
-      return
-    }
-    const api = calendarRef.current?.getApi()
-    if (delta < 0) api?.prev()
-    else api?.next()
+    goto(mode === 'year' ? addYears(anchor, delta) : addMonths(anchor, delta))
   }
 
   function goToday() {
-    if (mode === 'year') {
-      setYear(new Date().getFullYear())
-      return
-    }
-    calendarRef.current?.getApi().today()
+    goto(new Date())
   }
 
   function goto(date: Date) {
-    setAnchor(startOfMonth(date))
-    setJump('')
-    if (mode === 'year') {
-      setMode('month')
-      return
-    }
+    setAnchor(date)
     calendarRef.current?.getApi().gotoDate(date)
   }
 
@@ -98,6 +81,8 @@ export function CalendarPage() {
     navigate(`/diary?day=${date}&at=${at}`)
   }
 
+  const year = anchor.getFullYear()
+  const selectedDate = format(anchor, 'yyyy-MM-dd')
   const title = mode === 'year' ? `${year} 年` : format(anchor, 'yyyy 年 M 月')
 
   return (
@@ -139,7 +124,7 @@ export function CalendarPage() {
 
               <div className={styles.titleBlock}>
                 <h2 className={styles.title}>{title}</h2>
-                <span className={styles.ganzhi}>{yearInfo(mode === 'year' ? year : anchor.getFullYear())}</span>
+                <span className={styles.ganzhi}>{yearInfo(year)}</span>
               </div>
 
               <button type="button" className={styles.iconBtn} aria-label="下一页" onClick={() => shift(1)}>
@@ -157,11 +142,11 @@ export function CalendarPage() {
                 </svg>
                 <input
                   type="date"
-                  value={jump || format(anchor, 'yyyy-MM-dd')}
+                  value={selectedDate}
                   aria-label="跳转到日期"
                   onChange={(event) => {
-                    setJump(event.target.value)
-                    if (event.target.value) goto(new Date(event.target.value))
+                    const { value } = event.currentTarget
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) goto(parseISO(value))
                   }}
                 />
               </label>
@@ -183,7 +168,10 @@ export function CalendarPage() {
             </div>
           ) : mode === 'year' ? (
             <div className={styles.yearWrap}>
-              <YearView year={year} marks={marks} onPick={goto} />
+              <YearView year={year} selectedDate={selectedDate} marks={marks} onPick={(date) => {
+                goto(date)
+                setMode('month')
+              }} />
             </div>
           ) : (
             <div className={styles.calendar}>
@@ -207,7 +195,7 @@ export function CalendarPage() {
                 dayCellContent={(arg) => {
                   const info = dayInfo(arg.date)
                   return (
-                    <div className={styles.cellTop}>
+                    <div className={styles.cellTop} data-selected={format(arg.date, 'yyyy-MM-dd') === selectedDate || undefined}>
                       <span className={styles.dayNum}>{arg.date.getDate()}</span>
                       <span className={styles.lunar} data-tone={info.tone}>
                         {info.label ?? info.lunar}
@@ -227,7 +215,6 @@ export function CalendarPage() {
                 }}
                 eventClick={openEntry}
                 dateClick={(info) => navigate(`/diary/write?day=${info.dateStr.slice(0, 10)}`)}
-                datesSet={(arg: DatesSetArg) => setAnchor(startOfMonth(arg.view.currentStart))}
               />
             </div>
           )}

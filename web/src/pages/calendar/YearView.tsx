@@ -6,12 +6,13 @@ const WEEK = ['一', '二', '三', '四', '五', '六', '日']
 
 interface Props {
   year: number
+  selectedDate: string
   /** 有手账的日期（yyyy-MM-dd） */
   marks: Set<string>
   onPick: (date: Date) => void
 }
 
-export function YearView({ year, marks, onPick }: Props) {
+export function YearView({ year, selectedDate, marks, onPick }: Props) {
   const today = new Date()
 
   return (
@@ -44,6 +45,7 @@ export function YearView({ year, marks, onPick }: Props) {
                     className={styles.miniCell}
                     data-outside={outside || undefined}
                     data-today={isToday || undefined}
+                    data-selected={!outside && iso === selectedDate || undefined}
                     data-mark={marks.has(iso) || undefined}
                     onClick={() => onPick(date)}
                     aria-label={`${format(date, 'yyyy 年 M 月 d 日')}${info.label ? ` ${info.label}` : ''}`}

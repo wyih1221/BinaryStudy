@@ -232,6 +232,9 @@
   color: #fff;
 }
 
+.cellTop[data-selected] .dayNum,
+.miniCell[data-selected] .miniNum { outline: 1px solid var(--grape); outline-offset: 2px; border-radius: 4px; }
+
 .calendar :global(.fc .fc-daygrid-event) { margin: 2px 4px 0; padding: 0; }
 
 .calendar :global(.fc .fc-event) {
