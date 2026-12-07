@@ -1,5 +1,5 @@
 import { Pagination, useListPagination } from '../../components/Pagination'
-import { LevelTag } from '../../components/LevelTag'
+import { LevelTag, levelLabel } from '../../components/LevelTag'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -347,7 +347,7 @@ export function LibraryPage() {
                 )}
                 <FilterSelect label="筛选难度" value={difficulty} onChange={setDifficulty}>
                   <option value="全部">全部难度</option>
-                  {difficulties.map((value) => <option key={value}>{value}</option>)}
+                  {difficulties.map((value) => <option key={value} value={value}>{levelLabel(value)}</option>)}
                 </FilterSelect>
                 {hasFilter && (
                   <button type="button" className="bh-lib-reset" onClick={resetFilters}>重置筛选</button>

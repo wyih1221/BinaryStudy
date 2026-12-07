@@ -1,5 +1,6 @@
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { levelLabel } from '../../components/LevelTag'
 import { useMemo, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import type { Question } from '../../data/types'
@@ -328,7 +329,7 @@ export function MistakesPage() {
                     <div className="bh-mis-top">
                       <span className="bh-mis-tag">{question.subject}</span>
                       <span className="bh-mis-tag">{question.type}</span>
-                      <span className="bh-mis-tag">{question.level}</span>
+                      <span className="bh-mis-tag">{levelLabel(question.level)}</span>
                       <span>{question.chapter}</span>
                     </div>
                     <p className="bh-mis-stem">{question.stem}</p>

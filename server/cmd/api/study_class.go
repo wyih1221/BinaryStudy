@@ -183,7 +183,7 @@ func createStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'owner')", id, userID); err != nil {
 		return nil, err
 	}
-	return gin.H{"id": id, "name": in.Name, "description": in.Description, "role": "owner"}, nil
+	return gin.H{"id": id, "name": in.Name, "description": in.Description, "role": "owner", "memberCount": 1}, nil
 }
 
 func listStudyClasses(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -243,7 +243,7 @@ func readStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 		}
 		members = append(members, gin.H{"id": memberID, "username": username, "role": memberRole})
 	}
-	return gin.H{"id": id, "name": name, "description": desc, "role": role, "members": members}, rows.Err()
+	return gin.H{"id": id, "name": name, "description": desc, "role": role, "members": members, "memberCount": len(members)}, rows.Err()
 }
 
 func createStudyLink(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {

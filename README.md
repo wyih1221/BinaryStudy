@@ -166,7 +166,7 @@ migrate -path E:/code/BinaryStudy/server/migrations -database "mysql://root:你�
 | 字段 | 内容 |
 |---|---|
 | `year`、`number` | 2009—2026、每年题号 1—40 |
-| `chapter`、`difficulty` | 章节、简单 / 中等 / 较难 / 未标注 |
+| `chapter`、`difficulty` | 章节、简单 / 中等 / 较难（界面显示「困难」） / 未标注 |
 | `topics` | 知识点数组，例如 `["栈", "括号匹配"]`，同一知识点使用相同名称 |
 | `stem`、`explanation` | 纯文本题干与总解析 |
 | `options`、`answer` | 四个按 A、B、C、D 排列的对象，每项包含 `key`、`text`、`analysis`。答案为一个选项字母 |
