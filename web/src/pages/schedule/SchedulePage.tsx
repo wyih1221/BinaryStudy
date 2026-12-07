@@ -7,6 +7,7 @@ import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { dateKey, download, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
+import { readScheduleImport } from './scheduleImport'
 
 const failure = (error: unknown) => error instanceof Error ? error.message : '课表操作失败'
 const clamp = (n:number,max:number) => Math.max(1,Math.min(max,n))
@@ -63,10 +64,8 @@ export function SchedulePage() {
   async function importFile(file: File) {
     if(file.size>2*1024*1024){toast('课表文件不能超过 2 MB','error');return}
     try{
-      const result=scheduleSchema.safeParse(JSON.parse(await file.text()))
-      if(!result.success){toast('文件格式无效，请使用 BinaryStudy 导出的课表备份','error');return}
-      setEditor({type:'import',doc:result.data})
-    }catch{toast('无法读取 JSON 文件','error')}
+      setEditor({type:'import',doc:await readScheduleImport(file, table)})
+    }catch(reason){toast(failure(reason),'error')}
   }
 
   const meetings=table?slots(table,week):[]
@@ -87,7 +86,9 @@ export function SchedulePage() {
       <header className="v3-page-head">
         <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
         {data&&<div className={styles.actions}>
-          <label className={styles.file}>导入 JSON<input type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importFile(file)}}/></label>
+          <label className={styles.file}>导入课表<input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importFile(file)}}/></label>
+          <a href="/samples/course-schedule.xlsx" download className="bh-btn bh-btn-ghost">Excel 样例</a>
+          <a href="/samples/course-schedule.md" download className="bh-btn bh-btn-ghost">Markdown 样例</a>
           <button className="bh-btn bh-btn-ghost" disabled={busy||!data.document.tables.length} onClick={()=>download('BinaryStudy-课表.json',JSON.stringify(data.document,null,2),'application/json')}>备份 JSON</button>
           <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>setEditor({type:'term',table:newTable()})}>新建课表</button>
         </div>}
