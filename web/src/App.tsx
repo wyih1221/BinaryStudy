@@ -1,46 +1,45 @@
 import type { ComponentType, ReactNode } from 'react'
-import { useEffect, useState } from 'react'
-import { SchedulePage } from './pages/schedule/SchedulePage'
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Skeleton, SkeletonRows } from './components/Skeleton/Skeleton'
 import { Toaster } from './components/Toaster'
-import { CalendarPage } from './pages/calendar/CalendarPage'
-import { ClassesPage } from './pages/classes/ClassesPage'
-import { DashboardPage } from './pages/dashboard/DashboardPage'
-import { DiaryEditor } from './pages/diary/DiaryEditor'
-import { DiaryPage } from './pages/diary/DiaryPage'
-import { AssistantPage } from './pages/assistant/AssistantPage'
-import { FocusPage } from './pages/focus/FocusPage'
-import { FortunePage } from './pages/fortune/FortunePage'
-import { ForgotPasswordPage } from './pages/forgot/ForgotPassword'
-import { LibraryPage } from './pages/library/LibraryPage'
-import { LoginPage } from './pages/login/Login'
-import { MistakesPage } from './pages/mistakes/MistakesPage'
-import { MindMapPage } from './pages/mind-map/MindMapPage'
 import { PlaceholderPage } from './pages/Placeholder'
-import {
-  AdminPage,
-  AiUsagePage,
-  ContentPage,
-  DemoPage,
-  EventsPage,
-  IndexPage,
-  PrivacyPage,
-  ReportsPage,
-  TermsPage,
-  UsersPage,
-} from './pages/ported'
-import { PracticePage } from './pages/practice/PracticePage'
-import { ProfilePage } from './pages/profile/ProfilePage'
-import { RecordsPage } from './pages/records/RecordsPage'
-import { RegisterPage } from './pages/register/Register'
-import { SettingsPage } from './pages/settings/SettingsPage'
 import { useAuth } from './stores/auth'
 import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
+
+const SchedulePage = lazy(() => import('./pages/schedule/SchedulePage').then((module) => ({ default: module.SchedulePage })))
+const CalendarPage = lazy(() => import('./pages/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })))
+const ClassesPage = lazy(() => import('./pages/classes/ClassesPage').then((module) => ({ default: module.ClassesPage })))
+const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })))
+const DiaryEditor = lazy(() => import('./pages/diary/DiaryEditor').then((module) => ({ default: module.DiaryEditor })))
+const DiaryPage = lazy(() => import('./pages/diary/DiaryPage').then((module) => ({ default: module.DiaryPage })))
+const AssistantPage = lazy(() => import('./pages/assistant/AssistantPage').then((module) => ({ default: module.AssistantPage })))
+const FocusPage = lazy(() => import('./pages/focus/FocusPage').then((module) => ({ default: module.FocusPage })))
+const FortunePage = lazy(() => import('./pages/fortune/FortunePage').then((module) => ({ default: module.FortunePage })))
+const ForgotPasswordPage = lazy(() => import('./pages/forgot/ForgotPassword').then((module) => ({ default: module.ForgotPasswordPage })))
+const LibraryPage = lazy(() => import('./pages/library/LibraryPage').then((module) => ({ default: module.LibraryPage })))
+const LoginPage = lazy(() => import('./pages/login/Login').then((module) => ({ default: module.LoginPage })))
+const MistakesPage = lazy(() => import('./pages/mistakes/MistakesPage').then((module) => ({ default: module.MistakesPage })))
+const MindMapPage = lazy(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
+const PracticePage = lazy(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
+const ProfilePage = lazy(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
+const RecordsPage = lazy(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
+const RegisterPage = lazy(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const AdminPage = lazy(() => import('./pages/ported/AdminPage').then((module) => ({ default: module.AdminPage })))
+const AiUsagePage = lazy(() => import('./pages/ported/AiUsagePage').then((module) => ({ default: module.AiUsagePage })))
+const ContentPage = lazy(() => import('./pages/ported/ContentPage').then((module) => ({ default: module.ContentPage })))
+const DemoPage = lazy(() => import('./pages/ported/DemoPage').then((module) => ({ default: module.DemoPage })))
+const EventsPage = lazy(() => import('./pages/ported/EventsPage').then((module) => ({ default: module.EventsPage })))
+const IndexPage = lazy(() => import('./pages/ported/IndexPage').then((module) => ({ default: module.IndexPage })))
+const PrivacyPage = lazy(() => import('./pages/ported/PrivacyPage').then((module) => ({ default: module.PrivacyPage })))
+const ReportsPage = lazy(() => import('./pages/ported/ReportsPage').then((module) => ({ default: module.ReportsPage })))
+const TermsPage = lazy(() => import('./pages/ported/TermsPage').then((module) => ({ default: module.TermsPage })))
+const UsersPage = lazy(() => import('./pages/ported/UsersPage').then((module) => ({ default: module.UsersPage })))
 
 /** 带侧边栏/顶栏的应用页 */
 const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolean }> = [
@@ -114,6 +113,16 @@ function PracticeGate({ children }: { children: ReactNode }) {
   )
 }
 
+function RouteContent({ children, shell = false }: { children: ReactNode; shell?: boolean }) {
+  return <Suspense fallback={
+    <main className={shell ? 'v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main' : 'v3-theme min-h-screen'}>
+      <div className="app-page-content">
+        <Skeleton pending label="正在打开页面" placeholder={<section className="v3-card"><SkeletonRows count={3} /></section>} />
+      </div>
+    </main>
+  }>{children}</Suspense>
+}
+
 function PracticeLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
@@ -160,13 +169,9 @@ function LinkInterceptor() {
 }
 
 function SessionGate({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation()
-  const routePath = pathname.toLowerCase().replace(/\/+$/, '')
-  const needsPractice = !routePath || SHELL_ROUTES.some((route) => route.path === routePath && route.practice)
-  const currentToken = useAuth((s) => s.token)
   const [token] = useState(() => USE_MOCK ? null : useAuth.getState().token)
   const [cycleComplete, setCycleComplete] = useState(!token)
-  const [status, setStatus] = useState<'pending' | 'practice' | 'ready' | 'error' | 'practice-error'>(
+  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>(
     token ? 'pending' : 'ready',
   )
 
@@ -176,9 +181,8 @@ function SessionGate({ children }: { children: ReactNode }) {
     let active = true
     authApi.me().then((user) => {
       if (!active) return
-      const sameSession = useAuth.getState().token === token
-      if (sameSession) useAuth.getState().setUser(user)
-      setStatus(sameSession && needsPractice ? 'practice' : 'ready')
+      if (useAuth.getState().token === token) useAuth.getState().setUser(user)
+      setStatus('ready')
     }).catch((error: unknown) => {
       if (!active) return
       if (error instanceof ApiError && (error.code === 40102 || error.code === 401)) {
@@ -189,17 +193,6 @@ function SessionGate({ children }: { children: ReactNode }) {
       setStatus('error')
     })
 
-    return () => { active = false }
-  }, [needsPractice, status, token])
-
-  useEffect(() => {
-    if (!token || status !== 'practice') return
-    let active = true
-    void loadPractice(token).then(() => {
-      if (active) setStatus('ready')
-    }, () => {
-      if (active) setStatus(useAuth.getState().token === token ? 'practice-error' : 'ready')
-    })
     return () => { active = false }
   }, [status, token])
 
@@ -214,19 +207,8 @@ function SessionGate({ children }: { children: ReactNode }) {
       </main>
     )
   }
-  if (status === 'practice-error') {
-    return needsPractice && currentToken === token ? (
-      <AppShell>
-        <PracticeLoadError onRetry={() => {
-          setCycleComplete(false)
-          setStatus('practice')
-        }} />
-      </AppShell>
-    ) : <>{children}</>
-  }
-  if (status === 'pending' || status === 'practice' || !cycleComplete) {
-    const label = status === 'practice' ? '正在加载学习数据' : '正在加载页面'
-    return <PageLoading label={label} ready={status === 'ready'} onCycleComplete={setCycleComplete} />
+  if (status === 'pending' || !cycleComplete) {
+    return <PageLoading label="正在加载页面" ready={status === 'ready'} onCycleComplete={setCycleComplete} />
   }
   return <>{children}</>
 }
@@ -246,7 +228,7 @@ function AppRoutes() {
           path="/login"
           element={
             <PublicOnly>
-              <LoginPage />
+              <RouteContent><LoginPage /></RouteContent>
             </PublicOnly>
           }
         />
@@ -254,13 +236,13 @@ function AppRoutes() {
           path="/register"
           element={
             <PublicOnly>
-              <RegisterPage />
+              <RouteContent><RegisterPage /></RouteContent>
             </PublicOnly>
           }
         />
 
-        <Route path="/forgot" element={<ForgotPasswordPage />} />
-        <Route path="/landing" element={<IndexPage />} />
+        <Route path="/forgot" element={<RouteContent><ForgotPasswordPage /></RouteContent>} />
+        <Route path="/landing" element={<RouteContent><IndexPage /></RouteContent>} />
 
         {SHELL_ROUTES.map(({ path, Page, practice }) => (
           <Route
@@ -268,14 +250,14 @@ function AppRoutes() {
             path={path}
             element={
               <RequireAuth>
-                {practice ? <PracticeGate><Page /></PracticeGate> : <AppShell><Page /></AppShell>}
+                {practice ? <PracticeGate><RouteContent shell><Page /></RouteContent></PracticeGate> : <AppShell><RouteContent shell><Page /></RouteContent></AppShell>}
               </RequireAuth>
             }
           />
         ))}
 
         {STANDALONE_ROUTES.map(({ path, Page }) => (
-          <Route key={path} path={path} element={<Page />} />
+          <Route key={path} path={path} element={<RouteContent><Page /></RouteContent>} />
         ))}
 
         <Route
