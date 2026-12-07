@@ -20,6 +20,7 @@ export interface Paper {
   showAnalysis: boolean; totalOnly: boolean; totalPoints: number; questions?: StudyQuestion[]
 }
 export interface PaperPick { officialId?: string; customId?: number; points: number }
+export type PaperStatus = '' | 'open' | 'closed'
 export type PaperInput = Pick<Paper, 'classId' | 'title' | 'kind' | 'dueAt' | 'durationMinutes' | 'attemptLimit' | 'releaseMode' | 'showAnalysis' | 'totalOnly'> & {
   questions?: PaperPick[]
   random?: { subject: string; topic: string; count: number; points: number }
@@ -50,7 +51,8 @@ export const studyApi = {
     request<unknown>('PATCH', '/api/classes/' + id + '/members/' + member, { role }),
   removeMember: (id: number, member: number) =>
     request<unknown>('DELETE', '/api/classes/' + id + '/members/' + member),
-  papers: (id: number, page: number) => request<Page<Paper>>('GET', '/api/classes/' + id + '/papers?page=' + page),
+  papers: (id: number, page: number, kind: Paper['kind'] | '', status: PaperStatus) =>
+    request<Page<Paper>>('GET', '/api/classes/' + id + '/papers?' + new URLSearchParams({ page: String(page), kind, status })),
   publish: (input: PaperInput) => request<Paper>('POST', '/api/papers', input),
   paper: (id: number) => request<Paper>('GET', '/api/papers/' + id),
   attempts: (id: number) => request<Attempt[]>('GET', '/api/papers/' + id + '/my-submissions'),

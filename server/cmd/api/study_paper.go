@@ -279,7 +279,31 @@ func listStudyPapers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,title,kind,due_at,duration_minutes,attempt_limit,release_mode,show_analysis,total_only,total_points FROM study_paper WHERE class_id=? ORDER BY id DESC LIMIT 21 OFFSET ?", id, (page-1)*20)
+	kind := c.Query("kind")
+	status := c.Query("status")
+	if kind != "" && kind != "exam" && kind != "homework" {
+		return nil, invalidStudy("任务类型无效")
+	}
+	if status != "" && status != "open" && status != "closed" {
+		return nil, invalidStudy("任务状态无效")
+	}
+	query := "SELECT id,title,kind,due_at,duration_minutes,attempt_limit,release_mode,show_analysis,total_only,total_points FROM study_paper WHERE class_id=?"
+	args := []any{id}
+	if kind != "" {
+		query += " AND kind=?"
+		args = append(args, kind)
+	}
+	if status == "open" {
+		query += " AND due_at>UTC_TIMESTAMP()"
+	} else if status == "closed" {
+		query += " AND due_at<=UTC_TIMESTAMP()"
+	}
+	if status == "open" {
+		query += " ORDER BY due_at ASC, id DESC"
+	} else {
+		query += " ORDER BY id DESC"
+	}
+	rows, err := tx.QueryContext(ctx, query+" LIMIT 21 OFFSET ?", append(args, (page-1)*20)...)
 	if err != nil {
 		return nil, err
 	}

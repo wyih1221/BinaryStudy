@@ -36,3 +36,31 @@
   .questionNav select { width: 100%; }
   .questionNav button { padding-inline: 8px; }
 }
+.classList, .classTile, .tileBody { display: grid; gap: 12px; min-width: 0; }
+.listToolbar, .tileFoot, .classSearch, .tabs, .taskTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.listToolbar, .tileFoot { justify-content: space-between; }
+.classSearch { flex: 0 1 320px; flex-wrap: nowrap; }
+.classSearch input { flex: 1; min-width: 0; }
+.classSearch button { flex: none; }
+.classGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.classTile { grid-template-rows: auto 1fr; gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--card); box-shadow: var(--sh-2); }
+.tileCover, .classBanner { --class-accent: var(--grape); }
+[data-accent='1'] { --class-accent: #299786; }
+[data-accent='2'] { --class-accent: #bc734f; }
+.tileCover, .classBanner {
+  background: linear-gradient(118deg, color-mix(in srgb, var(--class-accent) 22%, var(--card)), var(--card));
+}
+.tileCover { display: flex; align-items: flex-start; justify-content: space-between; min-height: 80px; padding: 12px 16px; }
+.monogram { align-self: center; display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-size: 19px; font-weight: 800; }
+.badge { display: inline-flex; padding: 3px 9px; border-radius: 999px; color: var(--ink); background: var(--paper-2); font-size: 12px; white-space: nowrap; }
+.tileBody { grid-template-rows: auto 1fr auto; padding: 14px 16px; }
+.tileBody h2, .classBanner h2 { font-size: 19px; font-weight: 800; overflow-wrap: anywhere; }
+.tileBody p, .tileFoot > span, .classBanner p { color: var(--ink-soft); overflow-wrap: anywhere; }
+.tileFoot { grid-row: 3; }
+.classBanner { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; }
+.tabs > button:not(:global(.bh-btn)) { padding: 8px 13px; border-radius: 10px; color: var(--ink-soft); }
+.tabs > button[aria-current] { color: var(--ink); background: var(--paper-2); font-weight: 750; }
+.sectionHead .actions select { width: auto; max-width: 100%; }
+@media (max-width: 520px) {
+  .classSearch { flex-basis: 100%; }
+}
