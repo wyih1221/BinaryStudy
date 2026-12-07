@@ -12,6 +12,7 @@ import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
 import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
+import { Almanac } from './Almanac'
 import { slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
 import styles from './CalendarPage.module.css'
 
@@ -25,6 +26,7 @@ function narrowScreen() {
 export function CalendarPage() {
   const navigate = useNavigate()
   const calendarRef = useRef<FullCalendar>(null)
+  const [almanacDate, setAlmanacDate] = useState<Date>()
   const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
   const [anchor, setAnchor] = useState(() => new Date())
   const [entries, setEntries] = useState<DiaryEntry[]>([])
@@ -208,13 +210,15 @@ export function CalendarPage() {
                 dayCellContent={(arg) => {
                   const info = dayInfo(arg.date)
                   return (
-                    <div className={styles.cellTop} data-selected={format(arg.date, 'yyyy-MM-dd') === selectedDate || undefined}>
+                    <button type="button" className={styles.cellTop} aria-label={`${format(arg.date, 'yyyy-MM-dd')} 黄历`}
+                      onClick={(event) => { event.stopPropagation(); setAlmanacDate(arg.date) }}
+                      data-selected={format(arg.date, 'yyyy-MM-dd') === selectedDate || undefined}>
                       <span className={styles.dayNum}>{arg.date.getDate()}</span>
                       <span className={styles.lunar} data-tone={info.tone}>
                         {info.label ?? info.lunar}
                         {info.rest && <i className={styles.rest} data-work={info.rest === '班'}>{info.rest}</i>}
                       </span>
-                    </div>
+                    </button>
                   )
                 }}
                 eventDisplay="block"
@@ -228,13 +232,14 @@ export function CalendarPage() {
                     : [styles.chip, styles[`chip_${key}`]]
                 }}
                 eventClick={openEntry}
-                dateClick={(info) => navigate(`/diary/write?day=${info.dateStr.slice(0, 10)}`)}
+                dateClick={(info) => setAlmanacDate(info.date)}
               />
             </div>
           )}
         </div>
 
         <div className="pb-10" />
+        {almanacDate && <Almanac date={almanacDate} onClose={() => setAlmanacDate(undefined)} />}
       </div>
     </main>
   )
