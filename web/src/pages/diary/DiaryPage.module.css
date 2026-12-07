@@ -684,6 +684,7 @@
 .blockMarkup > :last-child { margin-bottom: 0; }
 .blockMarkup:empty::before { content: attr(data-placeholder); color: var(--paper-ink, var(--j-muted)); pointer-events: none; }
 .blockMarkup img[data-diary-photo] { cursor: pointer; }
+.blockMarkup [data-diary-tab] { white-space: pre; tab-size: 4; }
 .panes [data-photo-drop='true'] { outline: 2px dashed var(--grape); outline-offset: -2px; }
 
 .sourcePhoto {

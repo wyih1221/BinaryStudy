@@ -1,5 +1,5 @@
 import { Annotation, EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
-import { history, historyKeymap } from '@codemirror/commands'
+import { history, historyKeymap, temporarilySetTabFocusMode } from '@codemirror/commands'
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view'
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { photoSrc } from './photoDb'
@@ -104,7 +104,14 @@ export function DiarySource(props: SourceProps) {
         doc: latest.current.body,
         extensions: [
           history(),
-          keymap.of(historyKeymap),
+          keymap.of([
+            { key: 'Tab', run: (view) => {
+              view.dispatch(view.state.replaceSelection('\t'), { scrollIntoView: true, userEvent: 'input' })
+              return true
+            } },
+            { key: 'Escape', run: temporarilySetTabFocusMode },
+            ...historyKeymap,
+          ]),
           EditorView.lineWrapping,
           placeholder('在这里输入正文，也可以直接拖入图片'),
           EditorView.contentAttributes.of({ 'aria-label': '手账正文', 'aria-multiline': 'true' }),

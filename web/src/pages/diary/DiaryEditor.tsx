@@ -404,7 +404,7 @@ function DiaryEditorForm() {
       }
       const input = {
         title: form.title.trim(),
-        body: body.trim(),
+        body,
         date: form.date,
         paper: form.paper,
         paperColor: form.paperColor ?? '',

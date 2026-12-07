@@ -6,6 +6,17 @@ import type { Photo } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' })
+const tabMarkup = '<span data-diary-tab>&#9;</span>'
+
+function toMarkdown(element: HTMLElement) {
+  if (!element.querySelector('[data-diary-tab]')) return turndown.turndown(element)
+  const copy = element.cloneNode(true) as HTMLElement
+  let marker = '\uE000'
+  while (copy.textContent?.includes(marker)) marker += '\uE001'
+  copy.querySelectorAll('[data-diary-tab]').forEach((tab) => tab.replaceWith(marker))
+  return turndown.turndown(copy).replaceAll(marker, '\t')
+}
+
 turndown.use(gfm)
 turndown.addRule('diaryPhoto', {
   filter: (node) => node.hasAttribute('data-diary-photo'),
@@ -51,11 +62,31 @@ interface EditableBlockProps {
 
 function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, onEditPhoto }: EditableBlockProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const leaveOnTab = useRef(false)
 
   useLayoutEffect(() => {
     const element = ref.current
     if (!element || active) return
     element.innerHTML = html
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const textNodes: Text[] = []
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text
+      if (node.data.includes('\t') && !node.parentElement?.closest('.katex, .katex-display, .katex-error')) textNodes.push(node)
+    }
+    for (const node of textNodes) {
+      const replacement = document.createDocumentFragment()
+      node.data.split('\t').forEach((part, index) => {
+        if (index) {
+          const tab = document.createElement('span')
+          tab.dataset.diaryTab = ''
+          tab.textContent = '\t'
+          replacement.append(tab)
+        }
+        replacement.append(part)
+      })
+      node.replaceWith(replacement)
+    }
     element.querySelectorAll<HTMLElement>('.katex, .katex-display, .katex-error, [data-diary-photo]').forEach((atom) => {
       atom.contentEditable = 'false'
     })
@@ -77,11 +108,14 @@ function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, on
       data-diary-end={end}
       contentEditable
       onFocus={onFocus}
-      onBlur={onBlur}
-      onInput={(event) => {
-        if (!(event.nativeEvent as InputEvent).isComposing) onChange(turndown.turndown(event.currentTarget))
+      onBlur={() => {
+        leaveOnTab.current = false
+        onBlur()
       }}
-      onCompositionEnd={(event) => onChange(turndown.turndown(event.currentTarget))}
+      onInput={(event) => {
+        if (!(event.nativeEvent as InputEvent).isComposing) onChange(toMarkdown(event.currentTarget))
+      }}
+      onCompositionEnd={(event) => onChange(toMarkdown(event.currentTarget))}
       onPaste={(event) => {
         event.preventDefault()
         document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
@@ -93,6 +127,13 @@ function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, on
         if (target instanceof HTMLImageElement && target.dataset.diaryPhoto) onEditPhoto(target)
       }}
       onKeyDown={(event) => {
+        const allowTabNavigation = leaveOnTab.current
+        leaveOnTab.current = event.key === 'Escape'
+        if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
+          !event.nativeEvent.isComposing && event.target === event.currentTarget && !allowTabNavigation) {
+          event.preventDefault()
+          document.execCommand('insertHTML', false, tabMarkup)
+        }
         const target = event.target as HTMLElement
         if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLImageElement && target.dataset.diaryPhoto) {
           event.preventDefault()
