@@ -12,8 +12,8 @@ export function PageLoading({
   onCycleComplete,
 }: {
   label: string
-  ready?: boolean
-  onCycleComplete?: (complete: true) => void
+  ready: boolean
+  onCycleComplete: (complete: true) => void
 }) {
   const readyRef = useRef(ready)
   useEffect(() => {
@@ -21,7 +21,6 @@ export function PageLoading({
   }, [ready])
 
   useEffect(() => {
-    if (!onCycleComplete) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const timer = window.setInterval(() => {
       if (reducedMotion.matches && readyRef.current) onCycleComplete(true)
@@ -32,13 +31,13 @@ export function PageLoading({
   return (
     <main className={styles.page} data-page-loading>
       <LoadingIndicator label={label} onIteration={() => {
-        if (readyRef.current) onCycleComplete?.(true)
+        if (readyRef.current) onCycleComplete(true)
       }} />
     </main>
   )
 }
 
-export function LoadingIndicator({ label, onIteration }: { label: string; onIteration?: () => void }) {
+function LoadingIndicator({ label, onIteration }: { label: string; onIteration: () => void }) {
   return (
       <div className={styles.indicator} role="status">
         <span className={styles.label}>{label}</span>

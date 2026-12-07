@@ -12,11 +12,6 @@
 }
 
 .indicator .loader {
-  width: 3em;
-  height: 3em;
-}
-
-.page .loader {
   width: 6em;
   height: 6em;
 }

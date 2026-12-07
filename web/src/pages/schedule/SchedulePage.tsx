@@ -5,7 +5,6 @@ import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
-import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
@@ -44,7 +43,6 @@ export function SchedulePage() {
   const owner = useAuth(state => state.user?.id)
   const schedule = useQuery({ ...scheduleQuery(owner), retry: false })
   const data = schedule.data
-  const [cycleComplete, setCycleComplete] = useState(() => !!data)
   const error = schedule.isError && !schedule.isFetching && !data ? failure(schedule.error) : ''
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
@@ -106,10 +104,6 @@ export function SchedulePage() {
     {item.meeting.room&&<span>{item.meeting.room}</span>}
     {item.course.teacher&&<span>{item.course.teacher}</span>}
   </button>
-
-  if (!error && (!data || !cycleComplete)) {
-    return <PageLoading label="正在读取课程表" ready={!!data} onCycleComplete={setCycleComplete} />
-  }
 
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
     <div className={'app-page-content '+styles.page}>

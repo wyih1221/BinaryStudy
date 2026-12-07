@@ -4,7 +4,6 @@ import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
-import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
 import { photoSrc } from './photoDb'
@@ -116,7 +115,6 @@ export function DiaryPage() {
 
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
-  const [cycleComplete, setCycleComplete] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
   const [drafts, setDrafts] = useState(readDrafts)
@@ -214,7 +212,7 @@ export function DiaryPage() {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [tagKey, tagsOpen, cycleComplete, showDrafts])
+  }, [tagKey, tagsOpen, showDrafts])
 
   useEffect(() => {
     if (view === scope) return
@@ -327,10 +325,6 @@ export function DiaryPage() {
   function shiftMonth(offset: number) {
     setMonth(addMonths(month, offset))
     setView({ day: null })
-  }
-
-  if (!showDrafts && !loadError && !cycleComplete) {
-    return <PageLoading label="正在读取手账" ready={!loading} onCycleComplete={setCycleComplete} />
   }
 
   return (
@@ -447,7 +441,7 @@ export function DiaryPage() {
                     {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
                   </button>
                 ))}
-                {!visible.length && (
+                {!visible.length && (!loading || showDrafts) && (
                   <p className={styles.emptyList}>
                     {loadError && !showDrafts ? '读取失败，稍后再试' : query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
                   </p>
@@ -524,13 +518,10 @@ export function DiaryPage() {
               )}
             </article>
           ) : (
-            loadError && !showDrafts ? (
+            loading && !showDrafts ? <section className={`v3-card ${styles.empty}`} aria-busy="true" /> : loadError && !showDrafts ? (
             <section className={`v3-card ${styles.empty}`}>
               <h2>暂时读不到手账</h2>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => {
-                setCycleComplete(false)
-                setReload((value) => value + 1)
-              }}>重试</button>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setReload((value) => value + 1)}>重试</button>
             </section>
             ) : (
             <section className={`v3-card ${styles.empty}`}>

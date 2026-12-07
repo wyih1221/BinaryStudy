@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
@@ -10,38 +10,49 @@ import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
 
-const SchedulePage = lazy(() => import('./pages/schedule/SchedulePage').then((module) => ({ default: module.SchedulePage })))
-const CalendarPage = lazy(() => import('./pages/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })))
-const ClassesPage = lazy(() => import('./pages/classes/ClassesPage').then((module) => ({ default: module.ClassesPage })))
-const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })))
-const DiaryEditor = lazy(() => import('./pages/diary/DiaryEditor').then((module) => ({ default: module.DiaryEditor })))
-const DiaryPage = lazy(() => import('./pages/diary/DiaryPage').then((module) => ({ default: module.DiaryPage })))
-const AssistantPage = lazy(() => import('./pages/assistant/AssistantPage').then((module) => ({ default: module.AssistantPage })))
-const FocusPage = lazy(() => import('./pages/focus/FocusPage').then((module) => ({ default: module.FocusPage })))
-const FortunePage = lazy(() => import('./pages/fortune/FortunePage').then((module) => ({ default: module.FortunePage })))
-const ForgotPasswordPage = lazy(() => import('./pages/forgot/ForgotPassword').then((module) => ({ default: module.ForgotPasswordPage })))
-const LibraryPage = lazy(() => import('./pages/library/LibraryPage').then((module) => ({ default: module.LibraryPage })))
-const LoginPage = lazy(() => import('./pages/login/Login').then((module) => ({ default: module.LoginPage })))
-const MistakesPage = lazy(() => import('./pages/mistakes/MistakesPage').then((module) => ({ default: module.MistakesPage })))
-const MindMapPage = lazy(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
-const PracticePage = lazy(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
-const ProfilePage = lazy(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
-const RecordsPage = lazy(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
-const RegisterPage = lazy(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
-const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
-const AdminPage = lazy(() => import('./pages/ported/AdminPage').then((module) => ({ default: module.AdminPage })))
-const AiUsagePage = lazy(() => import('./pages/ported/AiUsagePage').then((module) => ({ default: module.AiUsagePage })))
-const ContentPage = lazy(() => import('./pages/ported/ContentPage').then((module) => ({ default: module.ContentPage })))
-const DemoPage = lazy(() => import('./pages/ported/DemoPage').then((module) => ({ default: module.DemoPage })))
-const EventsPage = lazy(() => import('./pages/ported/EventsPage').then((module) => ({ default: module.EventsPage })))
-const IndexPage = lazy(() => import('./pages/ported/IndexPage').then((module) => ({ default: module.IndexPage })))
-const PrivacyPage = lazy(() => import('./pages/ported/PrivacyPage').then((module) => ({ default: module.PrivacyPage })))
-const ReportsPage = lazy(() => import('./pages/ported/ReportsPage').then((module) => ({ default: module.ReportsPage })))
-const TermsPage = lazy(() => import('./pages/ported/TermsPage').then((module) => ({ default: module.TermsPage })))
-const UsersPage = lazy(() => import('./pages/ported/UsersPage').then((module) => ({ default: module.UsersPage })))
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  let pending: ReturnType<typeof load> | undefined
+  function preload() {
+    return pending ??= load().catch((error: unknown) => {
+      pending = undefined
+      throw error
+    })
+  }
+  return Object.assign(lazy(preload), { preload })
+}
+
+const SchedulePage = lazyPage(() => import('./pages/schedule/SchedulePage').then((module) => ({ default: module.SchedulePage })))
+const CalendarPage = lazyPage(() => import('./pages/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })))
+const ClassesPage = lazyPage(() => import('./pages/classes/ClassesPage').then((module) => ({ default: module.ClassesPage })))
+const DashboardPage = lazyPage(() => import('./pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })))
+const DiaryEditor = lazyPage(() => import('./pages/diary/DiaryEditor').then((module) => ({ default: module.DiaryEditor })))
+const DiaryPage = lazyPage(() => import('./pages/diary/DiaryPage').then((module) => ({ default: module.DiaryPage })))
+const AssistantPage = lazyPage(() => import('./pages/assistant/AssistantPage').then((module) => ({ default: module.AssistantPage })))
+const FocusPage = lazyPage(() => import('./pages/focus/FocusPage').then((module) => ({ default: module.FocusPage })))
+const FortunePage = lazyPage(() => import('./pages/fortune/FortunePage').then((module) => ({ default: module.FortunePage })))
+const ForgotPasswordPage = lazyPage(() => import('./pages/forgot/ForgotPassword').then((module) => ({ default: module.ForgotPasswordPage })))
+const LibraryPage = lazyPage(() => import('./pages/library/LibraryPage').then((module) => ({ default: module.LibraryPage })))
+const LoginPage = lazyPage(() => import('./pages/login/Login').then((module) => ({ default: module.LoginPage })))
+const MistakesPage = lazyPage(() => import('./pages/mistakes/MistakesPage').then((module) => ({ default: module.MistakesPage })))
+const MindMapPage = lazyPage(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
+const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
+const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
+const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
+const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
+const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const AdminPage = lazyPage(() => import('./pages/ported/AdminPage').then((module) => ({ default: module.AdminPage })))
+const AiUsagePage = lazyPage(() => import('./pages/ported/AiUsagePage').then((module) => ({ default: module.AiUsagePage })))
+const ContentPage = lazyPage(() => import('./pages/ported/ContentPage').then((module) => ({ default: module.ContentPage })))
+const DemoPage = lazyPage(() => import('./pages/ported/DemoPage').then((module) => ({ default: module.DemoPage })))
+const EventsPage = lazyPage(() => import('./pages/ported/EventsPage').then((module) => ({ default: module.EventsPage })))
+const IndexPage = lazyPage(() => import('./pages/ported/IndexPage').then((module) => ({ default: module.IndexPage })))
+const PrivacyPage = lazyPage(() => import('./pages/ported/PrivacyPage').then((module) => ({ default: module.PrivacyPage })))
+const ReportsPage = lazyPage(() => import('./pages/ported/ReportsPage').then((module) => ({ default: module.ReportsPage })))
+const TermsPage = lazyPage(() => import('./pages/ported/TermsPage').then((module) => ({ default: module.TermsPage })))
+const UsersPage = lazyPage(() => import('./pages/ported/UsersPage').then((module) => ({ default: module.UsersPage })))
 
 /** 带侧边栏/顶栏的应用页 */
-const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolean }> = [
+const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; practice?: boolean }> = [
   { path: '/dashboard', Page: DashboardPage, practice: true },
   { path: '/library', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
@@ -63,7 +74,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolea
 ]
 
 /** 独立页（无外框） */
-const STANDALONE_ROUTES: Array<{ path: string; Page: ComponentType }> = [
+const STANDALONE_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage> }> = [
   { path: '/terms', Page: TermsPage },
   { path: '/privacy', Page: PrivacyPage },
   { path: '/admin', Page: AdminPage },
@@ -73,6 +84,19 @@ const STANDALONE_ROUTES: Array<{ path: string; Page: ComponentType }> = [
   { path: '/reports', Page: ReportsPage },
   { path: '/users', Page: UsersPage },
 ]
+
+function preloadPage(pathname: string) {
+  const publicPage = [
+    { path: '/login', Page: LoginPage },
+    { path: '/register', Page: RegisterPage },
+    { path: '/forgot', Page: ForgotPasswordPage },
+    { path: '/landing', Page: IndexPage },
+  ].find(({ path }) => matchPath(path, pathname))
+  const page = publicPage ?? (useAuth.getState().user
+    ? [...SHELL_ROUTES, ...STANDALONE_ROUTES].find(({ path }) => matchPath(path, pathname === '/' ? '/dashboard' : pathname))
+    : undefined)
+  void page?.Page.preload().catch(() => { /* Navigation can retry the import. */ })
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const user = useAuth((s) => s.user)
@@ -84,7 +108,6 @@ function PracticeGate({ children }: { children: ReactNode }) {
   const loadedToken = usePracticeStore((s) => s.loadedToken)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
-  const [cycleComplete, setCycleComplete] = useState(() => loadedToken === token)
 
   useEffect(() => {
     if (USE_MOCK || !token || loadedToken === token) return
@@ -95,23 +118,20 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  const ready = loadedToken === token
-  if (USE_MOCK || (ready && cycleComplete)) return <AppShell>{children}</AppShell>
-  if (!error) return <PageLoading label="正在加载学习数据" ready={ready} onCycleComplete={setCycleComplete} />
-
   return (
     <AppShell>
+      {USE_MOCK || loadedToken === token ? children : error ? (
         <PracticeLoadError onRetry={() => {
-          setCycleComplete(false)
           setError(false)
           setAttempt((value) => value + 1)
         }} />
+      ) : <main className="v3-theme min-h-screen md:ml-[260px] v41-main" aria-busy="true" />}
     </AppShell>
   )
 }
 
 function RouteContent({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PageLoading label="正在打开页面" />}>{children}</Suspense>
+  return <Suspense fallback={null}>{children}</Suspense>
 }
 
 function PracticeLoadError({ onRetry }: { onRetry: () => void }) {
@@ -133,6 +153,9 @@ function PublicOnly({ children }: { children: ReactNode }) {
 /** 移植页面里的链接是原生 a[href="/xxx"]，这里统一改成 SPA 跳转，避免整页刷新 */
 function LinkInterceptor() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  useEffect(() => { preloadPage(pathname) }, [pathname])
 
   useEffect(() => {
     function onClick(event: MouseEvent) {
@@ -153,7 +176,18 @@ function LinkInterceptor() {
     }
 
     document.addEventListener('click', onClick)
-    return () => document.removeEventListener('click', onClick)
+    function onLinkIntent(event: Event) {
+      if (event.type === 'pointerover' && (event as PointerEvent).pointerType !== 'mouse') return
+      const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]')
+      if (link && link.origin === location.origin && !link.hasAttribute('download') && link.target !== '_blank') preloadPage(link.pathname)
+    }
+    document.addEventListener('pointerover', onLinkIntent)
+    document.addEventListener('focusin', onLinkIntent)
+    return () => {
+      document.removeEventListener('click', onClick)
+      document.removeEventListener('pointerover', onLinkIntent)
+      document.removeEventListener('focusin', onLinkIntent)
+    }
   }, [navigate])
 
   return null
