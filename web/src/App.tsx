@@ -9,6 +9,7 @@ import { useAuth } from './stores/auth'
 import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
+import { queryClient } from './lib/queryClient'
 
 function lazyPage(load: () => Promise<{ default: ComponentType }>) {
   let pending: ReturnType<typeof load> | undefined
@@ -201,7 +202,7 @@ function SessionGate({ children }: { children: ReactNode }) {
   const [initialPath] = useState(pathname)
   const [token] = useState(() => USE_MOCK ? null : useAuth.getState().token)
   const [cycleComplete, setCycleComplete] = useState(false)
-  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>('pending')
+  const [status, setStatus] = useState<'pending' | 'ready' | 'session-error' | 'data-error'>('pending')
 
   useEffect(() => {
     if (status !== 'pending') return
@@ -223,24 +224,41 @@ function SessionGate({ children }: { children: ReactNode }) {
 
     void resolveSession.then(async () => {
       if (!active) return
-      const authenticated = Boolean(useAuth.getState().user)
+      const { user, token: currentToken } = useAuth.getState()
+      const authenticated = Boolean(user)
       const entryPath = authenticated && ['/login', '/register'].includes(initialPath) ? '/dashboard' : initialPath
       const page = findPage(entryPath, authenticated)
-      await (page?.Page ?? LoginPage).preload().catch(() => {
-        // Let the router render the route error if the module still cannot load.
-      })
-      if (active) setStatus('ready')
+      const route = SHELL_ROUTES.find((route) => route.Page === page?.Page)
+      try {
+        await Promise.all([
+          (page?.Page ?? LoginPage).preload(),
+          !USE_MOCK && currentToken && route?.practice && usePracticeStore.getState().loadedToken !== currentToken
+            ? loadPractice(currentToken) : undefined,
+          !USE_MOCK && user && (route?.Page === DashboardPage || route?.Page === SchedulePage)
+            ? import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.fetchQuery(scheduleQuery(user.id)))
+            : undefined,
+        ])
+        if (active) setStatus('ready')
+      } catch {
+        if (!active) return
+        if (currentToken && !useAuth.getState().token) {
+          await LoginPage.preload()
+          if (active) setStatus('ready')
+          return
+        }
+        setStatus('data-error')
+      }
     }).catch(() => {
-      if (active) setStatus('error')
+      if (active) setStatus('session-error')
     })
 
     return () => { active = false }
   }, [initialPath, status, token])
 
-  if (status === 'error') {
+  if (status === 'session-error' || status === 'data-error') {
     return (
       <main>
-        <p role="alert">暂时无法验证登录状态，请检查后端是否启动。</p>
+        <p role="alert">{status === 'session-error' ? '暂时无法验证登录状态，请检查后端是否启动。' : '暂时无法读取进站页面或数据。'}</p>
         <button type="button" onClick={() => {
           setCycleComplete(false)
           setStatus('pending')
