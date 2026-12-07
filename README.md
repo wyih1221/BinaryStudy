@@ -19,20 +19,63 @@
 
 ## 快速开始
 
-```bash
-cd web
-npm install
-npm run dev
+需要 Node 18+、Go 1.23+ 和 MySQL 8。前端和后端分别启动，各开一个终端窗口。
+
+### 1. 启动后端
+
+在 **Windows PowerShell** 里执行：
+
+```powershell
+cd E:\code\BinaryStudy\server
+.\start-dev.ps1
 ```
 
-打开 <http://localhost:5173>，用演示账号登录：
+脚本会提示输入 **MySQL 的 `binarystudy_app` 密码**（输入时不显示字符），然后自动生成 JWT 密钥并运行 Go 后端。它从 8082 开始找空闲端口，如果 8082 被占用就用 8083，以此类推——**记住它打印的端口号**：
 
 ```
-账号：miyan@example.com
-密码：123456
+Check MySQL at http://127.0.0.1:8082/api/ready
 ```
 
-其他命令（均在 `web/` 目录下）：
+用浏览器打开这个地址，看到 `{"status":"ok"}` 就说明后端和数据库都通了。
+
+### 2. 启动前端
+
+在 **Windows PowerShell** 里执行：
+
+```powershell
+cd E:\code\BinaryStudy\web
+npm install          # 首次运行需要
+$env:VITE_USE_MOCK="false"; npm run dev
+```
+
+打开 <http://localhost:5173>。
+
+`npm install` 首次运行后，再用 `VITE_USE_MOCK` 控制是否读真实数据：
+
+| 启动方式 | 数据来源 |
+|---|---|
+| `npm run dev` | 内置假数据，不连后端 |
+| `$env:VITE_USE_MOCK="false"; npm run dev` | 真实后端，账号存在 MySQL |
+
+`$env:` 只对当前 PowerShell 窗口有效，关掉窗口即失效。用假数据时登录框下方显示的演示账号是 `miyan@example.com` / `123456`；用真实后端时请注册或使用库中已有的账号。
+
+如果第 1 步显示的不是 8082，要把代理指向实际端口：
+
+```powershell
+$env:VITE_USE_MOCK="false"; $env:API_PROXY_TARGET="http://127.0.0.1:8083"; npm run dev
+```
+
+保存成 `web/.env.development.local` 也能达到同样效果，改完需重启 Vite：
+
+```
+VITE_USE_MOCK=false
+API_PROXY_TARGET=http://127.0.0.1:8083
+VITE_API_BASE=
+```
+
+### 前端的其他命令
+
+均在 `web/` 目录下：
 
 | 命令 | 作用 |
 |---|---|
@@ -40,8 +83,6 @@ npm run dev
 | `npm run typecheck` | 只做类型检查 |
 | `npm run build` | 类型检查 + 打包到 `dist/` |
 | `npm run port` | 从静态站原料批量生成页面（维护用） |
-
-默认使用内置 mock 演示。联调账号功能时，先启动 `server/start-dev.ps1`，再在 `web/.env.development.local` 中设置 `VITE_USE_MOCK=false`，并将 `VITE_API_BASE` 留空，然后重启 Vite。Vite 会把 `/api` 转发给本地 Go 后端（默认 `127.0.0.1:8082`）。如果脚本显示了其他端口，在同一文件中设置 `API_PROXY_TARGET=http://127.0.0.1:实际端口`。
 
 真实账号模式已接通注册、登录和当前账号查询。登录后刷新页面会向后端确认会话，退出时清理浏览器中的登录状态。个人中心可保存登录用户名和邮箱。设置页可同步主题、助手名称、错题收录和隐私偏好，并可修改密码和注销账号。真实模式从后端读取题面和解析，作答、错题和收藏按账号同步。手账也已接入后端，正文、标签、心情和照片按账号存在 `diary_entry` / `diary_photo` 两张表里。待办等其他学习数据仍保存在浏览器本地。
 
