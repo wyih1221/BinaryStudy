@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '../../lib/toast'
@@ -33,6 +34,7 @@ function writeLog(list: FocusLog[]) {
 }
 
 export function FocusPage() {
+  const contentRef = useReveal()
   const [mins, setMins] = useState(25)
   const [left, setLeft] = useState(25 * 60)
   const [running, setRunning] = useState(false)
@@ -116,7 +118,7 @@ export function FocusPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="app-page-content relative">
+      <div ref={contentRef} className="app-page-content relative">
         <div className="relative z-10">
           <header className="v3-page-head">
             <h1

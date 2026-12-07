@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { isolateHistory } from '@codemirror/commands'
@@ -102,6 +103,7 @@ export function DiaryEditor() {
 }
 
 function DiaryEditorForm() {
+  const contentRef = useReveal()
   const navigate = useNavigate()
   const location = useLocation()
   const { at: atParam } = useParams()
@@ -118,7 +120,6 @@ function DiaryEditorForm() {
   const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
   const [dropPane, setDropPane] = useState<'source' | 'preview' | null>(null)
   const photoTask = useRef(false)
-  const [pendingDelete, setPendingDelete] = useState(false)
   const sourceRef = useRef<EditorView | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
@@ -161,7 +162,8 @@ function DiaryEditorForm() {
     return () => { alive = false }
   }, [])
 
-  const needsDraftChoice = touched && (hasContent(form) || loadingPhotos)
+  const isSavedEntry = form.at !== null
+  const needsDraftChoice = touched && (isSavedEntry || hasContent(form) || loadingPhotos)
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (finished.current || !needsDraftChoice) return false
     const currentParams = new URLSearchParams(currentLocation.search)
@@ -420,21 +422,6 @@ function DiaryEditorForm() {
     }
   }
 
-  async function remove() {
-    if (!form.at) return
-    try {
-      await diaryApi.remove(form.at)
-    } catch (error) {
-      toast(error instanceof ApiError ? error.message : '删除失败，请稍后重试', 'error')
-      return
-    }
-    finished.current = true
-    clearDraft(form.id, form.at)
-    setPendingDelete(false)
-    toast('已移到最近删除', 'ok')
-    navigate('/diary', { replace: true })
-  }
-
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -450,7 +437,7 @@ function DiaryEditorForm() {
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div className={`app-page-content ${styles.editorPage}`}>
+      <div ref={contentRef} className={`app-page-content ${styles.editorPage}`}>
         <div className={styles.editorBar}>
           <button type="button" className={styles.back} onClick={leave}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -460,9 +447,9 @@ function DiaryEditorForm() {
             返回手账
           </button>
           <div className={styles.barActions}>
-            {form.at !== null && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(true)}>删除</button>}
-            <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={saveDraft}>存草稿</button>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>保存</button>
+            {isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" onClick={leave}>取消</button>}
+            {!isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={saveDraft}>存草稿</button>}
+            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>{isSavedEntry ? '保存' : '发布'}</button>
           </div>
         </div>
 
@@ -606,30 +593,17 @@ function DiaryEditorForm() {
 
       <Modal
         open={blocker.state === 'blocked'}
-        title="保存为草稿？"
+        title={isSavedEntry ? '放弃本次修改？' : '保存为草稿？'}
         onClose={() => blocker.reset?.()}
         footer={
           <>
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.reset?.()}>继续写</button>
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.proceed?.()}>不保存</button>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>
+            {!isSavedEntry && <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>}
           </>
         }
       >
-        <p className="bh-modal-text">本次修改尚未保存。要保存为草稿后再离开吗？</p>
-      </Modal>
-      <Modal
-        open={pendingDelete}
-        title="删除手账？"
-        onClose={() => setPendingDelete(false)}
-        footer={
-          <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDelete(false)}>取消</button>
-            <button type="button" className="bh-btn bh-btn-grape" onClick={remove}>确认删除</button>
-          </>
-        }
-      >
-        <p className="bh-modal-text">「{form.title || '无标题'}」会移到「最近删除」，可以在那里恢复。</p>
+        <p className="bh-modal-text">{isSavedEntry ? '离开后会保留这篇手账上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
       </Modal>
       {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onDelete={removeSelectedPhoto} onClose={() => setSelectedPhoto(null)} />}
     </main>

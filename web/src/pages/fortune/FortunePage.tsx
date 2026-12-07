@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
@@ -36,6 +37,7 @@ interface Lot {
 }
 
 export function FortunePage() {
+  const contentRef = useReveal()
   const [subject, setSubject] = useState('')
   const [wish, setWish] = useState('')
   const [rolling, setRolling] = useState(false)
@@ -62,7 +64,7 @@ export function FortunePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <h1
             className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"

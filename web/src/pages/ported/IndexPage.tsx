@@ -1,10 +1,13 @@
 /* 由 scripts/port-wenguo.mjs 从 wenguo/html/index.html 转换而来，请勿手改结构 */
+import { useReveal } from "../../lib/useReveal"
+
 export function IndexPage() {
+  const contentRef = useReveal()
   return (
 <>
-      <div className="v3-theme min-h-screen overflow-x-hidden"
+      <div ref={contentRef} className="v3-theme min-h-screen overflow-x-hidden"
       style={{ "backgroundColor": "var(--v3-bg, #EEF2FF)", "color": "var(--ink, #1E1B4B)", "fontFamily": "&quot" }}>
-      <nav className="fixed top-0 left-0 z-50 w-full transition-all duration-300"
+      <nav data-reveal="off" className="fixed top-0 left-0 z-50 w-full transition-all duration-300"
       style={{ "height": "64px", "borderBottom": "2px solid transparent" }}>
       <div className="mx-auto flex h-full max-w-[1200px] items-center justify-between px-6 lg:px-8"><a
       className="flex items-center gap-2.5" href=""><span className="v41-brand-logo"

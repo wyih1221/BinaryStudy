@@ -85,16 +85,19 @@ const STANDALONE_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>
   { path: '/users', Page: UsersPage },
 ]
 
-function preloadPage(pathname: string) {
+function findPage(pathname: string, authenticated: boolean) {
   const publicPage = [
     { path: '/login', Page: LoginPage },
     { path: '/register', Page: RegisterPage },
     { path: '/forgot', Page: ForgotPasswordPage },
     { path: '/landing', Page: IndexPage },
   ].find(({ path }) => matchPath(path, pathname))
-  const page = publicPage ?? (useAuth.getState().user
-    ? [...SHELL_ROUTES, ...STANDALONE_ROUTES].find(({ path }) => matchPath(path, pathname === '/' ? '/dashboard' : pathname))
-    : undefined)
+  return publicPage ?? STANDALONE_ROUTES.find(({ path }) => matchPath(path, pathname)) ??
+    (authenticated ? SHELL_ROUTES.find(({ path }) => matchPath(path, pathname === '/' ? '/dashboard' : pathname)) : undefined)
+}
+
+function preloadPage(pathname: string) {
+  const page = findPage(pathname, Boolean(useAuth.getState().user))
   void page?.Page.preload().catch(() => { /* Navigation can retry the import. */ })
 }
 
@@ -194,32 +197,45 @@ function LinkInterceptor() {
 }
 
 function SessionGate({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const [initialPath] = useState(pathname)
   const [token] = useState(() => USE_MOCK ? null : useAuth.getState().token)
-  const [cycleComplete, setCycleComplete] = useState(!token)
-  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>(
-    token ? 'pending' : 'ready',
-  )
+  const [cycleComplete, setCycleComplete] = useState(false)
+  const [status, setStatus] = useState<'pending' | 'ready' | 'error'>('pending')
 
   useEffect(() => {
-    if (!token || status !== 'pending') return
+    if (status !== 'pending') return
 
     let active = true
-    authApi.me().then((user) => {
+    const resolveSession = token ? authApi.me().then((user) => {
       if (!active) return
       if (useAuth.getState().token === token) useAuth.getState().setUser(user)
-      setStatus('ready')
     }).catch((error: unknown) => {
       if (!active) return
       if (error instanceof ApiError && (error.code === 40102 || error.code === 401)) {
         if (useAuth.getState().token === token) useAuth.getState().logout()
-        setStatus('ready')
         return
       }
-      setStatus('error')
+      throw error
+    }) : Promise.resolve()
+    const likelyPage = findPage(initialPath, Boolean(token || useAuth.getState().user))
+    if (likelyPage) void likelyPage.Page.preload().catch(() => {})
+
+    void resolveSession.then(async () => {
+      if (!active) return
+      const authenticated = Boolean(useAuth.getState().user)
+      const entryPath = authenticated && ['/login', '/register'].includes(initialPath) ? '/dashboard' : initialPath
+      const page = findPage(entryPath, authenticated)
+      await (page?.Page ?? LoginPage).preload().catch(() => {
+        // Let the router render the route error if the module still cannot load.
+      })
+      if (active) setStatus('ready')
+    }).catch(() => {
+      if (active) setStatus('error')
     })
 
     return () => { active = false }
-  }, [status, token])
+  }, [initialPath, status, token])
 
   if (status === 'error') {
     return (

@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageTitleIcon, sidebarAvatar } from '../../components/AppShell/NavigationIcon'
@@ -8,6 +9,7 @@ import { USE_MOCK } from '../../lib/token'
 import { useAuth, writeAccount } from '../../stores/auth'
 
 export function ProfilePage() {
+  const contentRef = useReveal()
   const user = useAuth((state) => state.user)
   const setUser = useAuth((state) => state.setUser)
   const [saving, setSaving] = useState(false)
@@ -49,7 +51,7 @@ export function ProfilePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <header className="v3-page-head">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold v41-page-title" style={{ color: 'var(--ink)' }}>
             <PageTitleIcon route="/profile" />

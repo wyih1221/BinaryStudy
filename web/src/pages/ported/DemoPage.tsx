@@ -1,8 +1,11 @@
 /* 由 scripts/port-wenguo.mjs 从 wenguo/html/demo.html 转换而来，请勿手改结构 */
+import { useReveal } from "../../lib/useReveal"
+
 export function DemoPage() {
+  const contentRef = useReveal()
   return (
       <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ "backgroundColor": "var(--color-bg)" }}>
-      <div className="flex min-h-screen items-center justify-center px-6">
+      <div ref={contentRef} className="flex min-h-screen items-center justify-center px-6">
       <div className="flex flex-col items-center text-center"><svg xmlns="http://www.w3.org/2000/svg" width="24"
       height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-circle-alert size-10"

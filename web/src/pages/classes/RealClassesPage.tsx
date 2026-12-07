@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -16,6 +17,7 @@ export function RealClassesPage() {
 }
 
 function ClassContent({ userId }: { userId?: number }) {
+  const contentRef = useReveal()
   const [params, setParams] = useSearchParams()
   const classId = Number(params.get('class')) || null
   const paperId = Number(params.get('paper')) || null
@@ -57,7 +59,7 @@ function ClassContent({ userId }: { userId?: number }) {
   }
 
   return <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
-    <div className="app-page-content">
+    <div ref={contentRef} className="app-page-content">
       <header className="v3-page-head">
         <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/classes" />班级</h1>
         <div className={styles.actions}>

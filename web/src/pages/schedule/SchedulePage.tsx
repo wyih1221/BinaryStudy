@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -39,6 +40,7 @@ function WeekGrid({ count, headings, period, cell, courses, ready }: {
 }
 
 export function SchedulePage() {
+  const contentRef = useReveal()
   const queryClient = useQueryClient()
   const owner = useAuth(state => state.user?.id)
   const schedule = useQuery({ ...scheduleQuery(owner), retry: false })
@@ -106,7 +108,7 @@ export function SchedulePage() {
   </button>
 
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
-    <div className={'app-page-content '+styles.page}>
+    <div ref={contentRef} className={'app-page-content '+styles.page}>
       <header className="v3-page-head">
         <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
         <div className={styles.actions}>

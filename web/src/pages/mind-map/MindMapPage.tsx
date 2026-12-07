@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { useEffect, useRef, useState } from 'react'
 import type MindElixir from 'mind-elixir'
 import type { MindElixirData } from 'mind-elixir'
@@ -36,11 +37,12 @@ const starter: MindElixirData = {
 const palette = ['#8165e6', '#0eaa98', '#e7785f', '#398dec', '#cc69a1', '#c58d21']
 
 export function MindMapPage() {
+  const contentRef = useReveal()
   const userId = useAuth((state) => state.user?.id)
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <header className="v3-page-head">
           <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/mind-map" />思维导图</h1>
         </header>

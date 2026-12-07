@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import listPlugin from '@fullcalendar/list'
@@ -24,6 +25,7 @@ function narrowScreen() {
 }
 
 export function CalendarPage() {
+  const contentRef = useReveal()
   const navigate = useNavigate()
   const calendarRef = useRef<FullCalendar>(null)
   const [almanacDate, setAlmanacDate] = useState<Date>()
@@ -105,7 +107,7 @@ export function CalendarPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <div>
             <h1

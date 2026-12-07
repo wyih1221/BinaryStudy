@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 /** 不参与渐显的区块（显式声明的除外） */
 const SKIP = '[data-reveal="off"]'
 
 /** 容器不整块渐显，改成按里面的条目逐个渐显：透明列表 + 统计卡一行 */
-const SPLIT = '.bh-lib-list, .bh-mis-list, .v3-stats, .bh-rec-stats'
+const SPLIT = '.bh-lib-list, .bh-mis-list, .v3-stats, .bh-rec-stats, [data-reveal="split"]'
 
 function rowsOf(list: Element): HTMLElement[] {
   return Array.from(list.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
@@ -20,33 +20,18 @@ function rowsOf(list: Element): HTMLElement[] {
  * - 偏好减弱动效 / 不支持 IntersectionObserver 时整体不接管，内容直接可见
  */
 export function useReveal<T extends HTMLElement = HTMLDivElement>() {
-  const ref = useRef<T | null>(null)
+  const [root, ref] = useState<T | null>(null)
 
   useLayoutEffect(() => {
-    const root = ref.current
     if (!root) return
     if (typeof IntersectionObserver === 'undefined') return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const container = root
 
     // 关掉范围内页面原有的入场动画，避免和渐显抢同一套 opacity / transform
     root.classList.add('bh-reveal-scope')
 
-    const items: HTMLElement[] = []
-    for (const el of Array.from(root.children)) {
-      if (!(el instanceof HTMLElement) || el.matches(SKIP)) continue
-
-      // 列表 / 统计卡容器（或包着它们的一层）不整块淡入，交给里面的条目逐个渐显
-      const groups = el.matches(SPLIT) ? [el] : Array.from(el.querySelectorAll(SPLIT))
-      if (groups.length) {
-        for (const group of groups) items.push(...rowsOf(group))
-        continue
-      }
-
-      items.push(el)
-    }
-    if (!items.length) return
-
-    for (const el of items) el.classList.add('bh-reveal')
+    const items = new Set<HTMLElement>()
 
     const io = new IntersectionObserver(
       (entries) => {
@@ -70,17 +55,37 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
       { rootMargin: '0px 0px -6% 0px', threshold: 0 },
     )
 
-    for (const el of items) io.observe(el)
+    function observeBlocks() {
+      for (const el of items) {
+        if (container.contains(el)) continue
+        io.unobserve(el)
+        items.delete(el)
+      }
+      for (const el of rowsOf(container)) {
+        if (el.matches(SKIP)) continue
+        const groups = el.matches(SPLIT) ? [el] : [...el.querySelectorAll(SPLIT)]
+        for (const block of groups.length ? groups.flatMap(rowsOf) : [el]) {
+          if (items.has(block) || block.closest(SKIP)) continue
+          items.add(block)
+          block.classList.add('bh-reveal')
+          io.observe(block)
+        }
+      }
+    }
+    observeBlocks()
+    const changes = new MutationObserver(observeBlocks)
+    changes.observe(root, { childList: true, subtree: true })
 
     return () => {
       io.disconnect()
+      changes.disconnect()
       for (const el of items) {
         el.classList.remove('bh-reveal', 'is-in')
         el.style.removeProperty('--bh-delay')
       }
       root.classList.remove('bh-reveal-scope')
     }
-  }, [])
+  }, [root])
 
   return ref
 }

@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -53,6 +54,7 @@ function Card({
 }
 
 export function SettingsPage() {
+  const contentRef = useReveal()
   const settings = useAuth((s) => s.user?.settings)
   const [busy, setBusy] = useState(false)
   const [confirmation, setConfirmation] = useState('')
@@ -152,7 +154,7 @@ export function SettingsPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <h1
             className="flex items-center gap-2 text-2xl font-extrabold v41-page-title"

@@ -1,3 +1,4 @@
+import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
@@ -103,6 +104,7 @@ function plainText(body: string) {
 }
 
 export function DiaryPage() {
+  const contentRef = useReveal()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -329,7 +331,7 @@ export function DiaryPage() {
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div className={`app-page-content ${styles.page}`}>
+      <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
           <div className={styles.mastTitle}>
             <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
@@ -365,7 +367,7 @@ export function DiaryPage() {
           </div>
         </header>
 
-        <div className={styles.workspace}>
+        <div className={styles.workspace} data-reveal="split">
           <aside className={styles.rail}>
             <DiaryCalendar
               month={month}

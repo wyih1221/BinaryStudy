@@ -1,14 +1,16 @@
+import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Link } from 'react-router-dom'
 import { useAssistantName } from '../../stores/assistant'
 import styles from './AssistantPage.module.css'
 
 export function AssistantPage() {
+  const contentRef = useReveal()
   const name = useAssistantName()
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <div className={`v3-page-head ${styles.heading}`}>
           <h1 className="flex items-center gap-2">
             <PageTitleIcon route="/assistant" />

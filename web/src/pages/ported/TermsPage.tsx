@@ -1,9 +1,12 @@
 /* 由 scripts/port-wenguo.mjs 从 wenguo/html/terms.html 转换而来，请勿手改结构 */
+import { useReveal } from "../../lib/useReveal"
+
 export function TermsPage() {
+  const contentRef = useReveal()
   return (
 <>
       <div className="min-h-screen bg-[var(--paper)] px-4 py-8 md:px-8 md:py-12">
-      <div className="mx-auto max-w-3xl" style={{ "opacity": "1", "transform": "none" }}>
+      <div ref={contentRef} className="mx-auto max-w-3xl" style={{ "opacity": "1", "transform": "none" }}>
       <div className="mb-8 flex items-center gap-3">
       <div className="flex size-12 items-center justify-center rounded-2xl"
       style={{ "background": "var(--grape-soft)", "border": "2px solid var(--ink)", "boxShadow": "3px 3px 0 var(--ink)" }}>
