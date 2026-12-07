@@ -1,7 +1,9 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { assignments, boards } from '../../data/demo'
+import { assignments } from '../../data/demo'
+import { USE_MOCK } from '../../api/http'
+import { useStatsSummary } from '../../api/stats'
 import { toast } from '../../lib/toast'
 import { fromNow } from '../../lib/time'
 import { useLocalList } from '../../lib/useLocalList'
@@ -10,15 +12,15 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
 import { dateKey, slots, useActiveSchedule, weekAt } from '../schedule/schedule'
+import { DashboardLeaderboard } from './DashboardLeaderboard'
 
 const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
-const StreakChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.StreakChart })))
 
 const masteryPreview = [
   { subject: '数据结构', rate: 86, done: 43, total: 50 },
-  { subject: '计算机组成原理', rate: 64, done: 25, total: 50 },
-  { subject: '操作系统', rate: 78, done: 32, total: 50 },
-  { subject: '计算机网络', rate: 92, done: 36, total: 50 },
+  { subject: '计算机组成原理', rate: 64, done: 32, total: 50 },
+  { subject: '操作系统', rate: 78, done: 39, total: 50 },
+  { subject: '计算机网络', rate: 92, done: 46, total: 50 },
 ]
 
 type Priority = '高' | '中' | '低'
@@ -74,21 +76,24 @@ export function DashboardPage() {
   const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
   const [draft, setDraft] = useState('')
   const [prio, setPrio] = useState<Priority>('中')
-  const [boardScope, setBoardScope] = useState<keyof typeof boards>('class')
-  const streakBoard = boards[boardScope].streak
+  const summary = useStatsSummary()
 
-  const stats = useMemo(() => {
+  const demoStats = useMemo(() => {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const all = Object.values(answers)
     const done = all.length
     const ok = all.filter((a) => a.ok).length
     return {
-      done,
-      rate: done ? Math.round((ok / done) * 100) : 0,
+      accuracy: done ? Math.round((ok / done) * 100) : 0,
+      streakDays: 41,
       todayCount: all.filter((a) => a.at >= today.getTime()).length,
     }
-  }, [questions, answers])
+  }, [answers])
+  const stats = USE_MOCK ? demoStats : summary.data
+  const mastery = USE_MOCK ? masteryPreview : summary.data?.subjects.map(({ subject, accuracy, correctCount, totalCount }) => ({
+    subject, rate: accuracy, done: correctCount, total: totalCount,
+  }))
 
   function addTask(text: string, priority: Priority = prio) {
     const value = text.trim()
@@ -150,7 +155,7 @@ export function DashboardPage() {
           </svg>
           <div className={styles.heroCopy}>
             <h2 id="dashboard-practice-title">攻克错题，今天再上一星</h2>
-            <p>今天已完成 {stats.todayCount} 道题</p>
+            <p>{stats ? `今天已完成 ${stats.todayCount} 道题` : summary.isError ? '学习统计暂不可用' : '正在加载学习统计…'}</p>
           </div>
           <Link to="/library" className={styles.heroAction}>做官方真题 →</Link>
         </section>
@@ -163,8 +168,7 @@ export function DashboardPage() {
             <div>
               <div className="v3-stat-label">今日题量</div>
               <div className="v3-stat-val tabular-nums">
-                {stats.todayCount}
-                <em>题</em>
+                {stats ? <>{stats.todayCount}<em>题</em></> : '—'}
               </div>
             </div>
           </div>
@@ -175,7 +179,7 @@ export function DashboardPage() {
             <div>
               <div className="v3-stat-label">连续打卡</div>
               <div className="v3-stat-val tabular-nums">
-                41<em>天</em>
+                {stats ? <>{stats.streakDays}<em>天</em></> : '—'}
               </div>
             </div>
           </div>
@@ -186,8 +190,7 @@ export function DashboardPage() {
             <div>
               <div className="v3-stat-label">总正确率</div>
               <div className="v3-stat-val tabular-nums">
-                {stats.rate}
-                <em>%</em>
+                {stats?.accuracy == null ? '—' : <>{stats.accuracy}<em>%</em></>}
               </div>
             </div>
           </div>
@@ -206,7 +209,7 @@ export function DashboardPage() {
         </div>
 
         <div className={styles.panels}>
-          <section className={styles.tasks}>
+          <section className={styles.courses}>
             <div className={styles.panelHeader}>
               <h2 className="text-[16px] font-extrabold">今日课程</h2>
               <Link to={'/schedule?day=' + todayKey} className="text-[12px] font-bold" style={{color:'var(--grape)'}}>查看课表</Link>
@@ -335,12 +338,18 @@ export function DashboardPage() {
 
             <section className={styles.mastery}>
               <div className={styles.panelHeader}>
-                <h2>📊 四科掌握度 <small className={styles.chartDemo}>示例数据</small></h2>
+                <h2>📊 四科正确率 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
               </div>
               <div className={`${styles.panelCard} ${styles.chartCard}`}>
-                <Suspense fallback={<div className={styles.chartCanvas} />}>
-                  <MasteryChart data={masteryPreview} />
-                </Suspense>
+                <div className={styles.chartSlot}>
+                  {summary.isError ? (
+                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
+                  ) : mastery ? (
+                    <Suspense fallback={<p role="status">正在加载图表…</p>}>
+                      <MasteryChart data={mastery} />
+                    </Suspense>
+                  ) : <p role="status">正在加载学习统计…</p>}
+                </div>
               </div>
             </section>
 
@@ -396,24 +405,7 @@ export function DashboardPage() {
               </div>
             </section>
 
-            <section className={styles.leaderboard}>
-              <div className={styles.panelHeader}>
-                <h2>🏆 打卡榜 <small className={styles.chartDemo}>示例数据</small></h2>
-                <div className={styles.boardSwitch} role="group" aria-label="打卡榜范围">
-                  <button type="button" aria-pressed={boardScope === 'all'} onClick={() => setBoardScope('all')}>
-                    全站
-                  </button>
-                  <button type="button" aria-pressed={boardScope === 'class'} onClick={() => setBoardScope('class')}>
-                    班级
-                  </button>
-                </div>
-              </div>
-              <div className={`${styles.panelCard} ${styles.chartCard}`}>
-                <Suspense fallback={<div className={styles.chartCanvas} />}>
-                  <StreakChart data={streakBoard} />
-                </Suspense>
-              </div>
-            </section>
+            <DashboardLeaderboard key={user?.id} userId={user?.id} />
         </div>
 
         <section className={styles.lowerSection}>

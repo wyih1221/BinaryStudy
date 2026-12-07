@@ -132,6 +132,24 @@
   height: 208px;
 }
 
+.chartSlot {
+  display: grid;
+  align-content: center;
+  min-height: 208px;
+  text-align: center;
+}
+
+.chartSlot > :is(p, button) { justify-self: center; }
+.chartSlot > p { color: var(--ink-soft); font-size: 12px; }
+
+.boardControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.boardControls select { width: auto; max-width: 100%; }
+
 .chartDemo {
   margin-inline-start: 4px;
   color: var(--ink-soft);
@@ -151,6 +169,7 @@
   gap: 10px;
   color: var(--ink);
   font-size: 12px;
+  text-align: start;
 }
 
 .orbitLegend li {
@@ -383,11 +402,13 @@
 @media (min-width: 1024px) {
   .panels {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
     grid-auto-rows: 1fr;
   }
 
-  .mastery { grid-area: 1 / 1; }
-  .tasks { grid-area: 1 / 2; }
-  .assignments { grid-area: 2 / 1; }
-  .leaderboard { grid-area: 2 / 2; }
+  .courses { grid-area: 1 / 1 / 2 / -1; }
+  .mastery { grid-area: 2 / 1; }
+  .tasks { grid-area: 2 / 2; }
+  .assignments { grid-area: 3 / 1; }
+  .leaderboard { grid-area: 3 / 2; }
 }

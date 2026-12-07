@@ -15,7 +15,7 @@ import { paperColorStyle } from '../diary/paperColor'
 import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
 import { Almanac } from './Almanac'
-import { slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
+import { courseBackground, slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
 import styles from './CalendarPage.module.css'
 
 type Mode = 'month' | 'list' | 'year'
@@ -68,6 +68,8 @@ export function CalendarPage() {
       title: item.course.name,
       start: item.day,
       allDay: true,
+      backgroundColor: courseBackground(item.course.color),
+      borderColor: item.course.color,
       extendedProps: { schedule: true, date: item.day, clock: item.start },
     }))) : [])],
     [live, timetable],
@@ -75,6 +77,8 @@ export function CalendarPage() {
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
   const courseMarks = useMemo(() => new Set(events.filter(event => 'schedule' in event.extendedProps).map(event => event.start)), [events])
+  const month = format(anchor, 'yyyy-MM')
+  const visibleEvents = useMemo(() => mode === 'month' ? events.filter(event => event.start.startsWith(month + '-')) : events, [events, mode, month])
 
   function shift(delta: number) {
     goto(mode === 'year' ? addYears(anchor, delta) : addMonths(anchor, delta))
@@ -209,7 +213,7 @@ export function CalendarPage() {
                 moreLinkText={(count) => `+${count} 项`}
                 noEventsText={loading || schedulePending ? ' ' : '这个月还没有安排'}
                 nowIndicator
-                events={events}
+                events={visibleEvents}
                 dayCellContent={(arg) => {
                   const info = dayInfo(arg.date)
                   return (
@@ -235,6 +239,10 @@ export function CalendarPage() {
                 )}
                 eventDidMount={({ el, event }) => {
                   const label = event.extendedProps.schedule ? `课程 ${event.extendedProps.clock} ${event.title}` : `手账 ${event.title}`
+                  if (event.extendedProps.schedule) {
+                    el.style.setProperty('--course-bg', event.backgroundColor)
+                    el.style.setProperty('--course-accent', event.borderColor)
+                  }
                   el.setAttribute('aria-label', label)
                   el.title = label
                 }}

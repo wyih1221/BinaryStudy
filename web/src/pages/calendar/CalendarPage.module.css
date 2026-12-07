@@ -279,8 +279,8 @@
 /* .fc-event-main 自带白字，这里让它跟着胶囊的颜色走 */
 .calendar :global(.fc .fc-event-main) { color: inherit; }
 
-.calendar :global(.fc-event).courseEvent { background: color-mix(in srgb, var(--grape) 11%, var(--paper)); color: var(--ink); border-inline-start: 2px solid var(--grape); border-radius: 4px; }
-.calendar :global(.fc-list-event).courseEvent :global(.fc-list-event-dot) { border-color: var(--grape); }
+.calendar :global(.fc-event).courseEvent { color: var(--ink); border-inline-start: 2px solid var(--course-accent); border-radius: 4px; }
+.calendar :global(.fc) :global(.fc-list-event).courseEvent > td { background-color: var(--course-bg); }
 
 
 .calendar :global(.fc .fc-daygrid-more-link) {
@@ -458,7 +458,7 @@
   .lunar { font-size: 9.5px; }
 
   /* 窄屏放不下文字，只留一条纸色短条 */
-  .calendar :global(.fc-event).courseEvent { background: var(--grape); border-radius: 2px; }
+  .calendar :global(.fc-event).courseEvent { border-radius: 2px; }
   .calendar :global(.fc .fc-daygrid-event) {
     height: 8px;
     margin: 2px 5px 0;

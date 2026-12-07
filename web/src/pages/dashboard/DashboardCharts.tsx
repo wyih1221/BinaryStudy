@@ -22,6 +22,9 @@ interface MasteryEntry {
   total: number
 }
 
+type ChartBoardEntry = BoardEntry & { id: number; rank: number }
+type BoardChartData = { rows: ChartBoardEntry[]; unit: '天' | '题' }
+
 function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartOptions) {
   const container = useRef<HTMLDivElement>(null)
   const instance = useRef<EChartsType | null>(null)
@@ -96,7 +99,7 @@ function masteryOptions(rows: MasteryEntry[], colors: Palette): ChartOptions {
       formatter: (params) => {
         const point = Array.isArray(params) ? params[0] : params
         const row = point && rows[point.dataIndex]
-        return row ? `${row.subject}：${rateLabel(row.rate)} · 已做 ${row.done}/${row.total}` : ''
+        return row ? `${row.subject}：${rateLabel(row.rate)} · 已答对 ${row.done}/${row.total}` : ''
       },
     },
     series: [{
@@ -117,11 +120,11 @@ function masteryOptions(rows: MasteryEntry[], colors: Palette): ChartOptions {
   }
 }
 
-function orbitOptions(rows: BoardEntry[], colors: Palette): ChartOptions {
+function orbitOptions({ rows, unit }: BoardChartData, colors: Palette): ChartOptions {
   const fullCircle = Math.max(50, Math.ceil(Math.max(...rows.map(({ value }) => value)) / 50) * 50)
 
   return {
-    tooltip: { trigger: 'item', formatter: '{b}：{c} 天' },
+    tooltip: { trigger: 'item', formatter: `{b}：{c} ${unit}` },
     series: rows.map(({ name, value, me }, index) => {
       const radius = 94 - index * 15
       return {
@@ -140,19 +143,19 @@ function orbitOptions(rows: BoardEntry[], colors: Palette): ChartOptions {
 
 export function MasteryChart({ data }: { data: MasteryEntry[] }) {
   const chart = useChart(data, masteryOptions)
-  return <div ref={chart} className={styles.chartCanvas} role="img" aria-label={data.map((item) => `${item.subject}：${rateLabel(item.rate)}，已做 ${item.done}/${item.total}`).join('；')} />
+  return <div ref={chart} className={styles.chartCanvas} role="img" aria-label={data.map((item) => `${item.subject}：${rateLabel(item.rate)}，已答对 ${item.done}/${item.total}`).join('；')} />
 }
 
-export function StreakChart({ data }: { data: BoardEntry[] }) {
-  const chart = useChart(data, orbitOptions)
+export function LeaderboardChart({ rows, unit }: BoardChartData) {
+  const chart = useChart({ rows, unit }, orbitOptions)
   return (
     <div className={styles.orbitLayout}>
-      <ol className={styles.orbitLegend} aria-label="打卡名次和天数">
-        {data.map(({ name, value, me }, index) => (
-          <li key={name}>
-            <span className={styles.orbitRank} style={{ color: orbitColors[index] }} aria-label={`第 ${index + 1} 名`}>{index + 1}</span>
+      <ol className={styles.orbitLegend} aria-label="排行榜名次">
+        {rows.map(({ id, rank, name, value, me }, index) => (
+          <li key={id}>
+            <span className={styles.orbitRank} style={{ color: orbitColors[index] }} aria-label={`第 ${rank} 名`}>{rank}</span>
             <span>{me ? `${name}（我）` : name}</span>
-            <strong>{value} 天</strong>
+            <strong>{value} {unit}</strong>
           </li>
         ))}
       </ol>

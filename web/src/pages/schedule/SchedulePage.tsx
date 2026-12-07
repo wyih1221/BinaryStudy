@@ -8,7 +8,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
-import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
+import { courseBackground, dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
 
@@ -99,7 +99,7 @@ export function SchedulePage() {
   const dateFor=(d:number)=>first&&addDays(first,d-1)
   const isOff=(d:number)=>{const date=dateFor(d);return date&&table?.daysOff.includes(dateKey(date))}
   const classCard=(item:typeof meetings[number])=><button type="button" key={item.course.id+'-'+item.index}
-    className={styles.course} style={{borderInlineStartColor:item.course.color, background:`color-mix(in srgb, ${item.course.color} 14%, var(--paper))`}}
+    className={styles.course} style={{borderInlineStartColor:item.course.color, backgroundColor:courseBackground(item.course.color)}}
     onClick={()=>setEditor({type:'course',course:item.course,exists:true})} disabled={busy}>
     <strong>{item.course.name}</strong>
     <span>{item.start}–{item.end}</span>

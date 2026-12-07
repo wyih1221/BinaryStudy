@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react'
+import { USE_MOCK } from '../../api/http'
+import { useStatsSummary } from '../../api/stats'
 
 export function Topbar() {
   const inputRef = useRef<HTMLInputElement>(null)
+  const { data: summary } = useStatsSummary()
+  const streak = USE_MOCK ? 41 : summary?.streakDays
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -57,7 +61,7 @@ export function Topbar() {
           >
             <path d="M12 22c4 0 7-2.9 7-6.7 0-4.1-4.2-6.8-4.2-10.8C14.8 3 13.6 2 12 2c0 3.4-3 5-3 8.4 0 1.3.5 2.3 1.2 3.1C9 13.2 8 12.5 8 11c-1.2 1.4-2 3.1-2 5 0 3.5 2.7 6 6 6z" />
           </svg>
-          <span>41 天</span>
+          <span>{streak === undefined ? '—' : `${streak} 天`}</span>
         </button>
 
         <button className="v41-tb-bell" type="button" aria-label="通知">

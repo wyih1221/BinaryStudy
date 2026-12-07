@@ -42,6 +42,7 @@ export const scheduleQuery = (owner: number | undefined) => ({
 })
 
 export const dateKey = (date: Date) => format(date, 'yyyy-MM-dd')
+export const courseBackground = (color: Course['color']) => `color-mix(in srgb, ${color} 14%, var(--paper))`
 export const weekdays = ['周一','周二','周三','周四','周五','周六','周日']
 const defaultPeriodStarts = ['08:00','08:55','10:00','10:55','14:00','14:55','16:00','16:55','19:00','19:55','20:50','21:45']
 export const weeksOf = (n: number) => Array.from({ length: n }, (_, i) => i + 1)

@@ -3,6 +3,7 @@ import { loadQuestionCatalog, practiceApi } from '../api/practice'
 import type { AnswerResult, PracticeRound, PracticeSnapshot } from '../api/practice'
 import { ApiError, USE_MOCK } from '../api/http'
 import { questions as demoQuestions } from '../data/questions'
+import { queryClient } from '../lib/queryClient'
 import { useAuth } from './auth'
 import { create } from 'zustand'
 import type { AnswerRecord, Question, WrongItem } from '../data/types'
@@ -73,7 +74,11 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
         const submissionId = retrySubmissions.get(key) ?? crypto.randomUUID()
         retrySubmissions.set(key, submissionId)
         const response = await practiceApi.answer(question.id, pick, submissionId, roundId)
-        return { ...response, finish: () => { retrySubmissions.delete(key) } }
+        return { ...response, finish: () => {
+          retrySubmissions.delete(key)
+          void queryClient.invalidateQueries({ queryKey: ['stats-summary'] })
+          void queryClient.invalidateQueries({ queryKey: ['leaderboard'] })
+        } }
       })
     }
     const ok = pick === question.answer
