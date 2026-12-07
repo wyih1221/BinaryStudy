@@ -1,4 +1,5 @@
 import { Pagination, useListPagination } from '../../components/Pagination'
+import { LevelTag } from '../../components/LevelTag'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -11,6 +12,7 @@ import { QuestionPaper } from './QuestionPaper'
 
 type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
+const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
 
 function IconChevronRight() {
   return (
@@ -92,6 +94,7 @@ export function LibraryPage() {
   const topics = [...new Set(questions.flatMap((question) => question.topics ?? []))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
   const years = [...new Set(questions.flatMap((question) => question.year ? [question.year] : []))].sort((a, b) => b - a)
   const difficulties = [...new Set(questions.map((q) => q.level))]
+    .sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b))
   const yearRange = years.length > 1 ? `${years[years.length - 1]}–${years[0]}` : ''
 
   const shown = useMemo(() => {
@@ -374,10 +377,12 @@ export function LibraryPage() {
                         <span className="bh-lib-main">
                           <b className="bh-lib-stem">{q.stem}</b>
                           <span className="bh-lib-meta">
-                            {q.subject} · {q.chapter}
-                            {q.level !== '未标注' ? ` · ${q.level}` : ''}
-                            {q.year !== undefined && ` · ${q.year} 年`}
-                            {q.number !== undefined && ` · 原卷第 ${q.number} 题`}
+                            <LevelTag level={q.level} />
+                            <span className="bh-lib-meta-text">
+                              {q.subject} · {q.chapter}
+                              {q.year !== undefined && ` · ${q.year} 年`}
+                              {q.number !== undefined && ` · 原卷第 ${q.number} 题`}
+                            </span>
                           </span>
                         </span>
                         {q.topics?.length ? (

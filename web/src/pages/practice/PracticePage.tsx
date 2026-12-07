@@ -1,4 +1,5 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { LevelTag } from '../../components/LevelTag'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
@@ -298,7 +299,7 @@ export function PracticePage() {
                 第 <b>{cur + 1}</b> 题<em> / 共 {list.length}</em>
               </span>
               <span className="bh-q-tag is-type">{question?.type ?? ''}</span>
-              {question && question.level !== '未标注' && <span className="bh-q-tag">{question.level}</span>}
+              {question && <LevelTag level={question.level} />}
               <span className="bh-q-sub">
                 {question ? `${question.subject} · ${question.chapter}` : ''}
                 {question?.year !== undefined ? ` · ${question.year} 年` : ''}

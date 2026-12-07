@@ -10207,3 +10207,51 @@ html.dark .bh-lib-item:hover {
     position: static;
   }
 }
+
+/* ---------- 难度标签（题库列表 / 刷题卡共用） ---------- */
+.bh-level {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--cream);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.bh-level.is-easy {
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+}
+
+.bh-level.is-mid {
+  background: var(--mango-soft);
+  color: var(--mango-deep);
+}
+
+.bh-level.is-hard {
+  background: var(--peach-soft);
+  color: var(--peach-deep);
+}
+
+.bh-lib-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.bh-lib-meta-text {
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
