@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
@@ -14,6 +16,8 @@ const clamp = (n:number,max:number) => Math.max(1,Math.min(max,n))
 type Editor = { type:'term'; table:Table } | { type:'course'; course:Course; exists:boolean } | { type:'import'; doc:ScheduleDocument } | { type:'delete' }
 
 export function SchedulePage() {
+  const queryClient = useQueryClient()
+  const owner = useAuth(state => state.user?.id)
   const [data,setData] = useState<Schedule>()
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
@@ -24,15 +28,18 @@ export function SchedulePage() {
   const skipClick = useRef(false)
   const query = new URLSearchParams(useLocation().search)
   const requested = query.get('day')
+  const showPrimary = query.get('view') === 'primary'
   const initialDay = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(+parseISO(requested)) ? parseISO(requested) : new Date()
   const [week,setWeek] = useState(1)
-  const table = data?.document.tables.find(t => t.id===data.document.active)
+  const [viewedId, setViewedId] = useState<string>()
+  const primaryId = data?.document.primary ?? data?.document.tables[0]?.id
+  const table = data?.document.tables.find(t => t.id === (viewedId ?? (showPrimary ? primaryId : data.document.active)))
   useEffect(() => {
     let active=true
     scheduleApi.load().then(value=>{
       if (!active) return
       setData(value); setError('')
-      const current=value.document.tables.find(t=>t.id===value.document.active)
+      const current=showPrimary ? value.document.tables.find(t=>t.id===value.document.primary) ?? value.document.tables[0] : value.document.tables.find(t=>t.id===value.document.active)
       if(current)setWeek(clamp(weekAt(current,initialDay),current.weeks))
     }).catch(reason=>{if(active)setError(failure(reason))})
     return ()=>{active=false}
@@ -45,14 +52,21 @@ export function SchedulePage() {
     const validated=scheduleSchema.safeParse(doc)
     if(!validated.success){toast('请检查课表名称、学期日期、节次时间和上课周次。','error');return false}
     setBusy(true)
-    try { setData(await scheduleApi.save({ revision:data.revision,document:validated.data })); setEditor(undefined); return true }
+    try {
+      const saved = await scheduleApi.save({ revision:data.revision,document:validated.data })
+      setData(saved)
+      setViewedId(saved.document.active)
+      queryClient.setQueryData(['schedule', owner], saved)
+      setEditor(undefined)
+      return true
+    }
     catch(reason){toast(failure(reason),'error');return false}
     finally{setBusy(false)}
   }
   async function saveTable(value:Table) {
     if(!data)return
     const exists=data.document.tables.some(t=>t.id===value.id)
-    const saved=await save({active:value.id,tables:exists?data.document.tables.map(t=>t.id===value.id?value:t):[...data.document.tables,value]})
+    const saved=await save({active:value.id,primary:primaryId ?? value.id,tables:exists?data.document.tables.map(t=>t.id===value.id?value:t):[...data.document.tables,value]})
     if(saved)setWeek(exists?clamp(week,value.weeks):clamp(weekAt(value,new Date()),value.weeks))
   }
   function addCourse(selectedDay=getISODay(initialDay), start=1, end=start) {
@@ -99,7 +113,7 @@ export function SchedulePage() {
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
               if(next&&await save({...data.document,active:id}))setWeek(clamp(weekAt(next,new Date()),next.weeks))
-            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
+            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' · 主课表':''}</option>)}</select>
           <div className={styles.weekNav}>
             <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
             <div className={styles.weekLabel}>
@@ -139,6 +153,7 @@ export function SchedulePage() {
         <div className={styles.tools}>
           <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
           {table&&<>
+            <button className="bh-btn bh-btn-ghost" disabled={busy||table.id===primaryId} onClick={()=>void save({...data.document,active:table.id,primary:table.id})}>{table.id===primaryId?'当前为主课表':'设为主课表'}</button>
             <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
             <button className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
             <button className="bh-btn bh-btn-ghost" onClick={()=>exportCalendar(table)}>导出 ICS</button>
@@ -160,7 +175,7 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-grape" disabled={busy||!editor.doc.tables.length||!data||data.document.tables.length+editor.doc.tables.length>20} onClick={async()=>{
           if(!data)return
           const imported=editor.doc.tables.map(t=>({...t,id:crypto.randomUUID()}))
-          if(await save({active:imported[0].id,tables:[...data.document.tables,...imported]}))setWeek(1)
+          if(await save({active:imported[0].id,primary:primaryId ?? imported[0].id,tables:[...data.document.tables,...imported]}))setWeek(1)
         }}>确认导入</button></>}>
         <p>导入内容会另存为新课表，当前课表不受影响。账号最多保存 20 张课表。</p>
         <ul>{editor.doc.tables.map(t=><li key={t.id}>{t.name} · {t.courses.length} 门课 · {t.weeks} 周{data?.document.tables.some(old=>old.name===t.name)&&' · 与已有课表同名'}</li>)}</ul>
@@ -169,7 +184,7 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>setEditor(undefined)}>取消</button>
         <button className="bh-btn bh-btn-grape" disabled={busy} onClick={async()=>{
           const tables=data.document.tables.filter(t=>t.id!==table.id)
-          if(await save({active:tables[0]?.id??'',tables}))setWeek(1)
+          if(await save({active:tables[0]?.id??'',primary:primaryId===table.id?tables[0]?.id:primaryId,tables}))setWeek(1)
         }}>确认删除</button></>}><p>将删除「{table.name}」及其课程安排。</p></Modal>}
     </div>
   </main>

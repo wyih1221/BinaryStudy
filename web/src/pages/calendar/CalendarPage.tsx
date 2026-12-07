@@ -50,7 +50,7 @@ export function CalendarPage() {
   }, [reload])
 
   const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
-  const { data: timetable } = useActiveSchedule()
+  const { data: timetable } = useActiveSchedule(true)
 
   const events = useMemo(
     () => [...live.map((entry) => ({
@@ -61,7 +61,7 @@ export function CalendarPage() {
       extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream' },
     })), ...(timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
       id: `course-${item.course.id}-${item.index}-${item.day}`,
-      title: `${item.start} ${item.course.name}`,
+      title: `课 · ${item.start} ${item.course.name}`,
       start: item.day,
       allDay: true,
       extendedProps: { schedule: true, date: item.day },
@@ -70,6 +70,7 @@ export function CalendarPage() {
   )
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
+  const courseMarks = useMemo(() => new Set(events.filter(event => 'schedule' in event.extendedProps).map(event => event.start)), [events])
 
   function shift(delta: number) {
     goto(mode === 'year' ? addYears(anchor, delta) : addMonths(anchor, delta))
@@ -86,7 +87,7 @@ export function CalendarPage() {
 
   function openEntry(info: EventClickArg) {
     if (info.event.extendedProps.schedule) {
-      navigate('/schedule?day=' + info.event.extendedProps.date)
+      navigate('/schedule?view=primary&day=' + info.event.extendedProps.date)
       return
     }
     const { at, date } = info.event.extendedProps as { at: number; date: string }
@@ -180,7 +181,7 @@ export function CalendarPage() {
             </div>
           ) : mode === 'year' ? (
             <div className={styles.yearWrap}>
-              <YearView year={year} selectedDate={selectedDate} marks={marks} onPick={(date) => {
+              <YearView year={year} selectedDate={selectedDate} marks={marks} courseMarks={courseMarks} onPick={(date) => {
                 goto(date)
                 setMode('month')
               }} />
@@ -219,6 +220,7 @@ export function CalendarPage() {
                 eventDisplay="block"
                 displayEventTime={false}
                 eventClassNames={(arg) => {
+                  if (arg.event.extendedProps.schedule) return [styles.courseEvent]
                   const paper = arg.event.extendedProps.paper as string
                   const key = (papers as readonly string[]).includes(paper) ? paper : 'cream'
                   return arg.view.type.startsWith('list')

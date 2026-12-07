@@ -260,6 +260,8 @@
 .calendar :global(.fc-event).chip_rose { background: #fdeef3; color: #7d4457; }
 .calendar :global(.fc-event).chip_blue { background: #ebf3fd; color: #33587c; }
 .calendar :global(.fc-event).chip_mint { background: #e9f7ef; color: #2f6b52; }
+.calendar :global(.fc-event).courseEvent { background: color-mix(in srgb, var(--grape) 18%, var(--paper)); color: var(--ink); border-inline-start: 3px solid var(--grape); }
+.calendar :global(.fc-list-event).courseEvent :global(.fc-list-event-dot) { border-color: var(--grape); }
 
 :global(html.dark) .calendar :global(.fc-event).chip_cream {
   background: color-mix(in srgb, #d8bb7d 22%, var(--paper));
@@ -383,6 +385,7 @@
 .miniCell[data-outside] .miniNum,
 .miniCell[data-outside] .miniLunar { opacity: .35; }
 .miniCell[data-mark] { background: color-mix(in srgb, var(--grape) 6%, transparent); }
+.miniCell[data-course] { box-shadow: inset 0 -2px var(--grape); }
 .miniCell[data-today] { background: color-mix(in srgb, var(--grape) 14%, transparent); }
 .miniCell[data-today] .miniNum {
   display: grid;
@@ -416,6 +419,7 @@
   .calendar :global(.fc-event).chip_rose { background: #e3a0b6; }
   .calendar :global(.fc-event).chip_blue { background: #92bfe3; }
   .calendar :global(.fc-event).chip_mint { background: #8bc9b2; }
+  .calendar :global(.fc-event).courseEvent { background: var(--grape); border-radius: 2px; }
   .calendar :global(.fc .fc-daygrid-event) {
     height: 8px;
     margin: 2px 5px 0;

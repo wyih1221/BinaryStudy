@@ -44,8 +44,9 @@ type courseTable struct {
 	DaysOff   []string         `json:"daysOff"`
 }
 type scheduleDocument struct {
-	Active string        `json:"active"`
-	Tables []courseTable `json:"tables"`
+	Active  string        `json:"active"`
+	Primary string        `json:"primary,omitempty"`
+	Tables  []courseTable `json:"tables"`
 }
 type schedulePayload struct {
 	Revision int              `json:"revision"`
@@ -107,6 +108,9 @@ func validateSchedule(doc scheduleDocument) string {
 	if (len(doc.Tables) == 0 && doc.Active != "") || (len(doc.Tables) > 0 && !tables[doc.Active]) {
 		return "当前课表不存在"
 	}
+	if doc.Primary != "" && !tables[doc.Primary] {
+		return "主课表不存在"
+	}
 	return ""
 }
 
@@ -128,6 +132,9 @@ func readSchedule(_ *gin.Context, ctx context.Context, db *sql.DB, owner int64) 
 	if err := json.Unmarshal(content, &result.Document); err != nil {
 		return nil, err
 	}
+	if result.Document.Primary == "" && len(result.Document.Tables) > 0 {
+		result.Document.Primary = result.Document.Tables[0].ID
+	}
 	return result, nil
 }
 
@@ -140,6 +147,9 @@ func saveSchedule(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) 
 	}
 	if problem := validateSchedule(input.Document); problem != "" {
 		return nil, diaryInputError(problem)
+	}
+	if input.Document.Primary == "" && len(input.Document.Tables) > 0 {
+		input.Document.Primary = input.Document.Tables[0].ID
 	}
 	content, err := json.Marshal(input.Document)
 	if err != nil {

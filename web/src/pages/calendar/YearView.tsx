@@ -9,10 +9,11 @@ interface Props {
   selectedDate: string
   /** 有手账的日期（yyyy-MM-dd） */
   marks: Set<string>
+  courseMarks: ReadonlySet<string>
   onPick: (date: Date) => void
 }
 
-export function YearView({ year, selectedDate, marks, onPick }: Props) {
+export function YearView({ year, selectedDate, marks, courseMarks, onPick }: Props) {
   const today = new Date()
 
   return (
@@ -47,8 +48,9 @@ export function YearView({ year, selectedDate, marks, onPick }: Props) {
                     data-today={isToday || undefined}
                     data-selected={!outside && iso === selectedDate || undefined}
                     data-mark={marks.has(iso) || undefined}
+                    data-course={courseMarks.has(iso) || undefined}
                     onClick={() => onPick(date)}
-                    aria-label={`${format(date, 'yyyy 年 M 月 d 日')}${info.label ? ` ${info.label}` : ''}`}
+                    aria-label={`${format(date, 'yyyy 年 M 月 d 日')}${info.label ? ` ${info.label}` : ''}${courseMarks.has(iso) ? ' 有课程' : ''}${marks.has(iso) ? ' 有手账' : ''}`}
                   >
                     <span className={styles.miniNum}>{date.getDate()}</span>
                     <span className={styles.miniLunar} data-tone={info.tone}>{info.label ?? info.lunar}</span>
