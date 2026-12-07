@@ -1,5 +1,3 @@
-import { Pagination } from '../../components/Pagination'
-import { QuestionTags } from '../../components/QuestionTags'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
@@ -7,6 +5,7 @@ import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+import type { AnswerRecord, Question } from '../../data/types'
 
 const ANSWER_CARD_PAGE_SIZE = 30
 
@@ -15,6 +14,82 @@ function ExamFigures({ figures }: { figures?: string[] }) {
     <img key={index} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
       alt={`题目附图 ${index + 1}`} style={{ display: 'block', maxWidth: '100%', height: 'auto', marginBlock: 8 }} />
   ))
+}
+
+interface AnswerSheetProps {
+  items: Question[]
+  answers: Record<string, AnswerRecord>
+  cur: number
+  page: number
+  pageCount: number
+  stats: { done: number; ok: number; total: number; rate: number }
+  onSelect: (index: number) => void
+  onPage: (page: number) => void
+  onSubmit: () => void
+}
+
+function AnswerSheet({ items, answers, cur, page, pageCount, stats, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+  const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
+  return (
+    <div className="bh-sheet">
+      <div className="bh-sheet-head">
+        <b>答题卡</b>
+        <span>{stats.done} / {stats.total} 已答</span>
+      </div>
+
+      <div className="bh-sheet-legend">
+        <span><i className="is-cur" />当前</span>
+        <span><i className="is-done" />答对</span>
+        <span><i className="is-wrong" />答错</span>
+        <span><i />未做</span>
+      </div>
+
+      <div className="bh-sheet-grid">
+        {items.slice(start, start + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
+          const i = start + index
+          const record = answers[item.id]
+          const state = record ? (record.ok ? ' is-done' : ' is-wrong') : ''
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
+              aria-current={i === cur ? 'true' : undefined}
+              aria-label={`第 ${i + 1} 题${record ? (record.ok ? '（答对）' : '（答错）') : '（未做）'}`}
+              onClick={() => onSelect(i)}
+            >
+              {i + 1}
+            </button>
+          )
+        })}
+      </div>
+
+      {pageCount > 1 && (
+        <div className="bh-sheet-pager">
+          <button type="button" aria-label="上一组题目" disabled={page === 1} onClick={() => onPage(page - 1)}>‹</button>
+          <label>
+            <select aria-label="答题卡页码" value={page} onChange={(event) => onPage(Number(event.target.value))}>
+              {Array.from({ length: pageCount }, (_, index) => (
+                <option key={index} value={index + 1}>
+                  {index * ANSWER_CARD_PAGE_SIZE + 1}–{Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)} 题
+                </option>
+              ))}
+            </select>
+            <span>/ {pageCount} 组</span>
+          </label>
+          <button type="button" aria-label="下一组题目" disabled={page === pageCount} onClick={() => onPage(page + 1)}>›</button>
+        </div>
+      )}
+
+      <div className="bh-sheet-stats">
+        <div><b>{stats.done}</b><span>已答</span></div>
+        <div><b>{stats.ok}</b><span>答对</span></div>
+        <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
+      </div>
+
+      <button type="button" className="bh-btn bh-btn-grape bh-btn-block" onClick={onSubmit}>交卷看结果</button>
+    </div>
+  )
 }
 
 export function PracticePage() {
@@ -78,8 +153,6 @@ export function PracticePage() {
 
   const [cardPage, setCardPage] = useState(() => Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
   const cardPageCount = Math.max(1, Math.ceil(list.length / ANSWER_CARD_PAGE_SIZE))
-  const visibleCardPage = Math.min(cardPage, cardPageCount)
-  const cardOffset = (visibleCardPage - 1) * ANSWER_CARD_PAGE_SIZE
 
   useEffect(() => {
     setCardPage(Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
@@ -94,6 +167,9 @@ export function PracticePage() {
     setAiFor(null)
     setAiTyped('')
   }, [question?.id])
+
+  const aiText = (aiFor && questions.find((q) => q.id === aiFor)?.ai)
+    || '这道题的关键是抓住定义之间的数量关系。'
 
   // AI 讲题：模拟打字机，2 字 / 22ms，与旧站节奏一致
   useEffect(() => {
@@ -128,7 +204,6 @@ export function PracticePage() {
       const result = await answerQuestion(question, key, redoAll ? round?.id : undefined)
       setRedoId(null)
       if (result.removedFromWrong) toast('已从错题本移除这道题', 'ok')
-      toast(result.ok ? '答对了' : result.addedToWrong ? '答错了，已加入错题本' : '答错了', result.ok ? 'ok' : 'error')
     } catch (error) {
       toast(error instanceof Error ? error.message : '提交失败，请重试', 'error')
     } finally {
@@ -175,6 +250,7 @@ export function PracticePage() {
   const answerOption = question?.options.find((o) => o.key === question.answer)
   const pickedOption = record && question ? question.options.find((o) => o.key === record.pick) : undefined
   const showingAi = question !== undefined && aiFor === question.id
+  const inWrong = question ? wrong.some((item) => item.id === question.id) : false
 
   if (redoAll && !round) return <Navigate to="/library" replace />
 
@@ -185,46 +261,47 @@ export function PracticePage() {
     >
       <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
-              <h1 className="v41-page-title">刷题</h1>
-            </div>
+              刷题
+            </h1>
+            <p className="bh-prac-sub">
+              {redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
+            </p>
           </div>
-          <Link
-            className="v41-btn-grape inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-bold"
-            to="/mistakes"
-          >
-            看我积累的错题 →
-          </Link>
+          <Link className="bh-btn bh-btn-ghost" to="/mistakes">错题本 →</Link>
         </div>
 
-        <div className="bh-chips mt-3">
-          {subjects.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={`bh-chip${s === subject ? ' is-on' : ''}`}
-              onClick={() => {
-                setSubject(s)
-                setCur(0)
-              }}
-            >
-              {s}
-            </button>
-          ))}
+        <div className="bh-prac-bar">
+          <div className="bh-chips bh-prac-subjects">
+            {subjects.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`bh-chip${s === subject ? ' is-on' : ''}`}
+                onClick={() => {
+                  setSubject(s)
+                  setCur(0)
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="bh-prac mt-4">
+        <div className="bh-prac">
           <section className="bh-q-card">
             <div className="bh-q-top">
               <span className="bh-q-idx">
-                {question ? `第 ${cur + 1} 题 / 共 ${list.length}` : ''}
+                第 <b>{cur + 1}</b> 题<em> / 共 {list.length}</em>
               </span>
-              <span className="bh-q-tag">{question?.type ?? ''}</span>
-              <span className="bh-q-tag">{question?.level ?? ''}</span>
+              <span className="bh-q-tag is-type">{question?.type ?? ''}</span>
+              {question && question.level !== '未标注' && <span className="bh-q-tag">{question.level}</span>}
               <span className="bh-q-sub">
                 {question ? `${question.subject} · ${question.chapter}` : ''}
+                {question?.year !== undefined ? ` · ${question.year} 年` : ''}
               </span>
               <button
                 type="button"
@@ -238,7 +315,7 @@ export function PracticePage() {
                   viewBox="0 0 24 24"
                   width="16"
                   height="16"
-                  fill="none"
+                  fill={isFavorite ? 'currentColor' : 'none'}
                   stroke="currentColor"
                   strokeWidth={2}
                   strokeLinecap="round"
@@ -250,8 +327,9 @@ export function PracticePage() {
               </button>
             </div>
 
-            {question && <QuestionTags year={question.year} topics={question.topics} />}
-            <p className="bh-q-stem" style={{ whiteSpace: 'pre-line' }}>{question ? question.stem : '这个科目下暂时没有题目'}</p>
+            <p className="bh-q-stem" style={{ whiteSpace: 'pre-line' }}>
+              {question ? question.stem : '这个科目下暂时没有题目'}
+            </p>
             <ExamFigures figures={question?.figures} />
 
             <div className="bh-q-opts">
@@ -269,89 +347,98 @@ export function PracticePage() {
               ))}
             </div>
 
-            {question && (record || showingAi) ? (
-              <div className="bh-q-ana">
-                {showingAi ? (
-                  <>
-                    <b>AI 讲题</b>
-                    <br />
-                    <span>{aiTyped}</span>
-                  </>
-                ) : record ? (
-                  <>
-                    <b>{record.ok ? '答对了。' : `答错了，正确答案是 ${question.answer}。`}</b>
-                    {pickedOption && !record.ok ? ` ${pickedOption.analysis}` : ''}
-                    <br />
-                    <b>解析：</b>
-                    {answerOption?.analysis ?? ''}
-                    {question.year && question.ai && <p style={{ whiteSpace: 'pre-line' }}>{question.ai}</p>}
-                    {!record.ok && !wrong.some((item) => item.id === question.id) && (
-                      <button type="button" className="bh-btn bh-btn-ghost" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
+            {showingAi ? (
+              <div className="bh-q-result is-ai">
+                <div className="bh-q-result-head">
+                  <span className="bh-q-result-badge">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M11 2.8a1 1 0 0 1 1.97 0l1.05 5.56a2 2 0 0 0 1.6 1.59l5.55 1.05a1 1 0 0 1 0 1.97l-5.56 1.05a2 2 0 0 0-1.59 1.59L13 21.17a1 1 0 0 1-1.97 0l-1.05-5.56a2 2 0 0 0-1.59-1.59L2.83 13a1 1 0 0 1 0-1.97l5.56-1.05a2 2 0 0 0 1.59-1.59z" />
+                    </svg>
+                    AI 讲题
+                  </span>
+                  <span className="bh-q-result-actions">
+                    <button type="button" onClick={() => setAiFor(null)}>收起</button>
+                  </span>
+                </div>
+                <p className="bh-q-result-text">
+                  {aiTyped}
+                  {aiTyped.length < aiText.length && <span className="bh-q-caret" aria-hidden="true" />}
+                </p>
+              </div>
+            ) : record ? (
+              <div className={`bh-q-result${record.ok ? ' is-ok' : ' is-bad'}`}>
+                <div className="bh-q-result-head">
+                  <span className="bh-q-result-badge">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                      strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      {record.ok ? <path d="m4.5 12.5 5 5 10-11" /> : <><path d="m6 6 12 12" /><path d="M18 6 6 18" /></>}
+                    </svg>
+                    <b>{record.ok ? '回答正确' : '回答错误'}</b>
+                    {!record.ok && <span>正确答案 {question?.answer}</span>}
+                  </span>
+                  <span className="bh-q-result-actions">
+                    {!record.ok && question && (
+                      inWrong
+                        ? <span className="bh-q-result-flag">已在错题本</span>
+                        : <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
                     )}
-                  </>
+                    <button type="button" onClick={() => {
+                      if (!question) return
+                      setRedoId(question.id)
+                      setAiFor(null)
+                    }}>重做</button>
+                  </span>
+                </div>
+
+                {!record.ok && pickedOption?.analysis && (
+                  <p className="bh-q-result-note">你选了 {record.pick}：{pickedOption.analysis}</p>
+                )}
+                {answerOption?.analysis ? (
+                  <p className="bh-q-result-text">
+                    <b>解析</b>
+                    {answerOption.analysis}
+                  </p>
+                ) : null}
+                {question?.ai ? (
+                  answerOption?.analysis ? (
+                    <p className="bh-q-result-text is-ai"><b>AI 讲题</b>{question.ai}</p>
+                  ) : (
+                    <p className="bh-q-result-text"><b>解析</b>{question.ai}</p>
+                  )
+                ) : !answerOption?.analysis ? (
+                  <p className="bh-q-result-text">暂无解析</p>
                 ) : null}
               </div>
-            ) : (
-              <div className="bh-q-ana" hidden />
-            )}
+            ) : null}
 
             <div className="bh-q-foot">
-              {question && record && (
-                <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
-                  setRedoId(question.id)
-                  setAiFor(null)
-                }}>重做这题</button>
-              )}
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={goPrev}>
-                ← 上一题
-              </button>
-              <button
-                type="button"
-                className="bh-btn bh-btn-ghost"
-                onClick={() => question && setAiFor(question.id)}
-              >
-                AI 讲讲这道题
-              </button>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={goNext}>
-                下一题 →
-              </button>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={goPrev}>← 上一题</button>
+              <div className="bh-q-foot-main">
+                <button
+                  type="button"
+                  className="bh-btn bh-btn-ghost"
+                  onClick={() => question && setAiFor(question.id)}
+                >
+                  AI 讲题
+                </button>
+                <button type="button" className="bh-btn bh-btn-grape" onClick={goNext}>下一题 →</button>
+              </div>
             </div>
           </section>
 
           <aside className="bh-q-side">
-            <div className="bh-side-card">
-              <div className="bh-side-head">答题卡</div>
-              <div className="bh-side-grid">
-                {list.slice(cardOffset, cardOffset + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
-                  const i = cardOffset + index
-                  const r = answers[item.id]
-                  const cls = [
-                    'bh-side-num',
-                    r ? (r.ok ? 'is-done' : 'is-wrong') : '',
-                    i === cur ? 'is-cur' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-                  return (
-                    <button key={item.id} type="button" className={cls} aria-current={i === cur ? 'true' : undefined} onClick={() => setCur(i)}>
-                      {i + 1}
-                    </button>
-                  )
-                })}
-              </div>
-              <Pagination page={visibleCardPage} pageCount={cardPageCount} label="答题卡分页"
-                onChange={setCardPage} compact />
-              <div className="bh-side-stat">
-                已答 {stats.done} / {stats.total} · 正确 {stats.ok}
-              </div>
-              <button
-                type="button"
-                className="bh-btn bh-btn-grape bh-btn-block"
-                onClick={() => setSubmitOpen(true)}
-              >
-                交卷看结果
-              </button>
-            </div>
+            <AnswerSheet
+              items={list}
+              answers={answers}
+              cur={cur}
+              page={Math.min(cardPage, cardPageCount)}
+              pageCount={cardPageCount}
+              stats={stats}
+              onSelect={setCur}
+              onPage={setCardPage}
+              onSubmit={() => setSubmitOpen(true)}
+            />
           </aside>
         </div>
       </div>
