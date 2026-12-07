@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { Skeleton, SkeletonBlock, SkeletonRows } from '../../components/Skeleton/Skeleton'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
 import { paperColorStyle } from '../diary/paperColor'
@@ -175,17 +175,10 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <Skeleton pending={!failed && (loading || schedulePending)} label="正在读取日历" placeholder={
-            <div className={styles.calendar}>
-              {mode === 'list' ? <SkeletonRows count={5} /> :
-                <div className={styles.skeletonGrid} data-year={mode === 'year' || undefined}>
-                  {Array.from({ length: mode === 'year' ? 12 : 35 }, (_, index) => <div key={index}>
-                    <SkeletonBlock width={24} />
-                    <SkeletonBlock width="62%" height={12} />
-                  </div>)}
-                </div>}
+          <div className={styles.eventArea} aria-busy={!failed && (loading || schedulePending) || undefined}>
+            <div className={styles.eventLoading}><Skeleton pending={!failed && (loading || schedulePending)} label="正在读取日历"
+              placeholder={<SkeletonBlock height={3} />} />
             </div>
-          }>
           {failed ? (
             <div className={styles.state}>
               <span>手账没读出来，先确认后端已启动</span>
@@ -217,7 +210,7 @@ export function CalendarPage() {
                 dayHeaderFormat={{ weekday: 'short' }}
                 views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
                 moreLinkText={(count) => `+${count} 项`}
-                noEventsText="这个月还没有安排"
+                noEventsText={loading || schedulePending ? ' ' : '这个月还没有安排'}
                 nowIndicator
                 events={events}
                 dayCellContent={(arg) => {
@@ -257,7 +250,7 @@ export function CalendarPage() {
               />
             </div>
           )}
-          </Skeleton>
+          </div>
         </div>
 
         <div className="pb-10" />

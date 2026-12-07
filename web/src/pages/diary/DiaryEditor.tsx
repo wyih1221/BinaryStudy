@@ -455,9 +455,12 @@ function DiaryEditorForm() {
           <section className={`v3-card ${styles.sheet}`}>
             <div className={styles.sheetHead}><SkeletonBlock width={170} /></div>
             <div className={styles.titleInput}><SkeletonBlock width="44%" height={38} /></div>
+            <div className={styles.paneSwitch} aria-hidden="true">
+              <button type="button" disabled>写正文</button><button type="button" disabled>预览与编辑</button>
+            </div>
             <div className={styles.panes} data-mobile-pane="source">
-              <div className={styles.sourcePane}><SkeletonBlock height="100%" /></div>
-              <div className={styles.previewPane}><SkeletonBlock height="100%" /></div>
+              <div className={styles.sourcePane}><div className={styles.paneHeading}>原文</div><div className={styles.panePlaceholder}><SkeletonBlock width="54%" /></div></div>
+              <div className={styles.previewPane}><div className={styles.paneHeading}>实时预览</div><div className={styles.panePlaceholder}><SkeletonBlock width="54%" /></div></div>
             </div>
           </section>
         </>}>

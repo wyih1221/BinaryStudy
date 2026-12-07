@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { studyApi } from '../../api/study'
 import type { Paper, Submission } from '../../api/study'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonRows } from '../../components/Skeleton/Skeleton'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { useAuth } from '../../stores/auth'
 import { toast } from '../../lib/toast'
 import styles from './Study.module.css'
@@ -48,7 +48,9 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
     } finally { setStarting(false) }
   }
 
-  return <Skeleton pending={paper.isPending} label="正在读取卷面" placeholder={<section className={styles.card}><SkeletonRows /></section>}>
+  return <Skeleton pending={paper.isPending} label="正在读取卷面" placeholder={
+    <section className={styles.card}><div className={styles.rowCopy}><SkeletonBlock width={168} height={24} /><SkeletonBlock width={216} /></div></section>
+  }>
     {paper.isError ? <p role="alert">{paper.error.message}</p> : paper.data && renderPaper(paper.data)}
   </Skeleton>
 
@@ -91,7 +93,9 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
         <button type="button" className="bh-btn bh-btn-ghost" disabled={!roster.data?.hasMore} onClick={() => setRosterPage(rosterPage + 1)}>下一页</button>
       </div>}
     </div>}
-    {id !== null && <Skeleton pending={submission.isPending} label="正在读取答卷" placeholder={<SkeletonRows />}>
+    {id !== null && <Skeleton pending={submission.isPending} label="正在读取答卷" placeholder={
+      <section className={styles.answer}><SkeletonBlock width={124} height={20} /><SkeletonBlock width="72%" /></section>
+    }>
     {submission.isError && <p role="alert">{submission.error.message}</p>}
     {submission.data && submission.data.paperId !== paperId && <p role="alert">这份答卷不属于当前任务。</p>}
     {submission.data?.paperId === paperId && <AnswerWorkspace key={submission.data.id} paper={data} value={submission.data} manager={manager} onUpdate={update} />}

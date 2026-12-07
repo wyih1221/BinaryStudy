@@ -4,7 +4,7 @@ import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonBlock, SkeletonRows } from '../../components/Skeleton/Skeleton'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
 import { photoSrc } from './photoDb'
@@ -425,7 +425,11 @@ export function DiaryPage() {
                   )}
                 </div>
               )}
-              <Skeleton pending={pending} label="正在读取手账列表" placeholder={<SkeletonRows count={2} />}>
+              <Skeleton pending={pending} label="正在读取手账列表" placeholder={
+                <div className={styles.entries}>
+                  <div className={styles.entryButton}><SkeletonBlock width={40} height={16} /><SkeletonBlock width="55%" height={18} /></div>
+                </div>
+              }>
               <div className={styles.entries}>
                 {visible.map((entry) => (
                   <button
@@ -459,7 +463,7 @@ export function DiaryPage() {
             <article className={`v3-card ${styles.paper}`}>
               <header className={styles.paperHead}><SkeletonBlock width={150} /></header>
               <div className={styles.paperTitle}><SkeletonBlock width="42%" height={38} /></div>
-              <div className={styles.md}><SkeletonBlock height={170} /></div>
+              <div className={styles.md}><SkeletonBlock width="68%" height="1em" /></div>
             </article>
           }>
           {current && currentDate ? (

@@ -35,12 +35,20 @@ export const scheduleApi = {
   save: (value: Schedule) => request<Schedule>('PUT', '/api/schedule', value),
 }
 
+export const scheduleQuery = (owner: number | undefined) => ({
+  queryKey: ['schedule', owner],
+  queryFn: scheduleApi.load,
+  enabled: owner !== undefined,
+})
+
 export const dateKey = (date: Date) => format(date, 'yyyy-MM-dd')
 export const weekdays = ['周一','周二','周三','周四','周五','周六','周日']
+const defaultPeriodStarts = ['08:00','08:55','10:00','10:55','14:00','14:55','16:00','16:55','19:00','19:55','20:50','21:45']
+export const defaultPeriodCount = defaultPeriodStarts.length
 export const weeksOf = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
 export function newTable(): Table {
   return { id: crypto.randomUUID(), name: '我的课表', startDate: dateKey(new Date()), weeks: 18, daysOff: [], courses: [],
-    periods: ['08:00','08:55','10:00','10:55','14:00','14:55','16:00','16:55','19:00','19:55','20:50','21:45'].map(start => {
+    periods: defaultPeriodStarts.map(start => {
       const [h,m] = start.split(':').map(Number)
       const end = h * 60 + m + 45
       return { start, end: String(Math.floor(end / 60)).padStart(2,'0') + ':' + String(end % 60).padStart(2,'0') }
@@ -55,7 +63,7 @@ export function weekAt(table: Table, day: Date) {
 }
 export function useActiveSchedule(primary = false) {
   const owner = useAuth(state => state.user?.id)
-  return useQuery({ queryKey: ['schedule', owner], queryFn: scheduleApi.load, enabled: owner !== undefined,
+  return useQuery({ ...scheduleQuery(owner),
     select: ({ document }) => primary && !document.primary ? document.tables[0] :
       document.tables.find(table => table.id === (primary ? document.primary : document.active)) })
 }

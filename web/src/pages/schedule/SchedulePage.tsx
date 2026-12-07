@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -8,7 +8,7 @@ import { Modal } from '../../components/Modal'
 import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
-import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
+import { dateKey, defaultPeriodCount, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
 
@@ -16,14 +16,37 @@ const failure = (error: unknown) => error instanceof Error ? error.message : '�
 const clamp = (n:number,max:number) => Math.max(1,Math.min(max,n))
 type Editor = { type:'term'; table:Table } | { type:'course'; course:Course; exists:boolean } | { type:'import'; doc:ScheduleDocument } | { type:'delete' }
 
+function WeekGrid({ count, headings, period, cell, courses, ready }: {
+  count: number
+  headings: (day: number) => ReactNode
+  period: (index: number) => ReactNode
+  cell?: (day: number, index: number) => ReactNode
+  courses?: (day: number) => ReactNode
+  ready?: boolean
+}) {
+  const rows = weeksOf(count)
+  return <div className={styles.scroll}><div className={styles.grid} role={ready ? 'group' : undefined} aria-label={ready ? '周课表' : undefined}>
+    <div className={styles.column}><b className={styles.columnHead}>节次</b>
+      {rows.map(row => <div className={styles.period} key={row}>{period(row - 1)}</div>)}
+    </div>
+    {weekdays.map((name, index) => <div className={styles.column} key={name}>
+      {headings(index + 1)}
+      {rows.map(row => <div className={styles.cell} key={row} style={{gridRow: row + 1, gridColumn: 1}}>
+        {cell?.(index + 1, row - 1)}
+      </div>)}
+      {courses?.(index + 1)}
+    </div>)}
+  </div></div>
+}
+
 export function SchedulePage() {
   const queryClient = useQueryClient()
   const owner = useAuth(state => state.user?.id)
-  const [data,setData] = useState<Schedule>()
-  const [error,setError] = useState('')
+  const schedule = useQuery({ ...scheduleQuery(owner), retry: false })
+  const data = schedule.data
+  const error = schedule.isError && !schedule.isFetching && !data ? failure(schedule.error) : ''
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
-  const [reload,setReload] = useState(0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const drag = useRef<{ day: number; start: number }>()
   const skipClick = useRef(false)
@@ -31,22 +54,11 @@ export function SchedulePage() {
   const requested = query.get('day')
   const showPrimary = query.get('view') === 'primary'
   const initialDay = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(+parseISO(requested)) ? parseISO(requested) : new Date()
-  const [week,setWeek] = useState(1)
+  const [selectedWeek,setWeek] = useState<number>()
   const [viewedId, setViewedId] = useState<string>()
   const primaryId = data?.document.primary ?? data?.document.tables[0]?.id
   const table = data?.document.tables.find(t => t.id === (viewedId ?? (showPrimary ? primaryId : data.document.active)))
-  useEffect(() => {
-    let active=true
-    scheduleApi.load().then(value=>{
-      if (!active) return
-      setData(value); setError('')
-      const current=showPrimary ? value.document.tables.find(t=>t.id===value.document.primary) ?? value.document.tables[0] : value.document.tables.find(t=>t.id===value.document.active)
-      if(current)setWeek(clamp(weekAt(current,initialDay),current.weeks))
-    }).catch(reason=>{if(active)setError(failure(reason))})
-    return ()=>{active=false}
-  // The initial date belongs to this route entry; navigation within the page uses week/day state.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[reload])
+  const week = table ? clamp(selectedWeek ?? weekAt(table, initialDay), table.weeks) : 1
 
   async function save(doc:ScheduleDocument) {
     if(!data||busy)return false
@@ -55,7 +67,6 @@ export function SchedulePage() {
     setBusy(true)
     try {
       const saved = await scheduleApi.save({ revision:data.revision,document:validated.data })
-      setData(saved)
       setViewedId(saved.document.active)
       queryClient.setQueryData(['schedule', owner], saved)
       setEditor(undefined)
@@ -99,25 +110,31 @@ export function SchedulePage() {
     <div className={'app-page-content '+styles.page}>
       <header className="v3-page-head">
         <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
-        {data&&<div className={styles.actions}>
+        <div className={styles.actions}>
+          {!data && !error && <><SkeletonBlock width={84} height={36} /><SkeletonBlock width={84} height={36} /></>}
+          {data&&<>
           <button className="bh-btn bh-btn-ghost" onClick={()=>setToolsOpen(true)}>课表管理</button>
           {table&&<button className="bh-btn bh-btn-grape" disabled={busy||table.courses.length>=200} onClick={()=>addCourse()}>添加课程</button>}
-        </div>}
+          </>}
+        </div>
       </header>
       <Skeleton pending={!data && !error} label="正在读取课程表" placeholder={
         <section className={`v3-card ${styles.board}`}>
-          <div className={styles.toolbar}><SkeletonBlock width={134} height={34} /><SkeletonBlock width={100} height={34} /></div>
-          <div className={styles.scroll}><div className={styles.grid}>
-            {Array.from({ length: 8 }, (_, column) => <div className={styles.column} key={column}>
-              <div className={styles.columnHead}><SkeletonBlock width="54%" /></div>
-              {Array.from({ length: 12 }, (_, row) => <div className={column ? styles.cell : styles.period} key={row}>
-                {(column === 0 || (row + column) % 5 === 0) && <SkeletonBlock width={column ? '100%' : '44%'} height={column ? '100%' : 12} />}
-              </div>)}
-            </div>)}
-          </div></div>
+          <div className={styles.toolbar}>
+            <SkeletonBlock width={160} height={34} />
+            <div className={styles.weekNav}>
+              <button type="button" disabled tabIndex={-1}>‹</button>
+              <div className={styles.weekLabel}><SkeletonBlock width={86} height={34} /><span className={styles.range}><SkeletonBlock width={68} height="1em" /></span></div>
+              <button type="button" disabled tabIndex={-1}>›</button>
+            </div>
+            <div className={styles.currentWeek}><SkeletonBlock width={52} /></div>
+          </div>
+          <WeekGrid count={defaultPeriodCount}
+            headings={day => <b className={styles.columnHead}>{weekdays[day - 1]}<small><SkeletonBlock width={13} height={10} /></small></b>}
+            period={index => <><b>{index + 1}</b><span><SkeletonBlock width={28} height={12} /></span><span><SkeletonBlock width={28} height={12} /></span></>} />
         </section>
       }>
-      {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>{setError('');setReload(n=>n+1)}}>重试</button></section>:
+      {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>void schedule.refetch()}>重试</button></section>:
       !data ? null : !table?<section className={'v3-card '+styles.empty}>
         <h2>开始安排你的学期</h2><p>设置开学日期和节次时间，即可添加第一门课。</p>
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
@@ -138,14 +155,13 @@ export function SchedulePage() {
           </div>
           <button type="button" className={styles.currentWeek} onClick={()=>setWeek(clamp(weekAt(table,new Date()),table.weeks))}>回到本周</button>
         </div>
-        <div className={styles.scroll}><div className={styles.grid} role="group" aria-label="周课表">
-          <div className={styles.column}><b className={styles.columnHead}>节次</b>{table.periods.map((p,i)=><div className={styles.period} key={i}><b>{i+1}</b><span>{p.start}</span><span>{p.end}</span></div>)}</div>
-          {weekdays.map((name,i)=><div className={styles.column} key={name}>
-            <b className={styles.columnHead} data-current={dateFor(i+1) && dateKey(dateFor(i+1)!) === (requested || dateKey(new Date())) || undefined}>{name}<small>{dateFor(i+1)?.getDate()}{isOff(i+1)&&' · 停课'}</small></b>
-            {table.periods.map((_,j)=>{
+        <WeekGrid count={table.periods.length} ready
+          period={i => <><b>{i+1}</b><span>{table.periods[i].start}</span><span>{table.periods[i].end}</span></>}
+          headings={day => <b className={styles.columnHead} data-current={dateFor(day) && dateKey(dateFor(day)!) === (requested || dateKey(new Date())) || undefined}>{weekdays[day - 1]}<small>{dateFor(day)?.getDate()}{isOff(day)&&' · 停课'}</small></b>}
+          cell={(day,j)=>{
+              const i = day - 1
               const covered=meetings.some(m=>m.meeting.day===i+1&&m.meeting.start<=j+1&&m.meeting.end>=j+1)
-              return <div className={styles.cell} key={j} style={{gridRow:j+2,gridColumn:1}}>
-                {!covered&&<button type="button" className={styles.addSlot} data-day={i+1} data-period={j+1} aria-label={name+'第 '+(j+1)+' 节添加课程'}
+              return !covered&&<button type="button" className={styles.addSlot} data-day={i+1} data-period={j+1} aria-label={weekdays[i]+'第 '+(j+1)+' 节添加课程'}
                   disabled={busy||table.courses.length>=200}
                   onPointerDown={e=>{skipClick.current=false; if(e.pointerType==='mouse'&&e.button===0){drag.current={day:i+1,start:j+1};e.currentTarget.setPointerCapture(e.pointerId)}}}
                   onPointerCancel={()=>{drag.current=undefined}}
@@ -155,13 +171,11 @@ export function SchedulePage() {
                     if(!from||!target||Number(target.dataset.day)!==from.day)return
                     const end=Number(target.dataset.period)
                     if(end!==from.start){skipClick.current=true;addCourse(from.day,Math.min(from.start,end),Math.max(from.start,end))}
-                  }} onClick={()=>{if(!skipClick.current)addCourse(i+1,j+1);skipClick.current=false}}>+</button>}
-              </div>
-            })}
-            {placeDay(meetings.filter(m=>m.meeting.day===i+1)).map(({item,lane,lanes})=><div key={item.course.id+'-'+item.index} className={styles.placement}
+                  }} onClick={()=>{if(!skipClick.current)addCourse(i+1,j+1);skipClick.current=false}}>+</button>
+            }}
+          courses={day => placeDay(meetings.filter(m=>m.meeting.day===day)).map(({item,lane,lanes})=><div key={item.course.id+'-'+item.index} className={styles.placement}
                 style={{gridColumn:1,gridRow:(item.meeting.start+1)+' / '+(item.meeting.end+2),width:100/lanes+'%',marginInlineStart:lane*100/lanes+'%'}}>{classCard(item)}</div>)}
-          </div>)}
-        </div></div>
+        />
       </section>}
       </Skeleton>
       {toolsOpen&&data&&<Modal open title="课表管理" onClose={()=>setToolsOpen(false)}>

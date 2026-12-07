@@ -6,7 +6,7 @@ import {
 import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonRows } from '../../components/Skeleton/Skeleton'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { Pagination } from '../../components/Pagination'
 import { QuestionTags } from '../../components/QuestionTags'
 import { toast } from '../../lib/toast'
@@ -166,7 +166,16 @@ export function CustomQuestionLibrary() {
       </form>
 
       <div ref={listTop} className={styles.list} aria-busy={list.isFetching}>
-        <Skeleton pending={list.isPending || list.isPlaceholderData} label="正在读取自建题" placeholder={<SkeletonRows />}>
+        <Skeleton pending={list.isPending || list.isPlaceholderData} label="正在读取自建题" placeholder={
+          <div className={styles.list} style={{ marginTop: 0 }}>
+            {[0, 1, 2].map(index => <div className={styles.row} key={index}>
+              <div className={styles.rowContent} style={{ flex: 1 }}>
+                <SkeletonBlock width={110} height={12} /><SkeletonBlock width="62%" height={18} />
+              </div>
+              <SkeletonBlock width={50} height={36} />
+            </div>)}
+          </div>
+        }>
         {list.isError && <div className={styles.empty}>
           <p role="alert">{list.error.message}</p>
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void list.refetch()}>重试</button>
@@ -206,7 +215,9 @@ export function CustomQuestionLibrary() {
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openEditor(question, true)}>复制</button>
           <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(question)}>编辑</button>
         </>}>
-          <Skeleton pending={detail.isPending} label="正在读取题目" placeholder={<SkeletonRows />}>
+          <Skeleton pending={detail.isPending} label="正在读取题目" placeholder={
+            <article className={styles.detail}><SkeletonBlock width={112} height={12} /><SkeletonBlock width="76%" height={18} /></article>
+          }>
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           {question && <article className={styles.detail}>
             <div className={styles.meta}>

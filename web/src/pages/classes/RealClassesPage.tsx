@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { studyApi, roleName } from '../../api/study'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonRows } from '../../components/Skeleton/Skeleton'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -14,6 +14,13 @@ import styles from './Study.module.css'
 export function RealClassesPage() {
   const userId = useAuth(s => s.user?.id)
   return <ClassContent key={userId} userId={userId} />
+}
+
+function ClassRowsPlaceholder() {
+  return <>{[0, 1].map(index => <div className={styles.row} key={index}>
+    <div className={styles.rowCopy}><SkeletonBlock width={112} height={17} /><SkeletonBlock width={148} height={14} /></div>
+    <SkeletonBlock width={76} height={36} />
+  </div>)}</>
 }
 
 function ClassContent({ userId }: { userId?: number }) {
@@ -97,7 +104,7 @@ function ClassContent({ userId }: { userId?: number }) {
             <input className="bh-input" aria-label="搜索班级" placeholder="搜索班级名称" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} />
             <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
           </form>
-          <Skeleton pending={classes.isPending} label="正在读取班级" placeholder={<SkeletonRows />}>
+          <Skeleton pending={classes.isPending} label="正在读取班级" placeholder={<ClassRowsPlaceholder />}>
           {classes.isError && <p role="alert">{classes.error.message}</p>}
           {classes.data?.items.length === 0 && <p>{mine ? '还没有加入班级。可以创建班级，或在大厅发起申请。' : '没有找到班级。'}</p>}
           {classes.data?.items.map(item => <article key={item.id} className={styles.row} data-reveal>
@@ -114,7 +121,9 @@ function ClassContent({ userId }: { userId?: number }) {
         </section>
       </div>}
       {classId !== null && !token && <Skeleton pending={detail.isPending} label="正在读取班级" placeholder={
-        <section className={styles.card}><SkeletonRows /></section>
+        <section className={styles.card}><div className={styles.sectionHead}><div className={styles.rowCopy}>
+          <SkeletonBlock width={145} height={24} /><SkeletonBlock width={82} />
+        </div></div></section>
       }>
       {detail.isError && <p role="alert">{detail.error.message}</p>}
       {detail.data && (paperId
@@ -210,7 +219,7 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave }: {
     </section>}
     <section className={styles.card} aria-label="作业与考试">
       <h2>作业与考试</h2>
-      <Skeleton pending={papers.isPending} label="正在读取任务" placeholder={<SkeletonRows />}>
+      <Skeleton pending={papers.isPending} label="正在读取任务" placeholder={<ClassRowsPlaceholder />}>
       {papers.isError && <p role="alert">{papers.error.message}</p>}
       {papers.data?.items.length === 0 && <p>还没有发布任务。</p>}
       {papers.data?.items.map(item => <article key={item.id} className={styles.row} data-reveal>

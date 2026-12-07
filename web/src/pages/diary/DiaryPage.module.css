@@ -654,6 +654,7 @@
 }
 
 .panes .paneHeading { border-bottom: 1px solid var(--j-line); }
+.panePlaceholder { padding: 14px; }
 .paneHeading h2 { margin: 0; color: var(--j-ink); font-size: var(--j-text-body); font-weight: 750; }
 .previewSurface { overflow: auto; background: var(--paper-bg, var(--j-paper)); }
 .previewSurface:focus-within { box-shadow: inset 0 0 0 1px var(--grape); }

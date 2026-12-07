@@ -209,11 +209,7 @@ function MapEditor({ storageKey }: { storageKey: string }) {
         <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" data-ready={ready || undefined} />
         <div className={styles.message}>
           <Skeleton pending={!ready && !failed} label="正在打开导图" placeholder={
-            <div className={styles.mapSkeleton}>
-              <SkeletonBlock width="72%" height={28} />
-              <SkeletonBlock width="86%" height={40} />
-              <SkeletonBlock width="72%" height={28} />
-            </div>
+            <SkeletonBlock height={3} />
           }>{failed && <p role="alert">导图打开失败，请刷新重试</p>}</Skeleton>
         </div>
         <div className={styles.zoom} role="group" aria-label="画布缩放">

@@ -478,13 +478,5 @@
 @media (max-width: 560px) {
   .yearGrid { grid-template-columns: minmax(0, 1fr); }
 }
-.skeletonGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.skeletonGrid[data-year] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.skeletonGrid > div {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-height: 80px;
-  padding: 9px;
-  border: 1px solid var(--line);
-}
+.eventArea { position: relative; }
+.eventLoading { position: absolute; inset: 0 0 auto; z-index: 2; pointer-events: none; }
