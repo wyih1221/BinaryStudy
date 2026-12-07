@@ -1,7 +1,0 @@
-.shell, .chrome {
-  display: contents;
-}
-
-.shell:has(> [data-page-loading]) > .chrome {
-  display: none;
-}

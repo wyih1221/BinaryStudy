@@ -99,6 +99,17 @@
   text-align: center;
 }
 
+.message:has([aria-busy]), .message:not(:has([role='alert'])) { pointer-events: none; }
+.canvas:not([data-ready]) { visibility: hidden; }
+.mapSkeleton {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  max-width: 620px;
+  margin-inline: auto;
+}
+
 @media (max-width: 640px) {
   .toolbar, .footer { padding-inline: 10px; }
   .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }

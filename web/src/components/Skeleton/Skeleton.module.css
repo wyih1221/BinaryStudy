@@ -1,0 +1,80 @@
+.region {
+  position: relative;
+  min-width: 0;
+}
+
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.placeholder[data-pending] {
+  position: relative;
+  isolation: isolate;
+}
+
+.placeholder:not([data-pending]) :global(.v3-card) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.block {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink, #465274) 11%, var(--paper, #fff));
+  flex-shrink: 0;
+}
+
+.placeholder[data-pending] .block {
+  background-image: linear-gradient(112deg, transparent calc(var(--skeleton-sweep) - 16%), var(--skeleton-light, rgb(255 255 255 / .4)) var(--skeleton-sweep), transparent calc(var(--skeleton-sweep) + 16%));
+  background-attachment: fixed;
+}
+
+:global(.dark) .placeholder {
+  --skeleton-light: rgb(197 193 255 / .18);
+}
+
+.rows, .lines { display: grid; gap: 8px; }
+.rows { gap: 10px; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.lines { flex: 1; min-width: 0; }
+.placeholder:not([data-pending]) .row { border-color: transparent; }
+
+@keyframes sweep {
+  from { --skeleton-sweep: -22%; }
+  to { --skeleton-sweep: 122%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .placeholder[data-pending] .block { background-image: none; }
+}
+@property --skeleton-sweep {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(body):has(.placeholder[data-pending]) { animation: sweep 1.5s linear infinite; }
+}

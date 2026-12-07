@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type MindElixir from 'mind-elixir'
 import type { MindElixirData } from 'mind-elixir'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { toast } from '../../lib/toast'
 import { useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
@@ -206,10 +206,16 @@ function MapEditor({ storageKey }: { storageKey: string }) {
         </button>
       </div>
       <div className={styles.stage}>
-        <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" />
-        {!ready && <div className={styles.message}>
-          {failed ? <p role="alert">导图打开失败，请刷新重试</p> : <LoadingIndicator label="正在打开导图" />}
-        </div>}
+        <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" data-ready={ready || undefined} />
+        <div className={styles.message}>
+          <Skeleton pending={!ready && !failed} label="正在打开导图" placeholder={
+            <div className={styles.mapSkeleton}>
+              <SkeletonBlock width="72%" height={28} />
+              <SkeletonBlock width="86%" height={40} />
+              <SkeletonBlock width="72%" height={28} />
+            </div>
+          }>{failed && <p role="alert">导图打开失败，请刷新重试</p>}</Skeleton>
+        </div>
         <div className={styles.zoom} role="group" aria-label="画布缩放">
           <button className="bh-btn bh-btn-ghost" aria-label="缩小" disabled={!ready} onClick={() => {
             const editor = instance.current

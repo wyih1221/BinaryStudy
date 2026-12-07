@@ -5,7 +5,7 @@ import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
-import { PageLoading } from '../../components/PageLoading/PageLoading'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
@@ -20,7 +20,6 @@ export function SchedulePage() {
   const queryClient = useQueryClient()
   const owner = useAuth(state => state.user?.id)
   const [data,setData] = useState<Schedule>()
-  const [cycleComplete, setCycleComplete] = useState(false)
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
@@ -87,7 +86,7 @@ export function SchedulePage() {
   const first=table?weekStart(table,week):null
   const dateFor=(d:number)=>first&&addDays(first,d-1)
   const isOff=(d:number)=>{const date=dateFor(d);return date&&table?.daysOff.includes(dateKey(date))}
-  const classCard=(item:typeof meetings[number])=><button type="button" key={item.course.id+'-'+item.index}
+  const classCard=(item:typeof meetings[number])=><button type="button" data-reveal key={item.course.id+'-'+item.index}
     className={styles.course} style={{borderInlineStartColor:item.course.color, background:`color-mix(in srgb, ${item.course.color} 14%, var(--paper))`}}
     onClick={()=>setEditor({type:'course',course:item.course,exists:true})} disabled={busy}>
     <strong>{item.course.name}</strong>
@@ -95,10 +94,6 @@ export function SchedulePage() {
     {item.meeting.room&&<span>{item.meeting.room}</span>}
     {item.course.teacher&&<span>{item.course.teacher}</span>}
   </button>
-
-  if (!error && (!data || !cycleComplete)) {
-    return <PageLoading label="正在读取课程表" ready={!!data} onCycleComplete={setCycleComplete} />
-  }
 
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
     <div className={'app-page-content '+styles.page}>
@@ -109,12 +104,25 @@ export function SchedulePage() {
           {table&&<button className="bh-btn bh-btn-grape" disabled={busy||table.courses.length>=200} onClick={()=>addCourse()}>添加课程</button>}
         </div>}
       </header>
+      <Skeleton pending={!data && !error} label="正在读取课程表" placeholder={
+        <section className={`v3-card ${styles.board}`}>
+          <div className={styles.toolbar}><SkeletonBlock width={134} height={34} /><SkeletonBlock width={100} height={34} /></div>
+          <div className={styles.scroll}><div className={styles.grid}>
+            {Array.from({ length: 8 }, (_, column) => <div className={styles.column} key={column}>
+              <div className={styles.columnHead}><SkeletonBlock width="54%" /></div>
+              {Array.from({ length: 12 }, (_, row) => <div className={column ? styles.cell : styles.period} key={row}>
+                {(column === 0 || (row + column) % 5 === 0) && <SkeletonBlock width={column ? '100%' : '44%'} height={column ? '100%' : 12} />}
+              </div>)}
+            </div>)}
+          </div></div>
+        </section>
+      }>
       {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>{setError('');setReload(n=>n+1)}}>重试</button></section>:
       !data ? null : !table?<section className={'v3-card '+styles.empty}>
         <h2>开始安排你的学期</h2><p>设置开学日期和节次时间，即可添加第一门课。</p>
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">
-        <div className={styles.toolbar}>
+        <div className={styles.toolbar} data-reveal>
           <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
@@ -155,6 +163,7 @@ export function SchedulePage() {
           </div>)}
         </div></div>
       </section>}
+      </Skeleton>
       {toolsOpen&&data&&<Modal open title="课表管理" onClose={()=>setToolsOpen(false)}>
         <div className={styles.tools}>
           <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>

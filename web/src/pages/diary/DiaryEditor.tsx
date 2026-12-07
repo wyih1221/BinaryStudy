@@ -5,7 +5,7 @@ import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useBeforeUnload, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
-import { PageLoading } from '../../components/PageLoading/PageLoading'
+import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
 import { DiaryPreview } from './DiaryPreview'
@@ -110,7 +110,6 @@ function DiaryEditorForm() {
   const [initial] = useState(() => initialDraft(atParam, searchParams))
   const [form, setForm] = useState<Draft>(initial.form)
   const [loaded, setLoaded] = useState(!initial.needsLoad)
-  const [cycleComplete, setCycleComplete] = useState(!initial.needsLoad)
   const [tagPool, setTagPool] = useState<string[]>([...presetTags])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
@@ -448,13 +447,20 @@ function DiaryEditorForm() {
     return () => document.removeEventListener('keydown', onKeyDown)
   })
 
-  if (!cycleComplete) {
-    return <PageLoading label="正在读取手账" ready={loaded} onCycleComplete={setCycleComplete} />
-  }
-
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div className={`app-page-content ${styles.editorPage}`}>
+        <Skeleton pending={!loaded} label="正在读取手账" placeholder={<>
+          <div className={styles.editorBar}><SkeletonBlock width={88} height={32} /><SkeletonBlock width={148} height={32} /></div>
+          <section className={`v3-card ${styles.sheet}`}>
+            <div className={styles.sheetHead}><SkeletonBlock width={170} /></div>
+            <div className={styles.titleInput}><SkeletonBlock width="44%" height={38} /></div>
+            <div className={styles.panes} data-mobile-pane="source">
+              <div className={styles.sourcePane}><SkeletonBlock height="100%" /></div>
+              <div className={styles.previewPane}><SkeletonBlock height="100%" /></div>
+            </div>
+          </section>
+        </>}>
         <div className={styles.editorBar}>
           <button type="button" className={styles.back} onClick={leave}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -471,7 +477,7 @@ function DiaryEditorForm() {
         </div>
 
         <section className={`v3-card ${styles.sheet}`} aria-label="撰写手账">
-          <div className={styles.sheetHead}>
+          <div className={styles.sheetHead} data-reveal>
             <label className={styles.dateField}>
               <input
                 type="date"
@@ -492,6 +498,7 @@ function DiaryEditorForm() {
 
           <input
             className={styles.titleInput}
+            data-reveal
             value={form.title}
             onChange={(event) => set('title', event.target.value)}
             placeholder="无标题"
@@ -502,7 +509,7 @@ function DiaryEditorForm() {
             <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
             <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
           </div>
-          <div className={styles.panes} data-mobile-pane={mobilePane}>
+          <div className={styles.panes} data-mobile-pane={mobilePane} data-reveal>
             <section className={styles.sourcePane} aria-label="原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
               <div className={styles.paneHeading}>
                 <h2>原文</h2>
@@ -606,6 +613,7 @@ function DiaryEditorForm() {
               </div>
             </div>
         </section>
+        </Skeleton>
       </div>
 
       <Modal

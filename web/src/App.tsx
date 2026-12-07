@@ -4,6 +4,7 @@ import { SchedulePage } from './pages/schedule/SchedulePage'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
+import { Skeleton, SkeletonRows } from './components/Skeleton/Skeleton'
 import { Toaster } from './components/Toaster'
 import { CalendarPage } from './pages/calendar/CalendarPage'
 import { ClassesPage } from './pages/classes/ClassesPage'
@@ -85,7 +86,6 @@ function PracticeGate({ children }: { children: ReactNode }) {
   const loadedToken = usePracticeStore((s) => s.loadedToken)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
-  const [cycleComplete, setCycleComplete] = useState(() => loadedToken === token)
 
   useEffect(() => {
     if (USE_MOCK || !token || loadedToken === token) return
@@ -96,16 +96,20 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  if (USE_MOCK || (token && loadedToken === token && cycleComplete)) return <AppShell>{children}</AppShell>
-  if (!error) return <PageLoading label="正在加载学习数据" ready={Boolean(token && loadedToken === token)} onCycleComplete={setCycleComplete} />
+  if (USE_MOCK) return <AppShell>{children}</AppShell>
 
   return (
     <AppShell>
-      <PracticeLoadError onRetry={() => {
-        setCycleComplete(false)
-        setError(false)
-        setAttempt((value) => value + 1)
-      }} />
+      <Skeleton pending={!error && loadedToken !== token} label="正在加载学习数据" placeholder={
+        <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
+          <div className="app-page-content"><section className="v3-card"><SkeletonRows count={6} /></section></div>
+        </main>
+      }>
+        {loadedToken === token ? children : <PracticeLoadError onRetry={() => {
+          setError(false)
+          setAttempt((value) => value + 1)
+        }} />}
+      </Skeleton>
     </AppShell>
   )
 }

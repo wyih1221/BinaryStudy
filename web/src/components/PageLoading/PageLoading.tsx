@@ -37,7 +37,7 @@ export function PageLoading({
   )
 }
 
-export function LoadingIndicator({ label, onIteration }: { label: string; onIteration?: () => void }) {
+function LoadingIndicator({ label, onIteration }: { label: string; onIteration: () => void }) {
   return (
       <div className={styles.indicator} role="status">
         <span className={styles.label}>{label}</span>

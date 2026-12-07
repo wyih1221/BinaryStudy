@@ -6,7 +6,7 @@ import {
 import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
 import { Modal } from '../../components/Modal'
-import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
+import { Skeleton, SkeletonRows } from '../../components/Skeleton/Skeleton'
 import { Pagination } from '../../components/Pagination'
 import { QuestionTags } from '../../components/QuestionTags'
 import { toast } from '../../lib/toast'
@@ -166,7 +166,7 @@ export function CustomQuestionLibrary() {
       </form>
 
       <div ref={listTop} className={styles.list} aria-busy={list.isFetching}>
-        {list.isPending && <LoadingIndicator label="正在读取自建题" />}
+        <Skeleton pending={list.isPending || list.isPlaceholderData} label="正在读取自建题" placeholder={<SkeletonRows />}>
         {list.isError && <div className={styles.empty}>
           <p role="alert">{list.error.message}</p>
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void list.refetch()}>重试</button>
@@ -178,7 +178,7 @@ export function CustomQuestionLibrary() {
         {!list.isError && list.data && !list.isPlaceholderData && list.data.items.length > 0 && <>
           <Pagination page={page} pageCount={pageCount} label="自建题分页" onChange={changePage} />
           {list.data.items.map((item) => (
-            <article className={styles.row} key={item.id}>
+            <article className={styles.row} key={item.id} data-reveal>
               <div className={styles.rowContent}>
                 <div className={styles.meta}>
                   <span>{customQuestionTypes[item.type]}</span><span>{item.subject}</span>
@@ -193,7 +193,7 @@ export function CustomQuestionLibrary() {
           ))}
           <Pagination page={page} pageCount={pageCount} label="自建题分页底部" onChange={changePage} />
         </>}
-        {list.isPlaceholderData && <LoadingIndicator label="正在读取这一页" />}
+        </Skeleton>
       </div>
 
       {selected !== null && (
@@ -206,7 +206,7 @@ export function CustomQuestionLibrary() {
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openEditor(question, true)}>复制</button>
           <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(question)}>编辑</button>
         </>}>
-          {detail.isPending && <LoadingIndicator label="正在读取题目" />}
+          <Skeleton pending={detail.isPending} label="正在读取题目" placeholder={<SkeletonRows />}>
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           {question && <article className={styles.detail}>
             <div className={styles.meta}>
@@ -224,6 +224,7 @@ export function CustomQuestionLibrary() {
             {question.analysis && <p><b>解析</b> {question.analysis}</p>}
             {question.source && <p><b>来源</b> {question.source}</p>}
           </article>}
+          </Skeleton>
         </Modal>
       )}
       {editor && <CustomQuestionEditor initial={editor.initial} title={editor.title} onClose={() => setEditor(null)} onSave={save} />}
