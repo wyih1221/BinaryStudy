@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type MindElixir from 'mind-elixir'
 import type { MindElixirData } from 'mind-elixir'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
@@ -206,7 +207,9 @@ function MapEditor({ storageKey }: { storageKey: string }) {
       </div>
       <div className={styles.stage}>
         <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" />
-        {!ready && <p className={styles.message} role="status">{failed ? '导图打开失败，请刷新重试' : '正在打开导图…'}</p>}
+        {!ready && <div className={styles.message}>
+          {failed ? <p role="alert">导图打开失败，请刷新重试</p> : <LoadingIndicator label="正在打开导图" />}
+        </div>}
         <div className={styles.zoom} role="group" aria-label="画布缩放">
           <button className="bh-btn bh-btn-ghost" aria-label="缩小" disabled={!ready} onClick={() => {
             const editor = instance.current

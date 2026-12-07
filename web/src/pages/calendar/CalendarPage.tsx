@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
 import { paperColorStyle } from '../diary/paperColor'
@@ -31,6 +32,7 @@ export function CalendarPage() {
   const [anchor, setAnchor] = useState(() => new Date())
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [cycleComplete, setCycleComplete] = useState(false)
   const [failed, setFailed] = useState(false)
   const [reload, setReload] = useState(0)
 
@@ -52,7 +54,7 @@ export function CalendarPage() {
   }, [reload])
 
   const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
-  const { data: timetable } = useActiveSchedule(true)
+  const { data: timetable, isPending: schedulePending } = useActiveSchedule(true)
 
   const events = useMemo(
     () => [...live.map((entry) => ({
@@ -99,6 +101,10 @@ export function CalendarPage() {
   const year = anchor.getFullYear()
   const selectedDate = format(anchor, 'yyyy-MM-dd')
   const title = mode === 'year' ? `${year} 年` : format(anchor, 'yyyy 年 M 月')
+
+  if (!failed && (loading || schedulePending || !cycleComplete)) {
+    return <PageLoading label="正在读取日历" ready={!loading && !schedulePending} onCycleComplete={setCycleComplete} />
+  }
 
   return (
     <main
@@ -174,12 +180,13 @@ export function CalendarPage() {
             </div>
           </div>
 
-          {loading ? (
-            <p className={styles.state}>正在读取手账…</p>
-          ) : failed ? (
+          {failed ? (
             <div className={styles.state}>
               <span>手账没读出来，先确认后端已启动</span>
-              <button type="button" className={styles.retry} onClick={() => setReload((value) => value + 1)}>重试</button>
+              <button type="button" className={styles.retry} onClick={() => {
+                setCycleComplete(false)
+                setReload((value) => value + 1)
+              }}>重试</button>
             </div>
           ) : mode === 'year' ? (
             <div className={styles.yearWrap}>

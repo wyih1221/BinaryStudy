@@ -6,6 +6,21 @@
   place-items: center;
 }
 
+.indicator {
+  display: grid;
+  place-items: center;
+}
+
+.indicator .loader {
+  width: 3em;
+  height: 3em;
+}
+
+.page .loader {
+  width: 6em;
+  height: 6em;
+}
+
 .label {
   position: absolute;
   width: 1px;
@@ -13,11 +28,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.loader {
-  width: 6em;
-  height: 6em;
 }
 
 .ring {

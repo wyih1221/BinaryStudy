@@ -29,8 +29,17 @@ export function PageLoading({
   }, [onCycleComplete])
 
   return (
-    <main className={styles.page}>
-      <div role="status">
+    <main className={styles.page} data-page-loading>
+      <LoadingIndicator label={label} onIteration={() => {
+        if (readyRef.current) onCycleComplete(true)
+      }} />
+    </main>
+  )
+}
+
+export function LoadingIndicator({ label, onIteration }: { label: string; onIteration?: () => void }) {
+  return (
+      <div className={styles.indicator} role="status">
         <span className={styles.label}>{label}</span>
         <svg className={styles.loader} width="240" height="240" viewBox="0 0 240 240" aria-hidden="true">
           <g className={styles.rings} fill="none" strokeWidth="20" strokeLinecap="round">
@@ -41,9 +50,7 @@ export function PageLoading({
               r="105"
               strokeDasharray="0 660"
               strokeDashoffset="-330"
-              onAnimationIteration={() => {
-                if (ready) onCycleComplete(true)
-              }}
+              onAnimationIteration={onIteration}
             />
             <circle className={clsx(styles.ring, styles.ringB)} cx="120" cy="120" r="35" strokeDasharray="0 220" strokeDashoffset="-110" />
             <circle className={clsx(styles.ring, styles.ringC)} cx="85" cy="120" r="70" strokeDasharray="0 440" />
@@ -51,6 +58,5 @@ export function PageLoading({
           </g>
         </svg>
       </div>
-    </main>
   )
 }

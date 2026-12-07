@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { studyApi, roleName } from '../../api/study'
 import { Modal } from '../../components/Modal'
+import { LoadingIndicator, PageLoading } from '../../components/PageLoading/PageLoading'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -41,6 +42,8 @@ function ClassContent({ userId }: { userId?: number }) {
   const inbox = useQuery({
     queryKey: ['study', userId, 'invitations'], queryFn: () => studyApi.invitations(1), enabled: classId === null,
   })
+  const pageQuery = classId === null ? classes : detail
+  const [cycleComplete, setCycleComplete] = useState(() => !!token || !pageQuery.isPending)
 
   function openClass(id: number) { setParams({ class: String(id) }) }
   function openPaper(id: number) { setParams({ class: String(classId), paper: String(id) }) }
@@ -54,6 +57,10 @@ function ClassContent({ userId }: { userId?: number }) {
       toast(message, 'ok')
     } catch (error) { toast(error instanceof Error ? error.message : '操作失败', 'error') }
     finally { setBusy(false) }
+  }
+
+  if (!token && !pageQuery.isError && !cycleComplete) {
+    return <PageLoading label="正在读取班级" ready={!pageQuery.isPending} onCycleComplete={setCycleComplete} />
   }
 
   return <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
@@ -96,7 +103,7 @@ function ClassContent({ userId }: { userId?: number }) {
             <input className="bh-input" aria-label="搜索班级" placeholder="搜索班级名称" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} />
             <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
           </form>
-          {classes.isPending && <p role="status">正在读取班级…</p>}
+          {classes.isPending && <LoadingIndicator label="正在读取班级" />}
           {classes.isError && <p role="alert">{classes.error.message}</p>}
           {classes.data?.items.length === 0 && <p>{mine ? '还没有加入班级。可以创建班级，或在大厅发起申请。' : '没有找到班级。'}</p>}
           {classes.data?.items.map(item => <article key={item.id} className={styles.row}>
@@ -112,7 +119,7 @@ function ClassContent({ userId }: { userId?: number }) {
         </section>
       </div>}
       {classId !== null && !token && detail.isError && <p role="alert">{detail.error.message}</p>}
-      {classId !== null && !token && detail.isPending && <p role="status">正在读取班级…</p>}
+      {classId !== null && !token && detail.isPending && <LoadingIndicator label="正在读取班级" />}
       {classId !== null && !token && detail.data && (paperId
         ? <PaperWorkspace key={paperId} paperId={paperId} manager={detail.data.role !== 'member'} />
         : <ClassWorkspace key={classId} data={detail.data} userId={userId} openPaper={openPaper}
@@ -205,7 +212,7 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave }: {
     </section>}
     <section className={styles.card} aria-label="作业与考试">
       <h2>作业与考试</h2>
-      {papers.isPending && <p role="status">正在读取任务…</p>}
+      {papers.isPending && <LoadingIndicator label="正在读取任务" />}
       {papers.isError && <p role="alert">{papers.error.message}</p>}
       {papers.data?.items.length === 0 && <p>还没有发布任务。</p>}
       {papers.data?.items.map(item => <article key={item.id} className={styles.row}>

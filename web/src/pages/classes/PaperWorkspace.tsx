@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { studyApi } from '../../api/study'
 import type { Paper, Submission } from '../../api/study'
 import { Modal } from '../../components/Modal'
+import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
 import { useAuth } from '../../stores/auth'
 import { toast } from '../../lib/toast'
 import styles from './Study.module.css'
@@ -48,7 +49,7 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
   }
 
   if (paper.isError) return <p role="alert">{paper.error.message}</p>
-  if (!paper.data) return <p role="status">正在读取卷面…</p>
+  if (!paper.data) return <LoadingIndicator label="正在读取卷面" />
   const data = paper.data
   const unfinished = attempts.data?.find(a => !a.submittedAt)
   const canStart = !manager && !attempts.isPending && !attempts.isError &&
@@ -89,7 +90,7 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
       </div>}
     </div>}
     {id !== null && submission.isError && <p role="alert">{submission.error.message}</p>}
-    {id !== null && submission.isPending && <p role="status">正在读取答卷…</p>}
+    {id !== null && submission.isPending && <LoadingIndicator label="正在读取答卷" />}
     {submission.data && submission.data.paperId !== paperId && <p role="alert">这份答卷不属于当前任务。</p>}
     {submission.data?.paperId === paperId && <AnswerWorkspace key={submission.data.id} paper={data} value={submission.data} manager={manager} onUpdate={update} />}
   </section>

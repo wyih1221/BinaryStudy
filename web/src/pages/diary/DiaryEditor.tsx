@@ -5,6 +5,7 @@ import { format, parseISO } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useBeforeUnload, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { TagInput } from './TagInput'
 import { DiaryPreview } from './DiaryPreview'
@@ -109,6 +110,7 @@ function DiaryEditorForm() {
   const [initial] = useState(() => initialDraft(atParam, searchParams))
   const [form, setForm] = useState<Draft>(initial.form)
   const [loaded, setLoaded] = useState(!initial.needsLoad)
+  const [cycleComplete, setCycleComplete] = useState(!initial.needsLoad)
   const [tagPool, setTagPool] = useState<string[]>([...presetTags])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
@@ -446,16 +448,8 @@ function DiaryEditorForm() {
     return () => document.removeEventListener('keydown', onKeyDown)
   })
 
-  if (!loaded) {
-    return (
-      <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-        <div className={`app-page-content ${styles.editorPage}`}>
-          <section className={`v3-card ${styles.sheet}`}>
-            <p className={styles.bodyEmpty}>正在读取手账…</p>
-          </section>
-        </div>
-      </main>
-    )
+  if (!cycleComplete) {
+    return <PageLoading label="正在读取手账" ready={loaded} onCycleComplete={setCycleComplete} />
   }
 
   return (

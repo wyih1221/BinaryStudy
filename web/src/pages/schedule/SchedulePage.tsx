@@ -5,6 +5,7 @@ import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type Schedule, type ScheduleDocument, type Table } from './schedule'
@@ -19,6 +20,7 @@ export function SchedulePage() {
   const queryClient = useQueryClient()
   const owner = useAuth(state => state.user?.id)
   const [data,setData] = useState<Schedule>()
+  const [cycleComplete, setCycleComplete] = useState(false)
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
@@ -94,6 +96,10 @@ export function SchedulePage() {
     {item.course.teacher&&<span>{item.course.teacher}</span>}
   </button>
 
+  if (!error && (!data || !cycleComplete)) {
+    return <PageLoading label="正在读取课程表" ready={!!data} onCycleComplete={setCycleComplete} />
+  }
+
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
     <div className={'app-page-content '+styles.page}>
       <header className="v3-page-head">
@@ -104,7 +110,7 @@ export function SchedulePage() {
         </div>}
       </header>
       {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>{setError('');setReload(n=>n+1)}}>重试</button></section>:
-      !data?<p role="status">正在读取课程表…</p>:!table?<section className={'v3-card '+styles.empty}>
+      !data ? null : !table?<section className={'v3-card '+styles.empty}>
         <h2>开始安排你的学期</h2><p>设置开学日期和节次时间，即可添加第一门课。</p>
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">

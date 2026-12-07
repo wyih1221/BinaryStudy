@@ -6,6 +6,7 @@ import {
 import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
 import { Modal } from '../../components/Modal'
+import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
 import { Pagination } from '../../components/Pagination'
 import { QuestionTags } from '../../components/QuestionTags'
 import { toast } from '../../lib/toast'
@@ -165,7 +166,7 @@ export function CustomQuestionLibrary() {
       </form>
 
       <div ref={listTop} className={styles.list} aria-busy={list.isFetching}>
-        {list.isPending && <p className={styles.empty} role="status">正在读取自建题…</p>}
+        {list.isPending && <LoadingIndicator label="正在读取自建题" />}
         {list.isError && <div className={styles.empty}>
           <p role="alert">{list.error.message}</p>
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void list.refetch()}>重试</button>
@@ -192,7 +193,7 @@ export function CustomQuestionLibrary() {
           ))}
           <Pagination page={page} pageCount={pageCount} label="自建题分页底部" onChange={changePage} />
         </>}
-        {list.isPlaceholderData && <p className={styles.empty} role="status">正在读取这一页…</p>}
+        {list.isPlaceholderData && <LoadingIndicator label="正在读取这一页" />}
       </div>
 
       {selected !== null && (
@@ -205,7 +206,7 @@ export function CustomQuestionLibrary() {
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openEditor(question, true)}>复制</button>
           <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(question)}>编辑</button>
         </>}>
-          {detail.isPending && <p role="status">正在读取题目…</p>}
+          {detail.isPending && <LoadingIndicator label="正在读取题目" />}
           {detail.isError && <p role="alert">{detail.error.message}</p>}
           {question && <article className={styles.detail}>
             <div className={styles.meta}>
