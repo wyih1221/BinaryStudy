@@ -1,0 +1,10 @@
+/* 纸色：每篇自己的强调色 */
+[data-paper='cream'] { --paper-accent: #d8bb7d; --paper-bg: #fcf3dd; }
+[data-paper='rose'] { --paper-accent: #e3a0b6; --paper-bg: #fdeef3; }
+[data-paper='blue'] { --paper-accent: #92bfe3; --paper-bg: #ebf3fd; }
+[data-paper='mint'] { --paper-accent: #8bc9b2; --paper-bg: #e9f7ef; }
+
+html.dark [data-paper='cream'] { --paper-accent: #cbb075; --paper-bg: #2d2a23; }
+html.dark [data-paper='rose'] { --paper-accent: #d79ab0; --paper-bg: #2f252c; }
+html.dark [data-paper='blue'] { --paper-accent: #87b4d8; --paper-bg: #222a36; }
+html.dark [data-paper='mint'] { --paper-accent: #7fbea7; --paper-bg: #22302b; }

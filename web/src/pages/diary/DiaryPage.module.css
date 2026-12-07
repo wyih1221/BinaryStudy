@@ -933,25 +933,6 @@
 }
 .deletePreference input { width: 16px; height: 16px; accent-color: var(--grape); }
 
-/* 纸色：每篇自己的强调色 */
-.page [data-paper='cream'],
-.editorPage [data-paper='cream'] { --paper-accent: #d8bb7d; --paper-bg: #fcf3dd; }
-.page [data-paper='rose'],
-.editorPage [data-paper='rose'] { --paper-accent: #e3a0b6; --paper-bg: #fdeef3; }
-.page [data-paper='blue'],
-.editorPage [data-paper='blue'] { --paper-accent: #92bfe3; --paper-bg: #ebf3fd; }
-.page [data-paper='mint'],
-.editorPage [data-paper='mint'] { --paper-accent: #8bc9b2; --paper-bg: #e9f7ef; }
-
-:global(html.dark) .page [data-paper='cream'],
-:global(html.dark) .editorPage [data-paper='cream'] { --paper-accent: #cbb075; --paper-bg: #2d2a23; }
-:global(html.dark) .page [data-paper='rose'],
-:global(html.dark) .editorPage [data-paper='rose'] { --paper-accent: #d79ab0; --paper-bg: #2f252c; }
-:global(html.dark) .page [data-paper='blue'],
-:global(html.dark) .editorPage [data-paper='blue'] { --paper-accent: #87b4d8; --paper-bg: #222a36; }
-:global(html.dark) .page [data-paper='mint'],
-:global(html.dark) .editorPage [data-paper='mint'] { --paper-accent: #7fbea7; --paper-bg: #22302b; }
-
 /* ---------- 窄屏 ---------- */
 @media (max-width: 1180px) {
   .workspace { grid-template-columns: 280px minmax(0, 1fr); gap: 22px; }

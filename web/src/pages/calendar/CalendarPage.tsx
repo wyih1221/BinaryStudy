@@ -10,13 +10,13 @@ import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
+import { paperColorStyle } from '../diary/paperColor'
 import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
 import { Almanac } from './Almanac'
 import { slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
 import styles from './CalendarPage.module.css'
 
-const papers = ['cream', 'rose', 'blue', 'mint'] as const
 type Mode = 'month' | 'list' | 'year'
 
 function narrowScreen() {
@@ -60,13 +60,13 @@ export function CalendarPage() {
       title: entry.title || '无标题',
       start: entryDate(entry),
       allDay: true,
-      extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream' },
+      extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream', paperColor: entry.paperColor },
     })), ...(timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
       id: `course-${item.course.id}-${item.index}-${item.day}`,
-      title: `课 · ${item.start} ${item.course.name}`,
+      title: item.course.name,
       start: item.day,
       allDay: true,
-      extendedProps: { schedule: true, date: item.day },
+      extendedProps: { schedule: true, date: item.day, clock: item.start },
     }))) : [])],
     [live, timetable],
   )
@@ -190,6 +190,9 @@ export function CalendarPage() {
             </div>
           ) : (
             <div className={styles.calendar}>
+              {mode === 'month' && <div className={styles.legend} aria-label="日历图例">
+                <span data-kind="course">课程</span><span data-paper="cream">手账</span>
+              </div>}
               <FullCalendar
                 key={mode}
                 ref={calendarRef}
@@ -203,7 +206,7 @@ export function CalendarPage() {
                 expandRows
                 dayHeaderFormat={{ weekday: 'short' }}
                 views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
-                moreLinkText={(count) => `还有 ${count} 篇`}
+                moreLinkText={(count) => `+${count} 项`}
                 noEventsText="这个月还没有安排"
                 nowIndicator
                 events={events}
@@ -223,13 +226,21 @@ export function CalendarPage() {
                 }}
                 eventDisplay="block"
                 displayEventTime={false}
+                eventContent={({ event, view }) => (
+                  <div className={styles.eventText} data-paper={event.extendedProps.paper} style={paperColorStyle(event.extendedProps.paperColor)}>
+                    {event.extendedProps.schedule && <span className={styles.eventTime}>{event.extendedProps.clock}</span>}
+                    <span className={styles.eventName}>{event.title}</span>
+                    {view.type.startsWith('list') && <span className={styles.eventKind}>{event.extendedProps.schedule ? '课程' : '手账'}</span>}
+                  </div>
+                )}
+                eventDidMount={({ el, event }) => {
+                  const label = event.extendedProps.schedule ? `课程 ${event.extendedProps.clock} ${event.title}` : `手账 ${event.title}`
+                  el.setAttribute('aria-label', label)
+                  el.title = label
+                }}
                 eventClassNames={(arg) => {
                   if (arg.event.extendedProps.schedule) return [styles.courseEvent]
-                  const paper = arg.event.extendedProps.paper as string
-                  const key = (papers as readonly string[]).includes(paper) ? paper : 'cream'
-                  return arg.view.type.startsWith('list')
-                    ? [styles.listRow, styles[`dot_${key}`]]
-                    : [styles.chip, styles[`chip_${key}`]]
+                  return [styles.diaryEvent]
                 }}
                 eventClick={openEntry}
                 dateClick={(info) => setAlmanacDate(info.date)}

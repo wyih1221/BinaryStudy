@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import './paperColors.css'
 
 export function colorChannels(color: string): number[] {
   return [1, 3, 5].map((index) => Number.parseInt(color.slice(index, index + 2), 16))
