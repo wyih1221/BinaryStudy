@@ -1,6 +1,5 @@
 .page { --schedule-row: 64px; font-size: 13px; }
 .actions, .toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.actions > span { border-radius: 999px; }
 .toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); min-height:52px; margin-bottom:14px; }
 .toolbar > select { justify-self:start; }
 .weekNav { display:flex; align-items:center; gap:8px; }
@@ -61,5 +60,4 @@
   .course span:first-of-type,.course span:nth-of-type(3) { display:none; }
   .actions { gap:5px; }
   .actions button { padding-inline:9px; }
-  .actions > span { max-width: 70px; }
 }

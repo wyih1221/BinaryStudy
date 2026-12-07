@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { studyApi, roleName } from '../../api/study'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
+import { LoadingIndicator, PageLoading } from '../../components/PageLoading/PageLoading'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -14,13 +14,6 @@ import styles from './Study.module.css'
 export function RealClassesPage() {
   const userId = useAuth(s => s.user?.id)
   return <ClassContent key={userId} userId={userId} />
-}
-
-function ClassRowsPlaceholder() {
-  return <>{[0, 1].map(index => <div className={styles.row} key={index}>
-    <div className={styles.rowCopy}><SkeletonBlock width={112} height={17} /><SkeletonBlock width={148} height={14} /></div>
-    <SkeletonBlock width={76} height={36} />
-  </div>)}</>
 }
 
 function ClassContent({ userId }: { userId?: number }) {
@@ -49,6 +42,8 @@ function ClassContent({ userId }: { userId?: number }) {
   const inbox = useQuery({
     queryKey: ['study', userId, 'invitations'], queryFn: () => studyApi.invitations(1), enabled: classId === null,
   })
+  const pageQuery = classId === null ? classes : detail
+  const [cycleComplete, setCycleComplete] = useState(() => !!token || !pageQuery.isPending)
 
   function openClass(id: number) { setParams({ class: String(id) }) }
   function openPaper(id: number) { setParams({ class: String(classId), paper: String(id) }) }
@@ -62,6 +57,10 @@ function ClassContent({ userId }: { userId?: number }) {
       toast(message, 'ok')
     } catch (error) { toast(error instanceof Error ? error.message : '操作失败', 'error') }
     finally { setBusy(false) }
+  }
+
+  if (!token && !pageQuery.isError && !cycleComplete) {
+    return <PageLoading label="正在读取班级" ready={!pageQuery.isPending} onCycleComplete={setCycleComplete} />
   }
 
   return <main className="v3-theme min-h-screen md:ml-[260px] v41-main">
@@ -104,10 +103,10 @@ function ClassContent({ userId }: { userId?: number }) {
             <input className="bh-input" aria-label="搜索班级" placeholder="搜索班级名称" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} />
             <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
           </form>
-          <Skeleton pending={classes.isPending} label="正在读取班级" placeholder={<ClassRowsPlaceholder />}>
+          {classes.isPending && <LoadingIndicator label="正在读取班级" />}
           {classes.isError && <p role="alert">{classes.error.message}</p>}
           {classes.data?.items.length === 0 && <p>{mine ? '还没有加入班级。可以创建班级，或在大厅发起申请。' : '没有找到班级。'}</p>}
-          {classes.data?.items.map(item => <article key={item.id} className={styles.row} data-reveal>
+          {classes.data?.items.map(item => <article key={item.id} className={styles.row}>
             <div><strong>{item.name}</strong><p>{item.description || roleName[item.role]} · {item.memberCount} 人</p></div>
             {item.role ? <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openClass(item.id)}>进入班级</button>
               : <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void act(() => studyApi.join(item.id), '已提交入班申请')}>申请加入</button>}
@@ -117,20 +116,14 @@ function ClassContent({ userId }: { userId?: number }) {
             <span>第 {page} 页</span>
             <button type="button" className="bh-btn bh-btn-ghost" disabled={!classes.data?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
           </div>}
-          </Skeleton>
         </section>
       </div>}
-      {classId !== null && !token && <Skeleton pending={detail.isPending} label="正在读取班级" placeholder={
-        <section className={styles.card}><div className={styles.sectionHead}><div className={styles.rowCopy}>
-          <SkeletonBlock width={145} height={24} /><SkeletonBlock width={82} />
-        </div></div></section>
-      }>
-      {detail.isError && <p role="alert">{detail.error.message}</p>}
-      {detail.data && (paperId
+      {classId !== null && !token && detail.isError && <p role="alert">{detail.error.message}</p>}
+      {classId !== null && !token && detail.isPending && <LoadingIndicator label="正在读取班级" />}
+      {classId !== null && !token && detail.data && (paperId
         ? <PaperWorkspace key={paperId} paperId={paperId} manager={detail.data.role !== 'member'} />
         : <ClassWorkspace key={classId} data={detail.data} userId={userId} openPaper={openPaper}
           act={act} busy={busy} onLeave={() => setParams({})} />)}
-      </Skeleton>}
 
       {create && <Modal open title="创建班级" onClose={() => { if (!busy) setCreate(false) }} footer={<>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => setCreate(false)}>取消</button>
@@ -219,10 +212,10 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave }: {
     </section>}
     <section className={styles.card} aria-label="作业与考试">
       <h2>作业与考试</h2>
-      <Skeleton pending={papers.isPending} label="正在读取任务" placeholder={<ClassRowsPlaceholder />}>
+      {papers.isPending && <LoadingIndicator label="正在读取任务" />}
       {papers.isError && <p role="alert">{papers.error.message}</p>}
       {papers.data?.items.length === 0 && <p>还没有发布任务。</p>}
-      {papers.data?.items.map(item => <article key={item.id} className={styles.row} data-reveal>
+      {papers.data?.items.map(item => <article key={item.id} className={styles.row}>
         <div><strong>{item.title}</strong><p>{item.kind === 'exam' ? '考试' : '作业'} · 截止 {studyDate(item.dueAt)} · 满分 {item.totalPoints}</p></div>
         <button className="bh-btn bh-btn-ghost" type="button" onClick={() => openPaper(item.id)}>{manager ? '提交与批改' : '打开任务'}</button>
       </article>)}
@@ -231,7 +224,6 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave }: {
         <span>第 {page} 页</span>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={!papers.data?.hasMore} onClick={() => setPage(page + 1)}>下一页</button>
       </div>}
-      </Skeleton>
     </section>
     {publish && <PublishPaper classId={data.id} onClose={() => setPublish(false)} onPublish={paper => {
       setPublish(false)

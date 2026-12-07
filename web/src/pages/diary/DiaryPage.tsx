@@ -4,7 +4,7 @@ import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { DiaryCalendar } from './DiaryCalendar'
 import { photoSrc } from './photoDb'
@@ -116,6 +116,7 @@ export function DiaryPage() {
 
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [cycleComplete, setCycleComplete] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [reload, setReload] = useState(0)
   const [drafts, setDrafts] = useState(readDrafts)
@@ -213,7 +214,7 @@ export function DiaryPage() {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [tagKey, tagsOpen, loading, showDrafts])
+  }, [tagKey, tagsOpen, cycleComplete, showDrafts])
 
   useEffect(() => {
     if (view === scope) return
@@ -328,7 +329,9 @@ export function DiaryPage() {
     setView({ day: null })
   }
 
-  const pending = !showDrafts && loading
+  if (!showDrafts && !loadError && !cycleComplete) {
+    return <PageLoading label="正在读取手账" ready={!loading} onCycleComplete={setCycleComplete} />
+  }
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
@@ -425,17 +428,12 @@ export function DiaryPage() {
                   )}
                 </div>
               )}
-              <Skeleton pending={pending} label="正在读取手账列表" placeholder={
-                <div className={styles.entries}>
-                  <div className={styles.entryButton}><SkeletonBlock width={40} height={16} /><SkeletonBlock width="55%" height={18} /></div>
-                </div>
-              }>
               <div className={styles.entries}>
                 {visible.map((entry) => (
                   <button
                     key={recordId(entry)}
                     type="button"
-                    className={styles.entryButton} data-reveal
+                    className={styles.entryButton}
                     aria-pressed={entry === current}
                     data-paper={entry.paper ?? 'cream'}
                     style={paperColorStyle(entry.paperColor)}
@@ -455,20 +453,12 @@ export function DiaryPage() {
                   </p>
                 )}
               </div>
-              </Skeleton>
             </section>
           </aside>
 
-          <Skeleton pending={pending} label="正在读取手账" placeholder={
-            <article className={`v3-card ${styles.paper}`}>
-              <header className={styles.paperHead}><SkeletonBlock width={150} /></header>
-              <div className={styles.paperTitle}><SkeletonBlock width="42%" height={38} /></div>
-              <div className={styles.md}><SkeletonBlock width="68%" height="1em" /></div>
-            </article>
-          }>
           {current && currentDate ? (
             <article className={`v3-card ${styles.paper}`}>
-              <header className={styles.paperHead} data-reveal>
+              <header className={styles.paperHead}>
                 <time dateTime={currentDate}>
                   {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
                 </time>
@@ -495,7 +485,7 @@ export function DiaryPage() {
                 </div>
               </header>
 
-              <h2 className={styles.paperTitle} data-reveal>{current.title || '无标题'}</h2>
+              <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
 
               {(current.mood || Boolean(current.tags?.length)) && (
                 <div className={styles.chips}>
@@ -509,14 +499,14 @@ export function DiaryPage() {
               )}
 
               {html
-                ? <div className={`${styles.md} ${styles.readingSurface}`} data-reveal data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
-                : <p className={styles.bodyEmpty} data-reveal>这一篇没有写正文。</p>}
+                ? <div className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
+                : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
 
               {legacyPhotos.length > 0 && (
                 <div className={styles.gallery}>
                   {legacyPhotos.map((photo) => (
                     <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
-                      <img data-reveal loading="lazy" src={photoSrc(photo)} alt={photo.name} />
+                      <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
                     </button>
                   ))}
                 </div>
@@ -537,7 +527,10 @@ export function DiaryPage() {
             loadError && !showDrafts ? (
             <section className={`v3-card ${styles.empty}`}>
               <h2>暂时读不到手账</h2>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setReload((value) => value + 1)}>重试</button>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => {
+                setCycleComplete(false)
+                setReload((value) => value + 1)
+              }}>重试</button>
             </section>
             ) : (
             <section className={`v3-card ${styles.empty}`}>
@@ -561,7 +554,6 @@ export function DiaryPage() {
             </section>
             )
           )}
-          </Skeleton>
         </div>
       </div>
 

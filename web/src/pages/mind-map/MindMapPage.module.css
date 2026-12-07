@@ -99,9 +99,6 @@
   text-align: center;
 }
 
-.message:has([aria-busy]), .message:not(:has([role='alert'])) { pointer-events: none; }
-.canvas:not([data-ready]) { visibility: hidden; }
-
 @media (max-width: 640px) {
   .toolbar, .footer { padding-inline: 10px; }
   .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }

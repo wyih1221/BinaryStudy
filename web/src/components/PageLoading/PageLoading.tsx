@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { useEffect, useRef } from 'react'
 import styles from './PageLoading.module.css'
 
-const CYCLE_MS = 1000
+const CYCLE_MS = 2000
 
 export function PageLoading({
   label,
@@ -12,8 +12,8 @@ export function PageLoading({
   onCycleComplete,
 }: {
   label: string
-  ready: boolean
-  onCycleComplete: (complete: true) => void
+  ready?: boolean
+  onCycleComplete?: (complete: true) => void
 }) {
   const readyRef = useRef(ready)
   useEffect(() => {
@@ -21,6 +21,7 @@ export function PageLoading({
   }, [ready])
 
   useEffect(() => {
+    if (!onCycleComplete) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const timer = window.setInterval(() => {
       if (reducedMotion.matches && readyRef.current) onCycleComplete(true)
@@ -31,18 +32,18 @@ export function PageLoading({
   return (
     <main className={styles.page} data-page-loading>
       <LoadingIndicator label={label} onIteration={() => {
-        if (readyRef.current) onCycleComplete(true)
+        if (readyRef.current) onCycleComplete?.(true)
       }} />
     </main>
   )
 }
 
-function LoadingIndicator({ label, onIteration }: { label: string; onIteration: () => void }) {
+export function LoadingIndicator({ label, onIteration }: { label: string; onIteration?: () => void }) {
   return (
       <div className={styles.indicator} role="status">
         <span className={styles.label}>{label}</span>
         <svg className={styles.loader} width="240" height="240" viewBox="0 0 240 240" aria-hidden="true">
-          <g className={styles.rings} fill="none" strokeWidth="20" strokeLinecap="round">
+          <g fill="none" strokeWidth="20" strokeLinecap="round">
             <circle
               className={clsx(styles.ring, styles.ringA)}
               cx="120"

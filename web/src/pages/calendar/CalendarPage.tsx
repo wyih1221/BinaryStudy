@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
 import { paperColorStyle } from '../diary/paperColor'
@@ -32,6 +32,7 @@ export function CalendarPage() {
   const [anchor, setAnchor] = useState(() => new Date())
   const [entries, setEntries] = useState<DiaryEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [cycleComplete, setCycleComplete] = useState(false)
   const [failed, setFailed] = useState(false)
   const [reload, setReload] = useState(0)
 
@@ -100,6 +101,10 @@ export function CalendarPage() {
   const year = anchor.getFullYear()
   const selectedDate = format(anchor, 'yyyy-MM-dd')
   const title = mode === 'year' ? `${year} 年` : format(anchor, 'yyyy 年 M 月')
+
+  if (!failed && (loading || schedulePending || !cycleComplete)) {
+    return <PageLoading label="正在读取日历" ready={!loading && !schedulePending} onCycleComplete={setCycleComplete} />
+  }
 
   return (
     <main
@@ -175,24 +180,23 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className={styles.eventArea} aria-busy={!failed && (loading || schedulePending) || undefined}>
-            <div className={styles.eventLoading}><Skeleton pending={!failed && (loading || schedulePending)} label="正在读取日历"
-              placeholder={<SkeletonBlock height={3} />} />
-            </div>
           {failed ? (
             <div className={styles.state}>
               <span>手账没读出来，先确认后端已启动</span>
-              <button type="button" className={styles.retry} onClick={() => setReload((value) => value + 1)}>重试</button>
+              <button type="button" className={styles.retry} onClick={() => {
+                setCycleComplete(false)
+                setReload((value) => value + 1)
+              }}>重试</button>
             </div>
           ) : mode === 'year' ? (
-            <div className={styles.yearWrap} data-reveal>
+            <div className={styles.yearWrap}>
               <YearView year={year} selectedDate={selectedDate} marks={marks} courseMarks={courseMarks} onPick={(date) => {
                 goto(date)
                 setMode('month')
               }} />
             </div>
           ) : (
-            <div className={styles.calendar} data-reveal>
+            <div className={styles.calendar}>
               {mode === 'month' && <div className={styles.legend} aria-label="日历图例">
                 <span data-kind="course">课程</span><span data-paper="cream">手账</span>
               </div>}
@@ -210,7 +214,7 @@ export function CalendarPage() {
                 dayHeaderFormat={{ weekday: 'short' }}
                 views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
                 moreLinkText={(count) => `+${count} 项`}
-                noEventsText={loading || schedulePending ? ' ' : '这个月还没有安排'}
+                noEventsText="这个月还没有安排"
                 nowIndicator
                 events={events}
                 dayCellContent={(arg) => {
@@ -250,7 +254,6 @@ export function CalendarPage() {
               />
             </div>
           )}
-          </div>
         </div>
 
         <div className="pb-10" />

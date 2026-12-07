@@ -5,10 +5,10 @@ import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
+import { PageLoading } from '../../components/PageLoading/PageLoading'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
-import { dateKey, defaultPeriodCount, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
+import { dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
 
@@ -44,6 +44,7 @@ export function SchedulePage() {
   const owner = useAuth(state => state.user?.id)
   const schedule = useQuery({ ...scheduleQuery(owner), retry: false })
   const data = schedule.data
+  const [cycleComplete, setCycleComplete] = useState(() => !!data)
   const error = schedule.isError && !schedule.isFetching && !data ? failure(schedule.error) : ''
   const [busy,setBusy] = useState(false)
   const [editor,setEditor] = useState<Editor>()
@@ -97,7 +98,7 @@ export function SchedulePage() {
   const first=table?weekStart(table,week):null
   const dateFor=(d:number)=>first&&addDays(first,d-1)
   const isOff=(d:number)=>{const date=dateFor(d);return date&&table?.daysOff.includes(dateKey(date))}
-  const classCard=(item:typeof meetings[number])=><button type="button" data-reveal key={item.course.id+'-'+item.index}
+  const classCard=(item:typeof meetings[number])=><button type="button" key={item.course.id+'-'+item.index}
     className={styles.course} style={{borderInlineStartColor:item.course.color, background:`color-mix(in srgb, ${item.course.color} 14%, var(--paper))`}}
     onClick={()=>setEditor({type:'course',course:item.course,exists:true})} disabled={busy}>
     <strong>{item.course.name}</strong>
@@ -106,40 +107,27 @@ export function SchedulePage() {
     {item.course.teacher&&<span>{item.course.teacher}</span>}
   </button>
 
+  if (!error && (!data || !cycleComplete)) {
+    return <PageLoading label="正在读取课程表" ready={!!data} onCycleComplete={setCycleComplete} />
+  }
+
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
     <div className={'app-page-content '+styles.page}>
       <header className="v3-page-head">
         <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
         <div className={styles.actions}>
-          {!data && !error && <><SkeletonBlock width={84} height={36} /><SkeletonBlock width={84} height={36} /></>}
           {data&&<>
           <button className="bh-btn bh-btn-ghost" onClick={()=>setToolsOpen(true)}>课表管理</button>
           {table&&<button className="bh-btn bh-btn-grape" disabled={busy||table.courses.length>=200} onClick={()=>addCourse()}>添加课程</button>}
           </>}
         </div>
       </header>
-      <Skeleton pending={!data && !error} label="正在读取课程表" placeholder={
-        <section className={`v3-card ${styles.board}`}>
-          <div className={styles.toolbar}>
-            <SkeletonBlock width={160} height={34} />
-            <div className={styles.weekNav}>
-              <button type="button" disabled tabIndex={-1}>‹</button>
-              <div className={styles.weekLabel}><SkeletonBlock width={86} height={34} /><span className={styles.range}><SkeletonBlock width={68} height="1em" /></span></div>
-              <button type="button" disabled tabIndex={-1}>›</button>
-            </div>
-            <div className={styles.currentWeek}><SkeletonBlock width={52} /></div>
-          </div>
-          <WeekGrid count={defaultPeriodCount}
-            headings={day => <b className={styles.columnHead}>{weekdays[day - 1]}<small><SkeletonBlock width={13} height={10} /></small></b>}
-            period={index => <><b>{index + 1}</b><span><SkeletonBlock width={28} height={12} /></span><span><SkeletonBlock width={28} height={12} /></span></>} />
-        </section>
-      }>
       {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>void schedule.refetch()}>重试</button></section>:
       !data ? null : !table?<section className={'v3-card '+styles.empty}>
         <h2>开始安排你的学期</h2><p>设置开学日期和节次时间，即可添加第一门课。</p>
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">
-        <div className={styles.toolbar} data-reveal>
+        <div className={styles.toolbar}>
           <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
@@ -177,7 +165,6 @@ export function SchedulePage() {
                 style={{gridColumn:1,gridRow:(item.meeting.start+1)+' / '+(item.meeting.end+2),width:100/lanes+'%',marginInlineStart:lane*100/lanes+'%'}}>{classCard(item)}</div>)}
         />
       </section>}
-      </Skeleton>
       {toolsOpen&&data&&<Modal open title="课表管理" onClose={()=>setToolsOpen(false)}>
         <div className={styles.tools}>
           <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>

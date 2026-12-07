@@ -3,7 +3,6 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
-import { Skeleton, SkeletonRows } from './components/Skeleton/Skeleton'
 import { Toaster } from './components/Toaster'
 import { PlaceholderPage } from './pages/Placeholder'
 import { useAuth } from './stores/auth'
@@ -85,6 +84,7 @@ function PracticeGate({ children }: { children: ReactNode }) {
   const loadedToken = usePracticeStore((s) => s.loadedToken)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
+  const [cycleComplete, setCycleComplete] = useState(() => loadedToken === token)
 
   useEffect(() => {
     if (USE_MOCK || !token || loadedToken === token) return
@@ -95,32 +95,23 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  if (USE_MOCK) return <AppShell>{children}</AppShell>
+  const ready = loadedToken === token
+  if (USE_MOCK || (ready && cycleComplete)) return <AppShell>{children}</AppShell>
+  if (!error) return <PageLoading label="正在加载学习数据" ready={ready} onCycleComplete={setCycleComplete} />
 
   return (
     <AppShell>
-      <Skeleton pending={!error && loadedToken !== token} label="正在加载学习数据" placeholder={
-        <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
-          <div className="app-page-content"><section className="v3-card"><SkeletonRows count={6} /></section></div>
-        </main>
-      }>
-        {loadedToken === token ? children : <PracticeLoadError onRetry={() => {
+        <PracticeLoadError onRetry={() => {
+          setCycleComplete(false)
           setError(false)
           setAttempt((value) => value + 1)
-        }} />}
-      </Skeleton>
+        }} />
     </AppShell>
   )
 }
 
-function RouteContent({ children, shell = false }: { children: ReactNode; shell?: boolean }) {
-  return <Suspense fallback={
-    <main className={shell ? 'v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main' : 'v3-theme min-h-screen'}>
-      <div className="app-page-content">
-        <Skeleton pending label="正在打开页面" placeholder={<section className="v3-card"><SkeletonRows count={3} /></section>} />
-      </div>
-    </main>
-  }>{children}</Suspense>
+function RouteContent({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PageLoading label="正在打开页面" />}>{children}</Suspense>
 }
 
 function PracticeLoadError({ onRetry }: { onRetry: () => void }) {
@@ -250,7 +241,7 @@ function AppRoutes() {
             path={path}
             element={
               <RequireAuth>
-                {practice ? <PracticeGate><RouteContent shell><Page /></RouteContent></PracticeGate> : <AppShell><RouteContent shell><Page /></RouteContent></AppShell>}
+                {practice ? <PracticeGate><RouteContent><Page /></RouteContent></PracticeGate> : <AppShell><RouteContent><Page /></RouteContent></AppShell>}
               </RequireAuth>
             }
           />

@@ -7,7 +7,7 @@ import { studyApi } from '../../api/study'
 import type { Question } from '../../data/types'
 import { useAuth } from '../../stores/auth'
 import { Modal } from '../../components/Modal'
-import { Skeleton, SkeletonBlock } from '../../components/Skeleton/Skeleton'
+import { LoadingIndicator } from '../../components/PageLoading/PageLoading'
 import styles from './Study.module.css'
 
 type Pick = PaperPick & { label: string; key: string }
@@ -98,19 +98,14 @@ export function PublishPaper({ classId, onClose, onPublish }: {
           <label className={styles.field}>搜题<input className="bh-input" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
         </div>
         <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setSearch(keyword.trim()); setPage(1) }}>搜索题目</button>
-        <Skeleton pending={available.isPending} label="正在读取题目" placeholder={
-          <div className={styles.stack}>{[0, 1, 2].map(index => <div className={styles.pick} key={index}>
-            <SkeletonBlock width={14} /><SkeletonBlock width="68%" />
-          </div>)}</div>
-        }>
+        {available.isPending && <LoadingIndicator label="正在读取题目" />}
         {available.isError && <p role="alert">{available.error.message}</p>}
         {available.data?.items.length === 0 && <p>没有匹配的题目。</p>}
-        {available.data?.items.map(item => <label key={item.key} className={styles.pick} data-reveal>
+        {available.data?.items.map(item => <label key={item.key} className={styles.pick}>
           <input type="checkbox" checked={picks.some(p => p.key === item.key)} disabled={picks.length >= 60 && !picks.some(p => p.key === item.key)}
             onChange={e => setPicks(e.target.checked ? [...picks, item] : picks.filter(p => p.key !== item.key))} />
           <span>{item.label}</span>
         </label>)}
-        </Skeleton>
         <div className={styles.actions}>
           <button type="button" className="bh-btn bh-btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</button>
           <span>第 {page} 页</span>

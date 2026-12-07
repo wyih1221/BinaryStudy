@@ -9,7 +9,6 @@
 .sectionHead, .actions { flex-wrap: wrap; }
 .row { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .row > * { min-width: 0; }
-.rowCopy { display: grid; gap: 4px; max-width: 100%; }
 .row > button { flex: none; }
 .actions > input { flex: 0 1 260px; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

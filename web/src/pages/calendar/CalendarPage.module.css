@@ -478,5 +478,3 @@
 @media (max-width: 560px) {
   .yearGrid { grid-template-columns: minmax(0, 1fr); }
 }
-.eventArea { position: relative; }
-.eventLoading { position: absolute; inset: 0 0 auto; z-index: 2; pointer-events: none; }

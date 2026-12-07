@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom'
 import { SiteFooter } from '../SiteFooter/SiteFooter'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import styles from './AppShell.module.css'
 
 interface AppShellProps {
   children: ReactNode
@@ -37,7 +38,8 @@ export function AppShell({ children }: AppShellProps) {
   }, [drawerOpen])
 
   return (
-    <>
+    <div className={styles.shell}>
+      <div className={styles.chrome}>
       <Sidebar drawerOpen={drawerOpen} onCloseDrawer={() => setDrawerOpen(false)} />
 
       <div
@@ -78,10 +80,11 @@ export function AppShell({ children }: AppShellProps) {
       </button>
 
       <Topbar />
+      </div>
 
       {children}
 
-      <SiteFooter />
-    </>
+      <div className={styles.chrome}><SiteFooter /></div>
+    </div>
   )
 }
