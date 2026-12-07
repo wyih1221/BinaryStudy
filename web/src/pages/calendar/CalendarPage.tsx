@@ -12,6 +12,7 @@ import { diaryApi, toDiaryEntry } from '../../api/diary'
 import { entryDate, type DiaryEntry } from '../diary/diaryStore'
 import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
+import { slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
 import styles from './CalendarPage.module.css'
 
 const papers = ['cream', 'rose', 'blue', 'mint'] as const
@@ -49,16 +50,23 @@ export function CalendarPage() {
   }, [reload])
 
   const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
+  const { data: timetable } = useActiveSchedule()
 
   const events = useMemo(
-    () => live.map((entry) => ({
+    () => [...live.map((entry) => ({
       id: String(entry.at),
       title: entry.title || '无标题',
       start: entryDate(entry),
       allDay: true,
       extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream' },
-    })),
-    [live],
+    })), ...(timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
+      id: `course-${item.course.id}-${item.index}-${item.day}`,
+      title: `${item.start} ${item.course.name}`,
+      start: item.day,
+      allDay: true,
+      extendedProps: { schedule: true, date: item.day },
+    }))) : [])],
+    [live, timetable],
   )
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
@@ -77,6 +85,10 @@ export function CalendarPage() {
   }
 
   function openEntry(info: EventClickArg) {
+    if (info.event.extendedProps.schedule) {
+      navigate('/schedule?day=' + info.event.extendedProps.date)
+      return
+    }
     const { at, date } = info.event.extendedProps as { at: number; date: string }
     navigate(`/diary?day=${date}&at=${at}`)
   }
@@ -189,7 +201,7 @@ export function CalendarPage() {
                 dayHeaderFormat={{ weekday: 'short' }}
                 views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
                 moreLinkText={(count) => `还有 ${count} 篇`}
-                noEventsText="这个月还没有手账"
+                noEventsText="这个月还没有安排"
                 nowIndicator
                 events={events}
                 dayCellContent={(arg) => {

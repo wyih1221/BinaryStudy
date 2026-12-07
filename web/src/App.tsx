@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
+import { SchedulePage } from './pages/schedule/SchedulePage'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
@@ -26,7 +27,6 @@ import {
   IndexPage,
   PrivacyPage,
   ReportsPage,
-  SchedulePage,
   TermsPage,
   UsersPage,
 } from './pages/ported'

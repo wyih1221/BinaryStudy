@@ -9,6 +9,7 @@ import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
+import { dateKey, slots, useActiveSchedule, weekAt } from '../schedule/schedule'
 
 const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
 const StreakChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.StreakChart })))
@@ -65,6 +66,10 @@ export function DashboardPage() {
   const answers = usePracticeStore((s) => s.answers)
   const wrong = usePracticeStore((s) => s.wrong)
   const contentRef = useReveal<HTMLDivElement>()
+  const { data: timetable } = useActiveSchedule()
+  const today = new Date()
+  const todayKey = dateKey(today)
+  const todayCourses = timetable ? slots(timetable, weekAt(timetable, today)).filter(item => item.day === todayKey) : []
 
   const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
   const [draft, setDraft] = useState('')
@@ -201,6 +206,17 @@ export function DashboardPage() {
         </div>
 
         <div className={styles.panels}>
+          <section className={styles.tasks}>
+            <div className={styles.panelHeader}>
+              <h2 className="text-[16px] font-extrabold">今日课程</h2>
+              <Link to={'/schedule?day=' + todayKey} className="text-[12px] font-bold" style={{color:'var(--grape)'}}>查看课表</Link>
+            </div>
+            <div className={styles.panelCard}>
+              {todayCourses.length ? <ul>{todayCourses.map(({ course, index, start, end, meeting }) => (
+                <li key={course.id + '-' + index}>{start}–{end} · <strong>{course.name}</strong>{meeting.room && ' · ' + meeting.room}</li>
+              ))}</ul> : <p>{timetable ? '今天没有课程' : '设置课表后可查看今日课程'}</p>}
+            </div>
+          </section>
           <section className={styles.tasks}>
             <div className={styles.panelHeader}>
               <h2
