@@ -1,0 +1,107 @@
+.workspace {
+  --map-bg: #f8f7fe;
+  --map-dot: #6257a930;
+  --map-glow: #9c84ef26;
+  --map-panel: #fff;
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--map-panel);
+  box-shadow: 0 6px 22px #25204712;
+}
+
+:global(.dark) .workspace {
+  --map-bg: #19192c;
+  --map-dot: #9b90d83d;
+  --map-glow: #745bd52e;
+  --map-panel: #222238;
+}
+
+.toolbar, .footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.workspace button {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.workspace button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.stage {
+  position: relative;
+  height: clamp(360px, 66dvh, 820px);
+  overflow: hidden;
+  border-block: 1px solid var(--color-border);
+  background:
+    radial-gradient(circle, var(--map-dot) 1px, transparent 1.4px) 0 0 / 20px 20px,
+    radial-gradient(ellipse at 48% 45%, var(--map-glow), transparent 70%),
+    var(--map-bg);
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  font-size: 16px;
+}
+
+.canvas :global(.me-root .me-tpc) {
+  font-weight: 700;
+  box-shadow: 0 5px 18px #4935b75e;
+}
+
+.zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--map-panel);
+  box-shadow: 0 4px 15px #25204718;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom span {
+  min-width: 4ch;
+  text-align: center;
+}
+
+.footer, .message {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.footer [data-save='error'] { color: var(--color-text-primary); }
+
+.message {
+  position: absolute;
+  inset: 45% 12px auto;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .toolbar, .footer { padding-inline: 10px; }
+  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tools { display: contents; }
+  .stage { height: clamp(340px, 57dvh, 560px); }
+}

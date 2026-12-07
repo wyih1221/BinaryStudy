@@ -17,6 +17,7 @@ import { ForgotPasswordPage } from './pages/forgot/ForgotPassword'
 import { LibraryPage } from './pages/library/LibraryPage'
 import { LoginPage } from './pages/login/Login'
 import { MistakesPage } from './pages/mistakes/MistakesPage'
+import { MindMapPage } from './pages/mind-map/MindMapPage'
 import { PlaceholderPage } from './pages/Placeholder'
 import {
   AdminPage,
@@ -55,6 +56,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ComponentType; practice?: boolea
   { path: '/diary', Page: DiaryPage },
   { path: '/diary/write', Page: DiaryEditor },
   { path: '/diary/write/:at', Page: DiaryEditor },
+  { path: '/mind-map', Page: MindMapPage },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
   { path: '/profile', Page: ProfilePage },

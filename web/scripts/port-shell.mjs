@@ -72,6 +72,13 @@ const EXTRA_TOOLS = [
   },
 ]
 
+const scheduleIndex = tools.findIndex((item) => item.href === '/schedule')
+tools.splice(scheduleIndex < 0 ? tools.length : scheduleIndex, 0, {
+  label: '思维导图',
+  href: '/mind-map',
+  icon: '<svg><rect x="9" y="2" width="6" height="5" rx="1"/><path d="M12 7v5m-7 5v-5h14v5"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/></svg>',
+})
+
 for (const { afterHref, item } of EXTRA_TOOLS) {
   if (items.some((i) => i.href === item.href)) continue
   const at = tools.findIndex((i) => i.href === afterHref)
