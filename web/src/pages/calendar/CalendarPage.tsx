@@ -7,7 +7,7 @@ import FullCalendar from '@fullcalendar/react'
 import { addMonths, addYears, format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryListQuery } from '../../api/diary'
@@ -22,6 +22,10 @@ import styles from './CalendarPage.module.css'
 
 type Mode = 'month' | 'list' | 'year'
 
+function isMode(value: string | null): value is Mode {
+  return value === 'month' || value === 'list' || value === 'year'
+}
+
 const NARROW_QUERY = '(max-width: 900px)'
 
 function narrowScreen() {
@@ -34,9 +38,18 @@ export function CalendarPage() {
   const calendarRef = useRef<FullCalendar>(null)
   const calendarRoot = useRef<HTMLDivElement>(null)
   const userId = useAuth((s) => s.user?.id)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [almanacDate, setAlmanacDate] = useState<Date>()
-  const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
+  const view = searchParams.get('view')
+  const mode: Mode = isMode(view) ? view : (narrowScreen() ? 'list' : 'month')
   const [anchor, setAnchor] = useState(() => new Date())
+
+  function setMode(next: Mode) {
+    if (next === view) return
+    const params = new URLSearchParams(searchParams)
+    params.set('view', next)
+    setSearchParams(params)
+  }
   const diaryQuery = useQuery(diaryListQuery(userId))
   const entries = diaryQuery.data ?? []
   const loading = diaryQuery.isPending
@@ -66,13 +79,28 @@ export function CalendarPage() {
     return [...courses, ...diaries]
   }, [live, timetable])
 
+  useEffect(() => {
+    if (view === mode) return
+    const params = new URLSearchParams(searchParams)
+    params.set('view', mode)
+    setSearchParams(params, { replace: true })
+  }, [view, mode, searchParams, setSearchParams])
+
   // 窗口跨过断点时自动换视图，月视图在窄屏会被挤成一行字
   useEffect(() => {
     const query = window.matchMedia(NARROW_QUERY)
-    const sync = () => setMode(query.matches ? 'list' : 'month')
+    const sync = () => {
+      const next: Mode = query.matches ? 'list' : 'month'
+      setSearchParams((prev) => {
+        if (prev.get('view') === next) return prev
+        const params = new URLSearchParams(prev)
+        params.set('view', next)
+        return params
+      }, { replace: true })
+    }
     query.addEventListener('change', sync)
     return () => query.removeEventListener('change', sync)
-  }, [])
+  }, [setSearchParams])
 
   // 展开浮层的宽度跟日历里一天占的格子等宽：量出列宽写进 --day-cell
   useEffect(() => {
