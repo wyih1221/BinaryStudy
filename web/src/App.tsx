@@ -193,6 +193,8 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
       }))
     } else if (page.Page === LibraryPage && url.searchParams.get('tab') === 'mine') {
       pushData(import('./api/customQuestions').then(({ customQuestionListQuery }) => queryClient.ensureQueryData(customQuestionListQuery(user.id))))
+    } else if (page.Page === FortunePage) {
+      pushData(import('./api/fortune').then(({ fortuneListQuery }) => queryClient.ensureQueryData(fortuneListQuery(user.id))))
     }
   }
 

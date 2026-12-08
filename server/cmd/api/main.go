@@ -48,6 +48,7 @@ func main() {
 			mockExamRoutes(router, db, []byte(secret))
 			diaryRoutes(router, db, []byte(secret))
 			scheduleRoutes(router, db, []byte(secret))
+			fortuneRoutes(router, db, []byte(secret))
 		}
 
 		router.GET("/api/ready", func(c *gin.Context) {
