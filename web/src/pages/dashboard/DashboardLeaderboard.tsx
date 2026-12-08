@@ -42,7 +42,7 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
   const needsClass = !USE_MOCK && scope === 'class'
 
   return (
-    <section className={styles.leaderboard}>
+    <section className={`v3-card ${styles.panelCard} ${styles.leaderboard}`}>
       <div className={styles.panelHeader}>
         <h2>🏆 排行榜 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
         <div className={styles.boardSwitch} role="group" aria-label="榜单范围">
@@ -50,7 +50,7 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
           <button type="button" aria-pressed={scope === 'class'} onClick={() => setScope('class')}>班级</button>
         </div>
       </div>
-      <div className={`${styles.panelCard} ${styles.chartCard}`}>
+      <div className={styles.chartCardBody}>
         <div className={styles.boardControls}>
           <select className="bh-select" aria-label="榜单指标" value={metric}
             onChange={(event) => setMetric(event.target.value === 'count' ? 'count' : 'checkin')}>

@@ -209,218 +209,192 @@ export function DashboardPage() {
         </div>
 
         <div className={styles.panels}>
-          <section className={styles.courses}>
+          <section className={`v3-card ${styles.panelCard} ${styles.courses}`}>
             <div className={styles.panelHeader}>
-              <h2 className="text-[16px] font-extrabold">今日课程</h2>
-              <Link to={'/schedule?day=' + todayKey} className="text-[12px] font-bold" style={{color:'var(--grape)'}}>查看课表</Link>
+              <h2>📅 今日课程</h2>
+              <Link to={'/schedule?day=' + todayKey} className={styles.panelLink}>查看课表 ›</Link>
             </div>
-            <div className={styles.panelCard}>
-              {todayCourses.length ? <ul>{todayCourses.map(({ course, index, start, end, meeting }) => (
-                <li key={course.id + '-' + index}>{start}–{end} · <strong>{course.name}</strong>{meeting.room && ' · ' + meeting.room}</li>
-              ))}</ul> : <p>{timetable ? '今天没有课程' : '设置课表后可查看今日课程'}</p>}
-            </div>
-          </section>
-          <section className={styles.tasks}>
-            <div className={styles.panelHeader}>
-              <h2
-                className="text-[16px] font-extrabold"
-                style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-              >
-                ✅ 今日待办
-                <span className="ml-2 text-xs font-normal" style={{ color: 'var(--ink-faint)' }}>
-                  {doneCount} / {tasks.length}
-                </span>
-              </h2>
-              <Link to="/schedule" className="text-[12px] font-bold" style={{ color: 'var(--grape)' }}>
-                去课表添加
-              </Link>
-            </div>
-
-            <div className={`${styles.panelCard} ${styles.taskCard}`}>
-              <div>
-                <div className="mb-2.5 flex gap-1.5">
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold text-white v41-btn-grape"
-                  >
-                    + 手动添加
-                  </button>
-                  <button
-                    type="button"
-                    onClick={generateTasks}
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold"
-                    style={{ color: 'var(--grape-deep)' }}
-                  >
-                    ✨ AI 生成
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    placeholder="待办内容，如：完成高数作业"
-                    className="h-9 min-w-0 flex-1 rounded-full bg-transparent px-3 text-[13px] outline-none"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') addTask(draft)
-                    }}
-                    style={{ border: '1px solid var(--line)', color: 'var(--ink)' }}
-                  />
-                  <div className="flex shrink-0 gap-1">
-                    {(['高', '中', '低'] as Priority[]).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setPrio(p)}
-                        className="rounded-full px-2 py-0.5 text-[10px] font-bold transition-all"
-                        style={
-                          p === prio
-                            ? PRIO_STYLE[p]
-                            : { color: 'var(--ink-faint)', background: 'transparent' }
-                        }
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addTask(draft)}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[12px] font-bold text-white v41-btn-grape"
-                  >
-                    + 添加
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.taskViewport}>
-                {tasks.length ? (
-                  <div className={`bh-task-list ${styles.taskList}`}>
-                    {tasks.map((t, i) => (
-                      <div key={`${t.at}-${i}`} className={`bh-task${t.done ? ' is-done' : ''}`}>
-                        <button
-                          className="bh-task-chk"
-                          type="button"
-                          aria-label="完成"
-                          onClick={() => toggleTask(i)}
-                        >
-                          {t.done ? '✓' : ''}
-                        </button>
-                        <span className={`bh-task-txt ${styles.taskText}`} title={t.text}>{t.text}</span>
-                        <span className={`bh-task-p is-${t.prio}`}>{t.prio}</span>
-                        <button
-                          className="bh-task-del"
-                          type="button"
-                          aria-label="删除"
-                          onClick={() => removeTask(i)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div
-                    className={styles.taskEmpty}
-                    style={{ backgroundColor: 'var(--card)', border: '1px solid var(--line)' }}
-                  >
-                    <p className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
-                      还没有待办，先加一条今日计划
-                    </p>
-                    <p className="mt-1 text-[11px]" style={{ color: 'var(--ink-faint)' }}>
-                      也可以点「AI 生成」快速铺两条
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-            <section className={styles.mastery}>
-              <div className={styles.panelHeader}>
-                <h2>📊 四科正确率 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
-              </div>
-              <div className={`${styles.panelCard} ${styles.chartCard}`}>
-                <div className={styles.chartSlot}>
-                  {summary.isError ? (
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
-                  ) : mastery ? (
-                    <Suspense fallback={<p role="status">正在加载图表…</p>}>
-                      <MasteryChart data={mastery} />
-                    </Suspense>
-                  ) : <p role="status">正在加载学习统计…</p>}
-                </div>
-              </div>
-            </section>
-
-            <section className={styles.assignments}>
-              <div className={styles.panelHeader}>
-                <h2>📌 作业提醒</h2>
-              </div>
-              <div className={`${styles.panelCard} ${styles.assignmentList}`}>
-                {assignments.slice(0, 3).map((a) => (
-                  <div
-                    key={a.id}
-                    className={styles.assignmentRow}
-                  >
-                    <span
-                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold"
-                      style={{
-                        background: a.type === '考试' ? 'var(--peach-soft)' : 'var(--grape-soft)',
-                        color: a.type === '考试' ? 'var(--peach-deep)' : 'var(--grape-deep)',
-                      }}
-                    >
-                      {a.type}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <b
-                        className="block truncate text-[12px] font-bold"
-                        style={{ color: 'var(--ink)' }}
-                      >
-                        {a.title}
-                      </b>
-                      <em className="text-[11px] not-italic" style={{ color: 'var(--ink-faint)' }}>
-                        截止 {a.due} · {a.count} 题 / {a.score} 分
-                      </em>
-                    </span>
-                    <span
-                      className="shrink-0 text-[11px] font-bold"
-                      style={{
-                        color:
-                          a.status === 'graded'
-                            ? 'var(--mint-deep)'
-                            : a.status === 'done'
-                              ? 'var(--ink-soft)'
-                              : 'var(--err)',
-                      }}
-                    >
-                      {a.status === 'graded'
-                        ? `${a.scoreGot} 分`
-                        : a.status === 'done'
-                          ? '已提交'
-                          : '待完成'}
-                    </span>
-                  </div>
+            {todayCourses.length ? (
+              <ul className={styles.courseList}>
+                {todayCourses.map(({ course, index, start, end, meeting }) => (
+                  <li key={course.id + '-' + index} className={styles.courseRow}>
+                    <span className={styles.courseTime}>{start}–{end}</span>
+                    <strong>{course.name}</strong>
+                    {meeting.room && <span className={styles.courseRoom}>{meeting.room}</span>}
+                  </li>
                 ))}
+              </ul>
+            ) : (
+              <div className={styles.emptyInline}>
+                <span>{timetable ? '今天没有安排课程，适合集中刷题或复盘' : '设置课表后可在这里查看今日课程安排'}</span>
+                <Link to={'/schedule?day=' + todayKey} className="bh-btn bh-btn-ghost">去课表看看</Link>
               </div>
-            </section>
+            )}
+          </section>
 
-            <DashboardLeaderboard key={user?.id} userId={user?.id} />
+          <section className={`v3-card ${styles.panelCard} ${styles.mastery}`}>
+            <div className={styles.panelHeader}>
+              <h2>📊 四科正确率 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
+            </div>
+            <div className={styles.chartCardBody}>
+              <div className={styles.chartSlot}>
+                {summary.isError ? (
+                  <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
+                ) : mastery ? (
+                  <Suspense fallback={<p role="status">正在加载图表…</p>}>
+                    <MasteryChart data={mastery} />
+                  </Suspense>
+                ) : <p role="status">正在加载学习统计…</p>}
+              </div>
+            </div>
+          </section>
+
+          <section className={`v3-card ${styles.panelCard} ${styles.tasks}`}>
+            <div className={styles.panelHeader}>
+              <h2>
+                ✅ 今日待办
+                <span className={styles.panelCount}>{doneCount} / {tasks.length}</span>
+              </h2>
+              <div className={styles.taskActions}>
+                <button
+                  type="button"
+                  onClick={generateTasks}
+                  className="bh-btn bh-btn-ghost"
+                >
+                  ✨ AI 生成
+                </button>
+                <Link to="/schedule" className={styles.panelLink}>去课表添加 ›</Link>
+              </div>
+            </div>
+
+            <div className={styles.taskComposer}>
+              <div className={styles.taskInputRow}>
+                <input
+                  placeholder="待办内容，如：完成高数作业"
+                  className={styles.taskInput}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') addTask(draft)
+                  }}
+                />
+                <div className={styles.prioGroup} role="group" aria-label="待办优先级">
+                  {(['高', '中', '低'] as Priority[]).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPrio(p)}
+                      className={styles.prioBtn}
+                      style={
+                        p === prio
+                          ? PRIO_STYLE[p]
+                          : { color: 'var(--ink-faint)', background: 'transparent' }
+                      }
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addTask(draft)}
+                  className="bh-btn bh-btn-grape"
+                >
+                  + 添加
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.taskViewport}>
+              {tasks.length ? (
+                <div className={`bh-task-list ${styles.taskList}`}>
+                  {tasks.map((t, i) => (
+                    <div key={`${t.at}-${i}`} className={`bh-task${t.done ? ' is-done' : ''}`}>
+                      <button
+                        className="bh-task-chk"
+                        type="button"
+                        aria-label="完成"
+                        onClick={() => toggleTask(i)}
+                      >
+                        {t.done ? '✓' : ''}
+                      </button>
+                      <span className={`bh-task-txt ${styles.taskText}`} title={t.text}>{t.text}</span>
+                      <span className={`bh-task-p is-${t.prio}`}>{t.prio}</span>
+                      <button
+                        className="bh-task-del"
+                        type="button"
+                        aria-label="删除"
+                        onClick={() => removeTask(i)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.taskEmpty}>
+                  <p className={styles.taskEmptyTitle}>还没有待办，先加一条今日计划</p>
+                  <p className={styles.taskEmptySub}>也可以点右上角「✨ AI 生成」快速铺两条</p>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className={`v3-card ${styles.panelCard} ${styles.assignments}`}>
+            <div className={styles.panelHeader}>
+              <h2>📌 作业提醒</h2>
+            </div>
+            <div className={styles.assignmentList}>
+              {assignments.slice(0, 3).map((a) => (
+                <div key={a.id} className={styles.assignmentRow}>
+                  <span
+                    className={styles.assignmentBadge}
+                    style={{
+                      background: a.type === '考试' ? 'var(--peach-soft)' : 'var(--grape-soft)',
+                      color: a.type === '考试' ? 'var(--peach-deep)' : 'var(--grape-deep)',
+                    }}
+                  >
+                    {a.type}
+                  </span>
+                  <span className={styles.assignmentBody}>
+                    <b className={styles.assignmentTitle}>{a.title}</b>
+                    <em className={styles.assignmentMeta}>
+                      截止 {a.due} · {a.count} 题 / {a.score} 分
+                    </em>
+                  </span>
+                  <span
+                    className={styles.assignmentStatus}
+                    style={{
+                      color:
+                        a.status === 'graded'
+                          ? 'var(--mint-deep)'
+                          : a.status === 'done'
+                            ? 'var(--ink-soft)'
+                            : 'var(--err)',
+                    }}
+                  >
+                    {a.status === 'graded'
+                      ? `${a.scoreGot} 分`
+                      : a.status === 'done'
+                        ? '已提交'
+                        : '待完成'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <DashboardLeaderboard key={user?.id} userId={user?.id} />
         </div>
 
         <section className={styles.lowerSection}>
-          <h2
-            className="mb-3 text-[16px] font-extrabold"
-            style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-          >
-            🚀 快捷功能
-          </h2>
+          <h2 className={styles.sectionTitle}>🚀 快捷功能</h2>
           <div className={styles.shortcuts}>
             {QUICK_LINKS.map((q) => (
               <Link
                 key={q.to}
                 to={q.to}
-                className={styles.shortcut}
+                className={`v3-card ${styles.shortcut}`}
               >
                 <span className={q.icon === 'target' ? styles.shortcutIcon : styles.alertIcon}>
                   {q.icon === 'target' ? <TargetIcon /> : (
@@ -430,26 +404,29 @@ export function DashboardPage() {
                     </svg>
                   )}
                 </span>
-                <b>{q.label}</b>
-                <span>{q.desc}</span>
+                <div className={styles.shortcutText}>
+                  <b>{q.label}</b>
+                  <span>{q.desc}</span>
+                </div>
+                <span className={styles.shortcutArrow} aria-hidden="true">›</span>
               </Link>
             ))}
           </div>
         </section>
 
-        <Link to="/classes" className={styles.schoolBanner}>
+        <Link to="/classes" className={`v3-card ${styles.schoolBanner}`}>
           <span className={styles.schoolIcon}><PageTitleIcon route="/classes" /></span>
           <div className={styles.schoolCopy}>
             <b>班级</b>
             <p>创建自己的班级，或通过邀请码加入同学的班级</p>
           </div>
-          <span className={styles.lowerAction}>前往班级 ›</span>
+          <span className="bh-btn bh-btn-grape">前往班级 ›</span>
         </Link>
 
-        <section className={styles.lowerSection}>
-          <div className={styles.recentHeader}>
+        <section className={`v3-card ${styles.lowerSection} ${styles.recentCard}`}>
+          <div className={styles.panelHeader}>
             <h2>📝 最近练习</h2>
-            <Link to="/records">查看全部 ›</Link>
+            <Link to="/records" className={styles.panelLink}>查看全部 ›</Link>
           </div>
           {recent.length ? (
             <ul className={styles.recentList}>
@@ -467,7 +444,7 @@ export function DashboardPage() {
               <TargetIcon />
               <b>还没有练习记录</b>
               <p>先做一套官方真题，开启你的上分之路吧</p>
-              <Link to="/library" className={styles.lowerAction}>做官方真题 →</Link>
+              <Link to="/library" className="bh-btn bh-btn-grape">做官方真题 →</Link>
             </div>
           )}
         </section>
