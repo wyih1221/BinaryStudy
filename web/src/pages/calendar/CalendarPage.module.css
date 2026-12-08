@@ -176,6 +176,11 @@
 .calendar :global(.fc .fc-scrollgrid-section > th),
 .calendar :global(.fc .fc-col-header-cell),
 .calendar :global(.fc .fc-daygrid-day) { border-inline: 0; }
+/* 列之间的竖线，与行之间的横线同一套颜色 */
+.calendar :global(.fc .fc-daygrid-day),
+.calendar :global(.fc .fc-col-header-cell) { border-inline-start: 1px solid var(--line); }
+.calendar :global(.fc .fc-daygrid-day:first-child),
+.calendar :global(.fc .fc-col-header-cell:first-child) { border-inline-start: 0; }
 .calendar :global(.fc .fc-col-header-cell) { background: transparent; }
 .calendar :global(.fc .fc-col-header-cell-cushion) {
   padding: 7px 0;
@@ -310,7 +315,7 @@
 }
 
 .calendar :global(.fc .fc-popover) {
-  width: var(--day-cell, 160px);
+  width: max(var(--day-cell, 160px), 128px);
   max-width: calc(100vw - 24px);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -348,6 +353,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.calendar :global(.fc .fc-popover-title) { white-space: nowrap; }
 .calendar :global(.fc .fc-popover-header) {
   padding: 6px 10px;
   background: var(--cream);

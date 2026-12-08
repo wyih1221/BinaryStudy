@@ -6,7 +6,7 @@ import zhCn from '@fullcalendar/core/locales/zh-cn'
 import FullCalendar from '@fullcalendar/react'
 import { addMonths, addYears, format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryApi, toDiaryEntry } from '../../api/diary'
@@ -139,18 +139,6 @@ export function CalendarPage() {
               <PageTitleIcon route="/calendar" />
               日历
             </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/schedule"
-              className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-transform hover:-translate-y-0.5 v41-btn-clay-ghost"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden="true">
-                <path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18" />
-              </svg>
-              去设置学期
-            </Link>
           </div>
         </div>
 
