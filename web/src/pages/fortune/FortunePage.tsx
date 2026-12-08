@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { Link } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Pagination } from '../../components/Pagination'
 import {
@@ -150,16 +149,13 @@ export function FortunePage() {
           </h1>
         </div>
 
-        <div className={styles.layout}>
-          <div className={styles.hero}>
+        <div className={styles.hero} data-reveal="split">
             <section aria-label="抽签区" className={styles.altarCard}>
-              <div className={`${styles.tongHalo} ${rolling ? styles.rolling : ''}`}>
-                <img
-                  src="/images/fortune-tong.jpeg"
-                  alt="稳过签签筒"
-                  className={styles.tongImg}
-                />
-              </div>
+              <img
+                src="/images/fortune-tong.jpeg"
+                alt="稳过签签筒"
+                className={`${styles.tongImg} ${rolling ? styles.rolling : ''}`}
+              />
               <p className={styles.ritualHint}>诚心默念所求，轻摇稳过签</p>
 
               <div className={styles.subjectRow} role="group" aria-label="祈愿方向">
@@ -182,7 +178,7 @@ export function FortunePage() {
               <input
                 className="bh-input"
                 aria-label="所求内容"
-                placeholder="写下你的所求，比如「高数」"
+                placeholder="或亲手写下你的所求……"
                 maxLength={80}
                 value={wish}
                 onChange={(e) => setWish(e.target.value)}
@@ -217,9 +213,6 @@ export function FortunePage() {
                     </div>
                     <div className={styles.slipActions}>
                       <span className={styles.slipDate}>{formatDrawnAt(activeDraw.drawnAt)}</span>
-                      <Link className="bh-btn bh-btn-grape" to="/practice">
-                        去刷题
-                      </Link>
                     </div>
                   </header>
 
@@ -254,15 +247,15 @@ export function FortunePage() {
 
                   <div className={styles.aspectRow}>
                     <div className={styles.aspectCell}>
-                      <p className={styles.aspectLabel}>学习节奏</p>
+                      <p className={styles.aspectLabel}>今日节奏</p>
                       <p className={styles.aspectText}>{activeDraw.aspects.rhythm}</p>
                     </div>
                     <div className={styles.aspectCell}>
-                      <p className={styles.aspectLabel}>发力重点</p>
+                      <p className={styles.aspectLabel}>关注重点</p>
                       <p className={styles.aspectText}>{activeDraw.aspects.focus}</p>
                     </div>
                     <div className={styles.aspectCell}>
-                      <p className={styles.aspectLabel}>备考心态</p>
+                      <p className={styles.aspectLabel}>心境提醒</p>
                       <p className={styles.aspectText}>{activeDraw.aspects.mindset}</p>
                     </div>
                   </div>
@@ -397,8 +390,7 @@ export function FortunePage() {
                 </div>
               </>
             )}
-          </section>
-        </div>
+        </section>
       </div>
     </main>
   )
