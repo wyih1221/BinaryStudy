@@ -11,6 +11,7 @@ import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { courseBackground, dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
+import { exportSchedule } from './scheduleExport'
 
 const failure = (error: unknown) => error instanceof Error ? error.message : '课表操作失败'
 const clamp = (n:number,max:number) => Math.max(1,Math.min(max,n))
@@ -168,6 +169,8 @@ export function SchedulePage() {
             <button className="bh-btn bh-btn-ghost" disabled={busy||table.id===primaryId} onClick={()=>void save({...data.document,active:table.id,primary:table.id})}>{table.id===primaryId?'当前为主课表':'设为主课表'}</button>
             <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
             <button className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
+            <button className="bh-btn bh-btn-ghost" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'xlsx').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Excel 失败，请重试','error'))}>导出 Excel</button>
+            <button className="bh-btn bh-btn-ghost" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'md').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Markdown 失败，请重试','error'))}>导出 Markdown</button>
             <button className="bh-btn bh-btn-ghost" onClick={()=>exportCalendar(table)}>导出 ICS</button>
             <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'delete'})}}>删除课表</button>
           </>}

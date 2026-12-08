@@ -42,6 +42,7 @@
     "read-excel-file": "^9.3.24",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
+    "write-excel-file": "^4.1.8",
     "zod": "^3.22.0",
     "zustand": "^4.4.0"
   },
