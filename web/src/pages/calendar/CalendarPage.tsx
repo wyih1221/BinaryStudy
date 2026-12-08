@@ -56,14 +56,9 @@ export function CalendarPage() {
   const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
   const { data: timetable, isPending: schedulePending } = useActiveSchedule(true)
 
-  const events = useMemo(
-    () => [...live.map((entry) => ({
-      id: String(entry.at),
-      title: entry.title || '无标题',
-      start: entryDate(entry),
-      allDay: true,
-      extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream', paperColor: entry.paperColor },
-    })), ...(timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
+  const events = useMemo(() => {
+    // 同一天先课程后手账：数组顺序决定并列时的次序，显式 eventOrder 里也去掉了 title
+    const courses = timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
       id: `course-${item.course.id}-${item.index}-${item.day}`,
       title: item.course.name,
       start: item.day,
@@ -71,9 +66,16 @@ export function CalendarPage() {
       backgroundColor: courseBackground(item.course.color),
       borderColor: item.course.color,
       extendedProps: { schedule: true, date: item.day, clock: item.start },
-    }))) : [])],
-    [live, timetable],
-  )
+    }))) : []
+    const diaries = live.map(entry => ({
+      id: String(entry.at),
+      title: entry.title || '无标题',
+      start: entryDate(entry),
+      allDay: true,
+      extendedProps: { at: entry.at, date: entryDate(entry), paper: entry.paper ?? 'cream', paperColor: entry.paperColor },
+    }))
+    return [...courses, ...diaries]
+  }, [live, timetable])
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
   const courseMarks = useMemo(() => new Set(events.filter(event => 'schedule' in event.extendedProps).map(event => event.start)), [events])
@@ -229,6 +231,7 @@ export function CalendarPage() {
                   )
                 }}
                 eventDisplay="block"
+                eventOrder="start,-duration,allDay"
                 displayEventTime={false}
                 eventContent={({ event, view }) => (
                   <div className={styles.eventText} data-paper={event.extendedProps.paper} style={paperColorStyle(event.extendedProps.paperColor)}>
