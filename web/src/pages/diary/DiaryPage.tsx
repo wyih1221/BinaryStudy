@@ -1,11 +1,13 @@
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
+import { useAuth } from '../../stores/auth'
 import { DiaryCalendar } from './DiaryCalendar'
 import { photoSrc } from './photoDb'
 import { photoTokenIds, renderDiary } from './diaryMarkdown'
@@ -23,7 +25,7 @@ import {
   type Draft,
   type Photo,
 } from './diaryStore'
-import { diaryApi, toDiaryEntry } from '../../api/diary'
+import { diaryApi, diaryListQuery } from '../../api/diary'
 import { importLocalDiary } from './diaryImport'
 import { ApiError } from '../../api/http'
 import styles from './DiaryPage.module.css'
@@ -115,10 +117,12 @@ export function DiaryPage() {
   const showDrafts = scope === 'drafts'
   const showDeleted = scope === 'deleted'
 
-  const [entries, setEntries] = useState<DiaryEntry[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
-  const [reload, setReload] = useState(0)
+  const userId = useAuth((s) => s.user?.id)
+  const queryClient = useQueryClient()
+  const diaryQuery = useQuery(diaryListQuery(userId))
+  const entries = diaryQuery.data ?? []
+  const loading = diaryQuery.isPending
+  const loadError = diaryQuery.isError && !diaryQuery.data
   const [drafts, setDrafts] = useState(readDrafts)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
@@ -168,25 +172,16 @@ export function DiaryPage() {
     [current?.body, currentPhotos],
   )
 
+  const lastQueryError = useRef<unknown>(null)
   useEffect(() => {
-    let alive = true
-    setLoading(true)
-    setLoadError(false)
-    diaryApi.list('all')
-      .then(({ items }) => {
-        if (!alive) return
-        setEntries(items.map(toDiaryEntry))
-      })
-      .catch((error: unknown) => {
-        if (!alive) return
-        setLoadError(true)
-        toast(error instanceof ApiError ? error.message : '读取手账失败，请检查后端', 'error')
-      })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-    return () => { alive = false }
-  }, [reload])
+    if (!diaryQuery.isError) {
+      lastQueryError.current = null
+      return
+    }
+    if (diaryQuery.error === lastQueryError.current) return
+    lastQueryError.current = diaryQuery.error
+    toast(diaryQuery.error instanceof ApiError ? diaryQuery.error.message : '读取手账失败，请检查后端', 'error')
+  }, [diaryQuery.isError, diaryQuery.error])
 
   // 第一次连后端时，把旧版本存在浏览器里的手账搬进账号
   useEffect(() => {
@@ -195,13 +190,13 @@ export function DiaryPage() {
       .then((count) => {
         if (!alive || count === 0) return
         toast(`已把本地 ${count} 篇手账导入账号`, 'ok')
-        setReload((value) => value + 1)
+        void queryClient.invalidateQueries({ queryKey: ['diary', userId] })
       })
       .catch(() => {
         if (alive) toast('本地手账导入失败，刷新后会再试一次', 'error')
       })
     return () => { alive = false }
-  }, [])
+  }, [queryClient, userId])
 
   const total = entries.filter((entry) => !entry.deleted && !draftEntries.has(entry.at)).length
 
@@ -264,7 +259,9 @@ export function DiaryPage() {
       toast(error instanceof ApiError ? error.message : '操作失败，请稍后重试', 'error')
       return false
     }
-    setEntries((current) => current.map((item) => item.at === entry.at ? { ...item, deleted } : item))
+    queryClient.setQueryData<DiaryEntry[]>(diaryListQuery(userId).queryKey, (current = []) =>
+      current.map((item) => item.at === entry.at ? { ...item, deleted } : item),
+    )
     if (at === String(entry.at)) setView({ at: null })
     toast(deleted ? '已移到最近删除' : '已恢复', 'ok')
     return true
@@ -300,7 +297,9 @@ export function DiaryPage() {
         toast(error instanceof ApiError ? error.message : '删除失败，请稍后重试', 'error')
         return
       }
-      setEntries((current) => current.filter((item) => item.at !== pendingDelete.at))
+      queryClient.setQueryData<DiaryEntry[]>(diaryListQuery(userId).queryKey, (current = []) =>
+        current.filter((item) => item.at !== pendingDelete.at),
+      )
       if (at === String(pendingDelete.at)) setView({ at: null })
       toast('已永久删除手账', 'ok')
     } else {
@@ -523,7 +522,7 @@ export function DiaryPage() {
             loading && !showDrafts ? <section className={`v3-card ${styles.empty}`} aria-busy="true" /> : loadError && !showDrafts ? (
             <section className={`v3-card ${styles.empty}`}>
               <h2>暂时读不到手账</h2>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setReload((value) => value + 1)}>重试</button>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
             </section>
             ) : (
             <section className={`v3-card ${styles.empty}`}>

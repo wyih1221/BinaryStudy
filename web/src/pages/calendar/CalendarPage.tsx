@@ -6,11 +6,13 @@ import zhCn from '@fullcalendar/core/locales/zh-cn'
 import FullCalendar from '@fullcalendar/react'
 import { addMonths, addYears, format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { diaryApi, toDiaryEntry } from '../../api/diary'
-import { entryDate, type DiaryEntry } from '../diary/diaryStore'
+import { diaryListQuery } from '../../api/diary'
+import { useAuth } from '../../stores/auth'
+import { entryDate } from '../diary/diaryStore'
 import { paperColorStyle } from '../diary/paperColor'
 import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
@@ -31,30 +33,14 @@ export function CalendarPage() {
   const navigate = useNavigate()
   const calendarRef = useRef<FullCalendar>(null)
   const calendarRoot = useRef<HTMLDivElement>(null)
+  const userId = useAuth((s) => s.user?.id)
   const [almanacDate, setAlmanacDate] = useState<Date>()
   const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
   const [anchor, setAnchor] = useState(() => new Date())
-  const [entries, setEntries] = useState<DiaryEntry[]>([])
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const [reload, setReload] = useState(0)
-
-  useEffect(() => {
-    let alive = true
-    setLoading(true)
-    setFailed(false)
-    diaryApi.list('all')
-      .then(({ items }) => {
-        if (alive) setEntries(items.map(toDiaryEntry))
-      })
-      .catch(() => {
-        if (alive) setFailed(true)
-      })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-    return () => { alive = false }
-  }, [reload])
+  const diaryQuery = useQuery(diaryListQuery(userId))
+  const entries = diaryQuery.data ?? []
+  const loading = diaryQuery.isPending
+  const failed = diaryQuery.isError && !diaryQuery.data
 
   const live = useMemo(() => entries.filter((entry) => !entry.deleted), [entries])
   const { data: timetable, isPending: schedulePending } = useActiveSchedule(true)
@@ -199,7 +185,7 @@ export function CalendarPage() {
           {failed ? (
             <div className={styles.state}>
               <span>手账没读出来，先确认后端已启动</span>
-              <button type="button" className={styles.retry} onClick={() => setReload((value) => value + 1)}>重试</button>
+              <button type="button" className={styles.retry} onClick={() => void diaryQuery.refetch()}>重试</button>
             </div>
           ) : mode === 'year' ? (
             <div className={styles.yearWrap}>

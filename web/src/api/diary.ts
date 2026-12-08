@@ -1,6 +1,18 @@
 import { request, upload } from './http'
 import type { DiaryEntry, Paper, Photo } from '../pages/diary/diaryStore'
 
+export const diaryListQuery = (userId: number | undefined) => ({
+  queryKey: ['diary', userId, 'all'] as const,
+  queryFn: async () => (await diaryApi.list('all')).items.map(toDiaryEntry),
+  enabled: userId !== undefined,
+})
+
+export const diaryDetailQuery = (userId: number | undefined, id: number) => ({
+  queryKey: ['diary', userId, 'detail', id] as const,
+  queryFn: () => diaryApi.detail(id),
+  enabled: userId !== undefined && Number.isFinite(id),
+})
+
 export interface DiaryEntryDto {
   id: number
   title: string

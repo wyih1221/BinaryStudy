@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { USE_MOCK } from '../../api/http'
-import { readLeaderboard } from '../../api/stats'
+import { leaderboardQuery } from '../../api/stats'
 import { studyApi, type StudyClass } from '../../api/study'
 import { boards } from '../../data/demo'
 import styles from './DashboardPage.module.css'
@@ -30,8 +30,7 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
   const classItems = classes.data ?? []
   const classId = (classItems.find(({ id }) => id === selectedClass) ?? classItems[0])?.id
   const board = useQuery({
-    queryKey: ['leaderboard', userId, scope, scope === 'class' ? classId : undefined, metric],
-    queryFn: () => readLeaderboard(metric, scope === 'class' ? classId : undefined),
+    ...leaderboardQuery(userId, scope, scope === 'class' ? classId : undefined, metric),
     enabled: !USE_MOCK && userId !== undefined && (scope === 'all' || classId !== undefined),
     refetchOnMount: 'always',
   })

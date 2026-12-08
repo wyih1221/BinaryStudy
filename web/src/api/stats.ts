@@ -21,14 +21,26 @@ interface RankedEntry {
   rank: number
 }
 
+export const statsSummaryQuery = (userId: number | undefined) => ({
+  queryKey: ['stats-summary', userId] as const,
+  queryFn: () => request<StatsSummary>('GET', '/api/stats/summary'),
+  enabled: !USE_MOCK && userId !== undefined,
+})
+
 export function useStatsSummary() {
   const userId = useAuth((state) => state.user?.id)
-  return useQuery({
-    queryKey: ['stats-summary', userId],
-    queryFn: () => request<StatsSummary>('GET', '/api/stats/summary'),
-    enabled: !USE_MOCK && userId !== undefined,
-  })
+  return useQuery(statsSummaryQuery(userId))
 }
+
+export const leaderboardQuery = (
+  userId: number | undefined,
+  scope: 'all' | 'class',
+  classId: number | undefined,
+  metric: 'checkin' | 'count',
+) => ({
+  queryKey: ['leaderboard', userId, scope, scope === 'class' ? classId : undefined, metric] as const,
+  queryFn: () => readLeaderboard(metric, scope === 'class' ? classId : undefined),
+})
 
 export function readLeaderboard(metric: 'checkin' | 'count', classId?: number) {
   const query = new URLSearchParams({ scope: classId === undefined ? 'all' : 'class', metric })

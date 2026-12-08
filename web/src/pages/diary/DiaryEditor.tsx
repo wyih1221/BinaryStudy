@@ -1,5 +1,6 @@
 import { useReveal } from '../../lib/useReveal'
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { EditorView } from '@codemirror/view'
 import { isolateHistory } from '@codemirror/commands'
 import { format, parseISO } from 'date-fns'
@@ -14,8 +15,9 @@ import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
 import { ensurePhotos } from './photoDb'
 import { photoTokenIds, photoInsertion } from './diaryMarkdown'
-import { diaryApi, photoUrl, type DiaryEntryDto, type DiaryInput } from '../../api/diary'
+import { diaryApi, diaryDetailQuery, diaryListQuery, photoUrl, type DiaryEntryDto, type DiaryInput } from '../../api/diary'
 import { ApiError } from '../../api/http'
+import { useAuth } from '../../stores/auth'
 import {
   clearDraft,
   moodIcons,
@@ -108,10 +110,25 @@ function DiaryEditorForm() {
   const location = useLocation()
   const { at: atParam } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
+  const userId = useAuth((s) => s.user?.id)
+  const queryClient = useQueryClient()
   const [initial] = useState(() => initialDraft(atParam, searchParams))
-  const [form, setForm] = useState<Draft>(initial.form)
-  const [loaded, setLoaded] = useState(!initial.needsLoad)
-  const [tagPool, setTagPool] = useState<string[]>([...presetTags])
+  const [cachedDetail] = useState(() => (
+    initial.needsLoad && atParam && !Number.isNaN(Number(atParam))
+      ? queryClient.getQueryData<DiaryEntryDto>(diaryDetailQuery(userId, Number(atParam)).queryKey)
+      : undefined
+  ))
+  const [form, setForm] = useState<Draft>(() => (
+    cachedDetail && !cachedDetail.deletedAt ? withInlinePhotos(entryToDraft(cachedDetail)) : initial.form
+  ))
+  const [loaded, setLoaded] = useState(() => !initial.needsLoad || Boolean(cachedDetail && !cachedDetail.deletedAt))
+  const diaryList = useQuery(diaryListQuery(userId))
+  const tagPool = useMemo(() => {
+    const counts = new Map<string, number>()
+    ;(diaryList.data ?? []).forEach((item) => item.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
+    const history = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag)
+    return [...new Set([...history, ...presetTags])]
+  }, [diaryList.data])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
@@ -128,6 +145,13 @@ function DiaryEditorForm() {
 
   useEffect(() => {
     if (!initial.needsLoad || !atParam) return
+    if (cachedDetail) {
+      if (cachedDetail.deletedAt) {
+        toast('这篇手账在最近删除里，先恢复再编辑', 'error')
+        navigate('/diary', { replace: true })
+      }
+      return
+    }
     let alive = true
     diaryApi.detail(Number(atParam))
       .then((dto) => {
@@ -145,20 +169,6 @@ function DiaryEditorForm() {
         toast(error instanceof ApiError ? error.message : '读取手账失败，请检查后端', 'error')
         navigate('/diary', { replace: true })
       })
-    return () => { alive = false }
-  }, [])
-
-  useEffect(() => {
-    let alive = true
-    diaryApi.list('all')
-      .then(({ items }) => {
-        if (!alive) return
-        const counts = new Map<string, number>()
-        items.forEach((item) => item.tags.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))
-        const history = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag)
-        setTagPool([...new Set([...history, ...presetTags])])
-      })
-      .catch(() => { /* 候选拿不到就用预设 */ })
     return () => { alive = false }
   }, [])
 
@@ -415,6 +425,7 @@ function DiaryEditorForm() {
       const saved = form.at ? await diaryApi.update(form.at, input) : await diaryApi.create(input)
       finished.current = true
       clearDraft(form.id, form.at)
+      void queryClient.invalidateQueries({ queryKey: ['diary', userId], refetchType: 'none' })
       toast('已保存手账', 'ok')
       navigate(`/diary?day=${saved.date}&at=${saved.id}`, { replace: true })
     } catch (error) {

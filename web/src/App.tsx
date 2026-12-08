@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, type LoaderFunctionArgs } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
@@ -10,6 +10,8 @@ import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
 import { queryClient } from './lib/queryClient'
+import { runWithNativeLoading } from './lib/nativeLoading'
+import { toast } from './lib/toast'
 
 function lazyPage(load: () => Promise<{ default: ComponentType }>) {
   let pending: ReturnType<typeof load> | undefined
@@ -86,6 +88,16 @@ const STANDALONE_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>
   { path: '/users', Page: UsersPage },
 ]
 
+let sessionBooted = false
+let cancelBypassHref: string | null = null
+
+function resolveEffectivePath(pathname: string, authenticated: boolean) {
+  if (pathname === '/') return authenticated ? '/dashboard' : '/login'
+  if (authenticated && (pathname === '/login' || pathname === '/register')) return '/dashboard'
+  if (!authenticated && SHELL_ROUTES.some(({ path }) => matchPath(path, pathname))) return '/login'
+  return pathname
+}
+
 function findPage(pathname: string, authenticated: boolean) {
   const publicPage = [
     { path: '/login', Page: LoginPage },
@@ -100,6 +112,139 @@ function findPage(pathname: string, authenticated: boolean) {
 function preloadPage(pathname: string) {
   const page = findPage(pathname, Boolean(useAuth.getState().user))
   void page?.Page.preload().catch(() => { /* Navigation can retry the import. */ })
+}
+
+async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) {
+  const { user, token } = useAuth.getState()
+  const authenticated = Boolean(user)
+  const effectivePath = resolveEffectivePath(url.pathname, authenticated)
+  const page = findPage(effectivePath, authenticated)
+  if (!page) return
+
+  const route = SHELL_ROUTES.find((item) => item.Page === page.Page)
+  const tasks: Promise<unknown>[] = [page.Page.preload()]
+
+  if (page.Page === DashboardPage) {
+    tasks.push(import('./pages/dashboard/DashboardCharts'))
+  } else if (page.Page === MindMapPage) {
+    tasks.push(import('mind-elixir'), import('mind-elixir/style.css'))
+  }
+
+  const pushData = (task: Promise<unknown>) => {
+    tasks.push(options?.throwOnDataError ? task : task.catch(() => undefined))
+  }
+
+  if (!USE_MOCK && user && token) {
+    if (route?.practice && usePracticeStore.getState().loadedToken !== token) {
+      pushData(loadPractice(token))
+    }
+
+    if (page.Page === DashboardPage) {
+      pushData(import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.ensureQueryData(scheduleQuery(user.id))))
+      pushData(import('./api/stats').then(({ statsSummaryQuery, leaderboardQuery }) => Promise.all([
+        queryClient.ensureQueryData(statsSummaryQuery(user.id)),
+        queryClient.ensureQueryData(leaderboardQuery(user.id, 'all', undefined, 'checkin')),
+      ])))
+    } else if (page.Page === SchedulePage) {
+      pushData(import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.ensureQueryData(scheduleQuery(user.id))))
+    } else if (page.Page === CalendarPage) {
+      pushData(import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.ensureQueryData(scheduleQuery(user.id))))
+      pushData(import('./api/diary').then(({ diaryListQuery }) => queryClient.ensureQueryData(diaryListQuery(user.id))))
+    } else if (page.Page === DiaryPage) {
+      pushData(import('./api/diary').then(({ diaryListQuery }) => queryClient.ensureQueryData(diaryListQuery(user.id))))
+    } else if (page.Page === DiaryEditor) {
+      const editMatch = matchPath('/diary/write/:at', effectivePath)
+      const editAt = editMatch?.params.at ? Number(editMatch.params.at) : NaN
+      pushData(import('./api/diary').then(({ diaryListQuery, diaryDetailQuery }) => Promise.all([
+        queryClient.ensureQueryData(diaryListQuery(user.id)),
+        Number.isFinite(editAt) ? queryClient.ensureQueryData(diaryDetailQuery(user.id, editAt)) : Promise.resolve(),
+      ])))
+    } else if (page.Page === ClassesPage) {
+      const classId = Number(url.searchParams.get('class')) || null
+      const paperId = Number(url.searchParams.get('paper')) || null
+      const invite = url.searchParams.get('invite')
+      pushData(import('./api/study').then(({ studyApi }) => {
+        if (classId === null) {
+          return Promise.all([
+            queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'classes', !invite, '', 1],
+              queryFn: () => studyApi.classes('', !invite, 1),
+            }),
+            queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'invitations'],
+              queryFn: () => studyApi.invitations(1),
+            }),
+          ])
+        }
+        const list: Promise<unknown>[] = []
+        if (!invite) {
+          list.push(queryClient.ensureQueryData({
+            queryKey: ['study', user.id, 'class', classId],
+            queryFn: () => studyApi.classDetail(classId),
+          }))
+        }
+        if (paperId) {
+          list.push(queryClient.ensureQueryData({
+            queryKey: ['study', user.id, 'paper', paperId],
+            queryFn: () => studyApi.paper(paperId),
+          }))
+        }
+        return Promise.all(list)
+      }))
+    } else if (page.Page === LibraryPage && url.searchParams.get('tab') === 'mine') {
+      pushData(import('./api/customQuestions').then(({ customQuestionListQuery }) => queryClient.ensureQueryData(customQuestionListQuery(user.id))))
+    }
+  }
+
+  await Promise.all(tasks)
+}
+
+export function shouldRevalidateRoute({ currentUrl, nextUrl }: { currentUrl: URL; nextUrl: URL }) {
+  if (!sessionBooted) return false
+  if (cancelBypassHref && nextUrl.href === cancelBypassHref) {
+    cancelBypassHref = null
+    return false
+  }
+  if (currentUrl.pathname !== nextUrl.pathname) return true
+  if (
+    nextUrl.pathname === '/classes' &&
+    (currentUrl.searchParams.get('class') !== nextUrl.searchParams.get('class') ||
+      currentUrl.searchParams.get('paper') !== nextUrl.searchParams.get('paper'))
+  ) {
+    return true
+  }
+  if (
+    nextUrl.pathname === '/library' &&
+    nextUrl.searchParams.get('tab') === 'mine' &&
+    currentUrl.searchParams.get('tab') !== 'mine'
+  ) {
+    return true
+  }
+  return false
+}
+
+export function createAppRouteLoader(cancelTo: (to: string, state: unknown) => void) {
+  return async ({ request }: LoaderFunctionArgs) => {
+    if (!sessionBooted) return null
+    const fromHref = window.location.href
+    const fromPath = window.location.pathname + window.location.search + window.location.hash
+    const fromState = (window.history.state as { usr?: unknown } | null)?.usr
+    try {
+      await runWithNativeLoading(() => preloadRoute(new URL(request.url)), {
+        onStop: () => {
+          cancelBypassHref = fromHref
+          cancelTo(fromPath, fromState)
+        },
+      })
+    } catch {
+      if (!request.signal.aborted) {
+        toast('页面加载失败，请检查网络后重试', 'error')
+        cancelBypassHref = fromHref
+        cancelTo(fromPath, fromState)
+      }
+    }
+    return null
+  }
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -224,26 +369,23 @@ function SessionGate({ children }: { children: ReactNode }) {
 
     void resolveSession.then(async () => {
       if (!active) return
-      const { user, token: currentToken } = useAuth.getState()
-      const authenticated = Boolean(user)
-      const entryPath = authenticated && ['/login', '/register'].includes(initialPath) ? '/dashboard' : initialPath
-      const page = findPage(entryPath, authenticated)
-      const route = SHELL_ROUTES.find((route) => route.Page === page?.Page)
+      const currentToken = useAuth.getState().token
+      const entryUrl = new URL(window.location.href)
+      entryUrl.pathname = initialPath
       try {
-        await Promise.all([
-          (page?.Page ?? LoginPage).preload(),
-          !USE_MOCK && currentToken && route?.practice && usePracticeStore.getState().loadedToken !== currentToken
-            ? loadPractice(currentToken) : undefined,
-          !USE_MOCK && user && (route?.Page === DashboardPage || route?.Page === SchedulePage)
-            ? import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.fetchQuery(scheduleQuery(user.id)))
-            : undefined,
-        ])
-        if (active) setStatus('ready')
+        await preloadRoute(entryUrl, { throwOnDataError: true })
+        if (active) {
+          sessionBooted = true
+          setStatus('ready')
+        }
       } catch {
         if (!active) return
         if (currentToken && !useAuth.getState().token) {
           await LoginPage.preload()
-          if (active) setStatus('ready')
+          if (active) {
+            sessionBooted = true
+            setStatus('ready')
+          }
           return
         }
         setStatus('data-error')

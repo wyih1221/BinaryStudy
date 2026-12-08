@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   customQuestionApi, customQuestionPageSize, customQuestionTypes, customSubjects,
+  initialCustomQuestionFilters,
 } from '../../api/customQuestions'
 import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
@@ -13,9 +14,7 @@ import { useAuth } from '../../stores/auth'
 import { blankCustomQuestion, CustomQuestionEditor } from './CustomQuestionEditor'
 import styles from './CustomQuestions.module.css'
 
-const initialFilters: CustomQuestionFilters = {
-  keyword: '', subject: '', chapter: '', type: '', difficulty: '', topic: '', sort: 'newest',
-}
+const initialFilters = initialCustomQuestionFilters
 
 type EditorState = { title: string; initial: CustomQuestionInput; id?: number }
 
