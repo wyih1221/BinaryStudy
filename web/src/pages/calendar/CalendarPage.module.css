@@ -1,5 +1,5 @@
 .wrap {
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: var(--r-lg);
   background: var(--paper);
@@ -171,7 +171,7 @@
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--paper-bg); border: 1px solid var(--paper-accent); }
 .legend [data-kind='course']::before { background: var(--grape); border-color: var(--grape); border-radius: 2px; }
-.calendar :global(.fc .fc-scrollgrid) { border: 0; }
+.calendar :global(.fc .fc-scrollgrid) { border: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); overflow: hidden; }
 .calendar :global(.fc .fc-scrollgrid-section > td),
 .calendar :global(.fc .fc-scrollgrid-section > th),
 .calendar :global(.fc .fc-col-header-cell),
@@ -309,10 +309,19 @@
 }
 
 .calendar :global(.fc .fc-popover) {
+  width: 280px;
+  max-width: calc(100vw - 24px);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper);
   box-shadow: var(--sh-4);
+}
+.calendar :global(.fc .fc-popover-body) { padding: 6px 8px; }
+.calendar :global(.fc .fc-popover) :global(.fc-daygrid-event) { margin: 0 0 4px; }
+.calendar :global(.fc .fc-popover) :global(.fc-event-title) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .calendar :global(.fc .fc-popover-header) {
   padding: 6px 10px;
