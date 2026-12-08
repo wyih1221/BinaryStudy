@@ -339,7 +339,24 @@
 .calendar :global(.fc .fc-event-main) { color: inherit; }
 
 .calendar :global(.fc-event).courseEvent { color: var(--ink); border-inline-start: 3px solid var(--course-accent); border-radius: 6px; }
-.calendar :global(.fc) :global(.fc-list-event).courseEvent > td { background-color: var(--course-bg); }
+/* 列表里课程也做成胶囊，和月视图里的一致 */
+.calendar :global(.fc) :global(.fc-list-event).courseEvent {
+  border-inline-start: 0;
+  border-radius: 0;
+}
+.calendar :global(.fc) :global(.fc-list-event).courseEvent > td { background-color: transparent; }
+.calendar :global(.fc .fc-list) .eventText { padding: 1px 13px 1px 6px; }
+.calendar :global(.fc .fc-list) .courseEvent .eventText {
+  background-color: var(--course-bg);
+  border-inline-start: 3px solid var(--course-accent);
+  border-radius: 6px;
+}
+.calendar :global(.fc .fc-list) .diaryEvent .eventText { border-radius: 6px 0 0 6px; }
+.calendar :global(.fc .fc-list) .eventKind {
+  width: 40px;
+  color: color-mix(in srgb, currentColor 68%, transparent);
+  text-align: right;
+}
 
 
 .calendar :global(.fc .fc-daygrid-more-link) {

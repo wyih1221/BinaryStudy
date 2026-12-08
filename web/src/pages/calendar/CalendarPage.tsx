@@ -235,6 +235,7 @@ export function CalendarPage() {
                 expandRows
                 dayHeaderFormat={{ weekday: 'short' }}
                 views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
+                listDaySideFormat={{ weekday: 'short' }}
                 moreLinkText={(count) => `+${count} 项`}
                 noEventsText={loading || schedulePending ? ' ' : '这个月还没有安排'}
                 nowIndicator
@@ -258,7 +259,7 @@ export function CalendarPage() {
                 displayEventTime={false}
                 eventContent={({ event, view }) => (
                   <div className={styles.eventText} data-paper={event.extendedProps.paper} style={paperColorStyle(event.extendedProps.paperColor)}>
-                    {!event.extendedProps.schedule && !view.type.startsWith('list') && (
+                    {!event.extendedProps.schedule && (
                       <svg className={styles.diaryMark} viewBox="0 0 12 12" aria-hidden="true">
                         <path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z" />
                       </svg>
