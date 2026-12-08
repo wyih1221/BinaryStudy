@@ -83,10 +83,11 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		TotalOnly       bool
 		Questions       []paperSelection
 		Random          *struct {
-			Subject string
-			Topic   string
-			Count   int
-			Points  int
+			Subject    string
+			Topic      string
+			Count      int
+			Points     int
+			Strategies []string
 		}
 	}
 	if err := readStudyJSON(c, &in, false); err != nil {
@@ -113,7 +114,8 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		if len(in.Questions) > 0 || in.Random.Count < 1 || in.Random.Count > 60 || in.Random.Points < 1 || in.Random.Points > 100 {
 			return nil, invalidStudy("请检查随机组题数量与分值")
 		}
-		in.Questions, err = randomOfficialQuestions(ctx, tx, strings.TrimSpace(in.Random.Subject), strings.TrimSpace(in.Random.Topic), in.Random.Count, in.Random.Points)
+		criteria := officialQuestionCriteria{subject: strings.TrimSpace(in.Random.Subject), topic: strings.TrimSpace(in.Random.Topic)}
+		in.Questions, err = selectOfficialQuestions(ctx, tx, in.ClassID, criteria, in.Random.Count, in.Random.Points, in.Random.Strategies)
 		if err != nil {
 			return nil, err
 		}
@@ -159,18 +161,9 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	return findStudyPaper(ctx, tx, id)
 }
 
-func randomOfficialQuestions(ctx context.Context, tx *sql.Tx, subject, topic string, count, points int) ([]paperSelection, error) {
-	query := "SELECT d.question_id FROM practice_question_detail d WHERE d.exam_year IS NOT NULL"
-	args := []any{}
-	if subject != "" {
-		query += " AND d.subject=?"
-		args = append(args, subject)
-	}
-	if topic != "" {
-		query += " AND EXISTS (SELECT 1 FROM practice_question_topic t WHERE t.question_id=d.question_id AND t.topic=?)"
-		args = append(args, topic)
-	}
-	rows, err := tx.QueryContext(ctx, query+" ORDER BY RAND() LIMIT ?", append(args, count)...)
+func randomOfficialQuestions(ctx context.Context, tx *sql.Tx, criteria officialQuestionCriteria, count, points int) ([]paperSelection, error) {
+	pool, args := criteria.query()
+	rows, err := tx.QueryContext(ctx, "SELECT d.question_id"+pool+" ORDER BY RAND() LIMIT ?", append(args, count)...)
 	if err != nil {
 		return nil, err
 	}
