@@ -261,6 +261,7 @@ export function CalendarPage() {
                       onClick={(event) => { event.stopPropagation(); setAlmanacDate(arg.date) }}
                       data-selected={format(arg.date, 'yyyy-MM-dd') === selectedDate || undefined}>
                       <span className={styles.dayNum}>{arg.date.getDate()}</span>
+                      {arg.isToday && <span className={styles.todayTag}>今天</span>}
                       <span className={styles.lunar} data-tone={info.tone}>
                         {info.label ?? info.lunar}
                         {info.rest && <i className={styles.rest} data-work={info.rest === '班'}>{info.rest}</i>}

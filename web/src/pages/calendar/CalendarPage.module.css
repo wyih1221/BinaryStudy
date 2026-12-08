@@ -149,7 +149,7 @@
   --fc-page-bg-color: transparent;
   --fc-neutral-bg-color: var(--cream);
   --fc-neutral-text-color: var(--ink-faint);
-  --fc-today-bg-color: color-mix(in srgb, var(--grape) 14%, transparent);
+  --fc-today-bg-color: transparent;
   --fc-highlight-color: color-mix(in srgb, var(--grape) 12%, transparent);
   --fc-now-indicator-color: var(--grape);
   --fc-small-font-size: 11.5px;
@@ -234,15 +234,30 @@
 
 .cellTop {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   justify-items: start;
-  gap: 3px;
+  gap: 3px 6px;
   width: 100%;
   min-width: 0;
-  padding: 8px 8px 5px;
+  padding: 9px 8px 5px;
   text-align: left;
 }
-.cellTop > * { grid-column: 1; }
+.dayNum { grid-column: 1; grid-row: 1; }
+.todayTag {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.lunar { grid-column: 1 / -1; grid-row: 2; }
 .cellTop:focus-visible { outline-offset: -2px; }
 .cellTop:focus-visible { outline-offset: -2px; }
 .dayNum {
@@ -283,7 +298,16 @@
   color: var(--ink-soft);
 }
 
-/* 今天：整格浅紫块 + 紫色数字与农历 */
+/* 今天：顶部纯色指示条 + 右上「今天」小胶囊 + 微光渐变 */
+.calendar :global(.fc .fc-day-today) :global(.fc-daygrid-day-frame) {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--grape) 16%, var(--paper)) 0%,
+    color-mix(in srgb, var(--grape) 5%, var(--paper)) 45%,
+    var(--paper) 85%
+  );
+  box-shadow: inset 0 3.5px 0 var(--grape);
+}
 .calendar :global(.fc .fc-day-today) .dayNum {
   color: var(--grape);
   font-weight: 800;
@@ -574,7 +598,8 @@
   .switch button { padding: 0 10px; }
   .calendar { padding: 8px 8px 10px; }
   .calendar :global(.fc .fc-daygrid-day-frame) { min-height: 66px; }
-  .cellTop { justify-items: center; padding: 5px 2px 3px; }
+  .cellTop { grid-template-columns: 1fr; justify-items: center; padding: 6px 2px 3px; }
+  .todayTag { display: none; }
   .dayNum { font-size: 11.5px; }
   .lunar { font-size: 9.5px; }
 
