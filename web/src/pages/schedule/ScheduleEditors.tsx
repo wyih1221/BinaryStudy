@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Modal } from '../../components/Modal'
-import { conflicts, courseColors, weekdays, weeksOf, type Course, type Meeting, type Table } from './schedule'
+import { conflicts, weekdays, weeksOf, type Course, type Meeting, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 
 export function CourseEditor({ table, initial, onClose, onSave, onDelete }: {
@@ -41,19 +41,7 @@ export function CourseEditor({ table, initial, onClose, onSave, onDelete }: {
       <div className={styles.fields}>
         <label>课程名称<input required maxLength={100} value={course.name} onChange={e => setCourse({ ...course, name: e.target.value })} /></label>
         <label>教师<input maxLength={100} value={course.teacher} onChange={e => setCourse({ ...course, teacher: e.target.value })} /></label>
-        <div className={styles.colorField}>
-          <span className={styles.colorLabel}>课程颜色</span>
-          <div className={styles.swatches}>
-            {courseColors.map(color => (
-              <button key={color} type="button" className={styles.swatch} style={{ backgroundColor: color }}
-                aria-label={`使用颜色 ${color}`} aria-pressed={course.color.toLowerCase() === color}
-                onClick={() => setCourse({ ...course, color })} />
-            ))}
-          </div>
-          <label className={styles.customColor}>自定义
-            <input type="color" value={course.color} onChange={e => setCourse({ ...course, color: e.target.value })} />
-          </label>
-        </div>
+        <label>课程颜色<input type="color" value={course.color} onChange={e => setCourse({ ...course, color: e.target.value })} /></label>
       </div>
       {course.meetings.map((m,i) => <fieldset key={i} className={styles.meeting}>
         <legend>上课安排 {i + 1}</legend>
