@@ -504,8 +504,9 @@
 .miniCell[data-course]::after {
   content: '';
   position: absolute;
-  left: 3px;
-  right: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 58%;
   bottom: 1px;
   height: 2px;
   border-radius: 2px;
