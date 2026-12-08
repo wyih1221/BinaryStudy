@@ -28,6 +28,7 @@ export function CalendarPage() {
   const contentRef = useReveal()
   const navigate = useNavigate()
   const calendarRef = useRef<FullCalendar>(null)
+  const calendarRoot = useRef<HTMLDivElement>(null)
   const [almanacDate, setAlmanacDate] = useState<Date>()
   const [mode, setMode] = useState<Mode>(() => (narrowScreen() ? 'list' : 'month'))
   const [anchor, setAnchor] = useState(() => new Date())
@@ -76,6 +77,21 @@ export function CalendarPage() {
     }))
     return [...courses, ...diaries]
   }, [live, timetable])
+
+  // 展开浮层里的胶囊要和格子里的等长：把日宽减掉左右外边距写成变量
+  useEffect(() => {
+    const root = calendarRoot.current
+    if (!root) return
+    const measure = () => {
+      const cell = root.querySelector<HTMLElement>('.fc-daygrid-day')
+      const width = cell?.getBoundingClientRect().width
+      if (width) root.style.setProperty('--day-chip', `${Math.max(120, Math.round(width - 10))}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [mode])
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
   const courseMarks = useMemo(() => new Set(events.filter(event => 'schedule' in event.extendedProps).map(event => event.start)), [events])
