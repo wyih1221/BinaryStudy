@@ -75,31 +75,6 @@ function formatFinishedAt(iso: string) {
   return format(date, 'yyyy-MM-dd HH:mm')
 }
 
-function playCompletionChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    const now = ctx.currentTime
-    ;[523.25, 659.25, 783.99].forEach((freq, idx) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.value = freq
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14)
-      gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.03)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35)
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start(now + idx * 0.14)
-      osc.stop(now + idx * 0.14 + 0.38)
-    })
-    window.setTimeout(() => { void ctx.close() }, 1200)
-  } catch {
-    /* 浏览器禁止自动播放音频时静默忽略 */
-  }
-}
-
 export function FocusPage() {
   const contentRef = useReveal()
   const userId = useAuth((s) => s.user?.id)
@@ -109,7 +84,6 @@ export function FocusPage() {
   const [focusMins, setFocusMins] = useState(25)
   const [custom, setCustom] = useState('')
   const [label, setLabel] = useState('')
-  const [soundOn, setSoundOn] = useState(true)
 
   const totalSeconds = (mode === 'focus' ? focusMins : BREAK_MINUTES[mode]) * 60
   const [left, setLeft] = useState(totalSeconds)
@@ -182,7 +156,6 @@ export function FocusPage() {
         completingRef.current = true
         endAtRef.current = null
         setRunning(false)
-        if (soundOn) playCompletionChime()
         if (mode === 'focus') {
           void saveFocusRecord(focusMins * 60, 'completed').finally(() => {
             completingRef.current = false
@@ -199,7 +172,7 @@ export function FocusPage() {
     }
     const timer = window.setInterval(tick, 250)
     return () => window.clearInterval(timer)
-  }, [focusMins, left, mode, running, saveFocusRecord, soundOn])
+  }, [focusMins, left, mode, running, saveFocusRecord])
 
   function switchMode(next: TimerMode) {
     if (running) {
@@ -346,7 +319,7 @@ export function FocusPage() {
         </header>
 
         <div className={styles.hero} data-reveal="split">
-          <section aria-label="番茄钟计时器" className={styles.timerCard}>
+          <section aria-label="番茄钟计时器" className={`v3-card ${styles.timerCard}`}>
             <div className={styles.timerHead}>
               <div className={styles.modeGroup} role="group" aria-label="计时模式">
                 <button
@@ -374,14 +347,6 @@ export function FocusPage() {
                   长休 15分
                 </button>
               </div>
-              <button
-                type="button"
-                className={`bh-btn bh-btn-ghost ${styles.soundBtn}`}
-                aria-pressed={soundOn}
-                onClick={() => setSoundOn((prev) => !prev)}
-              >
-                {soundOn ? '提示音开' : '静音'}
-              </button>
             </div>
 
             <div className={styles.ringWrap}>
@@ -486,7 +451,7 @@ export function FocusPage() {
             </div>
           </section>
 
-          <section aria-label="历史专注时间" className={styles.statsCard}>
+          <section aria-label="历史专注时间" className={`v3-card ${styles.statsCard}`}>
             <div className={styles.sectionHead}>
               <h2 className={styles.sectionTitle}>历史专注时间</h2>
               <span className={styles.sectionChip}>
@@ -547,7 +512,7 @@ export function FocusPage() {
           </section>
         </div>
 
-        <section aria-label="历史专注记录" className={styles.historySection}>
+        <section aria-label="历史专注记录" className={`v3-card ${styles.historySection}`}>
           <div className={styles.historyHeader}>
             <div className={styles.historyTitleGroup}>
               <h2 className={styles.sectionTitle}>历史专注记录</h2>

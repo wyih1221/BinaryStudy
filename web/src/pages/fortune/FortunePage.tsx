@@ -150,7 +150,7 @@ export function FortunePage() {
         </div>
 
         <div className={styles.hero} data-reveal="split">
-            <section aria-label="抽签区" className={styles.altarCard}>
+            <section aria-label="抽签区" className={`v3-card ${styles.altarCard}`}>
               <img
                 src="/images/fortune-tong.jpeg"
                 alt="稳过签签筒"
@@ -201,7 +201,7 @@ export function FortunePage() {
               </p>
             </section>
 
-            <section ref={slipRef} aria-label="签面详情" className={styles.slipCard}>
+            <section ref={slipRef} aria-label="签面详情" className={`v3-card ${styles.slipCard}`}>
               {activeDraw ? (
                 <div key={activeDraw.id} className={styles.slipInner}>
                   <header className={styles.slipTop}>
@@ -269,7 +269,7 @@ export function FortunePage() {
             </section>
           </div>
 
-          <section aria-label="历史抽签记录" className={styles.historySection}>
+          <section aria-label="历史抽签记录" className={`v3-card ${styles.historySection}`}>
             <div className={styles.historyHeader}>
               <div className={styles.historyTitleGroup}>
                 <h2 className={styles.historyTitle}>历史抽签记录</h2>

@@ -9,11 +9,7 @@
 .altarCard,
 .slipCard,
 .historySection {
-  border-radius: 18px;
   padding: 20px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  box-shadow: var(--sh-2);
 }
 
 .historySection {

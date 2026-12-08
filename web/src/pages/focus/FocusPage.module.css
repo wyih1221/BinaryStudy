@@ -9,11 +9,7 @@
 .timerCard,
 .statsCard,
 .historySection {
-  border-radius: 18px;
   padding: 20px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  box-shadow: var(--sh-2);
 }
 
 .historySection {
@@ -60,12 +56,6 @@
 .pillBtn[aria-pressed='true'] {
   background: var(--grape);
   color: #fff;
-}
-
-.soundBtn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
 }
 
 .ringWrap {
