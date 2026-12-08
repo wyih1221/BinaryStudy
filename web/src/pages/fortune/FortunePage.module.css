@@ -1,38 +1,56 @@
-.stack {
+.layout {
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 
-.drawCard {
+/* ---------- 顶部双栏：左抽签区 + 右签面详情 ---------- */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.altarCard,
+.slipCard,
+.historySection {
+  border-radius: 18px;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--sh-2);
+}
+
+/* ---------- 左栏：抽签区 ---------- */
+.altarCard {
   display: flex;
   flex-direction: column;
   align-items: center;
-  border-radius: 24px;
-  padding: 24px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  box-shadow: var(--sh-3);
 }
 
-.tongWrap {
-  margin-bottom: 16px;
-  border-radius: 18px;
-  padding: 4px;
-  background: var(--grape-soft);
+.tongHalo {
+  display: grid;
+  place-items: center;
+  width: 136px;
+  height: 136px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
 }
 
 .tongImg {
   display: block;
-  width: 132px;
-  height: 132px;
-  border-radius: 14px;
+  width: 118px;
+  height: 118px;
+  border-radius: 16px;
   object-fit: cover;
   border: 1px solid var(--line);
 }
 
 .rolling .tongImg {
-  animation: shakeCylinder 0.55s ease-in-out infinite;
+  animation: shakeCylinder 0.52s ease-in-out infinite;
 }
 
 @keyframes shakeCylinder {
@@ -53,222 +71,127 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .rolling .tongImg {
-    animation: none;
-  }
-}
-
-.card {
-  border-radius: 20px;
-  padding: 20px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  box-shadow: var(--sh-2);
-}
-
-.cardHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.cardTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.countPill {
-  border-radius: 999px;
-  padding: 3px 10px;
+.ritualHint {
+  margin: 0 0 14px;
   font-size: 12px;
   font-weight: 700;
-  background: var(--cream);
   color: var(--ink-soft);
+  text-align: center;
 }
 
-.latestBox {
-  margin-top: 12px;
+.subjectRow {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-radius: 14px;
-  padding: 14px 16px;
-  background: var(--cream);
-  border: 1px solid var(--line);
-}
-
-.latestMeta {
-  min-width: 0;
-  flex: 1 1 240px;
-}
-
-.latestLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.latestSummary {
-  margin: 6px 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ink-soft);
-}
-
-.filterBar {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.levelRow {
-  display: flex;
-  flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
+  margin-bottom: 14px;
 }
 
-.levelFilter {
+.pillBtn {
   border-radius: 999px;
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 700;
   background: var(--cream);
   color: var(--ink-soft);
-  border: 1px solid transparent;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.levelFilter[aria-pressed='true'] {
+.pillBtn:hover {
+  color: var(--ink);
+}
+
+.pillBtn[aria-pressed='true'] {
   background: var(--grape);
   color: #fff;
 }
 
-.searchRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.drawAction {
+  width: 100%;
+  height: 42px;
+  margin-top: 12px;
+  justify-content: center;
 }
 
-.searchInput {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.historyList {
+.altarCount {
   margin: 14px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.historyRow {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--cream);
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.historyRow:hover {
-  border-color: var(--grape-soft2);
-  box-shadow: var(--sh-2);
-}
-
-.rowMain {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  text-align: left;
-  background: transparent;
-}
-
-.rowTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.lotNo {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-soft);
+  color: var(--ink-faint);
 }
 
-.lotTitle {
-  font-size: 14px;
+.altarNum {
+  margin: 0 3px;
+  font-size: 16px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
-.rowBottom {
+/* ---------- 右栏：签面详情 ---------- */
+.slipCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.slipInner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  border-radius: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  animation: slipReveal 0.25s ease-out;
+}
+
+@keyframes slipReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rolling .tongImg,
+  .slipInner {
+    animation: none;
+  }
+}
+
+.slipTop {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
-  font-size: 12px;
-  color: var(--ink-soft);
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 
-.wishText {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-  font-weight: 600;
+.slipIdentity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.drawnTime {
-  flex-shrink: 0;
-  color: var(--ink-faint);
-}
-
-.deleteBtn {
-  flex-shrink: 0;
-  align-self: center;
-  margin-right: 10px;
-  border-radius: 10px;
-  padding: 6px 10px;
-  font-size: 12px;
+.lotNumber {
+  font-size: 13px;
   font-weight: 700;
-  color: var(--ink-faint);
-  background: var(--card);
-  border: 1px solid var(--line);
-  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
-}
-
-.deleteBtn:hover:not(:disabled) {
-  color: var(--err);
-  border-color: var(--err);
-  background: var(--err-soft);
-}
-
-.deleteBtn:disabled {
-  opacity: 0.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
 }
 
 .levelBadge {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.4;
@@ -290,45 +213,49 @@
 }
 
 .levelMid {
-  background: var(--card);
+  background: var(--paper-2);
   color: var(--ink-soft);
   border: 1px solid var(--line);
 }
 
-.emptyState {
-  margin-top: 14px;
-  border-radius: 14px;
-  padding: 22px 16px;
-  text-align: center;
-  background: var(--cream);
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.slipHead {
+.slipActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+
+.slipDate {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.slipHero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 14px;
 }
 
 .slipTitle {
-  font-size: 16px;
+  margin: 0;
+  font-size: 20px;
   font-weight: 800;
   color: var(--ink);
 }
 
-.slipMeta {
-  margin-top: 6px;
+.slipWish {
+  margin: 0;
   font-size: 12px;
+  font-weight: 600;
   color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
 
-.poemBox {
-  margin-top: 14px;
-  border-radius: 14px;
+.poemPanel {
+  border-radius: 12px;
   padding: 14px 16px;
   background: var(--grape-soft);
   border: 1px solid var(--grape-soft2);
@@ -337,105 +264,309 @@
 
 .poemLine {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.75;
   color: var(--grape-deep);
 }
 
 .slipSummary {
-  margin: 14px 0 0;
+  margin: 0;
   font-size: 13px;
   line-height: 1.65;
   color: var(--ink);
 }
 
-.yiJiGrid {
-  margin-top: 14px;
+.yiJiStrip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-.yiCard,
-.jiCard {
-  border-radius: 12px;
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.yiCard {
-  background: var(--mint-soft);
-  color: var(--mint-deep);
-}
-
-.jiCard {
-  background: var(--err-soft);
-  color: var(--err);
-}
-
-.yiJiTag {
-  display: inline-block;
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.yiJiText {
-  margin: 0;
-  color: var(--ink);
-}
-
-.aspectGrid {
-  margin-top: 12px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.aspectCard {
+.yiItem,
+.jiItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   border-radius: 12px;
   padding: 10px 12px;
   background: var(--cream);
   border: 1px solid var(--line);
 }
 
+.yiTag,
+.jiTag {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.yiTag {
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+}
+
+.jiTag {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.yiJiText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.aspectRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.aspectCell {
+  min-width: 0;
+}
+
 .aspectLabel {
   margin: 0 0 4px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink-soft);
 }
 
 .aspectText {
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink);
 }
 
-@media (max-width: 640px) {
-  .drawCard {
-    padding: 18px 16px;
-  }
+.slipBlank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 300px;
+  height: 100%;
+  border-radius: 14px;
+  padding: 28px 20px;
+  border: 1px dashed var(--line);
+  background: var(--cream);
+}
 
-  .card {
-    padding: 16px;
-  }
+.slipBlankTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
 
-  .yiJiGrid,
-  .aspectGrid {
+.slipBlankNote {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ---------- 历史抽签记录 ---------- */
+.historyHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.historyTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.historyTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.countChip {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--cream);
+  color: var(--ink-soft);
+}
+
+.searchForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  max-width: 440px;
+}
+
+.searchInput {
+  width: auto;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.levelRow {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.historyGrid {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.historyCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.historyCard:hover {
+  border-color: var(--grape-soft2);
+  box-shadow: var(--sh-2);
+}
+
+.historyCard[data-selected='true'] {
+  background: var(--paper);
+  border-color: var(--grape);
+  box-shadow: var(--sh-2);
+}
+
+.cardTrigger {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 66px 14px 16px;
+  text-align: left;
+  background: transparent;
+}
+
+.cardTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cardLotTitle {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.cardBottomRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.cardWish {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.cardSubject {
+  display: inline-block;
+  margin-left: 6px;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--card);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+
+.cardTime {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.deleteAction {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.emptyBox {
+  margin-top: 14px;
+  border-radius: 14px;
+  padding: 24px 16px;
+  text-align: center;
+  background: var(--cream);
+  border: 1px dashed var(--line);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 960px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .historyGrid {
     grid-template-columns: 1fr;
   }
 
-  .historyRow {
-    flex-direction: column;
-    gap: 0;
+  .searchForm {
+    max-width: none;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .altarCard,
+  .slipCard,
+  .historySection {
+    padding: 16px;
   }
 
-  .deleteBtn {
-    align-self: flex-end;
-    margin: 0 12px 10px;
+  .slipInner {
+    padding: 14px;
+  }
+
+  .yiJiStrip,
+  .aspectRow {
+    grid-template-columns: 1fr;
   }
 }

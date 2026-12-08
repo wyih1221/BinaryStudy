@@ -1,9 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { Link } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
 import {
   FORTUNE_LEVELS,
@@ -41,14 +40,14 @@ function formatDrawnAt(value: string) {
 
 export function FortunePage() {
   const contentRef = useReveal()
+  const slipRef = useRef<HTMLElement>(null)
   const userId = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
 
   const [subject, setSubject] = useState('')
   const [wish, setWish] = useState('')
   const [rolling, setRolling] = useState(false)
-  const [modalDraw, setModalDraw] = useState<FortuneDraw | null>(null)
-  const [latestDraw, setLatestDraw] = useState<FortuneDraw | null>(null)
+  const [selectedDraw, setSelectedDraw] = useState<FortuneDraw | null>(null)
   const [totalOverride, setTotalOverride] = useState<number | null>(null)
 
   const [filters, setFilters] = useState<FortuneListFilters>(initialFortuneFilters)
@@ -61,8 +60,14 @@ export function FortunePage() {
   const total = history.data?.total ?? 0
   const totalAll = history.data?.totalAll ?? totalOverride ?? 0
   const pageCount = Math.max(1, Math.ceil(total / fortunePageSize))
-  const activeLatest = latestDraw ?? (filters.level === '' && filters.keyword === '' && page === 1 ? items[0] ?? null : null)
   const hasFilter = filters.level !== '' || filters.keyword !== ''
+  const activeDraw = selectedDraw ?? (page === 1 && !hasFilter ? items[0] ?? null : null)
+
+  function revealSlipOnNarrow() {
+    if (window.matchMedia('(max-width: 960px)').matches) {
+      slipRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }
 
   async function draw() {
     if (rolling) return
@@ -78,11 +83,11 @@ export function FortunePage() {
         fortuneApi.draw({ subject, wish }),
         minSpin,
       ])
-      setLatestDraw(res.draw)
+      setSelectedDraw(res.draw)
       setTotalOverride(res.totalAll)
-      setModalDraw(res.draw)
       setPage(1)
       void queryClient.invalidateQueries({ queryKey: ['fortune', userId] })
+      revealSlipOnNarrow()
     } catch (error) {
       await minSpin
       toast(error instanceof Error ? error.message : '求签失败，请稍后重试', 'error')
@@ -108,13 +113,17 @@ export function FortunePage() {
     setPage(1)
   }
 
+  function inspectDraw(item: FortuneDraw) {
+    setSelectedDraw(item)
+    revealSlipOnNarrow()
+  }
+
   async function removeRecord(item: FortuneDraw) {
     if (deletingId !== null) return
     setDeletingId(item.id)
     try {
       await fortuneApi.remove(item.id)
-      if (latestDraw?.id === item.id) setLatestDraw(null)
-      if (modalDraw?.id === item.id) setModalDraw(null)
+      if (selectedDraw?.id === item.id) setSelectedDraw(null)
       if (totalOverride !== null) setTotalOverride(Math.max(0, totalOverride - 1))
       if (items.length === 1 && page > 1) setPage(page - 1)
       await queryClient.invalidateQueries({ queryKey: ['fortune', userId] })
@@ -141,135 +150,145 @@ export function FortunePage() {
           </h1>
         </div>
 
-        <div className={styles.stack}>
-          <section aria-label="抽签区" className={styles.drawCard}>
-            <div className={`${styles.tongWrap} ${rolling ? styles.rolling : ''}`}>
-              <img
-                src="/images/fortune-tong.jpeg"
-                alt="稳过签签筒"
-                className={styles.tongImg}
-              />
-            </div>
+        <div className={styles.layout}>
+          <div className={styles.hero}>
+            <section aria-label="抽签区" className={styles.altarCard}>
+              <div className={`${styles.tongHalo} ${rolling ? styles.rolling : ''}`}>
+                <img
+                  src="/images/fortune-tong.jpeg"
+                  alt="稳过签签筒"
+                  className={styles.tongImg}
+                />
+              </div>
+              <p className={styles.ritualHint}>诚心默念所求，轻摇稳过签</p>
 
-            <div className="mb-3 flex flex-wrap justify-center gap-1.5">
-              {SUBJECTS.map((s) => {
-                const on = s === subject
-                return (
+              <div className={styles.subjectRow} role="group" aria-label="祈愿方向">
+                {SUBJECTS.map((s) => (
                   <button
                     key={s}
                     type="button"
+                    aria-pressed={s === subject}
+                    className={styles.pillBtn}
                     onClick={() => {
                       if (!wish.trim() || wish === subject) setWish(s)
                       setSubject(s)
-                      toast(`已选择：${s}`)
                     }}
-                    className="rounded-full px-3 py-1 text-[12px] font-bold transition-all"
-                    style={
-                      on
-                        ? { background: 'var(--grape)', color: '#fff' }
-                        : { background: 'var(--cream)', color: 'var(--ink-soft)' }
-                    }
                   >
                     {s}
-                  </button>
-                )
-              })}
-            </div>
-
-            <input
-              className="bh-input mb-3 w-full"
-              placeholder="写下你的所求，比如「高数」"
-              maxLength={80}
-              value={wish}
-              onChange={(e) => setWish(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void draw()
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={() => void draw()}
-              disabled={rolling}
-              className="w-full rounded-2xl py-3.5 text-[14px] font-extrabold text-white transition-transform hover:-translate-y-0.5 disabled:opacity-60 v41-btn-grape"
-            >
-              {rolling ? '摇签中…' : activeLatest ? '再求一签' : '开始求签'}
-            </button>
-
-            <p className="mt-3 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-              累计已求 <span className="bh-fortune-count font-bold">{totalAll}</span> 签
-            </p>
-          </section>
-
-          <section aria-label="最近一签" className={styles.card}>
-            <div className={styles.cardHead}>
-              <h2 className={styles.cardTitle}>📜 最近一签</h2>
-              {activeLatest && (
-                <span className={styles.countPill}>{formatDrawnAt(activeLatest.drawnAt)}</span>
-              )}
-            </div>
-            {activeLatest ? (
-              <div className={styles.latestBox}>
-                <div className={styles.latestMeta}>
-                  <div className={styles.latestLine}>
-                    <span className={styles.lotNo}>{formatLotNo(activeLatest.lotNo)}</span>
-                    <span className={`${styles.levelBadge} ${levelStyle(activeLatest.level)}`}>
-                      {activeLatest.level}
-                    </span>
-                    <span className={styles.lotTitle}>{activeLatest.title}</span>
-                    <span className={styles.countPill}>{activeLatest.wish}</span>
-                  </div>
-                  <p className={styles.latestSummary}>{activeLatest.summary}</p>
-                </div>
-                <button
-                  type="button"
-                  className="bh-btn bh-btn-ghost"
-                  onClick={() => setModalDraw(activeLatest)}
-                >
-                  查看签文
-                </button>
-              </div>
-            ) : (
-              <p className="mt-2 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-                还没有求过签，写一句所求再点上面的按钮
-              </p>
-            )}
-          </section>
-
-          <section aria-label="历史抽签记录" className={styles.card}>
-            <div className={styles.cardHead}>
-              <h2 className={styles.cardTitle}>🗂️ 历史抽签记录</h2>
-              <span className={styles.countPill}>
-                {hasFilter ? `匹配 ${total} / 共 ${totalAll} 条` : `共 ${totalAll} 条`}
-              </span>
-            </div>
-
-            <div className={styles.filterBar}>
-              <div className={styles.levelRow} role="group" aria-label="按签位筛选">
-                <button
-                  type="button"
-                  className={styles.levelFilter}
-                  aria-pressed={filters.level === ''}
-                  onClick={() => applyLevel('')}
-                >
-                  全部
-                </button>
-                {FORTUNE_LEVELS.map((level) => (
-                  <button
-                    key={level}
-                    type="button"
-                    className={styles.levelFilter}
-                    aria-pressed={filters.level === level}
-                    onClick={() => applyLevel(level)}
-                  >
-                    {level}
                   </button>
                 ))}
               </div>
 
-              <form className={styles.searchRow} onSubmit={applyKeyword}>
+              <input
+                className="bh-input"
+                aria-label="所求内容"
+                placeholder="写下你的所求，比如「高数」"
+                maxLength={80}
+                value={wish}
+                onChange={(e) => setWish(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void draw()
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => void draw()}
+                disabled={rolling}
+                className={`bh-btn bh-btn-grape ${styles.drawAction}`}
+              >
+                {rolling ? '摇签中…' : activeDraw ? '再求一签' : '开始求签'}
+              </button>
+
+              <p className={styles.altarCount}>
+                累计已求 <span className={`bh-fortune-count ${styles.altarNum}`}>{totalAll}</span> 签
+              </p>
+            </section>
+
+            <section ref={slipRef} aria-label="签面详情" className={styles.slipCard}>
+              {activeDraw ? (
+                <div key={activeDraw.id} className={styles.slipInner}>
+                  <header className={styles.slipTop}>
+                    <div className={styles.slipIdentity}>
+                      <span className={styles.lotNumber}>{formatLotNo(activeDraw.lotNo)}</span>
+                      <span className={`${styles.levelBadge} ${levelStyle(activeDraw.level)}`}>
+                        {activeDraw.level}
+                      </span>
+                    </div>
+                    <div className={styles.slipActions}>
+                      <span className={styles.slipDate}>{formatDrawnAt(activeDraw.drawnAt)}</span>
+                      <Link className="bh-btn bh-btn-grape" to="/practice">
+                        去刷题
+                      </Link>
+                    </div>
+                  </header>
+
+                  <div className={styles.slipHero}>
+                    <h2 className={styles.slipTitle}>{activeDraw.title}</h2>
+                    <p className={styles.slipWish}>
+                      所求：{activeDraw.wish}
+                      {activeDraw.subject && activeDraw.subject !== activeDraw.wish ? ` · ${activeDraw.subject}` : ''}
+                    </p>
+                  </div>
+
+                  <div className={styles.poemPanel}>
+                    {activeDraw.poem.map((line, index) => (
+                      <p key={index} className={styles.poemLine}>
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+
+                  <p className={styles.slipSummary}>{activeDraw.summary}</p>
+
+                  <div className={styles.yiJiStrip}>
+                    <div className={styles.yiItem}>
+                      <span className={styles.yiTag}>宜</span>
+                      <p className={styles.yiJiText}>{activeDraw.goodFor}</p>
+                    </div>
+                    <div className={styles.jiItem}>
+                      <span className={styles.jiTag}>忌</span>
+                      <p className={styles.yiJiText}>{activeDraw.avoidFor}</p>
+                    </div>
+                  </div>
+
+                  <div className={styles.aspectRow}>
+                    <div className={styles.aspectCell}>
+                      <p className={styles.aspectLabel}>学习节奏</p>
+                      <p className={styles.aspectText}>{activeDraw.aspects.rhythm}</p>
+                    </div>
+                    <div className={styles.aspectCell}>
+                      <p className={styles.aspectLabel}>发力重点</p>
+                      <p className={styles.aspectText}>{activeDraw.aspects.focus}</p>
+                    </div>
+                    <div className={styles.aspectCell}>
+                      <p className={styles.aspectLabel}>备考心态</p>
+                      <p className={styles.aspectText}>{activeDraw.aspects.mindset}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className={styles.slipBlank}>
+                  <p className={styles.slipBlankTitle}>签纸虚位以待</p>
+                  <p className={styles.slipBlankNote}>在左侧写下所求，摇出一支今日稳过签</p>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <section aria-label="历史抽签记录" className={styles.historySection}>
+            <div className={styles.historyHeader}>
+              <div className={styles.historyTitleGroup}>
+                <h2 className={styles.historyTitle}>历史抽签记录</h2>
+                <span className={styles.countChip}>
+                  {hasFilter ? `匹配 ${total} / 共 ${totalAll} 条` : `共 ${totalAll} 条`}
+                </span>
+              </div>
+
+              <form className={styles.searchForm} onSubmit={applyKeyword}>
                 <input
                   className={`bh-input ${styles.searchInput}`}
+                  aria-label="搜索所求关键词或签名"
                   placeholder="搜索所求关键词或签名"
                   value={keywordDraft}
                   onChange={(e) => setKeywordDraft(e.target.value)}
@@ -285,65 +304,85 @@ export function FortunePage() {
               </form>
             </div>
 
-            {history.isError && !history.data ? (
-              <div className={styles.emptyState}>
-                <p role="alert">暂时无法读取抽签历史，请检查后端是否启动。</p>
+            <div className={styles.levelRow} role="group" aria-label="按签位筛选">
+              <button
+                type="button"
+                className={styles.pillBtn}
+                aria-pressed={filters.level === ''}
+                onClick={() => applyLevel('')}
+              >
+                全部
+              </button>
+              {FORTUNE_LEVELS.map((level) => (
                 <button
+                  key={level}
                   type="button"
-                  className="bh-btn bh-btn-ghost mt-3"
-                  onClick={() => void history.refetch()}
+                  className={styles.pillBtn}
+                  aria-pressed={filters.level === level}
+                  onClick={() => applyLevel(level)}
                 >
+                  {level}
+                </button>
+              ))}
+            </div>
+
+            {history.isError && !history.data ? (
+              <div className={styles.emptyBox}>
+                <p role="alert">暂时无法读取抽签历史，请检查后端是否启动。</p>
+                <button type="button" className="bh-btn bh-btn-ghost mt-3" onClick={() => void history.refetch()}>
                   重试
                 </button>
               </div>
             ) : history.isPending ? (
-              <div className={styles.emptyState} aria-busy="true">
+              <div className={styles.emptyBox} aria-busy="true">
                 正在读取抽签记录…
               </div>
             ) : items.length === 0 ? (
-              <div className={styles.emptyState}>
+              <div className={styles.emptyBox}>
                 <p>{hasFilter ? '没有符合条件的抽签记录' : '还没有历史抽签记录，先求一签试试'}</p>
                 {hasFilter && (
-                  <button
-                    type="button"
-                    className="bh-btn bh-btn-ghost mt-3"
-                    onClick={resetFilters}
-                  >
+                  <button type="button" className="bh-btn bh-btn-ghost mt-3" onClick={resetFilters}>
                     查看全部记录
                   </button>
                 )}
               </div>
             ) : (
               <>
-                <div className="mt-3">
+                <div className="mt-4">
                   <Pagination page={page} pageCount={pageCount} label="抽签历史" onChange={setPage} compact />
                 </div>
-                <ul className={styles.historyList}>
+                <ul className={styles.historyGrid}>
                   {items.map((item) => (
-                    <li key={item.id} className={styles.historyRow}>
+                    <li
+                      key={item.id}
+                      className={styles.historyCard}
+                      data-selected={activeDraw?.id === item.id || undefined}
+                    >
                       <button
                         type="button"
-                        className={styles.rowMain}
-                        onClick={() => setModalDraw(item)}
+                        className={styles.cardTrigger}
+                        onClick={() => inspectDraw(item)}
                       >
-                        <div className={styles.rowTop}>
-                          <span className={styles.lotNo}>{formatLotNo(item.lotNo)}</span>
+                        <div className={styles.cardTopRow}>
+                          <span className={styles.lotNumber}>{formatLotNo(item.lotNo)}</span>
                           <span className={`${styles.levelBadge} ${levelStyle(item.level)}`}>
                             {item.level}
                           </span>
-                          <span className={styles.lotTitle}>{item.title}</span>
-                          {item.subject && item.subject !== item.wish && (
-                            <span className={styles.countPill}>{item.subject}</span>
-                          )}
+                          <span className={styles.cardLotTitle}>{item.title}</span>
                         </div>
-                        <div className={styles.rowBottom}>
-                          <span className={styles.wishText}>所求：{item.wish}</span>
-                          <span className={styles.drawnTime}>{formatDrawnAt(item.drawnAt)}</span>
+                        <div className={styles.cardBottomRow}>
+                          <span className={styles.cardWish}>
+                            所求：{item.wish}
+                            {item.subject && item.subject !== item.wish && (
+                              <span className={styles.cardSubject}>{item.subject}</span>
+                            )}
+                          </span>
+                          <span className={styles.cardTime}>{formatDrawnAt(item.drawnAt)}</span>
                         </div>
                       </button>
                       <button
                         type="button"
-                        className={styles.deleteBtn}
+                        className={`bh-btn bh-btn-ghost ${styles.deleteAction}`}
                         aria-label={`删除 ${item.wish} 的抽签记录`}
                         disabled={deletingId === item.id}
                         onClick={() => void removeRecord(item)}
@@ -353,7 +392,7 @@ export function FortunePage() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-3">
+                <div className="mt-4">
                   <Pagination page={page} pageCount={pageCount} label="抽签历史底部" onChange={setPage} />
                 </div>
               </>
@@ -361,80 +400,6 @@ export function FortunePage() {
           </section>
         </div>
       </div>
-
-      <Modal
-        open={modalDraw !== null}
-        wide
-        title={modalDraw ? `${formatLotNo(modalDraw.lotNo)} · ${modalDraw.level}` : ''}
-        onClose={() => setModalDraw(null)}
-        footer={
-          <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setModalDraw(null)}>
-              收下
-            </button>
-            <Link className="bh-btn bh-btn-grape" to="/practice" onClick={() => setModalDraw(null)}>
-              去刷题
-            </Link>
-          </>
-        }
-      >
-        {modalDraw ? (
-          <div>
-            <div className={styles.slipHead}>
-              <span className={styles.slipTitle}>{modalDraw.title}</span>
-              <span className={`${styles.levelBadge} ${levelStyle(modalDraw.level)}`}>
-                {modalDraw.level}
-              </span>
-            </div>
-            <p className={styles.slipMeta}>
-              所求：{modalDraw.wish}
-              {modalDraw.subject && modalDraw.subject !== modalDraw.wish ? `（${modalDraw.subject}）` : ''}
-              {' · '}
-              {formatDrawnAt(modalDraw.drawnAt)}
-            </p>
-
-            <div className={styles.poemBox}>
-              {modalDraw.poem.map((line, index) => (
-                <p key={index} className={styles.poemLine}>
-                  {line}
-                </p>
-              ))}
-            </div>
-
-            <p className={styles.slipSummary}>{modalDraw.summary}</p>
-
-            <div className={styles.yiJiGrid}>
-              <div className={styles.yiCard}>
-                <span className={styles.yiJiTag}>宜</span>
-                <p className={styles.yiJiText}>{modalDraw.goodFor}</p>
-              </div>
-              <div className={styles.jiCard}>
-                <span className={styles.yiJiTag}>忌</span>
-                <p className={styles.yiJiText}>{modalDraw.avoidFor}</p>
-              </div>
-            </div>
-
-            <div className={styles.aspectGrid}>
-              <div className={styles.aspectCard}>
-                <p className={styles.aspectLabel}>学习节奏</p>
-                <p className={styles.aspectText}>{modalDraw.aspects.rhythm}</p>
-              </div>
-              <div className={styles.aspectCard}>
-                <p className={styles.aspectLabel}>发力重点</p>
-                <p className={styles.aspectText}>{modalDraw.aspects.focus}</p>
-              </div>
-              <div className={styles.aspectCard}>
-                <p className={styles.aspectLabel}>备考心态</p>
-                <p className={styles.aspectText}>{modalDraw.aspects.mindset}</p>
-              </div>
-            </div>
-
-            <p className="bh-hint" style={{ marginTop: 12 }}>
-              签文只是提醒，分数还是靠题量堆出来的。
-            </p>
-          </div>
-        ) : null}
-      </Modal>
     </main>
   )
 }
