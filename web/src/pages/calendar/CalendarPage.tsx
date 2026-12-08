@@ -20,8 +20,10 @@ import styles from './CalendarPage.module.css'
 
 type Mode = 'month' | 'list' | 'year'
 
+const NARROW_QUERY = '(max-width: 900px)'
+
 function narrowScreen() {
-  return window.matchMedia('(max-width: 720px)').matches
+  return window.matchMedia(NARROW_QUERY).matches
 }
 
 export function CalendarPage() {
@@ -77,6 +79,14 @@ export function CalendarPage() {
     }))
     return [...courses, ...diaries]
   }, [live, timetable])
+
+  // 窗口跨过断点时自动换视图，月视图在窄屏会被挤成一行字
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_QUERY)
+    const sync = () => setMode(query.matches ? 'list' : 'month')
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [])
 
   // 展开浮层的宽度跟日历里一天占的格子等宽：量出列宽写进 --day-cell
   useEffect(() => {
