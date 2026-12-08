@@ -320,12 +320,12 @@
   background: var(--paper);
   box-shadow: var(--sh-4);
 }
-/* 最多露出 5 条（每条 20px + 4px 间距），再多就滚动 */
+/* 最多露出 4 条（每条 20px + 4px 间距），再多就滚动 */
 .calendar :global(.fc .fc-popover-body) {
   width: 100%;
   min-width: 0;
   padding: 5px;
-  max-height: 172px;
+  max-height: 146px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
