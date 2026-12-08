@@ -240,8 +240,7 @@ export function CalendarPage() {
                       data-selected={format(arg.date, 'yyyy-MM-dd') === selectedDate || undefined}>
                       <span className={styles.dayNum}>{arg.date.getDate()}</span>
                       <span className={styles.lunar} data-tone={info.tone}>
-                        {info.lunar}
-                        {info.label && <i className={styles.lunarLabel}>{info.label}</i>}
+                        {info.label ?? info.lunar}
                         {info.rest && <i className={styles.rest} data-work={info.rest === '班'}>{info.rest}</i>}
                       </span>
                     </button>

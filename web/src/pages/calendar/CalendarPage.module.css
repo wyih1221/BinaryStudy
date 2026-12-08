@@ -203,8 +203,6 @@
 }
 .cellTop:focus-visible { outline-offset: -2px; }
 .cellTop:focus-visible { outline-offset: -2px; }
-.lunarLabel { font-style: normal; opacity: .78; }
-.lunarLabel::before { content: "·"; margin-right: 2px; }
 .dayNum {
   color: var(--ink);
   font-size: 16px;
@@ -313,7 +311,6 @@
 
 .calendar :global(.fc .fc-popover) {
   width: var(--day-cell, 160px);
-  overflow: hidden;
   max-width: calc(100vw - 24px);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -325,7 +322,7 @@
   width: 100%;
   min-width: 0;
   padding: 5px;
-  max-height: 146px;
+  max-height: 154px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -333,8 +330,10 @@
 }
 .calendar :global(.fc .fc-popover) :global(.fc-more-popover-misc) {
   position: sticky;
-  top: 0;
-  z-index: 1;
+  top: -5px;
+  z-index: 8;
+  margin: -5px -5px 4px;
+  padding: 5px 5px 4px;
   background: var(--paper);
 }
 .calendar :global(.fc .fc-popover-body)::-webkit-scrollbar { width: 6px; }
