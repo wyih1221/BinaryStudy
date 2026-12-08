@@ -1,5 +1,6 @@
 import type { AuthResult, LoginInput, RegisterInput, User } from './types'
 import type { FortuneDraw } from './fortune'
+import type { FocusSession, FocusStats } from './focus'
 import { delay, loadDb, makeToken, parseToken, saveDb, toPublic } from './mockDb'
 
 export class MockError extends Error {
@@ -68,6 +69,12 @@ export async function mockRequest<T>(
     const userId = parseToken(token ?? null)
     if (userId === null) throw new MockError(40101, '登录状态已失效，请重新登录')
     return handleMockFortune(method, path, body, userId) as T
+  }
+
+  if (path.startsWith('/api/focus/sessions')) {
+    const userId = parseToken(token ?? null)
+    if (userId === null) throw new MockError(40101, '登录状态已失效，请重新登录')
+    return handleMockFocus(method, path, body, userId) as T
   }
 
   throw new MockError(40400, `mock 未实现的接口：${method} ${path}`)
@@ -186,6 +193,161 @@ function handleMockFortune(method: string, path: string, body: unknown, userId: 
     if (updated.length === list.length) throw new MockError(40401, '抽签记录不存在')
     store[key] = updated
     writeMockFortuneStore(store)
+    return { id: targetId }
+  }
+
+  throw new MockError(40400, `mock 未实现的接口：${method} ${path}`)
+}
+
+const MOCK_FOCUS_KEY = 'bh.mock.focus'
+
+function readMockFocusStore(): Record<string, FocusSession[]> {
+  try {
+    const raw = localStorage.getItem(MOCK_FOCUS_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, FocusSession[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeMockFocusStore(store: Record<string, FocusSession[]>) {
+  try {
+    localStorage.setItem(MOCK_FOCUS_KEY, JSON.stringify(store))
+  } catch {
+    /* ignore */
+  }
+}
+
+function localDateKey(date: Date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function computeMockFocusStats(list: FocusSession[]): FocusStats {
+  const now = new Date()
+  const todayKey = localDateKey(now)
+  const daily = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - i))
+    return { date: localDateKey(d), seconds: 0, count: 0 }
+  })
+  const dailyMap = new Map(daily.map((item) => [item.date, item]))
+  const activeDays = new Set<string>()
+  let todayCount = 0
+  let todaySeconds = 0
+  let weekSeconds = 0
+  let totalSeconds = 0
+
+  for (const item of list) {
+    totalSeconds += item.actualSeconds
+    const key = localDateKey(new Date(item.finishedAt))
+    activeDays.add(key)
+    if (key === todayKey) {
+      todayCount += 1
+      todaySeconds += item.actualSeconds
+    }
+    const bucket = dailyMap.get(key)
+    if (bucket) {
+      bucket.seconds += item.actualSeconds
+      bucket.count += 1
+      weekSeconds += item.actualSeconds
+    }
+  }
+
+  let streakDays = 0
+  let cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  if (!activeDays.has(todayKey)) {
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  while (activeDays.has(localDateKey(cursor))) {
+    streakDays += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+
+  return {
+    todayCount,
+    todaySeconds,
+    weekSeconds,
+    totalCount: list.length,
+    totalSeconds,
+    streakDays,
+    daily,
+  }
+}
+
+function handleMockFocus(method: string, path: string, body: unknown, userId: number) {
+  const store = readMockFocusStore()
+  const key = String(userId)
+  const list = store[key] ?? []
+  const url = new URL(path, 'http://localhost')
+
+  if (method === 'GET' && url.pathname === '/api/focus/sessions') {
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+    const pageSize = Math.min(50, Math.max(1, Number(url.searchParams.get('pageSize')) || 10))
+    const range = url.searchParams.get('range') || 'all'
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLocaleLowerCase()
+    const now = new Date()
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    const cutoff =
+      range === 'today' ? todayStart
+      : range === '7d' ? todayStart - 6 * 86400_000
+      : range === '30d' ? todayStart - 29 * 86400_000
+      : 0
+
+    const filtered = list.filter((item) => {
+      if (cutoff && new Date(item.finishedAt).getTime() < cutoff) return false
+      if (!keyword) return true
+      return item.label.toLocaleLowerCase().includes(keyword)
+    })
+    const offset = (page - 1) * pageSize
+    const items = filtered.slice(offset, offset + pageSize)
+    return {
+      items,
+      total: filtered.length,
+      page,
+      pageSize,
+      hasMore: offset + items.length < filtered.length,
+      stats: computeMockFocusStats(list),
+    }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/focus/sessions') {
+    const input = (body ?? {}) as {
+      label?: string
+      plannedMinutes?: number
+      actualSeconds?: number
+      status?: 'completed' | 'stopped'
+      startedAt?: string
+    }
+    const label = (input.label ?? '').trim()
+    const plannedMinutes = Number(input.plannedMinutes) || 25
+    const actualSeconds = Number(input.actualSeconds) || 0
+    if (actualSeconds < 60) throw new MockError(40001, '专注满 1 分钟才可记入记录')
+    const finishedAt = new Date().toISOString()
+    const startedAt = input.startedAt || new Date(Date.now() - actualSeconds * 1000).toISOString()
+    const nextId = list.reduce((max, item) => Math.max(max, item.id), 0) + 1
+    const session: FocusSession = {
+      id: nextId,
+      label,
+      plannedMinutes,
+      actualSeconds,
+      status: input.status === 'stopped' ? 'stopped' : 'completed',
+      startedAt,
+      finishedAt,
+    }
+    store[key] = [session, ...list]
+    writeMockFocusStore(store)
+    return { session }
+  }
+
+  const deleteMatch = /^\/api\/focus\/sessions\/(\d+)$/.exec(url.pathname)
+  if (method === 'DELETE' && deleteMatch) {
+    const targetId = Number(deleteMatch[1])
+    const updated = list.filter((item) => item.id !== targetId)
+    if (updated.length === list.length) throw new MockError(40401, '专注记录不存在')
+    store[key] = updated
+    writeMockFocusStore(store)
     return { id: targetId }
   }
 
