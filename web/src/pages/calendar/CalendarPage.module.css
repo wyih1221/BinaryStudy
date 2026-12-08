@@ -309,15 +309,15 @@
 }
 
 .calendar :global(.fc .fc-popover) {
-  width: max-content;
+  width: var(--day-cell, 160px);
   max-width: calc(100vw - 24px);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper);
   box-shadow: var(--sh-4);
 }
-.calendar :global(.fc .fc-popover-body) { width: 100%; min-width: 0; padding: 5px 6px; overflow: hidden; }
-.calendar :global(.fc .fc-popover) :global(.fc-daygrid-event) { width: var(--day-chip, 140px); max-width: 100%; min-width: 0; margin: 0 0 3px; }
+.calendar :global(.fc .fc-popover-body) { width: 100%; min-width: 0; padding: 5px; overflow: hidden; }
+.calendar :global(.fc .fc-popover) :global(.fc-daygrid-event) { width: 100%; min-width: 0; margin: 0 0 3px; }
 .calendar :global(.fc .fc-popover) :global(.fc-event-title) {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -78,20 +78,20 @@ export function CalendarPage() {
     return [...courses, ...diaries]
   }, [live, timetable])
 
-  // 展开浮层里的胶囊要和格子里的等长：把日宽减掉左右外边距写成变量
+  // 展开浮层的宽度跟日历里一天占的格子等宽：量出列宽写进 --day-cell
   useEffect(() => {
     const root = calendarRoot.current
     if (!root) return
     const measure = () => {
       const cell = root.querySelector<HTMLElement>('.fc-daygrid-day')
       const width = cell?.getBoundingClientRect().width
-      if (width) root.style.setProperty('--day-chip', `${Math.max(120, Math.round(width - 10))}px`)
+      if (width) root.style.setProperty('--day-cell', `${Math.round(width)}px`)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(root)
     return () => observer.disconnect()
-  }, [mode])
+  }, [mode, events.length])
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
   const courseMarks = useMemo(() => new Set(events.filter(event => 'schedule' in event.extendedProps).map(event => event.start)), [events])
@@ -211,7 +211,7 @@ export function CalendarPage() {
               }} />
             </div>
           ) : (
-            <div className={styles.calendar}>
+            <div className={styles.calendar} ref={calendarRoot}>
               {mode === 'month' && <div className={styles.legend} aria-label="日历图例">
                 <span data-kind="course">课程</span><span data-paper="cream">手账</span>
               </div>}
