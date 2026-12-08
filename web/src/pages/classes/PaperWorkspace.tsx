@@ -54,7 +54,7 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
   const canStart = !manager && !attempts.isPending && !attempts.isError &&
     (Boolean(unfinished) || (Date.parse(data.dueAt) > Date.now() && (attempts.data?.length ?? 0) < data.attemptLimit))
 
-  return <section className={styles.card} aria-label="任务详情">
+  return <section className={`v3-card ${styles.card}`} aria-label="任务详情">
     <div className={styles.sectionHead}><div>
       <h2>{data.title}</h2>
       <p>{data.kind === 'exam' ? '考试' : '作业'} · {data.questions?.length ?? 0} 题 · 满分 {data.totalPoints} · 截止 {studyDate(data.dueAt)}</p>
