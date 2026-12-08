@@ -202,6 +202,9 @@
   text-align: left;
 }
 .cellTop:focus-visible { outline-offset: -2px; }
+.cellTop:focus-visible { outline-offset: -2px; }
+.lunarLabel { font-style: normal; opacity: .78; }
+.lunarLabel::before { content: "·"; margin-right: 2px; }
 .dayNum {
   color: var(--ink);
   font-size: 16px;
@@ -310,13 +313,36 @@
 
 .calendar :global(.fc .fc-popover) {
   width: var(--day-cell, 160px);
+  overflow: hidden;
   max-width: calc(100vw - 24px);
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper);
   box-shadow: var(--sh-4);
 }
-.calendar :global(.fc .fc-popover-body) { width: 100%; min-width: 0; padding: 5px; overflow: hidden; }
+/* 最多露出 5 条（每条 20px + 4px 间距），再多就滚动 */
+.calendar :global(.fc .fc-popover-body) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px;
+  max-height: 172px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.calendar :global(.fc .fc-popover) :global(.fc-more-popover-misc) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
+.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar { width: 6px; }
+.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar-track { background: transparent; }
+.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
 .calendar :global(.fc .fc-popover) :global(.fc-daygrid-event) { width: 100%; min-width: 0; margin: 0 0 3px; }
 .calendar :global(.fc .fc-popover) :global(.fc-event-title) {
   overflow: hidden;
