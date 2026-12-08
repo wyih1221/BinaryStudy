@@ -25,6 +25,11 @@ type studySubmission struct {
 	Score       *int           `json:"score,omitempty"`
 }
 
+type studyAnswerInput struct {
+	Question int
+	Answer   string
+}
+
 const studySubmissionSelect = "SELECT id,paper_id,user_id,attempt_no,started_at,expires_at,submitted_at,answers,grades,score FROM study_submission"
 
 func scanStudySubmission(row catalogScanner) (studySubmission, error) {
@@ -140,10 +145,10 @@ func readStudySubmission(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	}
 	now := time.Now().UTC()
 	if s.SubmittedAt == nil && !now.Before(s.ExpiresAt) {
-		if err = lockStudyClass(ctx, tx, paper.ClassID); err != nil {
+		if err = lockStudyClass(ctx, tx, *paper.ClassID); err != nil {
 			return nil, err
 		}
-		role, err := studyRole(ctx, tx, paper.ClassID, userID, true)
+		role, err := studyRole(ctx, tx, *paper.ClassID, userID, true)
 		if err != nil {
 			return nil, err
 		}
@@ -175,15 +180,20 @@ func saveStudyAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	if s.SubmittedAt != nil || !time.Now().Before(s.ExpiresAt) {
 		return nil, conflictStudy("本次作答已结束")
 	}
-	var in struct {
-		Question int
-		Answer   string
-	}
+	var in studyAnswerInput
 	if err = readStudyJSON(c, &in, false); err != nil {
 		return nil, err
 	}
+	if s.SubmittedAt != nil || !time.Now().Before(s.ExpiresAt) {
+		return nil, conflictStudy("本次作答已结束")
+	}
+	err = writeStudyAnswer(ctx, tx, paper, &s, in)
+	return submissionView(s, paper, false, time.Now()), err
+}
+
+func writeStudyAnswer(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, in studyAnswerInput) error {
 	if in.Question < 1 || in.Question > len(paper.Questions) {
-		return nil, invalidStudy("题号无效")
+		return invalidStudy("题号无效")
 	}
 	answer := strings.TrimSpace(in.Answer)
 	q := paper.Questions[in.Question-1]
@@ -195,15 +205,15 @@ func saveStudyAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 				valid = valid || answer == opt.Key
 			}
 			if !valid {
-				return nil, invalidStudy("选项无效")
+				return invalidStudy("选项无效")
 			}
 		case "judge":
 			if answer != "true" && answer != "false" {
-				return nil, invalidStudy("判断题答案无效")
+				return invalidStudy("判断题答案无效")
 			}
 		case "comprehensive":
 			if utf8.RuneCountInString(answer) > 8000 {
-				return nil, invalidStudy("答案不得超过 8000 字")
+				return invalidStudy("答案不得超过 8000 字")
 			}
 		}
 	}
@@ -214,10 +224,10 @@ func saveStudyAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	}
 	raw, err := json.Marshal(s.Answers)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET answers=? WHERE id=?", raw, s.ID)
-	return submissionView(s, paper, false, time.Now()), err
+	return err
 }
 
 func submitStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {

@@ -10,8 +10,9 @@ import (
 )
 
 type officialQuestionCriteria struct {
-	subject string
-	topic   string
+	subject    string
+	topic      string
+	wrongOwner int64
 }
 
 func (filter officialQuestionCriteria) query() (string, []any) {
@@ -24,6 +25,10 @@ func (filter officialQuestionCriteria) query() (string, []any) {
 	if filter.topic != "" {
 		query += " AND EXISTS (SELECT 1 FROM practice_question_topic t WHERE t.question_id=d.question_id AND t.topic=?)"
 		args = append(args, filter.topic)
+	}
+	if filter.wrongOwner > 0 {
+		query += " AND EXISTS (SELECT 1 FROM wrong_book w WHERE w.user_id=? AND w.question_id=d.question_id)"
+		args = append(args, filter.wrongOwner)
 	}
 	return query, args
 }
@@ -40,7 +45,7 @@ type paperCandidate struct {
 	topics     []string
 }
 
-func selectOfficialQuestions(ctx context.Context, tx *sql.Tx, classID int64, filter officialQuestionCriteria, count, points int, strategies []string) ([]paperSelection, error) {
+func selectOfficialQuestions(ctx context.Context, tx *sql.Tx, classID, userID int64, filter officialQuestionCriteria, count, points int, strategies []string) ([]paperSelection, error) {
 	if len(strategies) == 0 {
 		return randomOfficialQuestions(ctx, tx, filter, count, points)
 	}
@@ -60,7 +65,7 @@ func selectOfficialQuestions(ctx context.Context, tx *sql.Tx, classID int64, fil
 	}
 	var weakness map[paperChapter]float64
 	if enabled["weak"] {
-		weakness, err = readClassChapterWeakness(ctx, tx, classID)
+		weakness, err = readPaperChapterWeakness(ctx, tx, classID, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -103,12 +108,18 @@ func readPaperCandidates(ctx context.Context, tx *sql.Tx, filter officialQuestio
 	return candidates, rows.Err()
 }
 
-func readClassChapterWeakness(ctx context.Context, tx *sql.Tx, classID int64) (map[paperChapter]float64, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT d.subject,d.chapter,COUNT(*),SUM(a.is_correct=0) "+
-		"FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL "+
-		"LEFT JOIN user_setting s ON s.user_id=m.user_id "+
-		"JOIN answer_record a ON a.user_id=m.user_id JOIN practice_question_detail d ON d.question_id=a.question_id "+
-		"WHERE m.class_id=? AND COALESCE(s.stats_public,1)=1 AND d.exam_year IS NOT NULL GROUP BY d.subject,d.chapter", classID)
+func readPaperChapterWeakness(ctx context.Context, tx *sql.Tx, classID, userID int64) (map[paperChapter]float64, error) {
+	query := "SELECT d.subject,d.chapter,COUNT(*),SUM(a.is_correct=0) " +
+		"FROM answer_record a JOIN practice_question_detail d ON d.question_id=a.question_id "
+	filter := "WHERE a.user_id=? AND "
+	scopeID := userID
+	if classID > 0 {
+		query += "JOIN study_class_member m ON m.user_id=a.user_id JOIN " + userTable + " u ON u.id=m.user_id AND u.deleted_at IS NULL " +
+			"LEFT JOIN user_setting s ON s.user_id=m.user_id "
+		filter = "WHERE m.class_id=? AND COALESCE(s.stats_public,1)=1 AND "
+		scopeID = classID
+	}
+	rows, err := tx.QueryContext(ctx, query+filter+"d.exam_year IS NOT NULL GROUP BY d.subject,d.chapter", scopeID)
 	if err != nil {
 		return nil, err
 	}

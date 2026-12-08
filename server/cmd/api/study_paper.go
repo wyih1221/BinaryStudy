@@ -33,7 +33,7 @@ type paperQuestion struct {
 
 type studyPaper struct {
 	ID              int64           `json:"id"`
-	ClassID         int64           `json:"classId"`
+	ClassID         *int64          `json:"classId,omitempty"`
 	Title           string          `json:"title"`
 	Kind            string          `json:"kind"`
 	DueAt           time.Time       `json:"dueAt"`
@@ -50,6 +50,18 @@ type paperSelection struct {
 	OfficialID string `json:"officialId"`
 	CustomID   int64  `json:"customId"`
 	Points     int    `json:"points"`
+}
+
+type paperRandom struct {
+	Subject    string
+	Topic      string
+	Count      int
+	Points     int
+	Strategies []string
+}
+
+func (r paperRandom) valid() bool {
+	return r.Count >= 1 && r.Count <= 60 && r.Points >= 1 && r.Points <= 100
 }
 
 const studyPaperSelect = "SELECT id,class_id,title,kind,due_at,duration_minutes,attempt_limit,release_mode,show_analysis,total_only,total_points,questions FROM study_paper"
@@ -82,13 +94,7 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		ShowAnalysis    bool
 		TotalOnly       bool
 		Questions       []paperSelection
-		Random          *struct {
-			Subject    string
-			Topic      string
-			Count      int
-			Points     int
-			Strategies []string
-		}
+		Random          *paperRandom
 	}
 	if err := readStudyJSON(c, &in, false); err != nil {
 		return nil, err
@@ -111,43 +117,18 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		return nil, forbiddenStudy()
 	}
 	if in.Random != nil {
-		if len(in.Questions) > 0 || in.Random.Count < 1 || in.Random.Count > 60 || in.Random.Points < 1 || in.Random.Points > 100 {
+		if len(in.Questions) > 0 || !in.Random.valid() {
 			return nil, invalidStudy("请检查随机组题数量与分值")
 		}
 		criteria := officialQuestionCriteria{subject: strings.TrimSpace(in.Random.Subject), topic: strings.TrimSpace(in.Random.Topic)}
-		in.Questions, err = selectOfficialQuestions(ctx, tx, in.ClassID, criteria, in.Random.Count, in.Random.Points, in.Random.Strategies)
+		in.Questions, err = selectOfficialQuestions(ctx, tx, in.ClassID, userID, criteria, in.Random.Count, in.Random.Points, in.Random.Strategies)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if len(in.Questions) < 1 || len(in.Questions) > 60 {
-		return nil, invalidStudy("请选 1 至 60 道题")
-	}
-	seen := map[paperSelection]bool{}
-	points := 0
-	questions := make([]paperQuestion, 0, len(in.Questions))
-	for _, pick := range in.Questions {
-		id := paperSelection{OfficialID: pick.OfficialID, CustomID: pick.CustomID}
-		if seen[id] || pick.Points < 1 || pick.Points > 100 || (pick.OfficialID != "" && pick.CustomID != 0) || (pick.OfficialID == "" && pick.CustomID < 1) {
-			return nil, invalidStudy("题目重复、来源无效或分值不在 1 至 100")
-		}
-		seen[id] = true
-		q, err := snapshotPaperQuestion(ctx, tx, userID, pick)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, invalidStudy("选中的题目不存在或不属于你")
-		}
-		if err != nil {
-			return nil, err
-		}
-		questions = append(questions, q)
-		points += q.Points
-	}
-	content, err := json.Marshal(questions)
+	content, points, err := buildPaperSnapshot(ctx, tx, userID, in.Questions, false)
 	if err != nil {
 		return nil, err
-	}
-	if len(content) > 4<<20 {
-		return nil, invalidStudy("试卷题图过大，请减少题数")
 	}
 	result, err := tx.ExecContext(ctx, "INSERT INTO study_paper (class_id,title,kind,due_at,duration_minutes,attempt_limit,release_mode,show_analysis,total_only,questions,total_points) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
 		in.ClassID, in.Title, in.Kind, in.DueAt.UTC(), in.DurationMinutes, in.AttemptLimit, in.ReleaseMode, in.ShowAnalysis, in.TotalOnly, content, points)
@@ -159,6 +140,42 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		return nil, err
 	}
 	return findStudyPaper(ctx, tx, id)
+}
+
+func buildPaperSnapshot(ctx context.Context, tx *sql.Tx, userID int64, picks []paperSelection, objectiveOnly bool) ([]byte, int, error) {
+	if len(picks) < 1 || len(picks) > 60 {
+		return nil, 0, invalidStudy("请选 1 至 60 道题")
+	}
+	seen := make(map[paperSelection]bool, len(picks))
+	points := 0
+	questions := make([]paperQuestion, 0, len(picks))
+	for _, pick := range picks {
+		id := paperSelection{OfficialID: pick.OfficialID, CustomID: pick.CustomID}
+		if seen[id] || pick.Points < 1 || pick.Points > 100 || (pick.OfficialID != "" && pick.CustomID != 0) || (pick.OfficialID == "" && pick.CustomID < 1) {
+			return nil, 0, invalidStudy("题目重复、来源无效或分值不在 1 至 100")
+		}
+		seen[id] = true
+		q, err := snapshotPaperQuestion(ctx, tx, userID, pick)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, 0, invalidStudy("选中的题目不存在或不属于你")
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		if objectiveOnly && q.Type == "comprehensive" {
+			return nil, 0, invalidStudy("个人模考仅支持可自动判分的选择题和判断题")
+		}
+		questions = append(questions, q)
+		points += q.Points
+	}
+	content, err := json.Marshal(questions)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(content) > 4<<20 {
+		return nil, 0, invalidStudy("试卷题图过大，请减少题数")
+	}
+	return content, points, nil
 }
 
 func randomOfficialQuestions(ctx context.Context, tx *sql.Tx, criteria officialQuestionCriteria, count, points int) ([]paperSelection, error) {
@@ -226,13 +243,16 @@ func paperAccess(c *gin.Context, ctx context.Context, tx *sql.Tx, userID, id int
 	if err != nil {
 		return paper, "", err
 	}
+	if paper.ClassID == nil {
+		return paper, "", sql.ErrNoRows
+	}
 	lock := c.Request.Method != "GET"
 	if lock {
-		if err = lockStudyClass(ctx, tx, paper.ClassID); err != nil {
+		if err = lockStudyClass(ctx, tx, *paper.ClassID); err != nil {
 			return paper, "", err
 		}
 	}
-	role, err := studyRole(ctx, tx, paper.ClassID, userID, lock)
+	role, err := studyRole(ctx, tx, *paper.ClassID, userID, lock)
 	if err != nil {
 		return paper, "", err
 	}
@@ -252,15 +272,19 @@ func readStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 		return nil, err
 	}
 	if !managesClass(role) {
-		for i := range p.Questions {
-			q := &p.Questions[i]
-			q.Answer = ""
-			q.Analysis = ""
-			q.ReferenceAnswer = ""
-			q.ScorePoints = nil
-		}
+		hidePaperAnswers(p.Questions)
 	}
 	return p, nil
+}
+
+func hidePaperAnswers(questions []paperQuestion) {
+	for i := range questions {
+		q := &questions[i]
+		q.Answer = ""
+		q.Analysis = ""
+		q.ReferenceAnswer = ""
+		q.ScorePoints = nil
+	}
 }
 
 func listStudyPapers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -303,7 +327,7 @@ func listStudyPapers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	defer rows.Close()
 	items := []studyPaper{}
 	for rows.Next() {
-		p := studyPaper{ClassID: id}
+		p := studyPaper{ClassID: &id}
 		if err = rows.Scan(&p.ID, &p.Title, &p.Kind, &p.DueAt, &p.DurationMinutes, &p.AttemptLimit, &p.ReleaseMode, &p.ShowAnalysis, &p.TotalOnly, &p.TotalPoints); err != nil {
 			return nil, err
 		}

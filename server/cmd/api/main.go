@@ -45,6 +45,7 @@ func main() {
 			classRoutes(router, db, []byte(secret))
 			studyInviteRoutes(router, db, []byte(secret))
 			paperRoutes(router, db, []byte(secret))
+			mockExamRoutes(router, db, []byte(secret))
 			diaryRoutes(router, db, []byte(secret))
 			scheduleRoutes(router, db, []byte(secret))
 		}
