@@ -211,7 +211,16 @@ export function CalendarPage() {
           ) : (
             <div className={styles.calendar} ref={calendarRoot}>
               {mode === 'month' && <div className={styles.legend} aria-label="日历图例">
-                <span data-kind="course">课程</span><span data-paper="cream">手账</span>
+                <span data-kind="course">
+                  <i className={styles.legendBar} aria-hidden="true" />
+                  课程
+                </span>
+                <span data-kind="diary">
+                  <svg className={styles.legendPen} viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z" />
+                  </svg>
+                  手账
+                </span>
               </div>}
               <FullCalendar
                 key={mode}
