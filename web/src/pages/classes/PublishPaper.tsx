@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { customQuestionApi, customSubjects } from '../../api/customQuestions'
 import { request } from '../../api/http'
-import type { Paper, PaperPick } from '../../api/study'
+import type { Paper, PaperPick, PaperStrategy } from '../../api/study'
 import { studyApi } from '../../api/study'
 import type { Question } from '../../data/types'
 import { useAuth } from '../../stores/auth'
@@ -10,6 +10,12 @@ import { Modal } from '../../components/Modal'
 import styles from './Study.module.css'
 
 type Pick = PaperPick & { label: string; key: string }
+
+const strategyOptions: { value: PaperStrategy; label: string }[] = [
+  { value: 'coverage', label: '知识点覆盖' },
+  { value: 'difficulty', label: '难度梯度' },
+  { value: 'weak', label: '薄弱点优先' },
+]
 
 export function PublishPaper({ classId, onClose, onPublish }: {
   classId: number; onClose: () => void; onPublish: (paper: Paper) => void
@@ -21,6 +27,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
   })
   const [mode, setMode] = useState<'random' | 'manual'>('random')
   const [random, setRandom] = useState({ subject: '', topic: '', count: 5, points: 2 })
+  const [strategies, setStrategies] = useState<PaperStrategy[]>([])
   const [source, setSource] = useState<'official' | 'custom'>('official')
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
@@ -58,7 +65,9 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         classId, title: draft.title.trim(), kind: draft.kind, dueAt: date.toISOString(),
         durationMinutes: draft.kind === 'exam' ? draft.duration : 0, attemptLimit: draft.attempts,
         releaseMode: draft.release, showAnalysis: draft.showAnalysis, totalOnly: draft.totalOnly,
-        ...(mode === 'manual' ? { questions: picks.map(({ officialId, customId, points }) => ({ officialId, customId, points })) } : { random }),
+        ...(mode === 'manual'
+          ? { questions: picks.map(({ officialId, customId, points }) => ({ officialId, customId, points })) }
+          : { random: { ...random, strategies: strategies.length ? strategies : undefined } }),
       })
       onPublish(paper)
     } catch (error) {
@@ -86,12 +95,28 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         <label><input type="checkbox" checked={draft.totalOnly} onChange={e => setDraft({ ...draft, totalOnly: e.target.checked, showAnalysis: e.target.checked ? false : draft.showAnalysis })} /> 仅显示总分</label>
       </div>
       <label className={styles.field}>组题方式<select className="bh-input" value={mode} onChange={e => setMode(e.target.value === 'manual' ? 'manual' : 'random')}><option value="random">随机组题</option><option value="manual">手动选题</option></select></label>
-      {mode === 'random' ? <div className={styles.grid}>
-        <label className={styles.field}>随机科目<select className="bh-input" value={random.subject} onChange={e => setRandom({ ...random, subject: e.target.value })}><option value="">全部科目</option>{customSubjects.map(s => <option key={s}>{s}</option>)}</select></label>
-        <label className={styles.field}>知识点<input className="bh-input" placeholder="例如 栈" value={random.topic} onChange={e => setRandom({ ...random, topic: e.target.value })} /></label>
-        <label className={styles.field}>题量<input className="bh-input" type="number" min="1" max="60" required value={random.count} onChange={e => setRandom({ ...random, count: Number(e.target.value) })} /></label>
-        <label className={styles.field}>每题分值<input className="bh-input" type="number" min="1" max="100" required value={random.points} onChange={e => setRandom({ ...random, points: Number(e.target.value) })} /></label>
-      </div> : <div className={styles.stack}>
+      {mode === 'random' ? <>
+        <div className={styles.grid}>
+          <label className={styles.field}>随机科目<select className="bh-input" value={random.subject} onChange={e => setRandom({ ...random, subject: e.target.value })}><option value="">全部科目</option>{customSubjects.map(s => <option key={s}>{s}</option>)}</select></label>
+          <label className={styles.field}>知识点<input className="bh-input" placeholder="例如 栈" value={random.topic} onChange={e => setRandom({ ...random, topic: e.target.value })} /></label>
+          <label className={styles.field}>题量<input className="bh-input" type="number" min="1" max="60" required value={random.count} onChange={e => setRandom({ ...random, count: Number(e.target.value) })} /></label>
+          <label className={styles.field}>每题分值<input className="bh-input" type="number" min="1" max="100" required value={random.points} onChange={e => setRandom({ ...random, points: Number(e.target.value) })} /></label>
+        </div>
+        <fieldset className={styles.strategyField} disabled={busy}>
+          <legend>组卷策略</legend>
+          <div className={styles.strategyOptions}>
+            {strategyOptions.map(({ value, label }) => (
+              <label key={value}>
+                <input type="checkbox" checked={strategies.includes(value)} onChange={(event) => {
+                  setStrategies(event.target.checked ? [...strategies, value] : strategies.filter((strategy) => strategy !== value))
+                }} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p>可多选。留空时随机抽题。</p>
+        </fieldset>
+      </> : <div className={styles.stack}>
         <div className={styles.grid}>
           <label className={styles.field}>题目来源<select className="bh-input" value={source} onChange={e => { setSource(e.target.value === 'custom' ? 'custom' : 'official'); setPage(1) }}><option value="official">官方真题</option><option value="custom">我的题库</option></select></label>
           <label className={styles.field}>搜题<input className="bh-input" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>

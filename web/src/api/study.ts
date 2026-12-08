@@ -21,9 +21,10 @@ export interface Paper {
 }
 export interface PaperPick { officialId?: string; customId?: number; points: number }
 export type PaperStatus = '' | 'open' | 'closed'
+export type PaperStrategy = 'coverage' | 'difficulty' | 'weak'
 export type PaperInput = Pick<Paper, 'classId' | 'title' | 'kind' | 'dueAt' | 'durationMinutes' | 'attemptLimit' | 'releaseMode' | 'showAnalysis' | 'totalOnly'> & {
   questions?: PaperPick[]
-  random?: { subject: string; topic: string; count: number; points: number }
+  random?: { subject: string; topic: string; count: number; points: number; strategies?: PaperStrategy[] }
 }
 export interface Attempt { id: number; attempt: number; expiresAt: string; submittedAt?: string | null }
 export interface Submission extends Attempt {

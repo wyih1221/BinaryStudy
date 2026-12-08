@@ -17,6 +17,17 @@
 .field { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 700; }
 .field :is(input, select, textarea), .answer textarea { width: 100%; min-width: 0; }
 .field textarea, .answer textarea { min-height: 70px; resize: vertical; }
+.strategyField { min-width: 0; display: grid; gap: 8px; }
+.strategyField legend { margin-bottom: 5px; font-size: 12px; font-weight: 700; }
+.strategyField p { color: var(--ink-soft); font-size: 12px; }
+.strategyOptions { display: flex; flex-wrap: wrap; gap: 8px; }
+.strategyOptions label {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink);
+  font-size: 13px; cursor: pointer;
+}
+.strategyOptions label:has(:checked) { border-color: var(--grape); background: var(--grape-soft); }
+.strategyOptions input { accent-color: var(--grape); }
 .pick { padding: 9px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .pick input[type="number"] { width: 70px; flex: none; }
 .pick span { flex: 1; min-width: 0; }
