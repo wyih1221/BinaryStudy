@@ -262,9 +262,18 @@
   position: relative;
   background-color: var(--paper-bg);
   color: var(--paper-ink, var(--ink));
-  padding-left: 8px;
-  border-radius: 0 6px 6px 0;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 70%, 4px 50%, 0 30%);
+  border-radius: 6px;
+}
+.diaryMark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .55;
 }
 
 .calendar :global(.fc .fc-event) {
