@@ -3,7 +3,7 @@ CREATE TABLE mind_map (
     owner_id BIGINT NULL,
     is_official TINYINT(1) NOT NULL DEFAULT 0,
     official_key VARCHAR(64) NULL,
-    subject VARCHAR(40) NOT NULL DEFAULT '自定义',
+    subject VARCHAR(40) NOT NULL DEFAULT '',
     chapter VARCHAR(64) NOT NULL DEFAULT '',
     title VARCHAR(100) NOT NULL,
     sort_order INT NOT NULL DEFAULT 0,
