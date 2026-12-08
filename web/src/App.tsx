@@ -197,6 +197,8 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
       pushData(import('./api/fortune').then(({ fortuneListQuery }) => queryClient.ensureQueryData(fortuneListQuery(user.id))))
     } else if (page.Page === FocusPage) {
       pushData(import('./api/focus').then(({ focusSessionsQuery }) => queryClient.ensureQueryData(focusSessionsQuery(user.id))))
+    } else if (page.Page === MindMapPage) {
+      pushData(import('./api/mindmap').then(({ mindMapListQuery }) => queryClient.ensureQueryData(mindMapListQuery(user.id))))
     }
   }
 

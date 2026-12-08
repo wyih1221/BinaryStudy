@@ -1,53 +1,245 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.libraryCard,
+.workspace {
+  padding: 18px;
+}
+
+/* ---------- 左侧导图列表 ---------- */
+.libraryCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.libraryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.countChip {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--cream);
+  color: var(--ink-soft);
+}
+
+.pillGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pillBtn {
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--cream);
+  color: var(--ink-soft);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pillBtn:hover {
+  color: var(--ink);
+}
+
+.pillBtn[aria-pressed='true'] {
+  background: var(--grape);
+  color: #fff;
+}
+
+.mapList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: clamp(320px, 56dvh, 660px);
+  overflow-y: auto;
+}
+
+.mapItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mapItem:hover {
+  border-color: var(--grape-soft2);
+}
+
+.mapItem[data-selected='true'] {
+  background: var(--grape-soft);
+  border-color: var(--grape);
+}
+
+.mapItemTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mapBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.officialBadge,
+.mineBadge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.officialBadge {
+  background: var(--grape-soft2);
+  color: var(--grape-deep);
+}
+
+.mineBadge {
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+}
+
+.subjectTag {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.nodeCount {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.mapTitle {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.mapChapter {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.listEmpty {
+  padding: 20px 12px;
+  border-radius: 12px;
+  background: var(--cream);
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ---------- 右侧画布编辑区 ---------- */
 .workspace {
   --map-bg: #f8f7fe;
   --map-dot: #6257a930;
   --map-glow: #9c84ef26;
-  --map-panel: #fff;
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  background: var(--map-panel);
-  box-shadow: 0 6px 22px #25204712;
 }
 
-:global(.dark) .workspace {
+:global(html.dark) .workspace {
   --map-bg: #19192c;
   --map-dot: #9b90d83d;
   --map-glow: #745bd52e;
-  --map-panel: #222238;
 }
 
-.toolbar, .footer {
+.editorHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.editorTitleGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.editorTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
 }
 
-.tools {
+.tools,
+.exportGroup {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
 }
 
-.workspace button {
-  min-height: 36px;
-  font-size: 14px;
+.toolBtn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
 }
 
-.workspace button:disabled {
-  opacity: .45;
+.toolBtn:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
 .stage {
   position: relative;
-  height: clamp(360px, 66dvh, 820px);
+  height: clamp(360px, 62dvh, 760px);
   overflow: hidden;
-  border-block: 1px solid var(--color-border);
+  border-radius: 14px;
+  border: 1px solid var(--line);
   background:
     radial-gradient(circle, var(--map-dot) 1px, transparent 1.4px) 0 0 / 20px 20px,
     radial-gradient(ellipse at 48% 45%, var(--map-glow), transparent 70%),
@@ -71,37 +263,79 @@
   bottom: 12px;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--color-border);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--map-panel);
-  box-shadow: 0 4px 15px #25204718;
-  font-size: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .zoom span {
   min-width: 4ch;
   text-align: center;
+  font-weight: 700;
+  color: var(--ink);
 }
-
-.footer, .message {
-  color: var(--color-text-secondary);
-  font-size: 14px;
-}
-
-.footer [data-save='error'] { color: var(--color-text-primary); }
 
 .message {
   position: absolute;
-  inset: 45% 12px auto;
+  inset: 44% 12px auto;
   text-align: center;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.footer [data-save='dirty'] {
+  color: var(--mango-deep);
+  font-weight: 700;
+}
+
+.footer [data-save='saved'] {
+  color: var(--mint-deep);
+  font-weight: 700;
+}
+
+.footer [data-save='error'] {
+  color: var(--err);
+  font-weight: 700;
+}
+
+.modalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mapList {
+    max-height: 280px;
+  }
 }
 
 @media (max-width: 640px) {
-  .toolbar, .footer { padding-inline: 10px; }
-  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tools { display: contents; }
-  .stage { height: clamp(340px, 57dvh, 560px); }
+  .libraryCard,
+  .workspace {
+    padding: 16px;
+  }
+
+  .stage {
+    height: clamp(320px, 54dvh, 520px);
+  }
 }

@@ -50,6 +50,7 @@ func main() {
 			scheduleRoutes(router, db, []byte(secret))
 			fortuneRoutes(router, db, []byte(secret))
 			focusRoutes(router, db, []byte(secret))
+			mindMapRoutes(router, db, []byte(secret))
 		}
 
 		router.GET("/api/ready", func(c *gin.Context) {

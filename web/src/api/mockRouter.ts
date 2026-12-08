@@ -1,6 +1,7 @@
 import type { AuthResult, LoginInput, RegisterInput, User } from './types'
 import type { FortuneDraw } from './fortune'
 import type { FocusSession, FocusStats } from './focus'
+import type { MindMapDetail, MindMapInput, MindMapSummary } from './mindmap'
 import { delay, loadDb, makeToken, parseToken, saveDb, toPublic } from './mockDb'
 
 export class MockError extends Error {
@@ -75,6 +76,12 @@ export async function mockRequest<T>(
     const userId = parseToken(token ?? null)
     if (userId === null) throw new MockError(40101, '登录状态已失效，请重新登录')
     return handleMockFocus(method, path, body, userId) as T
+  }
+
+  if (path.startsWith('/api/mind-maps')) {
+    const userId = parseToken(token ?? null)
+    if (userId === null) throw new MockError(40101, '登录状态已失效，请重新登录')
+    return handleMockMindMaps(method, path, body, userId) as T
   }
 
   throw new MockError(40400, `mock 未实现的接口：${method} ${path}`)
@@ -348,6 +355,179 @@ function handleMockFocus(method: string, path: string, body: unknown, userId: nu
     if (updated.length === list.length) throw new MockError(40401, '专注记录不存在')
     store[key] = updated
     writeMockFocusStore(store)
+    return { id: targetId }
+  }
+
+  throw new MockError(40400, `mock 未实现的接口：${method} ${path}`)
+}
+
+const MOCK_MINDMAP_KEY = 'bh.mock.mindmaps'
+const MOCK_OFFICIAL_MINDMAPS: MindMapDetail[] = [
+  {
+    id: 1, isOfficial: true, subject: '数据结构', chapter: '第5章 树与二叉树', title: '数据结构 · 树与二叉树',
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    data: JSON.stringify({
+      direction: 2,
+      nodeData: {
+        id: 'ds5', topic: '第5章 树与二叉树', children: [
+          { id: 'ds5-1', topic: '树与二叉树性质', direction: 1, children: [{ id: 'ds5-1a', topic: 'n0 = n2 + 1；满/完全二叉树下标' }] },
+          { id: 'ds5-2', topic: '遍历与线索化', direction: 0, children: [{ id: 'ds5-2a', topic: '先/中/后序与层序遍历' }, { id: 'ds5-2b', topic: '线索二叉树找前驱后继' }] },
+          { id: 'ds5-3', topic: '哈夫曼树与并查集', direction: 1, children: [{ id: 'ds5-3a', topic: 'WPL 与变长前缀编码' }, { id: 'ds5-3b', topic: '路径压缩与按秩合并' }] },
+        ],
+      },
+    }),
+  },
+  {
+    id: 2, isOfficial: true, subject: '计算机组成原理', chapter: '第3章 存储系统', title: '计组 · 存储系统',
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    data: JSON.stringify({
+      direction: 2,
+      nodeData: {
+        id: 'co3', topic: '第3章 存储系统', children: [
+          { id: 'co3-1', topic: 'Cache-主存-辅存层次', direction: 1, children: [{ id: 'co3-1a', topic: '直接/全相联/组相联映射' }] },
+          { id: 'co3-2', topic: '替换与写策略', direction: 0, children: [{ id: 'co3-2a', topic: 'LRU / FIFO / 全写与写回' }] },
+        ],
+      },
+    }),
+  },
+  {
+    id: 3, isOfficial: true, subject: '操作系统', chapter: '第2章 进程管理', Title: undefined, title: '操作系统 · 进程管理',
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    data: JSON.stringify({
+      direction: 2,
+      nodeData: {
+        id: 'os2', topic: '第2章 进程管理', children: [
+          { id: 'os2-1', topic: '进程与线程', direction: 1, children: [{ id: 'os2-1a', topic: '五状态转换与 PCB' }] },
+          { id: 'os2-2', topic: '同步与死锁', direction: 0, children: [{ id: 'os2-2a', topic: 'P/V 信号量与银行家算法' }] },
+        ],
+      },
+    }),
+  } as MindMapDetail,
+  {
+    id: 4, isOfficial: true, subject: '计算机网络', chapter: '第5章 传输层', title: '计网 · 传输层',
+    createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    data: JSON.stringify({
+      direction: 2,
+      nodeData: {
+        id: 'cn5', topic: '第5章 传输层', children: [
+          { id: 'cn5-1', topic: 'UDP 与端口复用', direction: 1, children: [{ id: 'cn5-1a', topic: '无连接、面向报文、8B 首部' }] },
+          { id: 'cn5-2', topic: 'TCP 连接与拥塞控制', direction: 0, children: [{ id: 'cn5-2a', topic: '三次握手 / 四次挥手 / 慢开始' }] },
+        ],
+      },
+    }),
+  },
+]
+
+function countJsonNodes(raw: string): number {
+  try {
+    const parsed = JSON.parse(raw) as { nodeData?: { children?: unknown[] } }
+    const walk = (n: { children?: unknown[] }): number =>
+      1 + (Array.isArray(n.children) ? n.children.reduce<number>((s, c) => s + walk(c as { children?: unknown[] }), 0) : 0)
+    return parsed.nodeData ? walk(parsed.nodeData) : 1
+  } catch {
+    return 1
+  }
+}
+
+function readMockMindMapStore(): Record<string, MindMapDetail[]> {
+  try {
+    const raw = localStorage.getItem(MOCK_MINDMAP_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, MindMapDetail[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeMockMindMapStore(store: Record<string, MindMapDetail[]>) {
+  try {
+    localStorage.setItem(MOCK_MINDMAP_KEY, JSON.stringify(store))
+  } catch {
+    /* ignore */
+  }
+}
+
+function handleMockMindMaps(method: string, path: string, body: unknown, userId: number) {
+  const store = readMockMindMapStore()
+  const key = String(userId)
+  const mine = store[key] ?? []
+  const all = [...mine, ...MOCK_OFFICIAL_MINDMAPS]
+  const url = new URL(path, 'http://localhost')
+
+  if (method === 'GET' && url.pathname === '/api/mind-maps') {
+    const items: MindMapSummary[] = all.map(({ id, isOfficial, subject, chapter, title, data, updatedAt }) => ({
+      id, isOfficial, subject, chapter, title, nodeCount: countJsonNodes(data), updatedAt,
+    }))
+    return { items }
+  }
+
+  const idMatch = /^\/api\/mind-maps\/(\d+)$/.exec(url.pathname)
+  if (method === 'GET' && idMatch) {
+    const targetId = Number(idMatch[1])
+    const found = all.find((item) => item.id === targetId)
+    if (!found) throw new MockError(40401, '思维导图不存在')
+    return { item: found }
+  }
+
+  if (method === 'POST' && url.pathname === '/api/mind-maps') {
+    const input = (body ?? {}) as MindMapInput
+    const title = (input.title ?? '').trim()
+    if (!title) throw new MockError(40001, '请填写导图标题')
+    const subject = (input.subject ?? '').trim() || '自定义'
+    const chapter = (input.chapter ?? '').trim()
+    let data = (input.data ?? '').trim()
+    if (!data && input.sourceId) {
+      const src = all.find((item) => item.id === input.sourceId)
+      if (!src) throw new MockError(40401, '思维导图不存在')
+      data = src.data
+    }
+    if (!data) {
+      data = JSON.stringify({
+        direction: 2,
+        nodeData: {
+          id: 'root',
+          topic: title,
+          children: [{ id: 'b1', topic: '核心概念', direction: 1, children: [{ id: 'l1', topic: '补充关键定义' }] }],
+        },
+      })
+    }
+    const nextId = all.reduce((max, item) => Math.max(max, item.id), 100) + 1
+    const now = new Date().toISOString()
+    const created: MindMapDetail = { id: nextId, isOfficial: false, subject, chapter, title, data, createdAt: now, updatedAt: now }
+    store[key] = [created, ...mine]
+    writeMockMindMapStore(store)
+    return { item: created }
+  }
+
+  if (method === 'PUT' && idMatch) {
+    const targetId = Number(idMatch[1])
+    if (MOCK_OFFICIAL_MINDMAPS.some((item) => item.id === targetId)) {
+      throw new MockError(40301, '官方 408 导图不可修改，可复制为我的导图后编辑')
+    }
+    const idx = mine.findIndex((item) => item.id === targetId)
+    if (idx === -1) throw new MockError(40401, '思维导图不存在')
+    const input = (body ?? {}) as MindMapInput
+    const updated: MindMapDetail = {
+      ...mine[idx],
+      title: (input.title ?? '').trim() || mine[idx].title,
+      subject: (input.subject ?? '').trim() || mine[idx].subject,
+      chapter: (input.chapter ?? '').trim(),
+      data: (input.data ?? '').trim() || mine[idx].data,
+      updatedAt: new Date().toISOString(),
+    }
+    store[key] = mine.map((item) => (item.id === targetId ? updated : item))
+    writeMockMindMapStore(store)
+    return { item: updated }
+  }
+
+  if (method === 'DELETE' && idMatch) {
+    const targetId = Number(idMatch[1])
+    if (MOCK_OFFICIAL_MINDMAPS.some((item) => item.id === targetId)) {
+      throw new MockError(40301, '官方 408 导图不可删除')
+    }
+    const updated = mine.filter((item) => item.id !== targetId)
+    if (updated.length === mine.length) throw new MockError(40401, '思维导图不存在')
+    store[key] = updated
+    writeMockMindMapStore(store)
     return { id: targetId }
   }
 
