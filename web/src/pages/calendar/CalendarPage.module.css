@@ -468,6 +468,7 @@
 }
 
 .miniCell {
+  position: relative;
   display: grid;
   justify-items: center;
   gap: 0;
@@ -498,8 +499,20 @@
 
 .miniCell[data-outside] .miniNum,
 .miniCell[data-outside] .miniLunar { opacity: .35; }
-.miniCell[data-mark] { background: color-mix(in srgb, var(--grape) 6%, transparent); }
-.miniCell[data-course] { box-shadow: inset 0 -2px var(--grape); }
+/* 课程紫条 / 手账橙条，两者左右拼接 */
+.miniCell[data-mark]::after,
+.miniCell[data-course]::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 1.5px;
+  height: 2px;
+  border-radius: 2px;
+}
+.miniCell[data-mark]::after { background: var(--peach); }
+.miniCell[data-course]::after { background: var(--grape); }
+.miniCell[data-mark][data-course]::after { background: linear-gradient(90deg, var(--grape) 50%, var(--peach) 50%); }
 
 .almanac {
   --alm-accent: #a33d2b;
