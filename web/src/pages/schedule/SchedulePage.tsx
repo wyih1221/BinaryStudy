@@ -8,7 +8,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
-import { courseBackground, dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
+import { courseBackground, courseColors, dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
 import { readScheduleImport } from './scheduleImport'
 import { exportSchedule } from './scheduleExport'
@@ -85,7 +85,7 @@ export function SchedulePage() {
   }
   function addCourse(selectedDay=getISODay(initialDay), start=1, end=start) {
     if(!table)return
-    setEditor({type:'course',exists:false,course:{id:crypto.randomUUID(),name:'',teacher:'',color:'#6657de',
+    setEditor({type:'course',exists:false,course:{id:crypto.randomUUID(),name:'',teacher:'',color:courseColors[0],
       meetings:[{day:selectedDay,start,end,weeks:weeksOf(table.weeks),room:''}]}})
   }
   async function importFile(file: File) {

@@ -1,9 +1,8 @@
 import { marked, type Tokens } from 'marked'
-import { newTable, scheduleSchema, type Course, type ScheduleDocument, type Table } from './schedule'
+import { courseColors, newTable, scheduleSchema, type Course, type ScheduleDocument, type Table } from './schedule'
 
 const columns = ['课程名称', '教师', '地点', '星期', '开始节次', '结束节次', '周次']
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-const colors = ['#6657de', '#227c76', '#a75026', '#2573aa']
 
 function parseWeeks(value: string, limit: number) {
   const weeks = new Set<number>()
@@ -39,7 +38,7 @@ function fromRows(rows: string[][], name: string, basis?: Table): ScheduleDocume
       throw new Error(`第 ${index + 2} 行的课程名称、星期、节次或周次无效`)
     }
     const key = JSON.stringify([name, teacher])
-    const course = courses.get(key) ?? { id: crypto.randomUUID(), name, teacher, color: colors[courses.size % colors.length], meetings: [] }
+    const course = courses.get(key) ?? { id: crypto.randomUUID(), name, teacher, color: courseColors[courses.size % courseColors.length], meetings: [] }
     const meeting = { day, start, end, weeks, room }
     if (!course.meetings.some(item => JSON.stringify(item) === JSON.stringify(meeting))) course.meetings.push(meeting)
     courses.set(key, course)

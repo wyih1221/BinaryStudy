@@ -42,6 +42,12 @@ export const scheduleQuery = (owner: number | undefined) => ({
 })
 
 export const dateKey = (date: Date) => format(date, 'yyyy-MM-dd')
+/** 课程色板：前四个是原有配色，导入按出现顺序循环取用，手动编辑可从中挑或自定义 */
+export const courseColors = [
+  '#6657de', '#227c76', '#a75026', '#2573aa',
+  '#e0457b', '#e8661f', '#b88600', '#6b8f00',
+  '#2f8f4e', '#0d8f9e', '#b5339c', '#e23c3c',
+]
 export const courseBackground = (color: Course['color']) => `color-mix(in srgb, ${color} 14%, var(--paper))`
 export const weekdays = ['周一','周二','周三','周四','周五','周六','周日']
 const defaultPeriodStarts = ['08:00','08:55','10:00','10:55','14:00','14:55','16:00','16:55','19:00','19:55','20:50','21:45']
