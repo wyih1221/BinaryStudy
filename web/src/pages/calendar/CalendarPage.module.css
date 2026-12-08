@@ -253,20 +253,27 @@
 .miniCell[data-selected] .miniNum { outline: 1px solid var(--grape); outline-offset: 2px; border-radius: 4px; }
 
 .calendar :global(.fc .fc-daygrid-event) { margin: 2px 5px 0; padding: 0; }
-.eventText { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 5px; }
+.eventText { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 1px 6px; border-radius: 6px; }
 .eventName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eventTime { flex: none; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .eventKind { margin-inline-start: auto; flex: none; font-size: 12px; }
 .calendar :global(.fc-event).diaryEvent { background: transparent; color: var(--ink); padding: 0; }
-.diaryEvent .eventText { background: var(--paper-bg); color: var(--paper-ink, var(--ink)); border-radius: 7px; }
+.diaryEvent .eventText {
+  position: relative;
+  background-color: var(--paper-bg);
+  color: var(--paper-ink, var(--ink));
+  padding-left: 8px;
+  border-radius: 0 6px 6px 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 70%, 4px 50%, 0 30%);
+}
 
 .calendar :global(.fc .fc-event) {
   border: 0;
-  border-radius: 7px;
-  padding: 1px 6px;
+  border-radius: 6px;
+  padding: 0;
   font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 18px;
   cursor: pointer;
 }
 
@@ -279,7 +286,7 @@
 /* .fc-event-main 自带白字，这里让它跟着胶囊的颜色走 */
 .calendar :global(.fc .fc-event-main) { color: inherit; }
 
-.calendar :global(.fc-event).courseEvent { color: var(--ink); border-inline-start: 2px solid var(--course-accent); border-radius: 4px; }
+.calendar :global(.fc-event).courseEvent { color: var(--ink); border-inline-start: 3px solid var(--course-accent); border-radius: 6px; }
 .calendar :global(.fc) :global(.fc-list-event).courseEvent > td { background-color: var(--course-bg); }
 
 
