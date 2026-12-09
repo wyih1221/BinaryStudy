@@ -3,7 +3,7 @@ import { Dialog } from '@base-ui/react/dialog'
 
 interface ModalProps {
   open: boolean
-  title: string
+  title?: string
   /** 标题下方的附加内容，例如切换器 */
   head?: ReactNode
   onClose: () => void
@@ -30,10 +30,10 @@ export function Modal({ open, title, head, onClose, footer, wide, children }: Mo
       <Dialog.Portal>
         <Dialog.Backdrop className="bh-modal-mask" />
         <Dialog.Viewport className="bh-modal-viewport">
-          <Dialog.Popup className={wide ? 'bh-modal is-wide' : 'bh-modal'}>
+          <Dialog.Popup className={wide ? 'bh-modal is-wide' : 'bh-modal'} aria-label={!title ? '日历详情' : undefined}>
             <div className="bh-modal-head">
               <div className="bh-modal-head-main">
-                <Dialog.Title className="bh-modal-title">{title}</Dialog.Title>
+                {title ? <Dialog.Title className="bh-modal-title">{title}</Dialog.Title> : null}
                 {head}
               </div>
               <Dialog.Close className="bh-modal-x" aria-label="关闭">

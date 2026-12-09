@@ -47,14 +47,11 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
     <Modal
       open
       wide
-      title="黄历"
       onClose={onClose}
       head={(
         <div className={styles.switch} role="tablist" aria-label="切换黄历与当日安排">
           <button type="button" role="tab" aria-selected={tab === 'almanac'} onClick={() => onTab('almanac')}>黄历</button>
-          <button type="button" role="tab" aria-selected={tab === 'day'} onClick={() => onTab('day')}>
-            详情{agenda.length ? ` · ${agenda.length}` : ''}
-          </button>
+          <button type="button" role="tab" aria-selected={tab === 'day'} onClick={() => onTab('day')}>详情</button>
         </div>
       )}
     >
@@ -87,10 +84,9 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
         </div>
 
         {tab === 'day' && (
-          <div className={styles.almDay}>
+          <div className={`v3-card ${styles.almDay}`}>
             <header className={styles.almDayHead}>
               <time dateTime={format(date, 'yyyy-MM-dd')}>{format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}</time>
-              <span>{lunar.getMonthInChinese()}月{lunar.getDayInChinese()} · {lunar.getDayInGanZhi()}日</span>
             </header>
             {agenda.length ? (
               <ul className={styles.almDayList}>
@@ -123,7 +119,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
           </div>
         )}
       </div>
-      {tab === 'almanac' && <p className={styles.almanacNote}>传统历法资料，仅作民俗参考。</p>}
+      <p className={styles.almanacNote} data-hidden={tab === 'day' || undefined} aria-hidden={tab === 'day' || undefined}>传统历法资料，仅作民俗参考。</p>
     </Modal>
   )
 }

@@ -303,7 +303,7 @@ export function CalendarPage() {
                 height="auto"
                 expandRows
                 dayHeaderFormat={{ weekday: 'short' }}
-                views={{ dayGridMonth: { dayMaxEvents: 3, fixedWeekCount: false } }}
+                views={{ dayGridMonth: { dayMaxEvents: 2, fixedWeekCount: false } }}
                 listDaySideFormat={{ weekday: 'short' }}
                 moreLinkText={(count) => `+${count} 项`}
                 noEventsText={loading || schedulePending ? ' ' : '这个月还没有安排'}

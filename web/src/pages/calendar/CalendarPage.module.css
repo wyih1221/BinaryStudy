@@ -494,8 +494,7 @@
 
 .almStack { position: relative; }
 
-.almanac,
-.almDay {
+.almanac {
   --alm-accent: #a33d2b;
   --alm-good: #2b6753;
   --alm-line: #e5d4bf;
@@ -505,12 +504,12 @@
   color: #342b25;
   font-size: 13px;
   line-height: 1.6;
+  overflow: hidden;
 }
-.almanac { overflow: hidden; }
 /* 详情打开时黄历只负责占位，尺寸和它完全一致 */
-.almanac[data-hidden] { visibility: hidden; }
-:global(html.dark) .almanac,
-:global(html.dark) .almDay {
+.almanac[data-hidden],
+.almanacNote[data-hidden] { visibility: hidden; }
+:global(html.dark) .almanac {
   --alm-accent: #ffab95;
   --alm-good: #9bd6b6;
   --alm-line: #554437;
@@ -522,11 +521,14 @@
   inset: 0;
   display: flex;
   flex-direction: column;
+  border-radius: 16px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
   overflow: hidden;
 }
-.almDayHead { display: grid; flex: none; gap: 2px; padding: 12px 16px; border-bottom: 1px solid var(--alm-line); }
+.almDayHead { display: grid; flex: none; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .almDayHead time { font-weight: 700; }
-.almDayHead span { color: var(--alm-accent); font-size: 12px; }
 .almDayList {
   flex: 1 1 auto;
   min-height: 0;
