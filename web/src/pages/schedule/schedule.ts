@@ -20,7 +20,7 @@ const tableSchema = z.object({
   t.periods.every((p,i) => p.start < p.end && (i === 0 || t.periods[i-1].end <= p.start)) &&
   t.courses.every(c => c.meetings.every(m => m.start <= m.end && m.end <= t.periods.length &&
     new Set(m.weeks).size === m.weeks.length && m.weeks.every(w => w >= 1 && w <= t.weeks))))
-export const scheduleSchema = z.object({ active: z.string(), primary: id.optional(), tables: z.array(tableSchema).max(20) }).refine(d =>
+export const scheduleSchema = z.object({ active: z.string(), primary: z.union([id, z.literal('')]).optional(), tables: z.array(tableSchema).max(20) }).refine(d =>
   new Set(d.tables.map(t => t.id)).size === d.tables.length &&
   (!d.primary || d.tables.some(t => t.id === d.primary)) &&
   (d.tables.length ? d.tables.some(t => t.id === d.active) : d.active === ''))
@@ -70,7 +70,7 @@ export function weekAt(table: Table, day: Date) {
 export function useActiveSchedule(primary = false) {
   const owner = useAuth(state => state.user?.id)
   return useQuery({ ...scheduleQuery(owner),
-    select: ({ document }) => primary && !document.primary ? document.tables[0] :
+    select: ({ document }) => primary && document.primary === undefined ? document.tables[0] :
       document.tables.find(table => table.id === (primary ? document.primary : document.active)) })
 }
 export function slots(table: Table, week: number) {

@@ -58,7 +58,7 @@ export function SchedulePage() {
   const initialDay = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(+parseISO(requested)) ? parseISO(requested) : new Date()
   const [selectedWeek,setWeek] = useState<number>()
   const [viewedId, setViewedId] = useState<string>()
-  const primaryId = data?.document.primary ?? data?.document.tables[0]?.id
+  const primaryId = data?.document.primary === undefined ? data?.document.tables[0]?.id : data.document.primary
   const table = data?.document.tables.find(t => t.id === (viewedId ?? (showPrimary ? primaryId : data.document.active)))
   const week = table ? clamp(selectedWeek ?? weekAt(table, initialDay), table.weeks) : 1
 
@@ -129,7 +129,7 @@ export function SchedulePage() {
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
               if(next&&await save({...data.document,active:id}))setWeek(clamp(weekAt(next,new Date()),next.weeks))
-            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' · 主课表':''}</option>)}</select>
+            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' ⭐':''}</option>)}</select>
           <div className={styles.weekNav}>
             <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
             <div className={styles.weekLabel}>
@@ -163,22 +163,37 @@ export function SchedulePage() {
         />
       </section>}
       {toolsOpen&&data&&<Modal open title="课表管理" onClose={()=>setToolsOpen(false)}>
-        <div className={styles.tools}>
-          <button className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
+        <div className={styles.manageBody}>
+          <div className={styles.manageGrid}>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
+            {table&&<>
+              <button type="button" className={styles.manageBtn} disabled={busy} onClick={()=>void save({...data.document,active:table.id,primary:table.id===primaryId?'':table.id})}>{table.id===primaryId?'取消主课表':'设为主课表'}</button>
+              <button type="button" className={styles.manageBtn} disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
+              <button type="button" className={styles.manageBtn} disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
+            </>}
+          </div>
+          <label className={styles.dropzone}>
+            <strong>点击选择导入文件（.xlsx / .md / .json）</strong>
+            <span>自动解析为新课表，不影响当前安排</span>
+            <input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setToolsOpen(false);void importFile(file)}}}/>
+            <div className={styles.sampleLinks} onClick={e=>e.stopPropagation()}>
+              <a href="/samples/course-schedule.xlsx" download>Excel 样例</a>
+              <a href="/samples/course-schedule.md" download>Markdown 样例</a>
+            </div>
+          </label>
           {table&&<>
-            <button className="bh-btn bh-btn-ghost" disabled={busy||table.id===primaryId} onClick={()=>void save({...data.document,active:table.id,primary:table.id})}>{table.id===primaryId?'当前为主课表':'设为主课表'}</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'xlsx').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Excel 失败，请重试','error'))}>导出 Excel</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'md').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Markdown 失败，请重试','error'))}>导出 Markdown</button>
-            <button className="bh-btn bh-btn-ghost" onClick={()=>exportCalendar(table)}>导出 ICS</button>
-            <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'delete'})}}>删除课表</button>
+            <div className={styles.exportRow}>
+              <span>导出课表</span>
+              <div>
+                <button type="button" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'xlsx').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Excel 失败，请重试','error'))}>Excel</button>
+                <button type="button" disabled={busy||!table.courses.length} onClick={()=>void exportSchedule(table,'md').catch((error:unknown)=>toast(error instanceof Error?error.message:'导出 Markdown 失败，请重试','error'))}>Markdown</button>
+                <button type="button" onClick={()=>exportCalendar(table)}>ICS</button>
+              </div>
+            </div>
+            <div className={styles.dangerRow}>
+              <button type="button" className={styles.dangerBtn} disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'delete'})}}>删除当前课表</button>
+            </div>
           </>}
-        </div>
-        <div className={styles.importTools}>
-          <label className={styles.file}>导入课表<input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setToolsOpen(false);void importFile(file)}}}/></label>
-          <a href="/samples/course-schedule.xlsx" download className="bh-btn bh-btn-ghost">Excel 样例</a>
-          <a href="/samples/course-schedule.md" download className="bh-btn bh-btn-ghost">Markdown 样例</a>
         </div>
       </Modal>}
       {editor?.type==='term'&&<TermEditor initial={editor.table} onClose={()=>setEditor(undefined)} onSave={saveTable}/>}
