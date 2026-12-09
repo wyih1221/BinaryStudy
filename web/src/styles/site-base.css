@@ -8277,3 +8277,10 @@ html.dark .bh-lib-item:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 弹窗标题下方放附加内容（日历的「黄历 / 详情」切换器） */
+.bh-modal-head-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}

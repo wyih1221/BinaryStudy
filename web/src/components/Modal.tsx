@@ -4,6 +4,8 @@ import { Dialog } from '@base-ui/react/dialog'
 interface ModalProps {
   open: boolean
   title: string
+  /** 标题下方的附加内容，例如切换器 */
+  head?: ReactNode
   onClose: () => void
   footer?: ReactNode
   wide?: boolean
@@ -17,7 +19,7 @@ interface ModalProps {
  * 关闭后把焦点还给触发元素、打开时锁页面滚动。样式全靠 .bh-modal-* 加 data 属性，
  * 开关动画见 site-base.css 末尾的 [data-starting-style] / [data-ending-style]。
  */
-export function Modal({ open, title, onClose, footer, wide, children }: ModalProps) {
+export function Modal({ open, title, head, onClose, footer, wide, children }: ModalProps) {
   return (
     <Dialog.Root
       open={open}
@@ -30,7 +32,10 @@ export function Modal({ open, title, onClose, footer, wide, children }: ModalPro
         <Dialog.Viewport className="bh-modal-viewport">
           <Dialog.Popup className={wide ? 'bh-modal is-wide' : 'bh-modal'}>
             <div className="bh-modal-head">
-              <Dialog.Title className="bh-modal-title">{title}</Dialog.Title>
+              <div className="bh-modal-head-main">
+                <Dialog.Title className="bh-modal-title">{title}</Dialog.Title>
+                {head}
+              </div>
               <Dialog.Close className="bh-modal-x" aria-label="关闭">
                 ×
               </Dialog.Close>

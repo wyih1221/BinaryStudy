@@ -298,15 +298,26 @@
   color: var(--ink-soft);
 }
 
-/* 今天：顶部纯色指示条 + 右上「今天」小胶囊 + 微光渐变 */
-.calendar :global(.fc .fc-day-today) :global(.fc-daygrid-day-frame) {
+/* 今天：顶部纯色指示条 + 右上「今天」小胶囊 + 微光渐变。
+   渐变挂在整格上，挂在 frame 上时 frame 比行高矮，hover 只剩底部一条露色 */
+.calendar :global(.fc .fc-day-today) {
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--grape) 16%, var(--paper)) 0%,
     color-mix(in srgb, var(--grape) 5%, var(--paper)) 45%,
     var(--paper) 85%
   );
+}
+.calendar :global(.fc .fc-day-today) :global(.fc-daygrid-day-frame) {
   box-shadow: inset 0 3.5px 0 var(--grape);
+}
+.calendar :global(.fc .fc-day-today:hover) {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--grape) 23%, var(--paper)) 0%,
+    color-mix(in srgb, var(--grape) 12%, var(--paper)) 45%,
+    color-mix(in srgb, var(--grape) 6%, var(--paper)) 85%
+  );
 }
 .calendar :global(.fc .fc-day-today) .dayNum {
   color: var(--grape);
@@ -392,54 +403,6 @@
   margin: 1px 5px 3px;
   color: var(--grape-deep);
   font-size: 11.5px;
-  font-weight: 700;
-}
-
-.calendar :global(.fc .fc-popover) {
-  width: max(var(--day-cell, 160px), 128px);
-  max-width: calc(100vw - 24px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  box-shadow: var(--sh-4);
-}
-/* 最多露出 4 条（每条 20px + 4px 间距），再多就滚动 */
-.calendar :global(.fc .fc-popover-body) {
-  width: 100%;
-  min-width: 0;
-  padding: 5px;
-  max-height: 154px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.calendar :global(.fc .fc-popover) :global(.fc-more-popover-misc) {
-  position: sticky;
-  top: -5px;
-  z-index: 8;
-  margin: -5px -5px 4px;
-  padding: 5px 5px 4px;
-  background: var(--paper);
-}
-.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar { width: 6px; }
-.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar-track { background: transparent; }
-.calendar :global(.fc .fc-popover-body)::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 24%, transparent);
-}
-.calendar :global(.fc .fc-popover) :global(.fc-daygrid-event) { width: 100%; min-width: 0; margin: 0 0 3px; }
-.calendar :global(.fc .fc-popover) :global(.fc-event-title) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.calendar :global(.fc .fc-popover-title) { white-space: nowrap; }
-.calendar :global(.fc .fc-popover-header) {
-  padding: 6px 10px;
-  background: var(--cream);
-  color: var(--ink);
-  font-size: 12px;
   font-weight: 700;
 }
 
@@ -539,11 +502,13 @@
 .miniCell[data-course]::after { background: var(--grape); }
 .miniCell[data-mark][data-course]::after { background: linear-gradient(90deg, var(--grape) 50%, var(--peach) 50%); }
 
-.almanac {
+.almStack { position: relative; }
+
+.almanac,
+.almDay {
   --alm-accent: #a33d2b;
   --alm-good: #2b6753;
   --alm-line: #e5d4bf;
-  overflow: hidden;
   border: 1px solid var(--alm-line);
   border-radius: 16px;
   background: #fff9ed;
@@ -551,13 +516,81 @@
   font-size: 13px;
   line-height: 1.6;
 }
-:global(html.dark) .almanac {
+.almanac { overflow: hidden; }
+/* 详情打开时黄历只负责占位，尺寸和它完全一致 */
+.almanac[data-hidden] { visibility: hidden; }
+:global(html.dark) .almanac,
+:global(html.dark) .almDay {
   --alm-accent: #ffab95;
   --alm-good: #9bd6b6;
   --alm-line: #554437;
   background: #2b2420;
   color: #f5e7d4;
 }
+.almDay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.almDayHead { display: grid; flex: none; gap: 2px; padding: 12px 16px; border-bottom: 1px solid var(--alm-line); }
+.almDayHead time { font-weight: 700; }
+.almDayHead span { color: var(--alm-accent); font-size: 12px; }
+.almDayList {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.almDayList::-webkit-scrollbar { width: 6px; }
+.almDayList::-webkit-scrollbar-track { background: transparent; }
+.almDayList::-webkit-scrollbar-thumb { border-radius: 3px; background: color-mix(in srgb, currentColor 24%, transparent); }
+.almDayList li { display: block; }
+.almDayRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  transition: filter .16s ease;
+}
+.almDayRow:hover { filter: brightness(.96); }
+:global(html.dark) .almDayRow:hover { filter: brightness(1.2); }
+.almDayRow[data-kind='course'] {
+  border-inline-start: 3px solid var(--row-accent);
+  background: color-mix(in srgb, var(--row-accent) 14%, transparent);
+}
+.almDayRow[data-kind='diary'] {
+  background: var(--paper-bg, var(--paper-2));
+  color: var(--paper-ink, var(--ink));
+}
+.almDayClock { flex: none; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.almDayPen {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .6;
+}
+.almDayName { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.almDayKind { flex: none; color: color-mix(in srgb, currentColor 62%, transparent); font-size: 11.5px; }
+.almDayEmpty { margin: auto; padding: 16px; color: color-mix(in srgb, currentColor 60%, transparent); text-align: center; }
 .almanacTop { display: grid; grid-template-columns: 1.1fr 1fr; }
 .almanacDate { display: grid; align-content: center; gap: 4px; padding: 16px; }
 .almanacDate h3 { margin: 0; font-size: 24px; font-weight: 800; color: var(--alm-accent); }
