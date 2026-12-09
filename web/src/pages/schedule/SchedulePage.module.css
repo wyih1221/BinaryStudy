@@ -26,7 +26,7 @@
 .column { display:grid; grid-template-rows:40px; grid-auto-rows:var(--schedule-row); min-width:0; border-inline-end:1px solid var(--line); }
 .columnHead,.period { background:var(--paper-2); display:flex; align-items:center; justify-content:center; gap:3px; text-align:center; }
 .columnHead small,.period span { color:var(--ink-soft); font-size:12px; }
-.columnHead[data-current] { color:var(--grape); background:color-mix(in srgb,var(--grape) 12%,var(--paper)); }
+.columnHead[data-current] { color:var(--grape); background:color-mix(in srgb,var(--grape) 12%,var(--paper)); box-shadow:inset 0 3.5px 0 var(--grape); }
 .period { flex-direction:column; border-top:1px solid var(--line); line-height:1.1; }
 .cell { display:flex; align-items:stretch; min-width:0; border-top:1px solid var(--line); padding:2px; }
 .placement { display:flex; min-width:0; padding:2px; z-index:1; }

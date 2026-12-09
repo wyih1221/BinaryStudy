@@ -298,26 +298,16 @@
   color: var(--ink-soft);
 }
 
-/* 今天：顶部纯色指示条 + 右上「今天」小胶囊 + 微光渐变。
-   渐变挂在整格上，挂在 frame 上时 frame 比行高矮，hover 只剩底部一条露色 */
+/* 今天：顶部纯色指示条 + 右上「今天」小胶囊 + 纯色浅紫底（与课程表一致）。
+   背景挂在整格上，挂在 frame 上时 frame 比行高矮，hover 只剩底部一条露色 */
 .calendar :global(.fc .fc-day-today) {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--grape) 16%, var(--paper)) 0%,
-    color-mix(in srgb, var(--grape) 5%, var(--paper)) 45%,
-    var(--paper) 85%
-  );
+  background: color-mix(in srgb, var(--grape) 12%, var(--paper));
 }
 .calendar :global(.fc .fc-day-today) :global(.fc-daygrid-day-frame) {
   box-shadow: inset 0 3.5px 0 var(--grape);
 }
 .calendar :global(.fc .fc-day-today:hover) {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--grape) 23%, var(--paper)) 0%,
-    color-mix(in srgb, var(--grape) 12%, var(--paper)) 45%,
-    color-mix(in srgb, var(--grape) 6%, var(--paper)) 85%
-  );
+  background: color-mix(in srgb, var(--grape) 18%, var(--paper));
 }
 .calendar :global(.fc .fc-day-today) .dayNum {
   color: var(--grape);
