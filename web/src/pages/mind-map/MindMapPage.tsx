@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import type MindElixir from 'mind-elixir'
-import type { MindElixirData, NodeObj } from 'mind-elixir'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import {
@@ -14,70 +12,31 @@ import {
   type MindMapSummary,
 } from '../../api/mindmap'
 import { toast } from '../../lib/toast'
-import { useTheme } from '../../lib/theme'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
+import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
+import { buildEdge, resolveLine } from './editor/edges'
+import { layoutTree } from './editor/layout'
+import {
+  countNodes,
+  isDarkBackground,
+  parseDoc,
+  toMarkdown,
+  updateNode,
+  walkTree,
+  type MindDoc,
+  type MindNode,
+} from './editor/model'
 import styles from './MindMapPage.module.css'
 
-const palette = ['#8165e6', '#0eaa98', '#e7785f', '#398dec', '#cc69a1', '#c58d21']
-
-const NODE_COLOR_PRESETS = [
-  { label: '默认', bg: '', text: '' },
-  { label: '淡紫', bg: '#ede9fe', text: '#4c1d95' },
-  { label: '深紫', bg: '#5142ba', text: '#ffffff' },
-  { label: '薄荷', bg: '#d1fae5', text: '#065f46' },
-  { label: '天青', bg: '#dbeafe', text: '#1e40af' },
-  { label: '暖杏', bg: '#fef3c7', text: '#92400e' },
-  { label: '珊瑚', bg: '#fee2e2', text: '#991b1b' },
-  { label: '玫粉', bg: '#fce7f3', text: '#9d174d' },
-] as const
-
-const LINE_COLOR_PRESETS = [
-  { label: '默认', color: '' },
-  { label: '藤紫', color: '#8165e6' },
-  { label: '碧青', color: '#0eaa98' },
-  { label: '珊瑚', color: '#e7785f' },
-  { label: '晴蓝', color: '#398dec' },
-  { label: '绛粉', color: '#cc69a1' },
-  { label: '琥珀', color: '#c58d21' },
-  { label: '墨灰', color: '#475569' },
-] as const
-
 const CANVAS_BG_PRESETS = [
-  { label: '默认', color: '' },
   { label: '纯白', color: '#ffffff' },
   { label: '米纸', color: '#fdfbf7' },
-  { label: '淡紫', color: '#f3f1ff' },
-  { label: '浅荷', color: '#f0fdf9' },
-  { label: '晴空', color: '#f0f7ff' },
-  { label: '浅灰', color: '#f1f5f9' },
-  { label: '夜幕', color: '#19192c' },
+  { label: '淡雾', color: '#f7f7f8' },
+  { label: '淡紫', color: '#f6f5ff' },
+  { label: '浅荷', color: '#f2fbf7' },
+  { label: '夜幕', color: '#141418' },
 ] as const
-
-function contrastText(hex: string): string {
-  const clean = hex.replace('#', '')
-  if (clean.length !== 6) return '#1e1b4b'
-  const r = parseInt(clean.slice(0, 2), 16)
-  const g = parseInt(clean.slice(2, 4), 16)
-  const b = parseInt(clean.slice(4, 6), 16)
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  return luminance > 0.62 ? '#1e1b4b' : '#ffffff'
-}
-
-function isDarkHex(hex: string): boolean {
-  const clean = hex.replace('#', '')
-  if (clean.length !== 6) return false
-  const r = parseInt(clean.slice(0, 2), 16)
-  const g = parseInt(clean.slice(2, 4), 16)
-  const b = parseInt(clean.slice(4, 6), 16)
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.45
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
-}
 
 const subjectAccent: Record<string, string> = {
   数据结构: '#6366f1',
@@ -88,24 +47,6 @@ const subjectAccent: Record<string, string> = {
 }
 
 type ScopeFilter = 'all' | 'official' | 'mine'
-
-function toMarkdown(node: NodeObj, depth = 0): string {
-  const prefix = depth === 0 ? '# ' : `${'  '.repeat(depth - 1)}- `
-  const children = (node.children ?? []).map((child) => toMarkdown(child, depth + 1)).join('\n')
-  return children ? `${prefix}${node.topic}\n${children}` : `${prefix}${node.topic}`
-}
-
-function countTreeNodes(node: NodeObj | null): number {
-  if (!node) return 0
-  return 1 + (node.children ?? []).reduce((sum, child) => sum + countTreeNodes(child), 0)
-}
-
-function flattenOutline(node: NodeObj | null, depth = 0, out: Array<{ node: NodeObj; depth: number }> = []) {
-  if (!node) return out
-  out.push({ node, depth })
-  for (const child of node.children ?? []) flattenOutline(child, depth + 1, out)
-  return out
-}
 
 function downloadBlob(filename: string, content: string, type: string) {
   const blob = new Blob([content], { type })
@@ -121,6 +62,76 @@ function formatUpdated(iso: string) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return ''
   return format(date, 'MM-dd HH:mm')
+}
+
+/** 把当前布局画到 canvas 上导出，节点外观与画布内保持一致。 */
+function renderDocToCanvas(root: MindNode): HTMLCanvasElement {
+  const map = layoutTree(root)
+  const { bounds } = map
+  const pad = 56
+  const scale = 2
+  const width = bounds.maxX - bounds.minX + pad * 2
+  const height = bounds.maxY - bounds.minY + pad * 2
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(width * scale)
+  canvas.height = Math.ceil(height * scale)
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(scale, scale)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.translate(pad - bounds.minX, pad - bounds.minY)
+
+  for (const edge of map.edges) {
+    const geo = buildEdge(edge)
+    const line = resolveLine(edge.child.node.line)
+    const color = line.color || '#0b0c0e'
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.globalAlpha = geo.tapered ? 0.9 : 0.55
+    ctx.lineWidth = geo.width
+    ctx.lineCap = 'round'
+    if (geo.dash) ctx.setLineDash(geo.dash.split(' ').map(Number))
+    if (geo.tapered) {
+      ctx.globalAlpha = 0.16
+      ctx.fillStyle = color
+      ctx.fill(new Path2D(geo.d))
+      ctx.globalAlpha = 0.7
+    }
+    ctx.stroke(new Path2D(geo.d))
+    ctx.restore()
+  }
+
+  for (const placed of map.nodes) {
+    const box = placed.box
+    ctx.save()
+    const radius = Math.min(box.height / 2, Number.parseFloat(box.radius) || 999)
+    ctx.beginPath()
+    ctx.roundRect(placed.x, placed.y, box.width, box.height, radius)
+    if (box.background && box.background !== 'transparent') {
+      ctx.fillStyle = box.background
+      ctx.fill()
+    }
+    if (box.borderWidth) {
+      ctx.strokeStyle = box.borderColor
+      ctx.lineWidth = box.borderWidth
+      ctx.stroke()
+    }
+    ctx.fillStyle = box.color
+    ctx.font = `${box.italic ? 'italic ' : ''}${box.bold ? 700 : 500} ${box.fontSize}px ${'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}`
+    ctx.textBaseline = 'middle'
+    const lineHeight = box.fontSize * box.lineHeight
+    const startY = placed.y + box.height / 2 - ((box.lines.length - 1) * lineHeight) / 2
+    box.lines.forEach((text, index) => {
+      const metrics = ctx.measureText(text)
+      let x = placed.x + box.padX
+      if (box.align === 'center') x = placed.x + (box.width - metrics.width) / 2
+      if (box.align === 'right') x = placed.x + box.width - box.padX - metrics.width
+      ctx.fillText(text, x, startY + index * lineHeight)
+    })
+    ctx.restore()
+  }
+
+  return canvas
 }
 
 export function MindMapPage() {
@@ -593,70 +604,56 @@ function MapEditor({
   onDelete: () => void
 }) {
   const queryClient = useQueryClient()
-  const canvas = useRef<HTMLDivElement>(null)
-  const instance = useRef<MindElixir>()
+  const canvasRef = useRef<MindCanvasHandle>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
-  const applyThemeRef = useRef<(() => void) | null>(null)
-  const canvasBgRef = useRef('')
 
-  const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [doc, setDoc] = useState<MindDoc>(() => parseDoc(detail.data))
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'dirty' | 'error'>('saved')
-  const [selection, setSelection] = useState({
-    editable: false,
-    removable: false,
-    nodeCount: 0,
-    hasArrow: false,
-    nodeBg: '',
-    lineColor: '',
-  })
-  const [selectedTarget, setSelectedTarget] = useState<'none' | 'node' | 'line'>('none')
-  const [history, setHistory] = useState({ undo: false, redo: false })
   const [scale, setScale] = useState(100)
-  const [exporting, setExporting] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
-  const [styleOpen, setStyleOpen] = useState(false)
-  const [canvasBg, setCanvasBg] = useState<string>(() => {
-    try {
-      const parsed = JSON.parse(detail.data) as MindElixirData
-      const savedBg = typeof parsed.meta?.canvasBg === 'string' ? parsed.meta.canvasBg : ''
-      canvasBgRef.current = savedBg
-      return savedBg
-    } catch {
-      return ''
-    }
-  })
-  const [outlineRoot, setOutlineRoot] = useState<NodeObj | null>(() => {
-    try {
-      return (JSON.parse(detail.data) as MindElixirData).nodeData
-    } catch {
-      return null
-    }
-  })
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'note' | 'link' | 'image'; nodeId: string } | null>(null)
+  const [dialogValue, setDialogValue] = useState('')
 
   const readOnly = detail.isOfficial
-  const outlineItems = useMemo(() => flattenOutline(outlineRoot), [outlineRoot])
-  const outlineNodeCount = useMemo(() => countTreeNodes(outlineRoot), [outlineRoot])
+  const canvasBg = typeof doc.meta?.canvasBg === 'string' ? doc.meta.canvasBg : ''
+
+  const outlineItems = useMemo(() => {
+    const out: Array<{ node: MindNode; depth: number }> = []
+    walkTree(doc.nodeData, (node, _parent, depth) => out.push({ node, depth }))
+    return out
+  }, [doc.nodeData])
+  const nodeCount = useMemo(() => countNodes(doc.nodeData), [doc.nodeData])
+
+  function updateRoot(next: MindNode) {
+    if (readOnly) return
+    setDoc((current) => ({ ...current, nodeData: next }))
+    setSaveStatus('dirty')
+    onDirtyChange(true)
+  }
+
+  function applyCanvasBg(color: string) {
+    if (readOnly) return
+    setDoc((current) => {
+      const meta = { ...(current.meta ?? {}) }
+      meta.canvasBg = color
+      return { ...current, meta }
+    })
+    setSaveStatus('dirty')
+    onDirtyChange(true)
+  }
 
   const saveToServer = useCallback(async () => {
-    const editor = instance.current
-    if (!editor || readOnly || saving) return
+    if (readOnly || saving) return
     setSaving(true)
     try {
-      const payload = editor.getData()
-      delete payload.theme
-      const nextMeta: Record<string, unknown> = { ...(payload.meta ?? {}) }
-      if (canvasBg) nextMeta.canvasBg = canvasBg
-      else delete nextMeta.canvasBg
-      payload.meta = Object.keys(nextMeta).length ? nextMeta : undefined
       const { item } = await mindMapApi.update(detail.id, {
         title: detail.title,
         subject: detail.subject,
         chapter: detail.chapter,
-        data: JSON.stringify(payload),
+        data: JSON.stringify({ ...doc, version: 2 }),
       })
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       void queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
@@ -669,213 +666,18 @@ function MapEditor({
     } finally {
       setSaving(false)
     }
-  }, [canvasBg, detail.chapter, detail.id, detail.subject, detail.title, onDirtyChange, queryClient, readOnly, saving, userId])
+  }, [detail.chapter, detail.id, detail.subject, detail.title, doc, onDirtyChange, queryClient, readOnly, saving, userId])
 
   useEffect(() => {
-    const el = canvas.current!
-    let disposed = false
-    let mind: MindElixir | undefined
-    let initialized = false
-    let unsubscribeTheme: (() => void) | undefined
-
-    async function init() {
-      const [{ default: Editor }] = await Promise.all([import('mind-elixir'), import('mind-elixir/style.css')])
-      if (disposed) return
-
-      const theme = (dark: boolean) => {
-        const base = dark ? Editor.DARK_THEME : Editor.THEME
-        return {
-          ...base,
-          palette,
-          cssVar: {
-            ...base.cssVar,
-            '--bgcolor': 'transparent',
-            '--root-bgcolor': '#5142ba',
-            '--root-color': '#fff',
-            '--root-border-color': '#8c80ec',
-            '--root-radius': '14px',
-            '--main-radius': '10px',
-            '--main-bgcolor': dark ? '#292842' : '#fff',
-            '--selected': dark ? '#aaa0ff' : '#6b55dc',
-            '--topic-padding': '7px 12px',
-          },
-        }
-      }
-      const effectiveDark = () => useTheme.getState().dark || (!!canvasBgRef.current && isDarkHex(canvasBgRef.current))
-      const currentTheme = () => theme(effectiveDark())
-      const parsed = JSON.parse(detail.data) as MindElixirData
-      const initialBg = typeof parsed.meta?.canvasBg === 'string' ? parsed.meta.canvasBg : ''
-      canvasBgRef.current = initialBg
-      setCanvasBg(initialBg)
-
-      const editor = new Editor({
-        el,
-        theme: currentTheme(),
-        direction: Editor.SIDE,
-        newTopicName: '新主题',
-        editable: !readOnly,
-        keypress: !readOnly,
-        mouseSelectionButton: 2,
-        selectionContainer: document.body,
-        toolBar: false,
-        contextMenu: false,
-        allowUndo: !readOnly,
-        scaleMin: 0.15,
-        handleWheel(event) {
-          if (!event.ctrlKey && !event.metaKey) return
-          event.preventDefault()
-          editor.scale(editor.scaleVal * (event.deltaY < 0 ? 1.1 : 1 / 1.1))
-        },
-      })
-      mind = editor
-      const error = await editor.init({ ...structuredClone(parsed), theme: currentTheme() })
-      initialized = true
-      if (disposed) {
-        editor.destroy()
-        return
-      }
-      if (error) throw error
-
-      const updateSelection = (kind?: 'node' | 'line') => {
-        const curNode = editor.currentNode
-        const curArrow = editor.currentArrow
-        const nodeCount = editor.currentNodes.length
-        setSelection({
-          editable: !readOnly && !!curNode,
-          removable: !readOnly && editor.currentNodes.some((node) => node.nodeObj.id !== editor.nodeData.id),
-          nodeCount,
-          hasArrow: !!curArrow,
-          nodeBg: curNode?.nodeObj.style?.background ?? '',
-          lineColor: curArrow?.arrowObj.style?.stroke ?? curNode?.nodeObj.branchColor ?? '',
-        })
-        setActiveNodeId(curNode?.nodeObj.id ?? null)
-        if (kind) setSelectedTarget(kind)
-        else if (curArrow) setSelectedTarget('line')
-        else if (nodeCount > 0) setSelectedTarget((prev) => (prev === 'line' ? 'line' : 'node'))
-        else setSelectedTarget('none')
-      }
-      const syncOutline = () => setOutlineRoot(structuredClone(editor.getData().nodeData))
-      const updateHistory = () =>
-        setHistory({
-          undo: !readOnly && !!editor.historyStack?.canUndo,
-          redo: !readOnly && !!editor.historyStack?.canRedo,
-        })
-      const markDirty = () => {
-        syncOutline()
-        updateSelection()
-        if (readOnly) return
-        setSaveStatus('dirty')
-        onDirtyChange(true)
-      }
-      const handleBranchLineClick = (event: MouseEvent) => {
-        if (readOnly) return
-        const target = event.target as Element | null
-        const path = target?.closest('.lines path, .subLines path')
-        if (!path) return
-        const mainWrappers = Array.from(editor.map.querySelectorAll('.me-main > .me-wrapper'))
-        let matchedTopic: ReturnType<typeof editor.findEle> | null = null
-        if (path.closest('.lines')) {
-          const paths = Array.from(editor.lines.querySelectorAll('path'))
-          const idx = paths.indexOf(path as SVGPathElement)
-          const tpc = mainWrappers[idx]?.querySelector('.me-tpc')
-          if (tpc) matchedTopic = tpc as ReturnType<typeof editor.findEle>
-        } else {
-          const wrapper = path.closest('.me-wrapper')
-          if (wrapper) {
-            const topics = Array.from(wrapper.querySelectorAll('.me-tpc'))
-            let bestDist = Infinity
-            for (const tpc of topics) {
-              const rect = tpc.getBoundingClientRect()
-              const dist = Math.hypot(
-                event.clientX - (rect.left + rect.width / 2),
-                event.clientY - (rect.top + rect.height / 2),
-              )
-              if (dist < bestDist) {
-                bestDist = dist
-                matchedTopic = tpc as ReturnType<typeof editor.findEle>
-              }
-            }
-          }
-        }
-        if (!matchedTopic) return
-        editor.selectNode(matchedTopic)
-        updateSelection('line')
-        setStyleOpen(true)
-      }
-
-      el.addEventListener('click', handleBranchLineClick)
-      editor.disposable.push(() => el.removeEventListener('click', handleBranchLineClick))
-      editor.bus.addListener('operation', markDirty)
-      editor.bus.addListener('selectNodes', () => updateSelection('node'))
-      editor.bus.addListener('unselectNodes', () => updateSelection())
-      editor.bus.addListener('selectArrow', () => {
-        updateSelection('line')
-        if (!readOnly) setStyleOpen(true)
-      })
-      editor.bus.addListener('unselectArrow', () => updateSelection())
-      editor.bus.addListener('scale', (value) => setScale(Math.round(value * 100)))
-      const unsubscribeHistory = editor.historyStack?.subscribe(() => {
-        updateHistory()
-        updateSelection()
-        syncOutline()
-      })
-      if (unsubscribeHistory) editor.disposable.push(unsubscribeHistory)
-      unsubscribeTheme = useTheme.subscribe((state, previous) => {
-        if (state.dark !== previous.dark) editor.changeTheme(currentTheme())
-      })
-      applyThemeRef.current = () => editor.changeTheme(currentTheme())
-      instance.current = editor
-      editor.clearHistory?.()
-      syncOutline()
-      const needsFit =
-        editor.nodes.offsetWidth > editor.container.offsetWidth * 0.92 ||
-        editor.nodes.offsetHeight > editor.container.offsetHeight * 0.92
-      if (needsFit) editor.scaleFit()
-      else editor.toCenter()
-      if (el.clientWidth < 500 && editor.scaleVal < 0.65) {
-        editor.scale(0.65)
-        editor.toCenter()
-      }
-      setScale(Math.round(editor.scaleVal * 100))
-      setReady(true)
-    }
-
-    void init().catch(() => {
-      if (!disposed) setFailed(true)
-    })
-    return () => {
-      disposed = true
-      instance.current = undefined
-      applyThemeRef.current = null
-      unsubscribeTheme?.()
-      if (initialized) mind?.destroy()
-      else el.innerHTML = ''
-    }
-  }, [detail.data, detail.id, onDirtyChange, readOnly])
-
-  useEffect(() => {
-    if (readOnly) return
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return
-      const key = event.key.toLowerCase()
-      if (key === 's') {
-        event.preventDefault()
-        void saveToServer()
-        return
-      }
-      if (key !== 'z' && key !== 'y') return
-      if (isEditableElement(event.target)) return
-      const editor = instance.current
-      if (!editor) return
+      if (event.key.toLowerCase() !== 's') return
       event.preventDefault()
-      // MindElixir's own container keydown listener already handles Ctrl+Z/Y when focus is inside canvas
-      if (event.target instanceof Node && canvas.current?.contains(event.target)) return
-      if (key === 'z' && !event.shiftKey) editor.undo()
-      else editor.redo()
+      void saveToServer()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [readOnly, saveToServer])
+  }, [saveToServer])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -893,105 +695,57 @@ function MapEditor({
     }
   }, [menuOpen])
 
-  function focusNode(nodeId: string) {
-    const editor = instance.current
-    if (!editor) return
-    const ele = editor.findEle(nodeId)
-    if (!ele) return
-    editor.selectNode(ele)
-    editor.scrollIntoView(ele, true)
-    setActiveNodeId(nodeId)
-  }
-
-  function applyNodeColor(bg: string, text?: string) {
-    const editor = instance.current
-    if (!editor || readOnly || editor.currentNodes.length === 0) return
-    const nextText = bg ? text ?? contrastText(bg) : ''
-    for (const tpc of editor.currentNodes) {
-      void editor.reshapeNode(tpc, { style: { background: bg, color: nextText } })
-    }
-  }
-
-  function applyLineColor(color: string) {
-    const editor = instance.current
-    if (!editor || readOnly) return
-    if (editor.currentArrow) {
-      editor.reshapeArrow(editor.currentArrow.arrowObj, {
-        style: { stroke: color || '#8165e6' },
-      })
-      return
-    }
-    if (editor.currentNodes.length === 0) return
-    const nonRoot = editor.currentNodes.filter((n) => n.nodeObj.id !== editor.nodeData.id)
-    const targets =
-      nonRoot.length > 0
-        ? nonRoot
-        : (editor.nodeData.children ?? [])
-            .map((child) => editor.findEle(child.id))
-            .filter((el): el is NonNullable<typeof el> => Boolean(el))
-    for (const tpc of targets) {
-      void editor.reshapeNode(tpc, { branchColor: color || undefined })
-    }
-  }
-
-  function applyCanvasBg(color: string) {
+  function openDialog(kind: 'note' | 'link' | 'image', node: MindNode) {
     if (readOnly) return
-    canvasBgRef.current = color
-    setCanvasBg(color)
-    const editor = instance.current
-    if (editor) {
-      const nextMeta: Record<string, unknown> = { ...(editor.meta ?? {}) }
-      if (color) nextMeta.canvasBg = color
-      else delete nextMeta.canvasBg
-      editor.meta = Object.keys(nextMeta).length ? nextMeta : undefined
-    }
-    applyThemeRef.current?.()
+    setDialog({ kind, nodeId: node.id })
+    setDialogValue(kind === 'note' ? node.note ?? '' : kind === 'link' ? node.hyperLink ?? '' : node.image?.url ?? '')
+  }
+
+  function submitDialog() {
+    if (!dialog) return
+    const value = dialogValue.trim()
+    const { kind, nodeId } = dialog
+    setDoc((current) => {
+      const next = updateNode(current.nodeData, nodeId, (node) => {
+        if (kind === 'note') return { ...node, note: value || undefined }
+        if (kind === 'link') return { ...node, hyperLink: value || undefined }
+        return { ...node, image: value ? { url: value, height: 96 } : undefined }
+      })
+      return { ...current, nodeData: next }
+    })
     setSaveStatus('dirty')
     onDirtyChange(true)
+    setDialog(null)
   }
 
-  function addChild() {
-    const editor = instance.current
-    if (editor && !readOnly) void editor.addChild(editor.currentNode ?? editor.findEle(editor.nodeData.id))
-  }
-
-  function removeNodes() {
-    const editor = instance.current
-    if (editor && !readOnly) {
-      void editor.removeNodes(editor.currentNodes.filter((node) => node.nodeObj.id !== editor.nodeData.id))
-    }
-  }
-
-  async function exportPng() {
-    const editor = instance.current
-    if (!editor) return
+  function exportPng() {
     setMenuOpen(false)
-    setExporting(true)
-    try {
-      const { downloadImage } = await import('@mind-elixir/export-mindmap')
-      if (instance.current === editor) await downloadImage(editor, 'png')
-    } catch {
-      toast('导出 PNG 失败，请重试', 'error')
-    } finally {
-      setExporting(false)
-    }
+    const canvas = renderDocToCanvas(doc.nodeData)
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        toast('导出 PNG 失败，请重试', 'error')
+        return
+      }
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${detail.title}.png`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'image/png')
   }
 
   function exportJson() {
-    const editor = instance.current
-    if (!editor) return
     setMenuOpen(false)
-    const payload = editor.getData()
-    delete payload.theme
-    downloadBlob(`${detail.title}.json`, JSON.stringify(payload, null, 2), 'application/json')
+    downloadBlob(`${detail.title}.json`, JSON.stringify({ ...doc, version: 2 }, null, 2), 'application/json')
   }
 
   function exportMarkdown() {
-    const editor = instance.current
-    if (!editor) return
     setMenuOpen(false)
-    downloadBlob(`${detail.title}.md`, toMarkdown(editor.getData().nodeData), 'text/markdown;charset=utf-8')
+    downloadBlob(`${detail.title}.md`, toMarkdown(doc.nodeData), 'text/markdown;charset=utf-8')
   }
+
+  const dialogTitle = dialog?.kind === 'note' ? '节点备注' : dialog?.kind === 'link' ? '节点链接' : '节点图片'
 
   return (
     <div className={styles.focusWrap} data-outline={outlineOpen || undefined}>
@@ -1004,9 +758,7 @@ function MapEditor({
             <span>返回</span>
           </button>
           <h1 className={styles.focusTitle}>{detail.title}</h1>
-          <span className={readOnly ? styles.officialBadge : styles.mineBadge}>
-            {readOnly ? '408' : '我的'}
-          </span>
+          <span className={readOnly ? styles.officialBadge : styles.mineBadge}>{readOnly ? '408' : '我的'}</span>
         </div>
 
         <div className={styles.floatRight}>
@@ -1031,7 +783,7 @@ function MapEditor({
             <button
               type="button"
               className="bh-btn bh-btn-grape"
-              disabled={!ready || saving}
+              disabled={saving}
               title={saveStatus === 'error' ? '上次保存失败，点击重试' : dirty ? '有未保存修改 (Ctrl/Cmd + S)' : '已保存'}
               onClick={() => void saveToServer()}
             >
@@ -1046,7 +798,6 @@ function MapEditor({
               aria-label="更多操作"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              disabled={exporting}
               onClick={() => setMenuOpen((open) => !open)}
             >
               <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
@@ -1069,17 +820,38 @@ function MapEditor({
                     重命名导图
                   </button>
                 )}
-                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={() => void exportPng()}>
+                <button type="button" role="menuitem" onClick={exportPng}>
                   导出 PNG 图片
                 </button>
-                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={exportMarkdown}>
+                <button type="button" role="menuitem" onClick={exportMarkdown}>
                   导出 Markdown
                 </button>
-                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={exportJson}>
+                <button type="button" role="menuitem" onClick={exportJson}>
                   导出 JSON
                 </button>
                 {!readOnly && (
                   <>
+                    <span className={styles.menuSep} aria-hidden="true" />
+                    <div className={styles.menuSwatches} role="group" aria-label="画布背景">
+                      <span>画布背景</span>
+                      <div>
+                        {CANVAS_BG_PRESETS.map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className={styles.menuSwatch}
+                            title={preset.label}
+                            aria-label={`画布背景：${preset.label}`}
+                            aria-pressed={canvasBg === preset.color}
+                            style={{ background: preset.color }}
+                            onClick={() => {
+                              applyCanvasBg(preset.color)
+                              setMenuOpen(false)
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
                     <span className={styles.menuSep} aria-hidden="true" />
                     <button
                       type="button"
@@ -1103,287 +875,41 @@ function MapEditor({
       <div className={`${styles.stageBody} ${outlineOpen ? styles.withOutline : ''}`}>
         <div
           className={styles.stage}
-          data-custom-dark={canvasBg && isDarkHex(canvasBg) ? 'true' : undefined}
+          data-custom-dark={canvasBg && isDarkBackground(canvasBg) ? 'true' : undefined}
           style={canvasBg ? ({ '--map-bg': canvasBg } as React.CSSProperties) : undefined}
         >
-          <div
-            ref={canvas}
-            className={styles.canvas}
-            aria-label="思维导图画布"
-            onContextMenu={(e) => e.preventDefault()}
+          <MindCanvas
+            ref={canvasRef}
+            root={doc.nodeData}
+            readOnly={readOnly}
+            onRootChange={updateRoot}
+            onSelectionChange={setActiveNodeId}
+            onScaleChange={(value) => setScale(Math.round(value * 100))}
+            onRequestNote={(node) => openDialog('note', node)}
+            onRequestLink={(node) => openDialog('link', node)}
+            onRequestImage={(node) => openDialog('image', node)}
           />
-          {failed && (
-            <div className={styles.message}>
-              <p role="alert">导图打开失败，请刷新重试</p>
-            </div>
-          )}
-
-          {!readOnly ? (
-            <>
-              <div className={styles.vRail} role="group" aria-label="编辑节点">
-                <button
-                  type="button"
-                  className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
-                  title="添加子节点"
-                  aria-label="添加子节点"
-                  disabled={!ready}
-                  onClick={addChild}
-                >
-                  ＋
-                </button>
-                <button
-                  type="button"
-                  className={styles.vRailBtn}
-                  title="编辑节点"
-                  aria-label="编辑节点"
-                  disabled={!selection.editable}
-                  onClick={() => void instance.current?.beginEdit()}
-                >
-                  ✎
-                </button>
-                <button
-                  type="button"
-                  className={styles.vRailBtn}
-                  title="删除节点"
-                  aria-label="删除节点"
-                  disabled={!selection.removable}
-                  onClick={removeNodes}
-                >
-                  ⌫
-                </button>
-                <span className={styles.vRailSep} aria-hidden="true" />
-                <button
-                  type="button"
-                  className={styles.vRailBtn}
-                  title="撤销 (Ctrl+Z)"
-                  aria-label="撤销"
-                  disabled={!history.undo}
-                  onClick={() => instance.current?.undo()}
-                >
-                  ↶
-                </button>
-                <button
-                  type="button"
-                  className={styles.vRailBtn}
-                  title="重做 (Ctrl+Y)"
-                  aria-label="重做"
-                  disabled={!history.redo}
-                  onClick={() => instance.current?.redo()}
-                >
-                  ↷
-                </button>
-                <span className={styles.vRailSep} aria-hidden="true" />
-                <button
-                  type="button"
-                  className={`${styles.vRailBtn} ${styleOpen ? styles.vRailActive : ''}`}
-                  title="节点颜色 / 连线颜色 / 画布背景"
-                  aria-label="外观与配色"
-                  aria-pressed={styleOpen}
-                  disabled={!ready}
-                  onClick={() => setStyleOpen((open) => !open)}
-                >
-                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4.5A4.5 4.5 0 0 0 12 3Z" />
-                    <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
-                    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
-                    <circle cx="15.5" cy="8.5" r="1" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-              </div>
-
-              {styleOpen && (
-                <div className={styles.stylePanel} role="region" aria-label="外观与配色">
-                  <div className={styles.stylePanelHead}>
-                    <b>外观配色</b>
-                    <div className={styles.outlineHeadRight}>
-                      <small>
-                        {selectedTarget === 'line'
-                          ? '已选连线'
-                          : selection.nodeCount > 0
-                            ? `已选 ${selection.nodeCount} 节点`
-                            : '画布背景'}
-                      </small>
-                      <button
-                        type="button"
-                        className={styles.outlineClose}
-                        aria-label="关闭配色面板"
-                        onClick={() => setStyleOpen(false)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className={styles.styleGroup}>
-                    <div className={styles.styleGroupHead}>
-                      <span>节点颜色</span>
-                      {selection.nodeCount === 0 && <small>请先选中节点</small>}
-                    </div>
-                    <div className={styles.swatchRow}>
-                      {NODE_COLOR_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          className={`${styles.swatchBtn} ${!preset.bg ? styles.swatchReset : ''}`}
-                          title={preset.label}
-                          aria-label={`节点颜色：${preset.label}`}
-                          disabled={selection.nodeCount === 0}
-                          aria-pressed={selection.nodeCount > 0 && selection.nodeBg === preset.bg}
-                          style={preset.bg ? { background: preset.bg } : undefined}
-                          onClick={() => applyNodeColor(preset.bg, preset.text)}
-                        >
-                          {!preset.bg ? '∅' : ''}
-                        </button>
-                      ))}
-                      <label
-                        className={`${styles.swatchPicker} ${selection.nodeCount === 0 ? styles.swatchDisabled : ''}`}
-                        title="自定义节点颜色"
-                      >
-                        <span>＋</span>
-                        <input
-                          type="color"
-                          aria-label="自定义节点颜色"
-                          disabled={selection.nodeCount === 0}
-                          value={selection.nodeBg.startsWith('#') ? selection.nodeBg : '#ede9fe'}
-                          onChange={(e) => applyNodeColor(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className={styles.styleGroup}>
-                    <div className={styles.styleGroupHead}>
-                      <span>连线颜色</span>
-                      {selection.nodeCount === 0 && !selection.hasArrow && <small>点击节点或连线</small>}
-                    </div>
-                    <div className={styles.swatchRow}>
-                      {LINE_COLOR_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          className={`${styles.swatchBtn} ${!preset.color ? styles.swatchReset : ''}`}
-                          title={preset.label}
-                          aria-label={`连线颜色：${preset.label}`}
-                          disabled={selection.nodeCount === 0 && !selection.hasArrow}
-                          aria-pressed={(selection.nodeCount > 0 || selection.hasArrow) && selection.lineColor === preset.color}
-                          style={preset.color ? { background: preset.color } : undefined}
-                          onClick={() => applyLineColor(preset.color)}
-                        >
-                          {!preset.color ? '∅' : ''}
-                        </button>
-                      ))}
-                      <label
-                        className={`${styles.swatchPicker} ${selection.nodeCount === 0 && !selection.hasArrow ? styles.swatchDisabled : ''}`}
-                        title="自定义连线颜色"
-                      >
-                        <span>＋</span>
-                        <input
-                          type="color"
-                          aria-label="自定义连线颜色"
-                          disabled={selection.nodeCount === 0 && !selection.hasArrow}
-                          value={selection.lineColor.startsWith('#') ? selection.lineColor : '#8165e6'}
-                          onChange={(e) => applyLineColor(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className={styles.styleGroup}>
-                    <div className={styles.styleGroupHead}>
-                      <span>画布背景</span>
-                    </div>
-                    <div className={styles.swatchRow}>
-                      {CANVAS_BG_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          className={`${styles.swatchBtn} ${!preset.color ? styles.swatchReset : ''}`}
-                          title={preset.label}
-                          aria-label={`画布背景：${preset.label}`}
-                          aria-pressed={canvasBg === preset.color}
-                          style={preset.color ? { background: preset.color } : undefined}
-                          onClick={() => applyCanvasBg(preset.color)}
-                        >
-                          {!preset.color ? '∅' : ''}
-                        </button>
-                      ))}
-                      <label className={styles.swatchPicker} title="自定义画布背景色">
-                        <span>＋</span>
-                        <input
-                          type="color"
-                          aria-label="自定义画布背景色"
-                          value={canvasBg.startsWith('#') ? canvasBg : '#f8f7fe'}
-                          onChange={(e) => applyCanvasBg(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className={styles.readOnlyHint}>
-              官方 408 章节导图（只读）· 点击右上「复制为我的导图」即可自由编辑
-            </div>
-          )}
-
-          {!readOnly && (
-            <div className={styles.shortcutHint}>左键拖动画布 · 右键框选 · 双击编辑 · Ctrl+Z 撤销 · Ctrl+S 保存</div>
-          )}
 
           <div className={styles.zoom} role="group" aria-label="画布缩放">
-            <button
-              type="button"
-              className={styles.zoomBtn}
-              aria-label="缩小"
-              disabled={!ready}
-              onClick={() => {
-                const editor = instance.current
-                if (editor) editor.scale(editor.scaleVal / 1.2)
-              }}
-            >
+            <button type="button" className={styles.zoomBtn} aria-label="缩小" onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}>
               −
             </button>
             <span>{scale}%</span>
-            <button
-              type="button"
-              className={styles.zoomBtn}
-              aria-label="放大"
-              disabled={!ready}
-              onClick={() => {
-                const editor = instance.current
-                if (editor) editor.scale(editor.scaleVal * 1.2)
-              }}
-            >
+            <button type="button" className={styles.zoomBtn} aria-label="放大" onClick={() => canvasRef.current?.zoomBy(1.2)}>
               ＋
             </button>
-            <button
-              type="button"
-              className={`${styles.zoomBtn} ${styles.zoomFit}`}
-              disabled={!ready}
-              onClick={() => instance.current?.scaleFit()}
-            >
+            <button type="button" className={`${styles.zoomBtn} ${styles.zoomFit}`} onClick={() => canvasRef.current?.fit()}>
               适应画布
             </button>
           </div>
         </div>
 
-        <aside
-          id="mindmap-outline-panel"
-          className={styles.outlineDrawer}
-          aria-label="导图大纲"
-          aria-hidden={!outlineOpen}
-        >
+        <aside id="mindmap-outline-panel" className={styles.outlineDrawer} aria-label="导图大纲" aria-hidden={!outlineOpen}>
           <div className={styles.outlineHead}>
             <b>导图大纲</b>
             <div className={styles.outlineHeadRight}>
-              <small>{outlineNodeCount} 节点</small>
-              <button
-                type="button"
-                className={styles.outlineClose}
-                aria-label="收起大纲"
-                onClick={() => setOutlineOpen(false)}
-              >
+              <small>{nodeCount} 节点</small>
+              <button type="button" className={styles.outlineClose} aria-label="收起大纲" onClick={() => setOutlineOpen(false)}>
                 ×
               </button>
             </div>
@@ -1397,7 +923,7 @@ function MapEditor({
                 data-root={depth === 0 || undefined}
                 data-active={activeNodeId === node.id || undefined}
                 style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
-                onClick={() => focusNode(node.id)}
+                onClick={() => canvasRef.current?.focus(node.id)}
               >
                 <span className={styles.outlineMark} aria-hidden="true">
                   {depth === 0 ? '•' : '└'}
@@ -1408,6 +934,53 @@ function MapEditor({
           </div>
         </aside>
       </div>
+
+      <Modal
+        open={dialog !== null}
+        title={dialogTitle}
+        onClose={() => setDialog(null)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
+              取消
+            </button>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={submitDialog}>
+              保存
+            </button>
+          </>
+        }
+      >
+        <div className="bh-field">
+          <label htmlFor="mindmap-node-dialog">
+            {dialog?.kind === 'note' ? '备注内容' : dialog?.kind === 'link' ? '链接地址' : '图片地址'}
+          </label>
+          {dialog?.kind === 'note' ? (
+            <textarea
+              id="mindmap-node-dialog"
+              className="bh-input"
+              rows={4}
+              placeholder="给这个节点补充说明，会显示在节点右上角的备注标记里"
+              value={dialogValue}
+              onChange={(event) => setDialogValue(event.target.value)}
+            />
+          ) : (
+            <input
+              id="mindmap-node-dialog"
+              className="bh-input"
+              placeholder={dialog?.kind === 'link' ? 'https://' : 'https://example.com/image.png'}
+              value={dialogValue}
+              onChange={(event) => setDialogValue(event.target.value)}
+            />
+          )}
+        </div>
+        <p className="bh-modal-text" style={{ marginTop: 10 }}>
+          {dialog?.kind === 'note'
+            ? '备注只在节点上显示一个小标记，汇总查看还在规划中。'
+            : dialog?.kind === 'link'
+              ? '留空可以移除链接。'
+              : '留空可以移除图片，图片会显示在节点文字上方。'}
+        </p>
+      </Modal>
     </div>
   )
 }

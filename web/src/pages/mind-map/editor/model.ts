@@ -1,0 +1,447 @@
+/**
+ * 思维导图数据模型。
+ *
+ * 读入兼容 mind-elixir 的 nodeData 结构（官方 408 导图就是这个格式），
+ * 写出使用同一棵树，附加的节点/连线样式留在 node.style / node.line 上，
+ * 旧字段（topic / id / children / direction / expanded / hyperLink / image / note）保持原义。
+ */
+
+export type RadiusKey = 'sharp' | 'round' | 'pill'
+export type VariantKey = 'outline' | 'solid' | 'ghost'
+export type AlignKey = 'left' | 'center' | 'right'
+export type BulletKey = 'none' | 'disc' | 'decimal'
+
+export type LineShape = 'curve' | 'taper' | 'wave' | 'elbow' | 'step' | 'straight'
+export type LineDash = 'solid' | 'dashed' | 'dotted'
+export type LineArrow = 'none' | 'start' | 'end' | 'both'
+export type LineBend = 'S' | 'M' | 'L'
+
+export interface NodeStyle {
+  background?: string
+  color?: string
+  fontSize?: number
+  bold?: boolean
+  italic?: boolean
+  radius?: RadiusKey
+  variant?: VariantKey
+  align?: AlignKey
+  bullet?: BulletKey
+}
+
+export interface NodeLine {
+  color?: string
+  width?: number
+  dash?: LineDash
+  shape?: LineShape
+  bend?: LineBend
+  arrow?: LineArrow
+}
+
+export interface MindNode {
+  id: string
+  topic: string
+  children?: MindNode[]
+  /** 0 = 左侧，1 = 右侧；读入旧数据时用它决定分支朝向 */
+  direction?: 0 | 1
+  expanded?: boolean
+  style?: NodeStyle
+  line?: NodeLine
+  note?: string
+  hyperLink?: string
+  image?: { url: string; width?: number; height?: number }
+}
+
+export interface MindDoc {
+  version?: number
+  direction?: number
+  nodeData: MindNode
+  meta?: Record<string, unknown>
+}
+
+export const DEFAULT_LINE: Required<Pick<NodeLine, 'color' | 'width' | 'dash' | 'shape' | 'bend' | 'arrow'>> = {
+  color: '',
+  width: 1.5,
+  dash: 'solid',
+  shape: 'curve',
+  bend: 'M',
+  arrow: 'none',
+}
+
+export const RADIUS_VALUE: Record<RadiusKey, string> = {
+  sharp: '6px',
+  round: '12px',
+  pill: '999px',
+}
+
+export const LINE_WIDTHS = [1.5, 2, 3, 4] as const
+
+export const LINE_COLORS = [
+  { label: '墨灰', value: '' },
+  { label: '晴蓝', value: '#3b82f6' },
+  { label: '藤紫', value: '#8b5cf6' },
+  { label: '碧青', value: '#10b981' },
+  { label: '琥珀', value: '#f59e0b' },
+  { label: '珊瑚', value: '#ef4444' },
+] as const
+
+export const NODE_COLORS = [
+  { label: '深墨', bg: '#0b0c0e', fg: '#ffffff' },
+  { label: '纯白', bg: '#ffffff', fg: '#0b0c0e' },
+  { label: '淡紫', bg: '#ede9fe', fg: '#4c1d95' },
+  { label: '薄荷', bg: '#d1fae5', fg: '#065f46' },
+  { label: '天青', bg: '#dbeafe', fg: '#1e40af' },
+  { label: '暖杏', bg: '#fef3c7', fg: '#92400e' },
+  { label: '珊瑚', bg: '#fee2e2', fg: '#991b1b' },
+  { label: '玫粉', bg: '#fce7f3', fg: '#9d174d' },
+] as const
+
+export const FONT_STACK =
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'
+
+export function makeId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+}
+
+export function createNode(topic = '新想法'): MindNode {
+  return { id: makeId(), topic }
+}
+
+export function createDoc(topic = '中心思想'): MindDoc {
+  return { version: 2, direction: 2, nodeData: { id: makeId(), topic } }
+}
+
+/** 旧数据里 fontSize 是 '14px'，fontWeight 是 '600'，这里统一成新模型。 */
+function normalizeStyle(raw: unknown): NodeStyle | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const src = raw as Record<string, unknown>
+  const style: NodeStyle = {}
+  if (typeof src.background === 'string' && src.background) style.background = src.background
+  if (typeof src.color === 'string' && src.color) style.color = src.color
+  if (typeof src.fontSize === 'number') style.fontSize = src.fontSize
+  else if (typeof src.fontSize === 'string') {
+    const n = Number.parseFloat(src.fontSize)
+    if (Number.isFinite(n)) style.fontSize = n
+  }
+  const weight = String(src.fontWeight ?? '')
+  if (weight === '600' || weight === '700' || weight === 'bold') style.bold = true
+  if (String(src.fontStyle ?? '') === 'italic') style.italic = true
+  const radius = String(src.radius ?? '')
+  if (radius === 'sharp' || radius === 'round' || radius === 'pill') style.radius = radius
+  const variant = String(src.variant ?? '')
+  if (variant === 'outline' || variant === 'solid' || variant === 'ghost') style.variant = variant
+  const align = String(src.align ?? '')
+  if (align === 'left' || align === 'center' || align === 'right') style.align = align
+  const bullet = String(src.bullet ?? '')
+  if (bullet === 'none' || bullet === 'disc' || bullet === 'decimal') style.bullet = bullet
+  return Object.keys(style).length ? style : undefined
+}
+
+function normalizeLine(raw: unknown): NodeLine | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const src = raw as Record<string, unknown>
+  const line: NodeLine = {}
+  if (typeof src.color === 'string' && src.color) line.color = src.color
+  if (typeof src.width === 'number') line.width = src.width
+  const dash = String(src.dash ?? '')
+  if (dash === 'solid' || dash === 'dashed' || dash === 'dotted') line.dash = dash
+  const shape = String(src.shape ?? '')
+  if (shape === 'curve' || shape === 'taper' || shape === 'wave' || shape === 'elbow' || shape === 'step' || shape === 'straight') line.shape = shape
+  const bend = String(src.bend ?? '')
+  if (bend === 'S' || bend === 'M' || bend === 'L') line.bend = bend
+  const arrow = String(src.arrow ?? '')
+  if (arrow === 'none' || arrow === 'start' || arrow === 'end' || arrow === 'both') line.arrow = arrow
+  return Object.keys(line).length ? line : undefined
+}
+
+function normalizeNode(raw: unknown, depth = 0): MindNode | null {
+  if (!raw || typeof raw !== 'object') return null
+  const src = raw as Record<string, unknown>
+  const topic = typeof src.topic === 'string' ? src.topic : ''
+  const node: MindNode = {
+    id: typeof src.id === 'string' && src.id ? src.id : makeId(),
+    topic,
+  }
+  if (src.direction === 0 || src.direction === 1) node.direction = src.direction
+  if (src.expanded === false) node.expanded = false
+  if (typeof src.note === 'string' && src.note) node.note = src.note
+  if (typeof src.hyperLink === 'string' && src.hyperLink) node.hyperLink = src.hyperLink
+  if (src.image && typeof src.image === 'object') {
+    const img = src.image as Record<string, unknown>
+    if (typeof img.url === 'string') {
+      node.image = {
+        url: img.url,
+        width: typeof img.width === 'number' ? img.width : undefined,
+        height: typeof img.height === 'number' ? img.height : undefined,
+      }
+    }
+  }
+  const style = normalizeStyle(src.style)
+  if (style) node.style = style
+  const line = normalizeLine(src.line)
+  if (line) node.line = line
+  if (Array.isArray(src.children)) {
+    const children = src.children.map((child) => normalizeNode(child, depth + 1)).filter((child): child is MindNode => Boolean(child))
+    if (children.length) node.children = children
+  }
+  return node
+}
+
+export function parseDoc(raw: string | undefined): MindDoc {
+  if (!raw) return createDoc()
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const node = normalizeNode(parsed.nodeData)
+    if (node) {
+      return {
+        version: 2,
+        direction: typeof parsed.direction === 'number' ? parsed.direction : 2,
+        nodeData: node,
+        meta: (parsed.meta as Record<string, unknown> | undefined) ?? undefined,
+      }
+    }
+  } catch {
+    /* 脏数据落到默认中心节点 */
+  }
+  return createDoc()
+}
+
+export function serializeDoc(doc: MindDoc): string {
+  return JSON.stringify(doc)
+}
+
+export function walkTree(node: MindNode, visit: (node: MindNode, parent: MindNode | null, depth: number) => void, parent: MindNode | null = null, depth = 0) {
+  visit(node, parent, depth)
+  for (const child of node.children ?? []) walkTree(child, visit, node, depth + 1)
+}
+
+export function findNode(root: MindNode, id: string): MindNode | null {
+  if (root.id === id) return root
+  for (const child of root.children ?? []) {
+    const hit = findNode(child, id)
+    if (hit) return hit
+  }
+  return null
+}
+
+export function findParent(root: MindNode, id: string): MindNode | null {
+  for (const child of root.children ?? []) {
+    if (child.id === id) return root
+    const hit = findParent(child, id)
+    if (hit) return hit
+  }
+  return null
+}
+
+export function countNodes(node: MindNode): number {
+  return 1 + (node.children ?? []).reduce((sum, child) => sum + countNodes(child), 0)
+}
+
+/** 返回新树：命中 id 的节点交给 patch 更新，沿途父节点浅拷贝。 */
+export function updateNode(root: MindNode, id: string, patch: (node: MindNode) => MindNode): MindNode {
+  if (root.id === id) return patch(root)
+  if (!root.children?.length) return root
+  let changed = false
+  const children = root.children.map((child) => {
+    const next = updateNode(child, id, patch)
+    if (next !== child) changed = true
+    return next
+  })
+  return changed ? { ...root, children } : root
+}
+
+export function insertChild(root: MindNode, parentId: string, child: MindNode): MindNode {
+  return updateNode(root, parentId, (node) => {
+    // 新节点跟着父节点所在的一侧，避免在左分支上长出右边子节点
+    const next = node.direction === undefined ? child : { ...child, direction: node.direction }
+    return { ...node, expanded: true, children: [...(node.children ?? []), next] }
+  })
+}
+
+export function insertSibling(root: MindNode, siblingId: string, child: MindNode): MindNode {
+  const parent = findParent(root, siblingId)
+  if (!parent) return root
+  const sibling = parent.children?.find((item) => item.id === siblingId)
+  const next = sibling?.direction === undefined ? child : { ...child, direction: sibling.direction }
+  return updateNode(root, parent.id, (node) => {
+    const index = (node.children ?? []).findIndex((item) => item.id === siblingId)
+    const children = [...(node.children ?? [])]
+    children.splice(index + 1, 0, next)
+    return { ...node, children }
+  })
+}
+
+export function removeSubtree(root: MindNode, id: string): MindNode {
+  if (!root.children?.length) return root
+  return { ...root, children: root.children.filter((child) => child.id !== id).map((child) => removeSubtree(child, id)) }
+}
+
+export function isDescendant(root: MindNode, ancestorId: string, targetId: string): boolean {
+  const ancestor = findNode(root, ancestorId)
+  if (!ancestor) return false
+  let found = false
+  walkTree(ancestor, (node) => {
+    if (node.id === targetId) found = true
+  })
+  return found
+}
+
+/** 把 id 节点搬到 newParentId 下；不允许搬到自身或子孙节点。 */
+export function moveNode(root: MindNode, id: string, newParentId: string): MindNode {
+  if (id === newParentId || isDescendant(root, id, newParentId)) return root
+  const moving = findNode(root, id)
+  if (!moving) return root
+  const source = findParent(root, id)
+  if (!source) return root
+  if (source.id === newParentId) return root
+  const detached = removeSubtree(root, id)
+  return updateNode(detached, newParentId, (node) => ({ ...node, expanded: true, children: [...(node.children ?? []), { ...moving }] }))
+}
+
+export function toggleCollapse(root: MindNode, id: string): MindNode {
+  return updateNode(root, id, (node) => ({ ...node, expanded: node.expanded === false }))
+}
+
+export function cloneSubtree(node: MindNode): MindNode {
+  const copy: MindNode = { ...node, id: makeId() }
+  if (node.style) copy.style = { ...node.style }
+  if (node.line) copy.line = { ...node.line }
+  if (node.children) copy.children = node.children.map(cloneSubtree)
+  return copy
+}
+
+export function toMarkdown(node: MindNode, depth = 0): string {
+  const prefix = depth === 0 ? '# ' : `${'  '.repeat(depth - 1)}- `
+  const children = (node.children ?? []).map((child) => toMarkdown(child, depth + 1)).join('\n')
+  return children ? `${prefix}${node.topic}\n${children}` : `${prefix}${node.topic}`
+}
+
+/** 节点在 DOM 里的最终视觉参数，渲染与测量共用同一份。 */
+export interface NodeBox {
+  width: number
+  height: number
+  padX: number
+  padY: number
+  fontSize: number
+  lineHeight: number
+  lines: string[]
+  radius: string
+  background: string
+  borderColor: string
+  borderWidth: number
+  color: string
+  bold: boolean
+  italic: boolean
+  align: AlignKey
+  hasImage: boolean
+}
+
+const MAX_TEXT_WIDTH = 260
+const IMAGE_EXTRA = 0
+
+let measureCtx: CanvasRenderingContext2D | null = null
+function textContext(): CanvasRenderingContext2D | null {
+  if (measureCtx) return measureCtx
+  if (typeof document === 'undefined') return null
+  measureCtx = document.createElement('canvas').getContext('2d')
+  return measureCtx
+}
+
+function wrapText(text: string, maxWidth: number, font: string): string[] {
+  const ctx = textContext()
+  const source = text.split('\n')
+  if (!ctx) return source
+  ctx.font = font
+  const out: string[] = []
+  for (const paragraph of source) {
+    if (!paragraph) {
+      out.push('')
+      continue
+    }
+    let line = ''
+    for (const char of Array.from(paragraph)) {
+      const next = line + char
+      if (line && ctx.measureText(next).width > maxWidth) {
+        out.push(line)
+        line = char
+      } else {
+        line = next
+      }
+    }
+    out.push(line)
+  }
+  return out.length ? out : ['']
+}
+
+function isDarkColor(hex: string): boolean {
+  const clean = hex.replace('#', '')
+  if (clean.length === 3) {
+    const r = parseInt(clean[0] + clean[0], 16)
+    const g = parseInt(clean[1] + clean[1], 16)
+    const b = parseInt(clean[2] + clean[2], 16)
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
+  }
+  if (clean.length !== 6) return false
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
+}
+
+export function isDarkBackground(hex: string): boolean {
+  return isDarkColor(hex)
+}
+
+export function buildBox(node: MindNode, depth: number): NodeBox {
+  const isRoot = depth === 0
+  const style = node.style ?? {}
+  const fontSize = style.fontSize ?? (isRoot ? 17 : 14)
+  const bold = style.bold ?? isRoot
+  const padX = isRoot ? 30 : 16
+  const padY = isRoot ? 15 : 9
+  const lineHeight = 1.4
+  const background = style.background ?? (isRoot ? '#0b0c0e' : '#ffffff')
+  const solid = style.variant === 'solid'
+  const ghost = style.variant === 'ghost'
+  const filled = solid || isRoot || (style.variant !== 'outline' && isDarkColor(background))
+  const color = style.color ?? (filled ? '#ffffff' : '#0b0c0e')
+  const weight = bold ? 700 : 500
+  const font = `${style.italic ? 'italic ' : ''}${weight} ${fontSize}px ${FONT_STACK}`
+  const bullet = style.bullet && style.bullet !== 'none' ? style.bullet : 'none'
+  const rawLines = node.topic.length ? node.topic.split('\n') : ['']
+  const bulletPrefix = (index: number) => (bullet === 'disc' ? '• ' : bullet === 'decimal' ? `${index + 1}. ` : '')
+  const decorated = rawLines.map((line, index) => bulletPrefix(index) + line)
+
+  const ctx = textContext()
+  let textWidth = 0
+  if (ctx) {
+    ctx.font = font
+    for (const line of decorated) textWidth = Math.max(textWidth, ctx.measureText(line).width)
+  }
+  const innerWidth = Math.min(MAX_TEXT_WIDTH, Math.max(textWidth, isRoot ? 0 : 88))
+  const lines = decorated.flatMap((line) => wrapText(line, MAX_TEXT_WIDTH, font))
+
+  const hasImage = Boolean(node.image?.url)
+  const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : IMAGE_EXTRA
+  const height = Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight)
+  // +3px 抵消 canvas 测量与 DOM 子像素取整的差异，避免末字被省略号吃掉
+  const width = Math.round(innerWidth + padX * 2 + 3)
+
+  return {
+    width,
+    height,
+    padX,
+    padY,
+    fontSize,
+    lineHeight,
+    lines,
+    radius: RADIUS_VALUE[style.radius ?? 'pill'],
+    background: ghost ? 'transparent' : background,
+    borderColor: ghost ? 'transparent' : isRoot || solid ? 'transparent' : '#e4e4e7',
+    borderWidth: ghost || isRoot || solid ? 0 : 1,
+    color,
+    bold,
+    italic: Boolean(style.italic),
+    align: style.align ?? 'left',
+    hasImage,
+  }
+}

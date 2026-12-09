@@ -266,18 +266,17 @@
 
 /* ---------- 专注画布模式（方案 3 + 方案 4 竖向工具轨） ---------- */
 .focusShell {
-  --map-bg: #f8f7fe;
-  --map-dot: #6257a930;
-  --map-glow: #9c84ef26;
+  --map-bg: #ffffff;
+  --map-grid: rgba(11, 12, 14, 0.05);
   --hud-bg: rgba(255, 255, 255, 0.88);
   padding: 12px;
 }
 
 :global(html.dark) .focusShell {
-  --map-bg: #19192c;
-  --map-dot: #9b90d83d;
-  --map-glow: #745bd52e;
-  --hud-bg: rgba(34, 34, 62, 0.88);
+  /* 导图画布固定浅色纸张，节点配色按浅底设计 */
+  --map-bg: #ffffff;
+  --map-grid: rgba(11, 12, 14, 0.05);
+  --hud-bg: rgba(28, 28, 32, 0.88);
 }
 
 .focusWrap {
@@ -479,6 +478,35 @@
   color: var(--err);
 }
 
+.menuSwatches {
+  display: grid;
+  gap: 6px;
+  padding: 4px 10px 6px;
+}
+
+.menuSwatches > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.menuSwatches > div {
+  display: flex;
+  gap: 6px;
+}
+
+.exportMenu .menuSwatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.14);
+}
+
+.exportMenu .menuSwatch[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.14), 0 0 0 2px var(--grape);
+}
+
 .stageBody {
   position: relative;
   height: clamp(500px, calc(100dvh - 150px), 840px);
@@ -499,15 +527,11 @@
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  background:
-    radial-gradient(circle, var(--map-dot) 1px, transparent 1.4px) 0 0 / 20px 20px,
-    radial-gradient(ellipse at 48% 45%, var(--map-glow), transparent 70%),
-    var(--map-bg);
+  background: var(--map-bg);
 }
 
 .stage[data-custom-dark='true'] {
-  --map-dot: #9b90d844;
-  --map-glow: #745bd52e;
+  --map-grid: rgba(255, 255, 255, 0.06);
 }
 
 .outlineDrawer {
@@ -622,237 +646,6 @@
   white-space: nowrap;
 }
 
-.canvas {
-  width: 100%;
-  height: 100%;
-  font-size: 16px;
-}
-
-.canvas :global(.map-container) {
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-}
-
-.canvas :global(.map-container:active) {
-  cursor: grabbing;
-}
-
-.canvas :global(.map-container:focus-visible) {
-  outline: none;
-}
-
-.canvas :global(.lines path),
-.canvas :global(.subLines path) {
-  pointer-events: visibleStroke;
-  cursor: pointer;
-}
-
-.canvas :global(.me-root .me-tpc) {
-  font-weight: 700;
-  box-shadow: 0 5px 18px #4935b75e;
-}
-
-/* 方案 4：左侧竖向悬浮工具轨 */
-.vRail {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 7;
-  display: grid;
-  gap: 4px;
-  padding: 6px;
-  border-radius: 14px;
-  background: var(--hud-bg);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px -6px rgba(16, 24, 40, 0.18), inset 0 0 0 1px var(--line);
-}
-
-.vRailBtn {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink);
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.vRailBtn:hover:not(:disabled) {
-  background: var(--cream);
-  color: var(--grape);
-}
-
-.vRailBtn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.vRailPrimary {
-  background: var(--grape-soft);
-  color: var(--grape);
-}
-
-.vRailPrimary:hover:not(:disabled) {
-  background: var(--grape);
-  color: #fff;
-}
-
-.vRailActive {
-  background: var(--grape-soft);
-  color: var(--grape);
-}
-
-.vRailSep {
-  height: 1px;
-  margin: 2px 4px;
-  background: var(--line);
-}
-
-.stylePanel {
-  position: absolute;
-  left: 68px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 9;
-  width: 236px;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--hud-bg);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 12px 32px -8px rgba(16, 24, 40, 0.24), inset 0 0 0 1px var(--line);
-  display: grid;
-  gap: 12px;
-}
-
-.stylePanelHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stylePanelHead b {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink);
-}
-
-.styleGroup {
-  display: grid;
-  gap: 7px;
-}
-
-.styleGroupHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-soft);
-}
-
-.styleGroupHead small {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-faint);
-}
-
-.swatchRow {
-  display: grid;
-  grid-template-columns: repeat(5, 28px);
-  gap: 7px;
-  align-items: center;
-}
-
-.swatchBtn,
-.swatchPicker {
-  position: relative;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-soft);
-  background: var(--paper);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-
-.swatchBtn:hover:not(:disabled),
-.swatchPicker:hover:not(.swatchDisabled) {
-  transform: scale(1.08);
-  box-shadow: inset 0 0 0 1.5px var(--grape);
-}
-
-.swatchBtn[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 2px var(--grape), 0 0 0 2px var(--grape-soft2);
-}
-
-.swatchBtn:disabled,
-.swatchDisabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.swatchReset {
-  background: var(--cream);
-}
-
-.swatchPicker input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.swatchDisabled input {
-  cursor: default;
-}
-
-.readOnlyHint {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 6;
-  max-width: calc(100% - 28px);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--hud-bg);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 6px 18px -6px rgba(16, 24, 40, 0.16), inset 0 0 0 1px var(--line);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.shortcutHint {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  z-index: 6;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: var(--hud-bg);
-  backdrop-filter: blur(8px);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 11.5px;
-  color: var(--ink-soft);
-}
-
 .zoom {
   position: absolute;
   right: 14px;
@@ -899,14 +692,6 @@
 
 .zoomFit {
   padding: 0 9px;
-}
-
-.message {
-  position: absolute;
-  inset: 44% 12px auto;
-  text-align: center;
-  font-size: 13px;
-  color: var(--ink-soft);
 }
 
 .modalForm {

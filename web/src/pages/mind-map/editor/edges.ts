@@ -1,0 +1,114 @@
+import type { EdgeGeom } from './layout'
+import { DEFAULT_LINE, type LineBend, type LineShape, type NodeLine } from './model'
+
+const BEND_FACTOR: Record<LineBend, number> = { S: 0.34, M: 0.58, L: 0.92 }
+
+export interface EdgeStyle {
+  color: string
+  width: number
+  dash: string | undefined
+  shape: LineShape
+  bend: LineBend
+  arrow: NodeLine['arrow']
+  start: { x: number; y: number }
+  end: { x: number; y: number }
+  d: string
+  tapered: string | null
+}
+
+export function resolveLine(line: NodeLine | undefined): Required<Omit<NodeLine, 'color'>> & { color: string } {
+  return {
+    color: line?.color ?? DEFAULT_LINE.color,
+    width: line?.width ?? DEFAULT_LINE.width,
+    dash: line?.dash ?? DEFAULT_LINE.dash,
+    shape: line?.shape ?? DEFAULT_LINE.shape,
+    bend: line?.bend ?? DEFAULT_LINE.bend,
+    arrow: line?.arrow ?? DEFAULT_LINE.arrow,
+  }
+}
+
+export function dashArray(dash: NodeLine['dash'], width: number): string | undefined {
+  if (dash === 'dashed') return `${Math.max(6, width * 3.4)} ${Math.max(4, width * 2.4)}`
+  if (dash === 'dotted') return `0.1 ${Math.max(4, width * 2.6)}`
+  return undefined
+}
+
+/** 从父节点朝子节点一侧的边缘中点，到子节点朝向父节点一侧的边缘中点。 */
+export function edgeAnchors(edge: EdgeGeom) {
+  const { parent, child } = edge
+  const py = parent.y + parent.box.height / 2
+  const cy = child.y + child.box.height / 2
+  if (child.side === 1) {
+    return {
+      start: { x: parent.x + parent.box.width, y: py },
+      end: { x: child.x, y: cy },
+      forward: 1,
+    }
+  }
+  return {
+    start: { x: parent.x, y: py },
+    end: { x: child.x + child.box.width, y: cy },
+    forward: -1,
+  }
+}
+
+export function buildEdge(edge: EdgeGeom): EdgeStyle {
+  const line = resolveLine(edge.child.node.line)
+  const { start, end, forward } = edgeAnchors(edge)
+  const span = Math.abs(end.x - start.x)
+  const dx = Math.max(18, span * BEND_FACTOR[line.bend])
+  const c1 = { x: start.x + forward * dx, y: start.y }
+  const c2 = { x: end.x - forward * dx, y: end.y }
+  const midX = (start.x + end.x) / 2
+  const midY = (start.y + end.y) / 2
+  let d = ''
+  let tapered: string | null = null
+
+  switch (line.shape) {
+    case 'straight':
+      d = `M ${start.x} ${start.y} L ${end.x} ${end.y}`
+      break
+    case 'elbow':
+      d = `M ${start.x} ${start.y} H ${midX} V ${end.y} H ${end.x}`
+      break
+    case 'step': {
+      const rise = Math.max(10, Math.abs(end.y - start.y) / 2)
+      const dir = end.y >= start.y ? 1 : -1
+      d = `M ${start.x} ${start.y} H ${start.x + forward * dx * 0.6} V ${midY - dir * rise * 0.4} H ${end.x - forward * dx * 0.6} V ${end.y} H ${end.x}`
+      break
+    }
+    case 'wave': {
+      const amp = Math.min(11, Math.max(5, Math.abs(end.y - start.y) / 3))
+      const q1 = { x: start.x + forward * span * 0.18, y: start.y - amp }
+      const q2 = { x: start.x + forward * span * 0.3, y: start.y + amp }
+      const q3 = { x: end.x - forward * span * 0.24, y: end.y - amp }
+      d = `M ${start.x} ${start.y} C ${q1.x} ${q1.y}, ${q2.x} ${q2.y}, ${midX} ${midY} S ${q3.x} ${q3.y}, ${end.x} ${end.y}`
+      break
+    }
+    case 'taper': {
+      const half = Math.max(4, edge.parent.box.height * 0.22)
+      const top = start.y - half
+      const bottom = start.y + half
+      tapered = `M ${start.x} ${top} C ${start.x + forward * dx} ${top}, ${end.x - forward * dx} ${end.y}, ${end.x} ${end.y} C ${end.x - forward * dx} ${end.y}, ${start.x + forward * dx} ${bottom}, ${start.x} ${bottom} Z`
+      d = tapered
+      break
+    }
+    case 'curve':
+    default:
+      d = `M ${start.x} ${start.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${end.x} ${end.y}`
+      break
+  }
+
+  return {
+    color: line.color,
+    width: line.width,
+    dash: dashArray(line.dash, line.width),
+    shape: line.shape,
+    bend: line.bend,
+    arrow: line.arrow,
+    start,
+    end,
+    d,
+    tapered,
+  }
+}

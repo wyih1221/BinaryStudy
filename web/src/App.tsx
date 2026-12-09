@@ -126,8 +126,6 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
 
   if (page.Page === DashboardPage) {
     tasks.push(import('./pages/dashboard/DashboardCharts'))
-  } else if (page.Page === MindMapPage) {
-    tasks.push(import('mind-elixir'), import('mind-elixir/style.css'))
   }
 
   const pushData = (task: Promise<unknown>) => {
