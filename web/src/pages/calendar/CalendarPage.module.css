@@ -459,7 +459,7 @@
   color: var(--ink);
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 14px;
   font-variant-numeric: tabular-nums;
 }
 .miniLunar {
@@ -467,7 +467,7 @@
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 62%, transparent);
   font-size: 8.5px;
-  line-height: 1.2;
+  line-height: 11px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -485,7 +485,7 @@
   transform: translateX(-50%);
   width: 10px;
   bottom: 2px;
-  height: 2.5px;
+  height: 2px;
   border-radius: 99px;
 }
 .miniCell[data-mark]::after { background: var(--peach); }
