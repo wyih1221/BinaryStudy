@@ -37,6 +37,18 @@ function toMarkdown(node: NodeObj, depth = 0): string {
   return children ? `${prefix}${node.topic}\n${children}` : `${prefix}${node.topic}`
 }
 
+function countTreeNodes(node: NodeObj | null): number {
+  if (!node) return 0
+  return 1 + (node.children ?? []).reduce((sum, child) => sum + countTreeNodes(child), 0)
+}
+
+function flattenOutline(node: NodeObj | null, depth = 0, out: Array<{ node: NodeObj; depth: number }> = []) {
+  if (!node) return out
+  out.push({ node, depth })
+  for (const child of node.children ?? []) flattenOutline(child, depth + 1, out)
+  return out
+}
+
 function downloadBlob(filename: string, content: string, type: string) {
   const blob = new Blob([content], { type })
   const url = URL.createObjectURL(blob)
@@ -371,7 +383,10 @@ export function MindMapPage() {
             ) : detailQuery.isError ? (
               <div className={styles.focusFallback}>
                 <button type="button" className={styles.backBtn} onClick={() => setSelectedId(null)}>
-                  ← 返回导图库
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6" />
+                  </svg>
+                  <span>返回</span>
                 </button>
                 <div className={styles.listEmpty}>
                   <p role="alert">读取导图内容失败</p>
@@ -383,7 +398,10 @@ export function MindMapPage() {
             ) : (
               <div className={styles.focusFallback}>
                 <button type="button" className={styles.backBtn} onClick={() => setSelectedId(null)}>
-                  ← 返回导图库
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6" />
+                  </svg>
+                  <span>返回</span>
                 </button>
                 <div className={styles.listEmpty} aria-busy="true">
                   正在载入思维导图…
@@ -519,7 +537,7 @@ function MapEditor({
   const queryClient = useQueryClient()
   const canvas = useRef<HTMLDivElement>(null)
   const instance = useRef<MindElixir>()
-  const exportMenuRef = useRef<HTMLDivElement>(null)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
 
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -529,9 +547,20 @@ function MapEditor({
   const [history, setHistory] = useState({ undo: false, redo: false })
   const [scale, setScale] = useState(100)
   const [exporting, setExporting] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [outlineRoot, setOutlineRoot] = useState<NodeObj | null>(() => {
+    try {
+      return (JSON.parse(detail.data) as MindElixirData).nodeData
+    } catch {
+      return null
+    }
+  })
+  const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
 
   const readOnly = detail.isOfficial
+  const outlineItems = useMemo(() => flattenOutline(outlineRoot), [outlineRoot])
+  const outlineNodeCount = useMemo(() => countTreeNodes(outlineRoot), [outlineRoot])
 
   const saveToServer = useCallback(async () => {
     const editor = instance.current
@@ -618,17 +647,21 @@ function MapEditor({
       }
       if (error) throw error
 
-      const updateSelection = () =>
+      const updateSelection = () => {
         setSelection({
           editable: !readOnly && !!editor.currentNode,
           removable: !readOnly && editor.currentNodes.some((node) => node.nodeObj.id !== editor.nodeData.id),
         })
+        setActiveNodeId(editor.currentNode?.nodeObj.id ?? null)
+      }
+      const syncOutline = () => setOutlineRoot(structuredClone(editor.getData().nodeData))
       const updateHistory = () =>
         setHistory({
           undo: !readOnly && !!editor.historyStack?.canUndo,
           redo: !readOnly && !!editor.historyStack?.canRedo,
         })
       const markDirty = () => {
+        syncOutline()
         if (readOnly) return
         setSaveStatus('dirty')
         onDirtyChange(true)
@@ -641,6 +674,7 @@ function MapEditor({
       const unsubscribeHistory = editor.historyStack?.subscribe(() => {
         updateHistory()
         updateSelection()
+        syncOutline()
       })
       if (unsubscribeHistory) editor.disposable.push(unsubscribeHistory)
       unsubscribeTheme = useTheme.subscribe((state, previous) => {
@@ -648,6 +682,7 @@ function MapEditor({
       })
       instance.current = editor
       editor.clearHistory?.()
+      syncOutline()
       editor.scaleFit()
       if (el.clientWidth < 500 && editor.scaleVal < 0.65) editor.scale(0.65)
       setScale(Math.round(editor.scaleVal * 100))
@@ -678,12 +713,12 @@ function MapEditor({
   }, [readOnly, saveToServer])
 
   useEffect(() => {
-    if (!exportOpen) return
+    if (!menuOpen) return
     function onPointerDown(event: PointerEvent) {
-      if (!exportMenuRef.current?.contains(event.target as Node)) setExportOpen(false)
+      if (!moreMenuRef.current?.contains(event.target as Node)) setMenuOpen(false)
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setExportOpen(false)
+      if (event.key === 'Escape') setMenuOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -691,7 +726,17 @@ function MapEditor({
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [exportOpen])
+  }, [menuOpen])
+
+  function focusNode(nodeId: string) {
+    const editor = instance.current
+    if (!editor) return
+    const ele = editor.findEle(nodeId)
+    if (!ele) return
+    editor.selectNode(ele)
+    editor.scrollIntoView(ele, true)
+    setActiveNodeId(nodeId)
+  }
 
   function addChild() {
     const editor = instance.current
@@ -708,7 +753,7 @@ function MapEditor({
   async function exportPng() {
     const editor = instance.current
     if (!editor) return
-    setExportOpen(false)
+    setMenuOpen(false)
     setExporting(true)
     try {
       const { downloadImage } = await import('@mind-elixir/export-mindmap')
@@ -723,7 +768,7 @@ function MapEditor({
   function exportJson() {
     const editor = instance.current
     if (!editor) return
-    setExportOpen(false)
+    setMenuOpen(false)
     const payload = editor.getData()
     delete payload.theme
     downloadBlob(`${detail.title}.json`, JSON.stringify(payload, null, 2), 'application/json')
@@ -732,193 +777,266 @@ function MapEditor({
   function exportMarkdown() {
     const editor = instance.current
     if (!editor) return
-    setExportOpen(false)
+    setMenuOpen(false)
     downloadBlob(`${detail.title}.md`, toMarkdown(editor.getData().nodeData), 'text/markdown;charset=utf-8')
   }
 
   return (
-    <div className={styles.focusWrap}>
+    <div className={styles.focusWrap} data-outline={outlineOpen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
           <button type="button" className={styles.backBtn} onClick={onBack}>
-            ← 返回导图库
+            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>返回</span>
           </button>
-          <span className={styles.floatSep} aria-hidden="true" />
           <h1 className={styles.focusTitle}>{detail.title}</h1>
           <span className={readOnly ? styles.officialBadge : styles.mineBadge}>
-            {readOnly ? '官方 408' : '我的导图'}
-          </span>
-          <span className={styles.countChip}>{detail.subject}</span>
-          <span className={styles.statusText} role="status" data-save={readOnly ? 'official' : saveStatus}>
-            {readOnly
-              ? '只读'
-              : saveStatus === 'error'
-                ? '保存失败'
-                : dirty
-                  ? '未保存'
-                  : '已保存'}
+            {readOnly ? '408' : '我的'}
           </span>
         </div>
 
         <div className={styles.floatRight}>
+          <button
+            type="button"
+            className={styles.outlineBtn}
+            aria-pressed={outlineOpen}
+            aria-controls="mindmap-outline-panel"
+            onClick={() => setOutlineOpen((open) => !open)}
+          >
+            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+            <span>大纲</span>
+          </button>
+
           {readOnly ? (
             <button type="button" className="bh-btn bh-btn-grape" disabled={forking} onClick={onFork}>
               {forking ? '复制中…' : '复制为我的导图'}
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                className="bh-btn bh-btn-grape"
-                disabled={!ready || saving}
-                onClick={() => void saveToServer()}
-              >
-                {saving ? '保存中…' : dirty ? '保存*' : '保存'}
-              </button>
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={onRename}>
-                重命名
-              </button>
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={onDelete}>
-                删除
-              </button>
-            </>
-          )}
-
-          <div className={styles.exportWrap} ref={exportMenuRef}>
             <button
               type="button"
-              className="bh-btn bh-btn-ghost"
-              aria-haspopup="menu"
-              aria-expanded={exportOpen}
-              disabled={!ready || exporting}
-              onClick={() => setExportOpen((open) => !open)}
+              className="bh-btn bh-btn-grape"
+              disabled={!ready || saving}
+              title={saveStatus === 'error' ? '上次保存失败，点击重试' : dirty ? '有未保存修改 (Ctrl/Cmd + S)' : '已保存'}
+              onClick={() => void saveToServer()}
             >
-              {exporting ? '导出中…' : '导出 ▾'}
+              {saving ? '保存中…' : dirty ? '保存*' : '保存'}
             </button>
-            {exportOpen && (
-              <div className={styles.exportMenu} role="menu" aria-label="导出格式">
-                <button type="button" role="menuitem" onClick={() => void exportPng()}>
+          )}
+
+          <div className={styles.exportWrap} ref={moreMenuRef}>
+            <button
+              type="button"
+              className={styles.moreBtn}
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              disabled={exporting}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div className={styles.exportMenu} role="menu" aria-label="导图操作">
+                {!readOnly && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onRename()
+                    }}
+                  >
+                    重命名导图
+                  </button>
+                )}
+                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={() => void exportPng()}>
                   导出 PNG 图片
                 </button>
-                <button type="button" role="menuitem" onClick={exportMarkdown}>
+                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={exportMarkdown}>
                   导出 Markdown
                 </button>
-                <button type="button" role="menuitem" onClick={exportJson}>
+                <button type="button" role="menuitem" disabled={!ready || exporting} onClick={exportJson}>
                   导出 JSON
                 </button>
+                {!readOnly && (
+                  <>
+                    <span className={styles.menuSep} aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.menuDanger}
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onDelete()
+                      }}
+                    >
+                      删除导图
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      <div className={styles.stage}>
-        <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" />
-        {failed && (
-          <div className={styles.message}>
-            <p role="alert">导图打开失败，请刷新重试</p>
-          </div>
-        )}
+      <div className={`${styles.stageBody} ${outlineOpen ? styles.withOutline : ''}`}>
+        <div className={styles.stage}>
+          <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" />
+          {failed && (
+            <div className={styles.message}>
+              <p role="alert">导图打开失败，请刷新重试</p>
+            </div>
+          )}
 
-        {!readOnly ? (
-          <div className={styles.vRail} role="group" aria-label="编辑节点">
+          {!readOnly ? (
+            <div className={styles.vRail} role="group" aria-label="编辑节点">
+              <button
+                type="button"
+                className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
+                title="添加子节点"
+                aria-label="添加子节点"
+                disabled={!ready}
+                onClick={addChild}
+              >
+                ＋
+              </button>
+              <button
+                type="button"
+                className={styles.vRailBtn}
+                title="编辑节点"
+                aria-label="编辑节点"
+                disabled={!selection.editable}
+                onClick={() => void instance.current?.beginEdit()}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                className={styles.vRailBtn}
+                title="删除节点"
+                aria-label="删除节点"
+                disabled={!selection.removable}
+                onClick={removeNodes}
+              >
+                ⌫
+              </button>
+              <span className={styles.vRailSep} aria-hidden="true" />
+              <button
+                type="button"
+                className={styles.vRailBtn}
+                title="撤销"
+                aria-label="撤销"
+                disabled={!history.undo}
+                onClick={() => instance.current?.undo()}
+              >
+                ↶
+              </button>
+              <button
+                type="button"
+                className={styles.vRailBtn}
+                title="重做"
+                aria-label="重做"
+                disabled={!history.redo}
+                onClick={() => instance.current?.redo()}
+              >
+                ↷
+              </button>
+            </div>
+          ) : (
+            <div className={styles.readOnlyHint}>
+              官方 408 章节导图（只读）· 点击右上「复制为我的导图」即可自由编辑
+            </div>
+          )}
+
+          {!readOnly && (
+            <div className={styles.shortcutHint}>双击编辑节点 · 拖动画布移动 · Ctrl/Cmd + S 保存</div>
+          )}
+
+          <div className={styles.zoom} role="group" aria-label="画布缩放">
             <button
               type="button"
-              className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
-              title="添加子节点"
-              aria-label="添加子节点"
+              className={styles.zoomBtn}
+              aria-label="缩小"
               disabled={!ready}
-              onClick={addChild}
+              onClick={() => {
+                const editor = instance.current
+                if (editor) editor.scale(editor.scaleVal / 1.2)
+              }}
+            >
+              −
+            </button>
+            <span>{scale}%</span>
+            <button
+              type="button"
+              className={styles.zoomBtn}
+              aria-label="放大"
+              disabled={!ready}
+              onClick={() => {
+                const editor = instance.current
+                if (editor) editor.scale(editor.scaleVal * 1.2)
+              }}
             >
               ＋
             </button>
             <button
               type="button"
-              className={styles.vRailBtn}
-              title="编辑节点"
-              aria-label="编辑节点"
-              disabled={!selection.editable}
-              onClick={() => void instance.current?.beginEdit()}
+              className={`${styles.zoomBtn} ${styles.zoomFit}`}
+              disabled={!ready}
+              onClick={() => instance.current?.scaleFit()}
             >
-              ✎
-            </button>
-            <button
-              type="button"
-              className={styles.vRailBtn}
-              title="删除节点"
-              aria-label="删除节点"
-              disabled={!selection.removable}
-              onClick={removeNodes}
-            >
-              ⌫
-            </button>
-            <span className={styles.vRailSep} aria-hidden="true" />
-            <button
-              type="button"
-              className={styles.vRailBtn}
-              title="撤销"
-              aria-label="撤销"
-              disabled={!history.undo}
-              onClick={() => instance.current?.undo()}
-            >
-              ↶
-            </button>
-            <button
-              type="button"
-              className={styles.vRailBtn}
-              title="重做"
-              aria-label="重做"
-              disabled={!history.redo}
-              onClick={() => instance.current?.redo()}
-            >
-              ↷
+              适应画布
             </button>
           </div>
-        ) : (
-          <div className={styles.readOnlyHint}>
-            官方 408 章节导图（只读）· 点击右上「复制为我的导图」即可自由编辑
-          </div>
-        )}
-
-        {!readOnly && (
-          <div className={styles.shortcutHint}>双击编辑节点 · 拖动画布移动 · Ctrl/Cmd + S 保存</div>
-        )}
-
-        <div className={styles.zoom} role="group" aria-label="画布缩放">
-          <button
-            type="button"
-            className={styles.zoomBtn}
-            aria-label="缩小"
-            disabled={!ready}
-            onClick={() => {
-              const editor = instance.current
-              if (editor) editor.scale(editor.scaleVal / 1.2)
-            }}
-          >
-            −
-          </button>
-          <span>{scale}%</span>
-          <button
-            type="button"
-            className={styles.zoomBtn}
-            aria-label="放大"
-            disabled={!ready}
-            onClick={() => {
-              const editor = instance.current
-              if (editor) editor.scale(editor.scaleVal * 1.2)
-            }}
-          >
-            ＋
-          </button>
-          <button
-            type="button"
-            className={`${styles.zoomBtn} ${styles.zoomFit}`}
-            disabled={!ready}
-            onClick={() => instance.current?.scaleFit()}
-          >
-            适应画布
-          </button>
         </div>
+
+        <aside
+          id="mindmap-outline-panel"
+          className={styles.outlineDrawer}
+          aria-label="导图大纲"
+          aria-hidden={!outlineOpen}
+        >
+          <div className={styles.outlineHead}>
+            <b>导图大纲</b>
+            <div className={styles.outlineHeadRight}>
+              <small>{outlineNodeCount} 节点</small>
+              <button
+                type="button"
+                className={styles.outlineClose}
+                aria-label="收起大纲"
+                onClick={() => setOutlineOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <div className={styles.outlineScroll}>
+            {outlineItems.map(({ node, depth }) => (
+              <button
+                key={node.id}
+                type="button"
+                className={styles.outlineItem}
+                data-root={depth === 0 || undefined}
+                data-active={activeNodeId === node.id || undefined}
+                style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
+                onClick={() => focusNode(node.id)}
+              >
+                <span className={styles.outlineMark} aria-hidden="true">
+                  {depth === 0 ? '•' : '└'}
+                </span>
+                <span className={styles.outlineTopic}>{node.topic || '未命名节点'}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
       </div>
     </div>
   )
