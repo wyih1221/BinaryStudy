@@ -525,9 +525,13 @@
   font-size: 13px;
   line-height: 1.6;
   overflow: hidden;
+}
+.almDay,
+.almDay:hover {
   box-shadow: 0 14px 36px -8px rgba(16, 24, 40, .28) !important;
 }
-:global(html.dark) .almDay {
+:global(html.dark) .almDay,
+:global(html.dark) .almDay:hover {
   box-shadow: 0 14px 36px -8px rgba(0, 0, 0, .72) !important;
 }
 .almDayHead { display: grid; flex: none; padding: 12px 16px; border-bottom: 1px solid var(--line); }
