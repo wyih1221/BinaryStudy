@@ -310,14 +310,14 @@ export function MindMapPage() {
                     {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
                   </div>
                 ) : (
-                  <div className={styles.hubGrid} data-reveal="split">
+                  <div className={styles.hubGrid}>
                 {filteredItems.map((item: MindMapSummary) => {
                   const accent = subjectAccent[item.subject] ?? '#6366f1'
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      className={`v3-card ${styles.hubCard}`}
+                      className={styles.hubCard}
                       onClick={() => enterMap(item.id)}
                     >
                       <div className={styles.hubThumb} style={{ '--card-accent': accent } as React.CSSProperties}>
