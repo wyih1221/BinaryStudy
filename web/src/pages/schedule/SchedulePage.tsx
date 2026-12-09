@@ -129,7 +129,7 @@ export function SchedulePage() {
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
               if(next&&await save({...data.document,active:id}))setWeek(clamp(weekAt(next,new Date()),next.weeks))
-            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' ⭐':''}</option>)}</select>
+            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' ☆':''}</option>)}</select>
           <div className={styles.weekNav}>
             <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
             <div className={styles.weekLabel}>
