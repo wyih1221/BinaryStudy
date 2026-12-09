@@ -9,10 +9,12 @@ interface DiaryCalendarProps {
   selectedDay: string | null
   daysWithEntries: ReadonlySet<string>
   onShift: (offset: number) => void
+  onJumpMonth: (year: number, monthIndex: number) => void
+  onToday: () => void
   onSelect: (date: string) => void
 }
 
-export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onShift, onSelect }: DiaryCalendarProps) {
+export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onShift, onJumpMonth, onToday, onSelect }: DiaryCalendarProps) {
   const start = new Date(month.getFullYear(), month.getMonth(), 1)
   const startOffset = (start.getDay() + 6) % 7
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
@@ -21,8 +23,20 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
   return (
     <section className={`v3-card ${styles.calendar}`} aria-label="手账日历">
       <div className={styles.calendarHead}>
-        <h2>{format(month, 'yyyy 年 M 月')}</h2>
+        <input
+          type="month"
+          className={styles.monthInput}
+          value={monthKey}
+          aria-label="选择年月"
+          onChange={(e) => {
+            const v = e.target.value
+            if (!/^\d{4}-\d{2}$/.test(v)) return
+            const [y, m] = v.split('-').map(Number)
+            onJumpMonth(y, m - 1)
+          }}
+        />
         <div className={styles.calendarControls}>
+          <button type="button" className={styles.todayPill} onClick={onToday}>今天</button>
           <button type="button" aria-label="上个月" onClick={() => onShift(-1)}>‹</button>
           <button type="button" aria-label="下个月" onClick={() => onShift(1)}>›</button>
         </div>

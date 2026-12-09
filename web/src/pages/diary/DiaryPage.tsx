@@ -328,6 +328,16 @@ export function DiaryPage() {
     setView({ day: null })
   }
 
+  function jumpMonth(year: number, monthIndex: number) {
+    setMonth(new Date(year, monthIndex, 1))
+    setView({ day: null })
+  }
+
+  function jumpToday() {
+    setMonth(startOfMonth(new Date()))
+    setView({ day: todayKey, at: null })
+  }
+
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
@@ -377,6 +387,8 @@ export function DiaryPage() {
               selectedDay={day}
               daysWithEntries={daysWithEntries}
               onShift={shiftMonth}
+              onJumpMonth={jumpMonth}
+              onToday={jumpToday}
               onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
             />
             <section className={`v3-card ${styles.list}`} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
