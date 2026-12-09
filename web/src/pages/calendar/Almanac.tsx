@@ -83,6 +83,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
             ))}</div>
           </section>
         </div>
+        <p className={styles.almanacNote} data-hidden={tab === 'day' || undefined} aria-hidden={tab === 'day' || undefined}>传统历法资料，仅作民俗参考。</p>
 
         {tab === 'day' && (
           <div className={`v3-card ${styles.almDay}`}>
@@ -120,7 +121,6 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
           </div>
         )}
       </div>
-      <p className={styles.almanacNote} data-hidden={tab === 'day' || undefined} aria-hidden={tab === 'day' || undefined}>传统历法资料，仅作民俗参考。</p>
     </Modal>
   )
 }
