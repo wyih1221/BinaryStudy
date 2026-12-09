@@ -82,7 +82,6 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
               <span key={hour.getGanZhi()}><b>{hour.getGanZhi()}</b><small data-luck={hour.getTianShenLuck()}>{hour.getTianShenLuck()}</small></span>
             ))}</div>
           </section>
-          <p className={styles.almanacNote}>传统历法资料，仅作民俗参考。</p>
         </div>
 
         {tab === 'day' && (
@@ -121,6 +120,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
           </div>
         )}
       </div>
+      {tab === 'almanac' && <p className={styles.almanacNote}>传统历法资料，仅作民俗参考。</p>}
     </Modal>
   )
 }
