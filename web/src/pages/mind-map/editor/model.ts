@@ -6,10 +6,10 @@
  * 旧字段（topic / id / children / direction / expanded / hyperLink / image / note）保持原义。
  */
 
-export type RadiusKey = 'sharp' | 'round' | 'pill'
-export type VariantKey = 'outline' | 'solid' | 'ghost'
 export type AlignKey = 'left' | 'center' | 'right'
 export type BulletKey = 'none' | 'disc' | 'decimal'
+export type ShapeKey = 'rect' | 'tilt' | 'cloud' | 'blob'
+export type FontKey = 'inter' | 'serif' | 'mono' | 'hand'
 
 export type LineShape = 'curve' | 'taper' | 'wave' | 'elbow' | 'step' | 'straight'
 export type LineDash = 'solid' | 'dashed' | 'dotted'
@@ -20,10 +20,14 @@ export interface NodeStyle {
   background?: string
   color?: string
   fontSize?: number
+  fontFamily?: FontKey
   bold?: boolean
   italic?: boolean
-  radius?: RadiusKey
-  variant?: VariantKey
+  /** 圆角像素值，999 表示胶囊 */
+  radius?: number
+  borderColor?: string
+  borderWidth?: number
+  shape?: ShapeKey
   align?: AlignKey
   bullet?: BulletKey
 }
@@ -67,11 +71,49 @@ export const DEFAULT_LINE: Required<Pick<NodeLine, 'color' | 'width' | 'dash' | 
   arrow: 'none',
 }
 
-export const RADIUS_VALUE: Record<RadiusKey, string> = {
-  sharp: '6px',
-  round: '12px',
-  pill: '999px',
-}
+export const RADIUS_STEPS = [
+  { label: 'Square', value: 0 },
+  { label: 'Tight', value: 2 },
+  { label: 'Small', value: 6 },
+  { label: 'Soft', value: 12 },
+  { label: 'Round', value: 20 },
+  { label: 'Pill', value: 999 },
+] as const
+
+export const BORDER_COLORS = ['#e4e4e7', '#a1a1aa', '#52525b', '#1c1c1e', '#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981'] as const
+
+export const BORDER_WIDTHS = [0, 1, 1.5, 2, 3, 4] as const
+
+export const BG_PRESETS = ['#ffffff', '#1c1c1e', '#fef3c7', '#dbeafe', '#dcfce7', '#fce7f3', '#f3e8ff'] as const
+
+export const TEXT_PRESETS = ['#18181b', '#ffffff', '#3b82f6', '#ef4444', '#10b981', '#8b5cf6'] as const
+
+export const FONT_SIZES = [12, 13, 14, 16, 18, 20, 24] as const
+
+export const FONT_OPTIONS: Array<{ key: FontKey; label: string; stack: string }> = [
+  { key: 'inter', label: 'Inter', stack: 'Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif' },
+  { key: 'serif', label: 'Serif', stack: 'Georgia, "Songti SC", "SimSun", serif' },
+  { key: 'mono', label: 'Mono', stack: '"JetBrains Mono", "Fira Code", ui-monospace, monospace' },
+  { key: 'hand', label: 'Hand', stack: '"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive' },
+]
+
+export const SHAPE_OPTIONS: Array<{ key: ShapeKey; label: string }> = [
+  { key: 'rect', label: '直角矩形' },
+  { key: 'tilt', label: '轻微倾斜' },
+  { key: 'cloud', label: '云朵' },
+  { key: 'blob', label: '豆形' },
+]
+
+export const STYLE_PRESETS: Array<{ label: string; background: string; color: string }> = [
+  { label: 'Minimal', background: '#ffffff', color: '#3f3f46' },
+  { label: 'Ink', background: '#1c1c1e', color: '#ffffff' },
+  { label: 'Blush', background: '#fce7f3', color: '#9d174d' },
+  { label: 'Sky', background: '#dbeafe', color: '#1e40af' },
+  { label: 'Mint', background: '#dcfce7', color: '#166534' },
+  { label: 'Lavender', background: '#ede9ff', color: '#5b21b6' },
+  { label: 'Honey', background: '#fef3c7', color: '#92400e' },
+  { label: 'Ocean', background: '#1e3a5f', color: '#ffffff' },
+]
 
 export const LINE_WIDTHS = [1.5, 2, 3, 4] as const
 
@@ -125,10 +167,23 @@ function normalizeStyle(raw: unknown): NodeStyle | undefined {
   const weight = String(src.fontWeight ?? '')
   if (weight === '600' || weight === '700' || weight === 'bold') style.bold = true
   if (String(src.fontStyle ?? '') === 'italic') style.italic = true
-  const radius = String(src.radius ?? '')
-  if (radius === 'sharp' || radius === 'round' || radius === 'pill') style.radius = radius
-  const variant = String(src.variant ?? '')
-  if (variant === 'outline' || variant === 'solid' || variant === 'ghost') style.variant = variant
+  if (typeof src.radius === 'number') style.radius = src.radius
+  else if (src.radius === 'sharp') style.radius = 6
+  else if (src.radius === 'round') style.radius = 12
+  else if (src.radius === 'pill') style.radius = 999
+  // 旧版「形状」是描边/实心/无底，映射到边框宽度
+  if (src.variant === 'outline') {
+    style.borderWidth = 1
+    style.borderColor = '#e4e4e7'
+  } else if (src.variant === 'solid') style.borderWidth = 0
+  else if (src.variant === 'ghost') {
+    style.borderWidth = 0
+    style.background = 'transparent'
+  }
+  if (typeof src.borderWidth === 'number') style.borderWidth = src.borderWidth
+  if (typeof src.borderColor === 'string' && src.borderColor) style.borderColor = src.borderColor
+  if (src.shape === 'rect' || src.shape === 'tilt' || src.shape === 'cloud' || src.shape === 'blob') style.shape = src.shape
+  if (src.fontFamily === 'inter' || src.fontFamily === 'serif' || src.fontFamily === 'mono' || src.fontFamily === 'hand') style.fontFamily = src.fontFamily
   const align = String(src.align ?? '')
   if (align === 'left' || align === 'center' || align === 'right') style.align = align
   const bullet = String(src.bullet ?? '')
@@ -325,6 +380,8 @@ export interface NodeBox {
   lineHeight: number
   lines: string[]
   radius: string
+  transform: string
+  fontStack: string
   background: string
   borderColor: string
   borderWidth: number
@@ -335,8 +392,10 @@ export interface NodeBox {
   hasImage: boolean
 }
 
-const MAX_TEXT_WIDTH = 260
-const IMAGE_EXTRA = 0
+const MAX_TEXT_WIDTH = 240
+const MIN_TEXT_WIDTH = 40
+const MIN_HEIGHT = 36
+const NODE_INK = '#1c1c1e'
 
 let measureCtx: CanvasRenderingContext2D | null = null
 function textContext(): CanvasRenderingContext2D | null {
@@ -394,18 +453,21 @@ export function isDarkBackground(hex: string): boolean {
 export function buildBox(node: MindNode, depth: number): NodeBox {
   const isRoot = depth === 0
   const style = node.style ?? {}
-  const fontSize = style.fontSize ?? (isRoot ? 17 : 14)
+  const fontSize = style.fontSize ?? 14
   const bold = style.bold ?? isRoot
-  const padX = isRoot ? 30 : 16
-  const padY = isRoot ? 15 : 9
+  const padX = 20
+  const padY = 12
   const lineHeight = 1.4
-  const background = style.background ?? (isRoot ? '#0b0c0e' : '#ffffff')
-  const solid = style.variant === 'solid'
-  const ghost = style.variant === 'ghost'
-  const filled = solid || isRoot || (style.variant !== 'outline' && isDarkColor(background))
-  const color = style.color ?? (filled ? '#ffffff' : '#0b0c0e')
+  const background = style.background ?? (isRoot ? NODE_INK : '#ffffff')
+  const filled = background !== 'transparent' && isDarkColor(background)
+  const color = style.color ?? (filled ? '#ffffff' : '#18181b')
+  const borderWidth = style.borderWidth ?? (isRoot ? 0 : 1)
+  const borderColor = style.borderColor ?? '#e4e4e7'
+  const shape = style.shape ?? 'rect'
+  const radiusValue = style.radius ?? 999
+  const fontStack = FONT_OPTIONS.find((item) => item.key === style.fontFamily)?.stack ?? FONT_STACK
   const weight = bold ? 700 : 500
-  const font = `${style.italic ? 'italic ' : ''}${weight} ${fontSize}px ${FONT_STACK}`
+  const font = `${style.italic ? 'italic ' : ''}${weight} ${fontSize}px ${fontStack}`
   const bullet = style.bullet && style.bullet !== 'none' ? style.bullet : 'none'
   const rawLines = node.topic.length ? node.topic.split('\n') : ['']
   const bulletPrefix = (index: number) => (bullet === 'disc' ? '• ' : bullet === 'decimal' ? `${index + 1}. ` : '')
@@ -417,14 +479,23 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     ctx.font = font
     for (const line of decorated) textWidth = Math.max(textWidth, ctx.measureText(line).width)
   }
-  const innerWidth = Math.min(MAX_TEXT_WIDTH, Math.max(textWidth, isRoot ? 0 : 88))
+  const innerWidth = Math.min(MAX_TEXT_WIDTH, Math.max(textWidth, MIN_TEXT_WIDTH))
   const lines = decorated.flatMap((line) => wrapText(line, MAX_TEXT_WIDTH, font))
 
   const hasImage = Boolean(node.image?.url)
-  const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : IMAGE_EXTRA
-  const height = Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight)
+  const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : 0
+  const height = Math.max(MIN_HEIGHT, Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight))
   // +3px 抵消 canvas 测量与 DOM 子像素取整的差异，避免末字被省略号吃掉
   const width = Math.round(innerWidth + padX * 2 + 3)
+
+  // 「形状」在胶囊/圆角矩形之外提供云朵、豆形两种不规则外形
+  let radius = `${radiusValue}px`
+  let transform = ''
+  if (typeof style.radius !== 'number' || style.radius !== 999) {
+    if (shape === 'cloud') radius = '52% 48% 46% 54% / 56% 44% 56% 44%'
+    else if (shape === 'blob') radius = '42% 58% 62% 38% / 52% 38% 62% 48%'
+  }
+  if (shape === 'tilt') transform = 'rotate(-2deg)'
 
   return {
     width,
@@ -434,10 +505,12 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     fontSize,
     lineHeight,
     lines,
-    radius: RADIUS_VALUE[style.radius ?? 'pill'],
-    background: ghost ? 'transparent' : background,
-    borderColor: ghost ? 'transparent' : isRoot || solid ? 'transparent' : '#e4e4e7',
-    borderWidth: ghost || isRoot || solid ? 0 : 1,
+    radius,
+    transform,
+    fontStack,
+    background,
+    borderColor,
+    borderWidth,
     color,
     bold,
     italic: Boolean(style.italic),

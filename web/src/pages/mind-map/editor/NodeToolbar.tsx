@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
-import { NODE_COLORS, type MindNode, type NodeStyle } from './model'
+import {
+  BG_PRESETS,
+  BORDER_COLORS,
+  BORDER_WIDTHS,
+  FONT_OPTIONS,
+  FONT_SIZES,
+  RADIUS_STEPS,
+  SHAPE_OPTIONS,
+  STYLE_PRESETS,
+  TEXT_PRESETS,
+  type MindNode,
+  type NodeStyle,
+} from './model'
 import s from './MindCanvas.module.css'
 
-type PopoverKey = 'bg' | 'fg' | 'radius' | 'variant' | 'preset' | null
+type PopoverKey = 'bg' | 'fg' | 'radius' | 'shape' | 'preset' | 'font' | null
 
 export interface NodeToolbarProps {
   node: MindNode
@@ -21,8 +33,23 @@ export interface NodeToolbarProps {
   onImage: () => void
 }
 
-export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, onAddChild, onDuplicate, onRemove, onNote, onLink, onImage }: NodeToolbarProps) {
+export function NodeToolbar({
+  node,
+  depth,
+  left,
+  top,
+  below,
+  readOnly,
+  onStyle,
+  onAddChild,
+  onDuplicate,
+  onRemove,
+  onNote,
+  onLink,
+  onImage,
+}: NodeToolbarProps) {
   const [popover, setPopover] = useState<PopoverKey>(null)
+  const [radiusInput, setRadiusInput] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -46,14 +73,25 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
   }, [popover])
 
   const style = node.style ?? {}
-  const radius = style.radius ?? 'pill'
-  const variant = style.variant ?? (depth === 0 ? 'solid' : 'outline')
+  const isRoot = depth === 0
+  const radius = style.radius ?? 999
+  const borderColor = style.borderColor ?? '#e4e4e7'
+  const borderWidth = style.borderWidth ?? (isRoot ? 0 : 1)
+  const shape = style.shape ?? 'rect'
   const align = style.align ?? 'left'
   const bullet = style.bullet ?? 'none'
-  const fontSize = style.fontSize ?? (depth === 0 ? 17 : 14)
+  const fontSize = style.fontSize ?? 14
+  const background = style.background ?? (isRoot ? '#1c1c1e' : '#ffffff')
+  const fontFamily = style.fontFamily ?? 'inter'
 
   function toggle(next: Exclude<PopoverKey, null>) {
     setPopover((current) => (current === next ? null : next))
+  }
+
+  function commitRadius(raw: string) {
+    const value = Number.parseInt(raw, 10)
+    setRadiusInput('')
+    if (Number.isFinite(value) && value >= 0) onStyle({ radius: Math.min(value, 999) })
   }
 
   return (
@@ -66,7 +104,7 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
       aria-label="节点样式"
     >
       <div className={s.barRow}>
-        <div style={{ position: 'relative' }}>
+        <span className={s.anchor}>
           <button
             type="button"
             className={s.barBtn}
@@ -75,41 +113,45 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
             disabled={readOnly}
             onClick={() => toggle('bg')}
           >
-            <span className={s.swatch} style={{ background: style.background ?? (depth === 0 ? '#0b0c0e' : '#ffffff') }} />
+            <span className={s.swatch} style={{ background: background === 'transparent' ? 'none' : background }} />
           </button>
           {popover === 'bg' && (
-            <div className={s.popover} style={{ left: 0 }}>
-              <div className={s.popGrid}>
-                {NODE_COLORS.map((color) => (
+            <div className={`${s.pop} ${s.popNarrow}`}>
+              <div className={s.popTitle}>背景</div>
+              <div className={s.popDots}>
+                {BG_PRESETS.map((color) => (
                   <button
-                    key={color.label}
+                    key={color}
                     type="button"
-                    className={s.colorDot}
-                    title={color.label}
-                    aria-label={`背景：${color.label}`}
-                    aria-pressed={(style.background ?? (depth === 0 ? '#0b0c0e' : '#ffffff')) === color.bg}
-                    style={{ background: color.bg }}
-                    onClick={() => {
-                      onStyle({ background: color.bg, color: color.fg })
-                      setPopover(null)
-                    }}
+                    className={s.popDot}
+                    style={{ background: color }}
+                    aria-label={`背景 ${color}`}
+                    aria-pressed={background === color}
+                    onClick={() => onStyle({ background: color })}
                   />
                 ))}
-              </div>
-              <label className={s.colorPickerWrap} title="自定义背景">
-                <span className={s.swatchRainbow} />
-                <input
-                  type="color"
-                  aria-label="自定义背景色"
-                  value={style.background ?? '#ffffff'}
-                  onChange={(event) => onStyle({ background: event.target.value })}
+                <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
+                  <input
+                    type="color"
+                    aria-label="自定义背景色"
+                    value={background === 'transparent' ? '#ffffff' : background}
+                    onChange={(event) => onStyle({ background: event.target.value })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={`${s.popDot} ${s.popDotNone}`}
+                  title="无填充"
+                  aria-label="无填充"
+                  aria-pressed={background === 'transparent'}
+                  onClick={() => onStyle({ background: 'transparent' })}
                 />
-              </label>
+              </div>
             </div>
           )}
-        </div>
+        </span>
 
-        <div style={{ position: 'relative' }}>
+        <span className={s.anchor}>
           <button
             type="button"
             className={s.barBtn}
@@ -118,44 +160,40 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
             disabled={readOnly}
             onClick={() => toggle('fg')}
           >
-            <span className={s.barBtnText} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            <span className={s.letterSwatch}>
               A
-              <span style={{ display: 'block', width: 13, height: 3.5, borderRadius: 999, background: style.color ?? '#0b0c0e', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.25)' }} />
+              <i style={{ background: style.color ?? (isRoot ? '#ffffff' : '#18181b') }} />
             </span>
           </button>
           {popover === 'fg' && (
-            <div className={s.popover} style={{ left: 0 }}>
-              <div className={s.popGrid}>
-                {NODE_COLORS.map((color) => (
+            <div className={`${s.pop} ${s.popNarrow}`}>
+              <div className={s.popTitle}>文字颜色</div>
+              <div className={s.popDots}>
+                {TEXT_PRESETS.map((color) => (
                   <button
-                    key={color.label}
+                    key={color}
                     type="button"
-                    className={s.colorDot}
-                    title={color.label}
-                    aria-label={`文字颜色：${color.label}`}
-                    aria-pressed={(style.color ?? '') === color.fg}
-                    style={{ background: color.fg }}
-                    onClick={() => {
-                      onStyle({ color: color.fg })
-                      setPopover(null)
-                    }}
+                    className={s.popDot}
+                    style={{ background: color }}
+                    aria-label={`文字 ${color}`}
+                    aria-pressed={style.color === color}
+                    onClick={() => onStyle({ color })}
                   />
                 ))}
+                <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
+                  <input
+                    type="color"
+                    aria-label="自定义文字颜色"
+                    value={style.color ?? '#18181b'}
+                    onChange={(event) => onStyle({ color: event.target.value })}
+                  />
+                </label>
               </div>
-              <label className={s.colorPickerWrap} title="自定义文字颜色">
-                <span className={s.swatchRainbow} />
-                <input
-                  type="color"
-                  aria-label="自定义文字颜色"
-                  value={style.color ?? '#0b0c0e'}
-                  onChange={(event) => onStyle({ color: event.target.value })}
-                />
-              </label>
             </div>
           )}
-        </div>
+        </span>
 
-        <div style={{ position: 'relative' }}>
+        <span className={s.anchor}>
           <button
             type="button"
             className={s.barBtn}
@@ -164,70 +202,126 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
             disabled={readOnly}
             onClick={() => toggle('radius')}
           >
-            <Icon name="circle" />
+            <Icon name="corner" />
           </button>
           {popover === 'radius' && (
-            <div className={s.popover} style={{ left: 0 }}>
-              {([
-                ['sharp', '直角'],
-                ['round', '圆角'],
-                ['pill', '胶囊'],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={s.optionText}
-                  aria-pressed={radius === value}
-                  style={{ minWidth: 40 }}
-                  onClick={() => {
-                    onStyle({ radius: value })
-                    setPopover(null)
+            <div className={`${s.pop} ${s.popWide}`}>
+              <div className={s.popTitle}>圆角</div>
+              <div className={s.popRadiusRow}>
+                {RADIUS_STEPS.map((step) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    className={`${s.popRadiusBtn} ${radius === step.value ? s.popPressed : ''}`}
+                    title={step.label}
+                    aria-label={`圆角 ${step.label}`}
+                    aria-pressed={radius === step.value}
+                    onClick={() => onStyle({ radius: step.value })}
+                  >
+                    <Icon name={`corner_${step.label}`} />
+                  </button>
+                ))}
+                <input
+                  className={s.popRadiusInput}
+                  inputMode="numeric"
+                  placeholder="999"
+                  aria-label="自定义圆角"
+                  value={radiusInput}
+                  onChange={(event) => setRadiusInput(event.target.value.replace(/[^\d]/g, ''))}
+                  onBlur={() => commitRadius(radiusInput)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') commitRadius(radiusInput)
                   }}
-                >
-                  {label}
-                </button>
-              ))}
+                />
+              </div>
+
+              <div className={s.popDivider} />
+              <div className={s.popTitle}>边框颜色</div>
+              <div className={s.popDots}>
+                {BORDER_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className={s.popDot}
+                    style={{ background: color }}
+                    title={color}
+                    aria-label={`边框 ${color}`}
+                    aria-pressed={borderColor === color}
+                    onClick={() => onStyle({ borderColor: color })}
+                  />
+                ))}
+                <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
+                  <input
+                    type="color"
+                    aria-label="自定义边框颜色"
+                    value={borderColor}
+                    onChange={(event) => onStyle({ borderColor: event.target.value })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={`${s.popDot} ${s.popDotNone}`}
+                  title="无边框"
+                  aria-label="无边框"
+                  aria-pressed={borderWidth === 0}
+                  onClick={() => onStyle({ borderWidth: 0 })}
+                />
+              </div>
+
+              <div className={s.popDivider} />
+              <div className={s.popTitle}>边框粗细</div>
+              <div className={s.popWidthRow}>
+                {BORDER_WIDTHS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${s.popWidthBtn} ${borderWidth === value ? s.popPressed : ''}`}
+                    aria-label={`边框 ${value}px`}
+                    aria-pressed={borderWidth === value}
+                    onClick={() => onStyle({ borderWidth: value })}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
-        </div>
+        </span>
 
-        <div style={{ position: 'relative' }}>
+        <span className={s.anchor}>
           <button
             type="button"
             className={s.barBtn}
             aria-label="形状"
-            aria-pressed={popover === 'variant'}
+            aria-pressed={popover === 'shape'}
             disabled={readOnly}
-            onClick={() => toggle('variant')}
+            onClick={() => toggle('shape')}
           >
-            <Icon name="sticker" />
+            <Icon name="shape_cloud" />
           </button>
-          {popover === 'variant' && (
-            <div className={s.popover} style={{ left: 0 }}>
-              {([
-                ['outline', '描边'],
-                ['solid', '实心'],
-                ['ghost', '无底'],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={s.optionText}
-                  aria-pressed={variant === value}
-                  style={{ minWidth: 40 }}
-                  onClick={() => {
-                    onStyle({ variant: value })
-                    setPopover(null)
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+          {popover === 'shape' && (
+            <div className={`${s.pop} ${s.popWide}`}>
+              <div className={s.popTitle}>形状</div>
+              <div className={s.popShapeGrid}>
+                {SHAPE_OPTIONS.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`${s.popShapeBtn} ${shape === item.key ? s.popPressed : ''}`}
+                    title={item.label}
+                    aria-label={`形状 ${item.label}`}
+                    aria-pressed={shape === item.key}
+                    onClick={() => onStyle({ shape: item.key })}
+                  >
+                    <Icon name={`shape_${item.key}`} />
+                  </button>
+                ))}
+              </div>
             </div>
           )}
-        </div>
+        </span>
 
-        <div style={{ position: 'relative' }}>
+        <span className={s.anchor}>
           <button
             type="button"
             className={s.barBtn}
@@ -239,26 +333,26 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
             <Icon name="shapes" />
           </button>
           {popover === 'preset' && (
-            <div className={s.popover} style={{ left: 0 }}>
-              <div className={s.popGrid}>
-                {NODE_COLORS.map((color) => (
+            <div className={`${s.pop} ${s.popStyle}`}>
+              <div className={s.popTitle}>节点样式</div>
+              <div className={s.popStyleGrid}>
+                {STYLE_PRESETS.map((preset) => (
                   <button
-                    key={color.label}
+                    key={preset.label}
                     type="button"
-                    className={s.colorDot}
-                    title={color.label}
-                    aria-label={`样式：${color.label}`}
-                    style={{ background: color.bg }}
-                    onClick={() => {
-                      onStyle({ background: color.bg, color: color.fg, variant: 'solid' })
-                      setPopover(null)
-                    }}
-                  />
+                    className={s.popStyleBtn}
+                    onClick={() => onStyle({ background: preset.background, color: preset.color })}
+                  >
+                    <span className={s.popStyleBadge} style={{ background: preset.background, color: preset.color }}>
+                      A
+                    </span>
+                    {preset.label}
+                  </button>
                 ))}
               </div>
             </div>
           )}
-        </div>
+        </span>
 
         <span className={s.barSep} aria-hidden="true" />
 
@@ -283,27 +377,72 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
           <Icon name="italic" />
         </button>
 
-        <div className={s.stepper}>
-          <button
-            type="button"
-            className={s.stepperBtn}
-            aria-label="减小字号"
-            disabled={readOnly || fontSize <= 10}
-            onClick={() => onStyle({ fontSize: Math.max(10, fontSize - 1) })}
-          >
-            −
-          </button>
-          <span className={s.stepperValue}>{fontSize}</span>
-          <button
-            type="button"
-            className={s.stepperBtn}
-            aria-label="增大字号"
-            disabled={readOnly || fontSize >= 40}
-            onClick={() => onStyle({ fontSize: Math.min(40, fontSize + 1) })}
-          >
-            +
-          </button>
-        </div>
+        <span className={s.anchor}>
+          <div className={s.stepper}>
+            <button
+              type="button"
+              className={s.stepperBtn}
+              aria-label="减小字号"
+              disabled={readOnly || fontSize <= 8}
+              onClick={() => onStyle({ fontSize: Math.max(8, fontSize - 1) })}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className={s.stepperValue}
+              aria-label="字号与字体"
+              aria-pressed={popover === 'font'}
+              disabled={readOnly}
+              onClick={() => toggle('font')}
+            >
+              {fontSize}
+            </button>
+            <button
+              type="button"
+              className={s.stepperBtn}
+              aria-label="增大字号"
+              disabled={readOnly || fontSize >= 48}
+              onClick={() => onStyle({ fontSize: Math.min(48, fontSize + 1) })}
+            >
+              +
+            </button>
+          </div>
+          {popover === 'font' && (
+            <div className={`${s.pop} ${s.popWide}`}>
+              <div className={s.popTitle}>字号</div>
+              <div className={s.popChips}>
+                {FONT_SIZES.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${s.popChip} ${fontSize === value ? s.popPressed : ''}`}
+                    aria-label={`字号 ${value}`}
+                    aria-pressed={fontSize === value}
+                    onClick={() => onStyle({ fontSize: value })}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+              <div className={s.popTitle}>字体</div>
+              <div className={s.popFontList}>
+                {FONT_OPTIONS.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`${s.popFontBtn} ${fontFamily === item.key ? s.popPressed : ''}`}
+                    style={{ fontFamily: item.stack }}
+                    aria-pressed={fontFamily === item.key}
+                    onClick={() => onStyle({ fontFamily: item.key })}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </span>
 
         <span className={s.barSep} aria-hidden="true" />
 
@@ -361,7 +500,7 @@ export function NodeToolbar({ node, depth, left, top, below, readOnly, onStyle, 
         </button>
 
         <button type="button" className={s.barBtn} aria-label="添加子节点" disabled={readOnly} onClick={onAddChild}>
-          <Icon name="child" />
+          <Icon name="plus" />
         </button>
         <button type="button" className={s.barBtn} aria-label="复制节点" disabled={readOnly} onClick={onDuplicate}>
           <Icon name="copy" />

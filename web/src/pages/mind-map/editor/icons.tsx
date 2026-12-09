@@ -150,11 +150,37 @@ const PATHS: Record<string, ReactNode> = {
   shapeStep: <path d="M2 18h5v-6h5V6h10" />,
   shapeStraight: <path d="M2 18 22 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  plus: (
+    <>
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
+    </>
+  ),
+  corner: <circle cx="12" cy="12" r="10" />,
+  corner_Square: <rect x="3" y="3" width="18" height="18" rx="1" />,
+  corner_Tight: <rect x="3" y="3" width="18" height="18" rx="4" />,
+  corner_Small: <rect x="3" y="3" width="18" height="18" rx="7" />,
+  corner_Soft: <rect x="3" y="3" width="18" height="18" rx="10" />,
+  corner_Round: <circle cx="12" cy="12" r="9" />,
+  corner_Pill: <rect x="2" y="6.5" width="20" height="11" rx="5.5" />,
+  shape_rect: <rect x="2" y="6.5" width="20" height="11" rx="3.5" />,
+  shape_tilt: <rect x="3" y="7" width="18" height="10" rx="2.5" transform="rotate(-6 12 12)" />,
+  shape_cloud: <path d="M7 18a3.4 3.4 0 0 1-.4-6.8 4.6 4.6 0 0 1 8.9-1.6 3.6 3.6 0 0 1 .5 7.2 3 3 0 0 1-1 1.2H7Z" />,
+  shape_blob: <path d="M3.5 12.5c0-4.2 3.3-7 8.5-7s8.5 2.6 8.5 6.6-3.3 7-8.5 7-8.5-2.4-8.5-6.6Z" />,
 }
 
 export function Icon({ name, className }: { name: keyof typeof PATHS | string; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      aria-hidden="true"
+      stroke="currentColor"
+      fill="none"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       {PATHS[name] ?? null}
     </svg>
   )

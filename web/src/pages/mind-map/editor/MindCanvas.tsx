@@ -469,18 +469,19 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 height: box.height,
                 padding: `${box.padY}px ${box.padX}px`,
                 borderRadius: box.radius,
+                transform: box.transform || undefined,
                 background: box.background,
                 color: box.color,
                 fontSize: box.fontSize,
                 lineHeight: box.lineHeight,
+                fontFamily: box.fontStack,
                 fontWeight: box.bold ? 700 : 500,
                 fontStyle: box.italic ? 'italic' : 'normal',
                 textAlign: box.align,
-                border: box.borderWidth ? `${box.borderWidth}px solid ${box.borderColor}` : 'none',
-                boxShadow:
-                  isRoot || box.background !== '#ffffff'
-                    ? '0 10px 22px -12px rgba(9, 9, 11, 0.5)'
-                    : '0 1px 2px rgba(9, 9, 11, 0.05)',
+                border: box.borderWidth ? `${box.borderWidth}px solid ${box.borderColor}` : '0 solid transparent',
+                boxShadow: selected
+                  ? '0 0 0 2px rgba(59, 130, 246, 0.55), 0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)'
+                  : '0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
                 opacity: dragging ? 0.3 : 1,
               }}
               onPointerDown={(event) => startNodeDrag(event, placed)}
@@ -504,7 +505,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   {line || '\u00a0'}
                 </span>
               ))}
-              {selected && <span className={s.nodeRing} style={{ borderRadius: box.radius }} />}
               {(placed.node.note || placed.node.hyperLink) && (
                 <span className={s.nodeBadges}>
                   {placed.node.note && (
@@ -518,6 +518,14 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                     </span>
                   )}
                 </span>
+              )}
+              {!readOnly && (
+                <>
+                  <span className={s.nodeHandle} data-side="top" aria-hidden="true" />
+                  <span className={s.nodeHandle} data-side="bottom" aria-hidden="true" />
+                  <span className={s.nodeHandle} data-side="left" aria-hidden="true" />
+                  <span className={s.nodeHandle} data-side="right" aria-hidden="true" />
+                </>
               )}
               {hasChildren && (
                 <button
@@ -549,14 +557,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   height: placed.box.height,
                   padding: `${placed.box.padY}px ${placed.box.padX}px`,
                   borderRadius: placed.box.radius,
+                  transform: placed.box.transform || undefined,
                   background: placed.box.background,
                   color: placed.box.color,
                   fontSize: placed.box.fontSize,
                   lineHeight: placed.box.lineHeight,
+                  fontFamily: placed.box.fontStack,
                   fontWeight: placed.box.bold ? 700 : 500,
                   fontStyle: placed.box.italic ? 'italic' : 'normal',
                   textAlign: placed.box.align,
-                  border: placed.box.borderWidth ? `${placed.box.borderWidth}px solid ${placed.box.borderColor}` : 'none',
+                  border: placed.box.borderWidth ? `${placed.box.borderWidth}px solid ${placed.box.borderColor}` : '0 solid transparent',
                   boxShadow: '0 14px 30px -12px rgba(9, 9, 11, 0.5)',
                 }}
               >
@@ -586,6 +596,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               color: editingPlaced.box.color,
               fontSize: editingPlaced.box.fontSize,
               lineHeight: editingPlaced.box.lineHeight,
+              fontFamily: editingPlaced.box.fontStack,
               fontWeight: editingPlaced.box.bold ? 700 : 500,
               fontStyle: editingPlaced.box.italic ? 'italic' : 'normal',
               textAlign: editingPlaced.box.align,
@@ -613,9 +624,27 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         )}
       </div>
 
+      {!readOnly && selectedNode && !editingId && !drag && (
+        <button
+          type="button"
+          className={s.addFloat}
+          style={{
+            left: view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale,
+            top: view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 8,
+          }}
+          title="添加子节点 (Tab)"
+          onClick={() => addChild(selectedNode.node.id)}
+        >
+          <span>
+            <Icon name="plus" />
+          </span>
+          添加
+        </button>
+      )}
+
       {!readOnly && selectedNode && !editingId && !drag && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
-        const barTop = view.y + selectedNode.y * view.scale - 12
+        const barTop = view.y + selectedNode.y * view.scale - 18
         const below = barTop < 100
         return (
         <NodeToolbar

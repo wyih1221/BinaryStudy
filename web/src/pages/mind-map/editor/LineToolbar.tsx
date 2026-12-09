@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
 import { LINE_COLORS, LINE_WIDTHS, type LineArrow, type LineDash, type LineShape, type NodeLine } from './model'
 import s from './MindCanvas.module.css'
@@ -35,8 +34,6 @@ export interface LineToolbarProps {
 }
 
 export function LineToolbar({ line, left, top, below, readOnly, onChange }: LineToolbarProps) {
-  const [customOpen, setCustomOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
   const color = line.color ?? ''
   const width = line.width ?? 1.5
   const dash = line.dash ?? 'solid'
@@ -44,18 +41,8 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
   const arrow = line.arrow ?? 'none'
   const bend = line.bend ?? 'M'
 
-  useEffect(() => {
-    if (!customOpen) return
-    function onPointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setCustomOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [customOpen])
-
   return (
     <div
-      ref={rootRef}
       className={`${s.bar} ${s.barCompact}`}
       data-below={below || undefined}
       style={{ left, top }}
@@ -78,31 +65,16 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           />
         </button>
       ))}
-      <span style={{ position: 'relative' }}>
-        <button
-          type="button"
-          className={s.barBtn}
+      <label className={`${s.barBtn} ${s.colorPick}`} title="自定义连线颜色">
+        <span className={`${s.swatch} ${s.swatchRainbow}`} style={{ width: 14, height: 14 }} />
+        <input
+          type="color"
           aria-label="自定义连线颜色"
-          aria-pressed={customOpen}
+          value={color || '#9ca3af'}
           disabled={readOnly}
-          onClick={() => setCustomOpen((open) => !open)}
-        >
-          <span className={`${s.swatch} ${s.swatchRainbow}`} style={{ width: 14, height: 14 }} />
-        </button>
-        {customOpen && (
-          <div className={s.popover} style={{ left: 0, padding: 8 }}>
-            <label className={s.colorPickerWrap} style={{ width: 26, height: 26 }}>
-              <span className={s.swatchRainbow} />
-              <input
-                type="color"
-                aria-label="自定义连线颜色"
-                value={color || '#9ca3af'}
-                onChange={(event) => onChange({ color: event.target.value })}
-              />
-            </label>
-          </div>
-        )}
-      </span>
+          onChange={(event) => onChange({ color: event.target.value })}
+        />
+      </label>
 
       <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
 

@@ -52,6 +52,7 @@
     'Microsoft YaHei', sans-serif;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   box-sizing: border-box;
   cursor: default;
@@ -103,35 +104,73 @@
   height: 9px;
 }
 
-.nodeRing {
-  position: absolute;
-  inset: -3px;
-  border-radius: inherit;
-  box-shadow: 0 0 0 2px #3b82f6, 0 0 0 6px rgba(59, 130, 246, 0.16);
-  pointer-events: none;
-}
-
 .nodeCollapse {
   position: absolute;
-  right: -9px;
-  bottom: -9px;
-  width: 18px;
-  height: 18px;
+  right: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  border: 1px solid #e4e4e7;
   background: #ffffff;
-  color: #52525b;
-  font-size: 10px;
+  color: #71717a;
+  font-size: 13px;
   line-height: 1;
   display: grid;
   place-items: center;
-  box-shadow: 0 1px 3px rgba(9, 9, 11, 0.12);
+  box-shadow: 0 1px 4px rgba(9, 9, 11, 0.16);
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
   cursor: pointer;
 }
 
+.node:hover .nodeCollapse,
+.nodeCollapse:focus-visible {
+  opacity: 1;
+}
+
 .nodeCollapse:hover {
-  border-color: #a1a1aa;
   color: #18181b;
+}
+
+/* 悬停时露出的四个连接点 */
+.nodeHandle {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #94a3b8;
+  border: 2px solid #ffffff;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  pointer-events: none;
+}
+
+.node:hover .nodeHandle {
+  opacity: 1;
+}
+
+.nodeHandle[data-side='top'] {
+  top: -9px;
+  left: 50%;
+  margin-left: -9px;
+}
+
+.nodeHandle[data-side='bottom'] {
+  bottom: -9px;
+  left: 50%;
+  margin-left: -9px;
+}
+
+.nodeHandle[data-side='left'] {
+  left: -9px;
+  top: 50%;
+  margin-top: -9px;
+}
+
+.nodeHandle[data-side='right'] {
+  right: -9px;
+  top: 50%;
+  margin-top: -9px;
 }
 
 .nodeGhost {
@@ -175,7 +214,7 @@
   box-shadow: 0 24px 48px -12px rgba(9, 9, 11, 0.45), 0 2px 8px rgba(9, 9, 11, 0.24),
     inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(16px);
-  transform: translate(-50%, -100%);
+  transform: translate(-50%, calc(-100% - 4px));
   animation: barIn 0.13s ease-out;
 }
 
@@ -204,18 +243,18 @@
 @keyframes barIn {
   from {
     opacity: 0;
-    transform: translate(-50%, calc(-100% + 4px)) scale(0.97);
+    transform: translate(-50%, calc(-100% - 8px)) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -100%) scale(1);
+    transform: translate(-50%, calc(-100% - 4px)) scale(1);
   }
 }
 
 .barRow {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .barRow > * {
@@ -322,12 +361,61 @@
 }
 
 .stepperValue {
+  flex: none;
   min-width: 22px;
+  height: 24px;
+  padding: 0 2px;
+  border-radius: 6px;
   text-align: center;
   font-size: 12px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.92);
   font-variant-numeric: tabular-nums;
+}
+
+.stepperValue:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.addFloat {
+  position: absolute;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 1px 3px rgba(9, 9, 11, 0.12);
+  font-size: 12px;
+  font-weight: 500;
+  color: #52525b;
+  white-space: nowrap;
+  transform: translate(-50%, 0);
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.addFloat:hover {
+  color: #7c3aed;
+  border-color: #c4b5fd;
+}
+
+.addFloat span {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #8b5cf6;
+  color: #ffffff;
+}
+
+.addFloat svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 3;
 }
 
 .optionText {
@@ -354,60 +442,302 @@
   color: #18181b;
 }
 
-.popover {
+.anchor {
+  position: relative;
+  display: flex;
+}
+
+.letterSwatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.letterSwatch i {
+  display: block;
+  width: 14px;
+  height: 3.5px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+/* ---------- 弹层 ---------- */
+.pop {
   position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
   z-index: 70;
-  bottom: calc(100% + 8px);
-  padding: 8px;
+  padding: 10px;
   border-radius: 12px;
   background: #1c1c1e;
-  box-shadow: 0 18px 36px -10px rgba(9, 9, 11, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 48px -12px rgba(9, 9, 11, 0.55), 0 2px 8px rgba(9, 9, 11, 0.3),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  animation: popIn 0.12s ease-out;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.popNarrow {
+  width: 220px;
+}
+
+.popWide {
+  width: 240px;
+}
+
+.popStyle {
+  width: 228px;
+  padding: 8px;
+}
+
+.popTitle {
+  margin-bottom: 6px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.popDivider {
+  height: 1px;
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.popDots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.popDot {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  transition: transform 0.12s ease;
+  cursor: pointer;
+}
+
+.popDot:hover {
+  transform: scale(1.1);
+}
+
+.popDot[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
+}
+
+.popDotCustom {
+  position: relative;
+  overflow: hidden;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.4);
+  background: conic-gradient(#f43f5e, #f59e0b, #facc15, #10b981, #3b82f6, #8b5cf6, #f43f5e);
+}
+
+.popDotCustom input {
+  position: absolute;
+  inset: -6px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.popDotNone {
+  background: linear-gradient(to top right, transparent 42%, #ef4444 42%, #ef4444 58%, transparent 58%),
+    conic-gradient(#8a8a8a 25%, #c9c9c9 0 50%, #8a8a8a 0 75%, #c9c9c9 0);
+}
+
+.popPressed {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+/* 圆角档位 */
+.popRadiusRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.popRadiusBtn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.popRadiusBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.popRadiusBtn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.popRadiusInput {
+  width: 44px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+}
+
+.popRadiusInput::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.popRadiusInput:focus {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+/* 边框粗细 / 字号 chips */
+.popWidthRow,
+.popChips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.popWidthBtn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 2px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.popWidthBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.popChip {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.popChip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.popFontList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.popFontBtn {
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.popFontBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* 形状 */
+.popShapeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.popShapeBtn {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.popShapeBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.popShapeBtn svg {
+  width: 26px;
+  height: 26px;
+}
+
+/* 样式预设 */
+.popStyleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.popStyleBtn {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.7);
 }
 
-.popGrid {
+.popStyleBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.popStyleBadge {
+  flex: none;
+  width: 20px;
+  height: 20px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.colorDot {
-  width: 22px;
-  height: 22px;
+  place-items: center;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
-  cursor: pointer;
-  position: relative;
-}
-
-.colorDot[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-}
-
-.colorPickerWrap {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  overflow: hidden;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
-}
-
-.colorPickerWrap input {
-  position: absolute;
-  inset: -8px;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .hint {
@@ -500,4 +830,27 @@
   .hint {
     display: none;
   }
+}
+
+.colorPick {
+  position: relative;
+  overflow: hidden;
+}
+
+.colorPick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.popRadiusBtn svg,
+.popShapeBtn svg,
+.popStyleBtn svg {
+  stroke: currentColor;
+  fill: none;
 }
