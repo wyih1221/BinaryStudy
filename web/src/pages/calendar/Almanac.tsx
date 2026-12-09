@@ -15,6 +15,7 @@ export interface DayAgendaItem {
   clock?: string
   at?: number
   accent?: string
+  bg?: string
   paperStyle?: CSSProperties
 }
 
@@ -81,6 +82,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
               <span key={hour.getGanZhi()}><b>{hour.getGanZhi()}</b><small data-luck={hour.getTianShenLuck()}>{hour.getTianShenLuck()}</small></span>
             ))}</div>
           </section>
+          <p className={styles.almanacNote}>传统历法资料，仅作民俗参考。</p>
         </div>
 
         {tab === 'day' && (
@@ -96,7 +98,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
                       type="button"
                       className={styles.almDayRow}
                       data-kind={item.kind}
-                      style={item.kind === 'course' ? ({ '--row-accent': item.accent } as CSSProperties) : item.paperStyle}
+                      style={item.kind === 'course' ? ({ '--row-accent': item.accent, '--row-bg': item.bg } as CSSProperties) : item.paperStyle}
                       onClick={() => onOpenItem(item)}
                       aria-label={item.kind === 'course' ? '课程 ' + (item.clock ?? '') + ' ' + item.title : '手账 ' + item.title}
                     >
@@ -119,7 +121,6 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
           </div>
         )}
       </div>
-      <p className={styles.almanacNote} data-hidden={tab === 'day' || undefined} aria-hidden={tab === 'day' || undefined}>传统历法资料，仅作民俗参考。</p>
     </Modal>
   )
 }

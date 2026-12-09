@@ -182,6 +182,7 @@ export function CalendarPage() {
         date: key,
         clock: event.extendedProps.clock,
         accent: event.borderColor,
+        bg: event.backgroundColor,
       }
       : {
         id: event.id,
