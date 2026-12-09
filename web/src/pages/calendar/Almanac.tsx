@@ -120,7 +120,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
           </div>
         )}
       </div>
-      {tab === 'almanac' && <p className={styles.almanacNote}>传统历法资料，仅作民俗参考。</p>}
+      <p className={styles.almanacNote} data-hidden={tab === 'day' || undefined} aria-hidden={tab === 'day' || undefined}>传统历法资料，仅作民俗参考。</p>
     </Modal>
   )
 }

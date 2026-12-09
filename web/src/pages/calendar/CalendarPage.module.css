@@ -507,7 +507,8 @@
   overflow: hidden;
 }
 /* 详情打开时黄历只负责占位，尺寸和它完全一致 */
-.almanac[data-hidden] { visibility: hidden; }
+.almanac[data-hidden],
+.almanacNote[data-hidden] { visibility: hidden; }
 :global(html.dark) .almanac {
   --alm-accent: #ffab95;
   --alm-good: #9bd6b6;
