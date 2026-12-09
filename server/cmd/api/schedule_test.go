@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestScheduleValidation(t *testing.T) {
 	cases := []struct {
@@ -16,6 +19,8 @@ func TestScheduleValidation(t *testing.T) {
 		{"wrong week", func(d *scheduleDocument) { d.Tables[0].Courses[0].Meetings[0].Weeks = []int{19} }, false},
 		{"duplicate week", func(d *scheduleDocument) { d.Tables[0].Courses[0].Meetings[0].Weeks = []int{1, 1} }, false},
 		{"invalid date", func(d *scheduleDocument) { d.Tables[0].StartDate = "2026-02-29" }, false},
+		{"cleared primary", func(d *scheduleDocument) { empty := ""; d.Primary = &empty }, true},
+		{"missing primary", func(d *scheduleDocument) { bad := "nope"; d.Primary = &bad }, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -29,5 +34,26 @@ func TestScheduleValidation(t *testing.T) {
 				t.Fatalf("validateSchedule returned %q, want valid=%t", err, tc.valid)
 			}
 		})
+	}
+}
+
+func TestSchedulePrimaryCancelJSON(t *testing.T) {
+	var doc scheduleDocument
+	if err := json.Unmarshal([]byte(`{"active":"t1","primary":"","tables":[]}`), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Primary == nil || *doc.Primary != "" {
+		t.Fatalf("expected non-nil empty primary, got %v", doc.Primary)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip scheduleDocument
+	if err := json.Unmarshal(raw, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if roundTrip.Primary == nil || *roundTrip.Primary != "" {
+		t.Fatalf("expected round-tripped empty primary, got %v", roundTrip.Primary)
 	}
 }
