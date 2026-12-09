@@ -168,7 +168,7 @@ export function SchedulePage() {
             <button type="button" className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
             {table&&<>
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>void save({...data.document,active:table.id,primary:table.id===primaryId?'':table.id})}>{table.id===primaryId?'取消为主课表':'设置为主课表'}</button>
-              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>课表设置</button>
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
             </>}
           </div>
