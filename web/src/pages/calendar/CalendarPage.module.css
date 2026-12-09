@@ -449,7 +449,7 @@
   display: grid;
   justify-items: center;
   gap: 0;
-  padding: 3px 0 4px;
+  padding: 3px 0 6px;
   border-radius: 7px;
   transition: background-color .16s ease;
 }
@@ -476,21 +476,24 @@
 
 .miniCell[data-outside] .miniNum,
 .miniCell[data-outside] .miniLunar { opacity: .35; }
-/* 课程紫条 / 手账橙条，两者左右拼接 */
+/* 课程紫条 / 手账橙条，轻盈微胶囊短条，双标留白分隔 */
 .miniCell[data-mark]::after,
 .miniCell[data-course]::after {
   content: '';
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  width: 58%;
-  bottom: 1px;
-  height: 2px;
-  border-radius: 2px;
+  width: 10px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: 99px;
 }
 .miniCell[data-mark]::after { background: var(--peach); }
 .miniCell[data-course]::after { background: var(--grape); }
-.miniCell[data-mark][data-course]::after { background: linear-gradient(90deg, var(--grape) 50%, var(--peach) 50%); }
+.miniCell[data-mark][data-course]::after {
+  width: 18px;
+  background: linear-gradient(90deg, var(--grape) 0 8px, transparent 8px 10px, var(--peach) 10px 18px);
+}
 
 .almStack { position: relative; }
 
@@ -620,7 +623,12 @@
   .almanacFacts > div { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--alm-line); }
   .almanacTimes > div { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
-.miniCell[data-today] { background: color-mix(in srgb, var(--grape) 16%, transparent); }
+.miniCell[data-today] {
+  background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+  box-shadow: inset 0 2.5px 0 var(--grape);
+  border-radius: 6px;
+}
+.miniCell[data-today]:hover { background: color-mix(in srgb, var(--grape) 18%, var(--paper)); }
 .miniCell[data-today] .miniNum { color: var(--grape); font-weight: 800; }
 .miniCell[data-today] .miniLunar:not([data-tone]) { color: color-mix(in srgb, var(--grape) 72%, var(--ink)); }
 
