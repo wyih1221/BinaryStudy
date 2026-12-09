@@ -1,47 +1,89 @@
-/* ---------- 导图画廊首页（方案 3） ---------- */
-.hubBar {
+/* ---------- 导图画廊首页（左侧筛选栏 + 右侧卡片墙） ---------- */
+.hubLayout {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
 }
 
-.hubBarRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+.hubLayout .hubSide {
+  position: sticky;
+  top: 84px;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
 }
 
 .hubSearch {
-  width: min(260px, 100%);
-  min-height: 34px;
+  width: 100%;
+  min-height: 36px;
 }
 
-.pillGroup {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.sideGroup {
+  display: grid;
+  gap: 4px;
 }
 
-.pillBtn {
-  border-radius: 999px;
-  padding: 5px 12px;
+.sideLabel {
+  padding: 2px 10px 4px;
   font-size: 12px;
   font-weight: 700;
-  background: var(--cream);
   color: var(--ink-soft);
+}
+
+.sideNavBtn {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: transparent;
+  text-align: left;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.pillBtn:hover {
+.sideNavBtn:hover {
+  background: var(--cream);
   color: var(--ink);
 }
 
-.pillBtn[aria-pressed='true'] {
+.sideNavBtn small {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cream);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sideNavBtn[aria-pressed='true'] {
   background: var(--grape);
   color: #fff;
+}
+
+.sideNavBtn[aria-pressed='true'] small {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.sideSep {
+  height: 1px;
+  background: var(--line);
+}
+
+.hubMain {
+  min-width: 0;
 }
 
 .hubGrid {
@@ -504,25 +546,46 @@
   gap: 12px;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1220px) {
   .hubGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 720px) {
-  .hubBar {
+@media (max-width: 900px) {
+  .hubLayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .hubLayout .hubSide {
+    position: static;
+    top: auto;
     padding: 12px;
   }
 
-  .hubSearch {
+  .sideGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sideLabel {
     width: 100%;
+    padding: 0 2px;
   }
 
-  .hubGrid {
-    grid-template-columns: minmax(0, 1fr);
+  .sideNavBtn {
+    width: auto;
+    min-height: 30px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--cream);
   }
+}
 
+@media (max-width: 720px) {
   .focusShell {
     padding: 10px;
   }
@@ -571,5 +634,11 @@
   .zoom {
     right: 8px;
     bottom: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hubGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

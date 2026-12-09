@@ -78,6 +78,23 @@ export function MindMapPage() {
   const listQuery = useQuery(mindMapListQuery(userId))
   const allItems = listQuery.data ?? []
 
+  const officialCount = useMemo(() => allItems.filter((item) => item.isOfficial).length, [allItems])
+  const mineCount = allItems.length - officialCount
+
+  const subjectCounts = useMemo(() => {
+    const scoped = allItems.filter((item) => {
+      if (scope === 'official' && !item.isOfficial) return false
+      if (scope === 'mine' && item.isOfficial) return false
+      return true
+    })
+    const counts: Record<string, number> = {}
+    for (const subject of MINDMAP_SUBJECTS) counts[subject] = 0
+    for (const item of scoped) {
+      counts[item.subject] = (counts[item.subject] ?? 0) + 1
+    }
+    return { total: scoped.length, bySubject: counts }
+  }, [allItems, scope])
+
   const filteredItems = useMemo(() => {
     const q = keyword.trim().toLocaleLowerCase()
     return allItems.filter((item) => {
@@ -218,26 +235,8 @@ export function MindMapPage() {
               </button>
             </header>
 
-            <section className={`v3-card ${styles.hubBar}`} aria-label="导图筛选">
-              <div className={styles.hubBarRow}>
-                <div className={styles.pillGroup} role="group" aria-label="导图来源筛选">
-                  {([
-                    ['all', `全部 (${allItems.length})`],
-                    ['official', '官方 408'],
-                    ['mine', '我的导图'],
-                  ] as const).map(([value, text]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={styles.pillBtn}
-                      aria-pressed={scope === value}
-                      onClick={() => setScope(value)}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-
+            <div className={styles.hubLayout}>
+              <aside className={`v3-card ${styles.hubSide}`} aria-label="导图筛选">
                 <input
                   className={`bh-input ${styles.hubSearch}`}
                   aria-label="搜索导图标题或章节"
@@ -245,48 +244,73 @@ export function MindMapPage() {
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                 />
-              </div>
 
-              <div className={styles.pillGroup} role="group" aria-label="科目筛选">
-                <button
-                  type="button"
-                  className={styles.pillBtn}
-                  aria-pressed={subjectFilter === ''}
-                  onClick={() => setSubjectFilter('')}
-                >
-                  全部科目
-                </button>
-                {MINDMAP_SUBJECTS.map((subject) => (
+                <div className={styles.sideGroup} role="group" aria-label="导图来源筛选">
+                  <span className={styles.sideLabel}>来源</span>
+                  {([
+                    ['all', '全部', allItems.length],
+                    ['official', '官方 408', officialCount],
+                    ['mine', '我的导图', mineCount],
+                  ] as const).map(([value, text, count]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={styles.sideNavBtn}
+                      aria-pressed={scope === value}
+                      onClick={() => setScope(value)}
+                    >
+                      <span>{text}</span>
+                      <small>{count}</small>
+                    </button>
+                  ))}
+                </div>
+
+                <span className={styles.sideSep} aria-hidden="true" />
+
+                <div className={styles.sideGroup} role="group" aria-label="科目筛选">
+                  <span className={styles.sideLabel}>科目</span>
                   <button
-                    key={subject}
                     type="button"
-                    className={styles.pillBtn}
-                    aria-pressed={subjectFilter === subject}
-                    onClick={() => setSubjectFilter(subject)}
+                    className={styles.sideNavBtn}
+                    aria-pressed={subjectFilter === ''}
+                    onClick={() => setSubjectFilter('')}
                   >
-                    {subject}
+                    <span>全部科目</span>
+                    <small>{subjectCounts.total}</small>
                   </button>
-                ))}
-              </div>
-            </section>
+                  {MINDMAP_SUBJECTS.map((subject) => (
+                    <button
+                      key={subject}
+                      type="button"
+                      className={styles.sideNavBtn}
+                      aria-pressed={subjectFilter === subject}
+                      onClick={() => setSubjectFilter(subject)}
+                    >
+                      <span>{subject}</span>
+                      <small>{subjectCounts.bySubject[subject] ?? 0}</small>
+                    </button>
+                  ))}
+                </div>
+              </aside>
 
-            {listQuery.isError && !listQuery.data ? (
-              <section className={`v3-card ${styles.hubEmpty}`}>
-                <p role="alert">暂时无法读取导图列表</p>
-                <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
-                  重试
-                </button>
-              </section>
-            ) : listQuery.isPending ? (
-              <section className={`v3-card ${styles.hubEmpty}`} aria-busy="true">
-                正在读取导图…
-              </section>
-            ) : filteredItems.length === 0 ? (
-              <section className={`v3-card ${styles.hubEmpty}`}>
-                {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
-              </section>
-            ) : (
-              <div className={styles.hubGrid} data-reveal="split">
+              <div className={styles.hubMain}>
+                {listQuery.isError && !listQuery.data ? (
+                  <section className={`v3-card ${styles.hubEmpty}`}>
+                    <p role="alert">暂时无法读取导图列表</p>
+                    <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
+                      重试
+                    </button>
+                  </section>
+                ) : listQuery.isPending ? (
+                  <section className={`v3-card ${styles.hubEmpty}`} aria-busy="true">
+                    正在读取导图…
+                  </section>
+                ) : filteredItems.length === 0 ? (
+                  <section className={`v3-card ${styles.hubEmpty}`}>
+                    {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
+                  </section>
+                ) : (
+                  <div className={styles.hubGrid} data-reveal="split">
                 {filteredItems.map((item: MindMapSummary) => {
                   const accent = subjectAccent[item.subject] ?? '#6366f1'
                   return (
@@ -324,8 +348,10 @@ export function MindMapPage() {
                     </button>
                   )
                 })}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </>
         ) : (
           <section className={`v3-card ${styles.focusShell}`} aria-label="导图编辑器">
