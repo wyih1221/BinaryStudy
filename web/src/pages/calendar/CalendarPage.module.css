@@ -407,6 +407,8 @@
   font-weight: 700;
 }
 .calendar :global(.fc .fc-list-event td) { padding: 8px 12px; font-size: 12.5px; }
+.calendar :global(.fc .fc-list-event-graphic),
+.calendar :global(.fc .fc-list-event-time) { display: none; }
 
 
 
