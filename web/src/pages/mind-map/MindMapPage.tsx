@@ -21,6 +21,64 @@ import styles from './MindMapPage.module.css'
 
 const palette = ['#8165e6', '#0eaa98', '#e7785f', '#398dec', '#cc69a1', '#c58d21']
 
+const NODE_COLOR_PRESETS = [
+  { label: '默认', bg: '', text: '' },
+  { label: '淡紫', bg: '#ede9fe', text: '#4c1d95' },
+  { label: '深紫', bg: '#5142ba', text: '#ffffff' },
+  { label: '薄荷', bg: '#d1fae5', text: '#065f46' },
+  { label: '天青', bg: '#dbeafe', text: '#1e40af' },
+  { label: '暖杏', bg: '#fef3c7', text: '#92400e' },
+  { label: '珊瑚', bg: '#fee2e2', text: '#991b1b' },
+  { label: '玫粉', bg: '#fce7f3', text: '#9d174d' },
+] as const
+
+const LINE_COLOR_PRESETS = [
+  { label: '默认', color: '' },
+  { label: '藤紫', color: '#8165e6' },
+  { label: '碧青', color: '#0eaa98' },
+  { label: '珊瑚', color: '#e7785f' },
+  { label: '晴蓝', color: '#398dec' },
+  { label: '绛粉', color: '#cc69a1' },
+  { label: '琥珀', color: '#c58d21' },
+  { label: '墨灰', color: '#475569' },
+] as const
+
+const CANVAS_BG_PRESETS = [
+  { label: '默认', color: '' },
+  { label: '纯白', color: '#ffffff' },
+  { label: '米纸', color: '#fdfbf7' },
+  { label: '淡紫', color: '#f3f1ff' },
+  { label: '浅荷', color: '#f0fdf9' },
+  { label: '晴空', color: '#f0f7ff' },
+  { label: '浅灰', color: '#f1f5f9' },
+  { label: '夜幕', color: '#19192c' },
+] as const
+
+function contrastText(hex: string): string {
+  const clean = hex.replace('#', '')
+  if (clean.length !== 6) return '#1e1b4b'
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return luminance > 0.62 ? '#1e1b4b' : '#ffffff'
+}
+
+function isDarkHex(hex: string): boolean {
+  const clean = hex.replace('#', '')
+  if (clean.length !== 6) return false
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.45
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
 const subjectAccent: Record<string, string> = {
   数据结构: '#6366f1',
   计算机组成原理: '#0eaa98',
@@ -538,17 +596,38 @@ function MapEditor({
   const canvas = useRef<HTMLDivElement>(null)
   const instance = useRef<MindElixir>()
   const moreMenuRef = useRef<HTMLDivElement>(null)
+  const applyThemeRef = useRef<(() => void) | null>(null)
+  const canvasBgRef = useRef('')
 
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'dirty' | 'error'>('saved')
-  const [selection, setSelection] = useState({ editable: false, removable: false })
+  const [selection, setSelection] = useState({
+    editable: false,
+    removable: false,
+    nodeCount: 0,
+    hasArrow: false,
+    nodeBg: '',
+    lineColor: '',
+  })
+  const [selectedTarget, setSelectedTarget] = useState<'none' | 'node' | 'line'>('none')
   const [history, setHistory] = useState({ undo: false, redo: false })
   const [scale, setScale] = useState(100)
   const [exporting, setExporting] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  const [styleOpen, setStyleOpen] = useState(false)
+  const [canvasBg, setCanvasBg] = useState<string>(() => {
+    try {
+      const parsed = JSON.parse(detail.data) as MindElixirData
+      const savedBg = typeof parsed.meta?.canvasBg === 'string' ? parsed.meta.canvasBg : ''
+      canvasBgRef.current = savedBg
+      return savedBg
+    } catch {
+      return ''
+    }
+  })
   const [outlineRoot, setOutlineRoot] = useState<NodeObj | null>(() => {
     try {
       return (JSON.parse(detail.data) as MindElixirData).nodeData
@@ -569,6 +648,10 @@ function MapEditor({
     try {
       const payload = editor.getData()
       delete payload.theme
+      const nextMeta: Record<string, unknown> = { ...(payload.meta ?? {}) }
+      if (canvasBg) nextMeta.canvasBg = canvasBg
+      else delete nextMeta.canvasBg
+      payload.meta = Object.keys(nextMeta).length ? nextMeta : undefined
       const { item } = await mindMapApi.update(detail.id, {
         title: detail.title,
         subject: detail.subject,
@@ -586,7 +669,7 @@ function MapEditor({
     } finally {
       setSaving(false)
     }
-  }, [detail.chapter, detail.id, detail.subject, detail.title, onDirtyChange, queryClient, readOnly, saving, userId])
+  }, [canvasBg, detail.chapter, detail.id, detail.subject, detail.title, onDirtyChange, queryClient, readOnly, saving, userId])
 
   useEffect(() => {
     const el = canvas.current!
@@ -618,8 +701,12 @@ function MapEditor({
           },
         }
       }
-      const currentTheme = () => theme(useTheme.getState().dark)
+      const effectiveDark = () => useTheme.getState().dark || (!!canvasBgRef.current && isDarkHex(canvasBgRef.current))
+      const currentTheme = () => theme(effectiveDark())
       const parsed = JSON.parse(detail.data) as MindElixirData
+      const initialBg = typeof parsed.meta?.canvasBg === 'string' ? parsed.meta.canvasBg : ''
+      canvasBgRef.current = initialBg
+      setCanvasBg(initialBg)
 
       const editor = new Editor({
         el,
@@ -628,6 +715,8 @@ function MapEditor({
         newTopicName: '新主题',
         editable: !readOnly,
         keypress: !readOnly,
+        mouseSelectionButton: 2,
+        selectionContainer: document.body,
         toolBar: false,
         contextMenu: false,
         allowUndo: !readOnly,
@@ -647,12 +736,23 @@ function MapEditor({
       }
       if (error) throw error
 
-      const updateSelection = () => {
+      const updateSelection = (kind?: 'node' | 'line') => {
+        const curNode = editor.currentNode
+        const curArrow = editor.currentArrow
+        const nodeCount = editor.currentNodes.length
         setSelection({
-          editable: !readOnly && !!editor.currentNode,
+          editable: !readOnly && !!curNode,
           removable: !readOnly && editor.currentNodes.some((node) => node.nodeObj.id !== editor.nodeData.id),
+          nodeCount,
+          hasArrow: !!curArrow,
+          nodeBg: curNode?.nodeObj.style?.background ?? '',
+          lineColor: curArrow?.arrowObj.style?.stroke ?? curNode?.nodeObj.branchColor ?? '',
         })
-        setActiveNodeId(editor.currentNode?.nodeObj.id ?? null)
+        setActiveNodeId(curNode?.nodeObj.id ?? null)
+        if (kind) setSelectedTarget(kind)
+        else if (curArrow) setSelectedTarget('line')
+        else if (nodeCount > 0) setSelectedTarget((prev) => (prev === 'line' ? 'line' : 'node'))
+        else setSelectedTarget('none')
       }
       const syncOutline = () => setOutlineRoot(structuredClone(editor.getData().nodeData))
       const updateHistory = () =>
@@ -662,14 +762,57 @@ function MapEditor({
         })
       const markDirty = () => {
         syncOutline()
+        updateSelection()
         if (readOnly) return
         setSaveStatus('dirty')
         onDirtyChange(true)
       }
+      const handleBranchLineClick = (event: MouseEvent) => {
+        if (readOnly) return
+        const target = event.target as Element | null
+        const path = target?.closest('.lines path, .subLines path')
+        if (!path) return
+        const mainWrappers = Array.from(editor.map.querySelectorAll('.me-main > .me-wrapper'))
+        let matchedTopic: ReturnType<typeof editor.findEle> | null = null
+        if (path.closest('.lines')) {
+          const paths = Array.from(editor.lines.querySelectorAll('path'))
+          const idx = paths.indexOf(path as SVGPathElement)
+          const tpc = mainWrappers[idx]?.querySelector('.me-tpc')
+          if (tpc) matchedTopic = tpc as ReturnType<typeof editor.findEle>
+        } else {
+          const wrapper = path.closest('.me-wrapper')
+          if (wrapper) {
+            const topics = Array.from(wrapper.querySelectorAll('.me-tpc'))
+            let bestDist = Infinity
+            for (const tpc of topics) {
+              const rect = tpc.getBoundingClientRect()
+              const dist = Math.hypot(
+                event.clientX - (rect.left + rect.width / 2),
+                event.clientY - (rect.top + rect.height / 2),
+              )
+              if (dist < bestDist) {
+                bestDist = dist
+                matchedTopic = tpc as ReturnType<typeof editor.findEle>
+              }
+            }
+          }
+        }
+        if (!matchedTopic) return
+        editor.selectNode(matchedTopic)
+        updateSelection('line')
+        setStyleOpen(true)
+      }
 
+      el.addEventListener('click', handleBranchLineClick)
+      editor.disposable.push(() => el.removeEventListener('click', handleBranchLineClick))
       editor.bus.addListener('operation', markDirty)
-      editor.bus.addListener('selectNodes', updateSelection)
-      editor.bus.addListener('unselectNodes', updateSelection)
+      editor.bus.addListener('selectNodes', () => updateSelection('node'))
+      editor.bus.addListener('unselectNodes', () => updateSelection())
+      editor.bus.addListener('selectArrow', () => {
+        updateSelection('line')
+        if (!readOnly) setStyleOpen(true)
+      })
+      editor.bus.addListener('unselectArrow', () => updateSelection())
       editor.bus.addListener('scale', (value) => setScale(Math.round(value * 100)))
       const unsubscribeHistory = editor.historyStack?.subscribe(() => {
         updateHistory()
@@ -680,11 +823,19 @@ function MapEditor({
       unsubscribeTheme = useTheme.subscribe((state, previous) => {
         if (state.dark !== previous.dark) editor.changeTheme(currentTheme())
       })
+      applyThemeRef.current = () => editor.changeTheme(currentTheme())
       instance.current = editor
       editor.clearHistory?.()
       syncOutline()
-      editor.scaleFit()
-      if (el.clientWidth < 500 && editor.scaleVal < 0.65) editor.scale(0.65)
+      const needsFit =
+        editor.nodes.offsetWidth > editor.container.offsetWidth * 0.92 ||
+        editor.nodes.offsetHeight > editor.container.offsetHeight * 0.92
+      if (needsFit) editor.scaleFit()
+      else editor.toCenter()
+      if (el.clientWidth < 500 && editor.scaleVal < 0.65) {
+        editor.scale(0.65)
+        editor.toCenter()
+      }
       setScale(Math.round(editor.scaleVal * 100))
       setReady(true)
     }
@@ -695,18 +846,32 @@ function MapEditor({
     return () => {
       disposed = true
       instance.current = undefined
+      applyThemeRef.current = null
       unsubscribeTheme?.()
       if (initialized) mind?.destroy()
+      else el.innerHTML = ''
     }
   }, [detail.data, detail.id, onDirtyChange, readOnly])
 
   useEffect(() => {
     if (readOnly) return
     function onKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === 's') {
         event.preventDefault()
         void saveToServer()
+        return
       }
+      if (key !== 'z' && key !== 'y') return
+      if (isEditableElement(event.target)) return
+      const editor = instance.current
+      if (!editor) return
+      event.preventDefault()
+      // MindElixir's own container keydown listener already handles Ctrl+Z/Y when focus is inside canvas
+      if (event.target instanceof Node && canvas.current?.contains(event.target)) return
+      if (key === 'z' && !event.shiftKey) editor.undo()
+      else editor.redo()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -736,6 +901,53 @@ function MapEditor({
     editor.selectNode(ele)
     editor.scrollIntoView(ele, true)
     setActiveNodeId(nodeId)
+  }
+
+  function applyNodeColor(bg: string, text?: string) {
+    const editor = instance.current
+    if (!editor || readOnly || editor.currentNodes.length === 0) return
+    const nextText = bg ? text ?? contrastText(bg) : ''
+    for (const tpc of editor.currentNodes) {
+      void editor.reshapeNode(tpc, { style: { background: bg, color: nextText } })
+    }
+  }
+
+  function applyLineColor(color: string) {
+    const editor = instance.current
+    if (!editor || readOnly) return
+    if (editor.currentArrow) {
+      editor.reshapeArrow(editor.currentArrow.arrowObj, {
+        style: { stroke: color || '#8165e6' },
+      })
+      return
+    }
+    if (editor.currentNodes.length === 0) return
+    const nonRoot = editor.currentNodes.filter((n) => n.nodeObj.id !== editor.nodeData.id)
+    const targets =
+      nonRoot.length > 0
+        ? nonRoot
+        : (editor.nodeData.children ?? [])
+            .map((child) => editor.findEle(child.id))
+            .filter((el): el is NonNullable<typeof el> => Boolean(el))
+    for (const tpc of targets) {
+      void editor.reshapeNode(tpc, { branchColor: color || undefined })
+    }
+  }
+
+  function applyCanvasBg(color: string) {
+    if (readOnly) return
+    canvasBgRef.current = color
+    setCanvasBg(color)
+    const editor = instance.current
+    if (editor) {
+      const nextMeta: Record<string, unknown> = { ...(editor.meta ?? {}) }
+      if (color) nextMeta.canvasBg = color
+      else delete nextMeta.canvasBg
+      editor.meta = Object.keys(nextMeta).length ? nextMeta : undefined
+    }
+    applyThemeRef.current?.()
+    setSaveStatus('dirty')
+    onDirtyChange(true)
   }
 
   function addChild() {
@@ -889,8 +1101,17 @@ function MapEditor({
       </div>
 
       <div className={`${styles.stageBody} ${outlineOpen ? styles.withOutline : ''}`}>
-        <div className={styles.stage}>
-          <div ref={canvas} className={styles.canvas} aria-label="思维导图画布" />
+        <div
+          className={styles.stage}
+          data-custom-dark={canvasBg && isDarkHex(canvasBg) ? 'true' : undefined}
+          style={canvasBg ? ({ '--map-bg': canvasBg } as React.CSSProperties) : undefined}
+        >
+          <div
+            ref={canvas}
+            className={styles.canvas}
+            aria-label="思维导图画布"
+            onContextMenu={(e) => e.preventDefault()}
+          />
           {failed && (
             <div className={styles.message}>
               <p role="alert">导图打开失败，请刷新重试</p>
@@ -898,59 +1119,208 @@ function MapEditor({
           )}
 
           {!readOnly ? (
-            <div className={styles.vRail} role="group" aria-label="编辑节点">
-              <button
-                type="button"
-                className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
-                title="添加子节点"
-                aria-label="添加子节点"
-                disabled={!ready}
-                onClick={addChild}
-              >
-                ＋
-              </button>
-              <button
-                type="button"
-                className={styles.vRailBtn}
-                title="编辑节点"
-                aria-label="编辑节点"
-                disabled={!selection.editable}
-                onClick={() => void instance.current?.beginEdit()}
-              >
-                ✎
-              </button>
-              <button
-                type="button"
-                className={styles.vRailBtn}
-                title="删除节点"
-                aria-label="删除节点"
-                disabled={!selection.removable}
-                onClick={removeNodes}
-              >
-                ⌫
-              </button>
-              <span className={styles.vRailSep} aria-hidden="true" />
-              <button
-                type="button"
-                className={styles.vRailBtn}
-                title="撤销"
-                aria-label="撤销"
-                disabled={!history.undo}
-                onClick={() => instance.current?.undo()}
-              >
-                ↶
-              </button>
-              <button
-                type="button"
-                className={styles.vRailBtn}
-                title="重做"
-                aria-label="重做"
-                disabled={!history.redo}
-                onClick={() => instance.current?.redo()}
-              >
-                ↷
-              </button>
-            </div>
+            <>
+              <div className={styles.vRail} role="group" aria-label="编辑节点">
+                <button
+                  type="button"
+                  className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
+                  title="添加子节点"
+                  aria-label="添加子节点"
+                  disabled={!ready}
+                  onClick={addChild}
+                >
+                  ＋
+                </button>
+                <button
+                  type="button"
+                  className={styles.vRailBtn}
+                  title="编辑节点"
+                  aria-label="编辑节点"
+                  disabled={!selection.editable}
+                  onClick={() => void instance.current?.beginEdit()}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  className={styles.vRailBtn}
+                  title="删除节点"
+                  aria-label="删除节点"
+                  disabled={!selection.removable}
+                  onClick={removeNodes}
+                >
+                  ⌫
+                </button>
+                <span className={styles.vRailSep} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={styles.vRailBtn}
+                  title="撤销 (Ctrl+Z)"
+                  aria-label="撤销"
+                  disabled={!history.undo}
+                  onClick={() => instance.current?.undo()}
+                >
+                  ↶
+                </button>
+                <button
+                  type="button"
+                  className={styles.vRailBtn}
+                  title="重做 (Ctrl+Y)"
+                  aria-label="重做"
+                  disabled={!history.redo}
+                  onClick={() => instance.current?.redo()}
+                >
+                  ↷
+                </button>
+                <span className={styles.vRailSep} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`${styles.vRailBtn} ${styleOpen ? styles.vRailActive : ''}`}
+                  title="节点颜色 / 连线颜色 / 画布背景"
+                  aria-label="外观与配色"
+                  aria-pressed={styleOpen}
+                  disabled={!ready}
+                  onClick={() => setStyleOpen((open) => !open)}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4.5A4.5 4.5 0 0 0 12 3Z" />
+                    <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+                    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+                    <circle cx="15.5" cy="8.5" r="1" fill="currentColor" stroke="none" />
+                  </svg>
+                </button>
+              </div>
+
+              {styleOpen && (
+                <div className={styles.stylePanel} role="region" aria-label="外观与配色">
+                  <div className={styles.stylePanelHead}>
+                    <b>外观配色</b>
+                    <div className={styles.outlineHeadRight}>
+                      <small>
+                        {selectedTarget === 'line'
+                          ? '已选连线'
+                          : selection.nodeCount > 0
+                            ? `已选 ${selection.nodeCount} 节点`
+                            : '画布背景'}
+                      </small>
+                      <button
+                        type="button"
+                        className={styles.outlineClose}
+                        aria-label="关闭配色面板"
+                        onClick={() => setStyleOpen(false)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={styles.styleGroup}>
+                    <div className={styles.styleGroupHead}>
+                      <span>节点颜色</span>
+                      {selection.nodeCount === 0 && <small>请先选中节点</small>}
+                    </div>
+                    <div className={styles.swatchRow}>
+                      {NODE_COLOR_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className={`${styles.swatchBtn} ${!preset.bg ? styles.swatchReset : ''}`}
+                          title={preset.label}
+                          aria-label={`节点颜色：${preset.label}`}
+                          disabled={selection.nodeCount === 0}
+                          aria-pressed={selection.nodeCount > 0 && selection.nodeBg === preset.bg}
+                          style={preset.bg ? { background: preset.bg } : undefined}
+                          onClick={() => applyNodeColor(preset.bg, preset.text)}
+                        >
+                          {!preset.bg ? '∅' : ''}
+                        </button>
+                      ))}
+                      <label
+                        className={`${styles.swatchPicker} ${selection.nodeCount === 0 ? styles.swatchDisabled : ''}`}
+                        title="自定义节点颜色"
+                      >
+                        <span>＋</span>
+                        <input
+                          type="color"
+                          aria-label="自定义节点颜色"
+                          disabled={selection.nodeCount === 0}
+                          value={selection.nodeBg.startsWith('#') ? selection.nodeBg : '#ede9fe'}
+                          onChange={(e) => applyNodeColor(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className={styles.styleGroup}>
+                    <div className={styles.styleGroupHead}>
+                      <span>连线颜色</span>
+                      {selection.nodeCount === 0 && !selection.hasArrow && <small>点击节点或连线</small>}
+                    </div>
+                    <div className={styles.swatchRow}>
+                      {LINE_COLOR_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className={`${styles.swatchBtn} ${!preset.color ? styles.swatchReset : ''}`}
+                          title={preset.label}
+                          aria-label={`连线颜色：${preset.label}`}
+                          disabled={selection.nodeCount === 0 && !selection.hasArrow}
+                          aria-pressed={(selection.nodeCount > 0 || selection.hasArrow) && selection.lineColor === preset.color}
+                          style={preset.color ? { background: preset.color } : undefined}
+                          onClick={() => applyLineColor(preset.color)}
+                        >
+                          {!preset.color ? '∅' : ''}
+                        </button>
+                      ))}
+                      <label
+                        className={`${styles.swatchPicker} ${selection.nodeCount === 0 && !selection.hasArrow ? styles.swatchDisabled : ''}`}
+                        title="自定义连线颜色"
+                      >
+                        <span>＋</span>
+                        <input
+                          type="color"
+                          aria-label="自定义连线颜色"
+                          disabled={selection.nodeCount === 0 && !selection.hasArrow}
+                          value={selection.lineColor.startsWith('#') ? selection.lineColor : '#8165e6'}
+                          onChange={(e) => applyLineColor(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className={styles.styleGroup}>
+                    <div className={styles.styleGroupHead}>
+                      <span>画布背景</span>
+                    </div>
+                    <div className={styles.swatchRow}>
+                      {CANVAS_BG_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className={`${styles.swatchBtn} ${!preset.color ? styles.swatchReset : ''}`}
+                          title={preset.label}
+                          aria-label={`画布背景：${preset.label}`}
+                          aria-pressed={canvasBg === preset.color}
+                          style={preset.color ? { background: preset.color } : undefined}
+                          onClick={() => applyCanvasBg(preset.color)}
+                        >
+                          {!preset.color ? '∅' : ''}
+                        </button>
+                      ))}
+                      <label className={styles.swatchPicker} title="自定义画布背景色">
+                        <span>＋</span>
+                        <input
+                          type="color"
+                          aria-label="自定义画布背景色"
+                          value={canvasBg.startsWith('#') ? canvasBg : '#f8f7fe'}
+                          onChange={(e) => applyCanvasBg(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <div className={styles.readOnlyHint}>
               官方 408 章节导图（只读）· 点击右上「复制为我的导图」即可自由编辑
@@ -958,7 +1328,7 @@ function MapEditor({
           )}
 
           {!readOnly && (
-            <div className={styles.shortcutHint}>双击编辑节点 · 拖动画布移动 · Ctrl/Cmd + S 保存</div>
+            <div className={styles.shortcutHint}>左键拖动画布 · 右键框选 · 双击编辑 · Ctrl+Z 撤销 · Ctrl+S 保存</div>
           )}
 
           <div className={styles.zoom} role="group" aria-label="画布缩放">
