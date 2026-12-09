@@ -332,15 +332,23 @@ export function DiaryPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
-          <div className={styles.mastTitle}>
-            <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
+          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
+        </header>
+
+        <section className={`v3-card ${styles.toolbar}`} aria-label="手账筛选与操作">
+          <div className={styles.toolbarTop}>
             <div className={styles.scope} role="group" aria-label="手账列表范围">
               <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
               <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
               <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
             </div>
+            <dl className={styles.statChips}>
+              <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
+              <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
+              <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
+            </dl>
           </div>
-          <div className={styles.mastActions}>
+          <div className={styles.toolbarBottom}>
             <label className={styles.search}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
@@ -357,14 +365,9 @@ export function DiaryPage() {
                 aria-label="搜索手账"
               />
             </label>
-            <dl className={styles.stats}>
-              <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
-              <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
-              <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
-            </dl>
             <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
           </div>
-        </header>
+        </section>
 
         <div className={styles.workspace} data-reveal="split">
           <aside className={styles.rail}>
