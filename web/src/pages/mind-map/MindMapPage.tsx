@@ -293,22 +293,22 @@ export function MindMapPage() {
                 </div>
               </aside>
 
-              <div className={styles.hubMain}>
+              <section className={`v3-card ${styles.hubMain}`} aria-label="思维导图列表">
                 {listQuery.isError && !listQuery.data ? (
-                  <section className={`v3-card ${styles.hubEmpty}`}>
+                  <div className={styles.hubEmpty}>
                     <p role="alert">暂时无法读取导图列表</p>
                     <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
                       重试
                     </button>
-                  </section>
+                  </div>
                 ) : listQuery.isPending ? (
-                  <section className={`v3-card ${styles.hubEmpty}`} aria-busy="true">
+                  <div className={styles.hubEmpty} aria-busy="true">
                     正在读取导图…
-                  </section>
+                  </div>
                 ) : filteredItems.length === 0 ? (
-                  <section className={`v3-card ${styles.hubEmpty}`}>
+                  <div className={styles.hubEmpty}>
                     {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
-                  </section>
+                  </div>
                 ) : (
                   <div className={styles.hubGrid} data-reveal="split">
                 {filteredItems.map((item: MindMapSummary) => {
@@ -350,7 +350,7 @@ export function MindMapPage() {
                 })}
                   </div>
                 )}
-              </div>
+              </section>
             </div>
           </>
         ) : (

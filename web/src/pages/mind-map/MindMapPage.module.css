@@ -82,8 +82,33 @@
   background: var(--line);
 }
 
-.hubMain {
+.hubLayout .hubMain {
   min-width: 0;
+  padding: 16px;
+  background: color-mix(in srgb, var(--paper) 58%, var(--cream));
+  max-height: max(504px, calc(100dvh - 204px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-faint) 40%, transparent) transparent;
+}
+
+.hubLayout .hubMain::-webkit-scrollbar {
+  width: 6px;
+}
+
+.hubLayout .hubMain::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hubLayout .hubMain::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-faint) 38%, transparent);
+}
+
+.hubLayout .hubMain::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ink-faint) 60%, transparent);
 }
 
 .hubGrid {
@@ -561,6 +586,12 @@
   .hubLayout .hubSide {
     position: static;
     top: auto;
+    padding: 12px;
+  }
+
+  .hubLayout .hubMain {
+    max-height: none;
+    overflow-y: visible;
     padding: 12px;
   }
 
