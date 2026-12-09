@@ -1,0 +1,841 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { Modal } from '../../components/Modal'
+import {
+  MINDMAP_SUBJECTS,
+  mindMapApi,
+  mindMapDetailQuery,
+  type MindMapDetail,
+} from '../../api/mindmap'
+import { toast } from '../../lib/toast'
+import { useAuth } from '../../stores/auth'
+import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
+import { buildEdge, resolveLine } from './editor/edges'
+import { layoutTree } from './editor/layout'
+import {
+  countNodes,
+  parseDoc,
+  toggleCollapse,
+  toMarkdown,
+  updateNode,
+  walkTree,
+  type MindDoc,
+  type MindNode,
+} from './editor/model'
+import styles from './MindMapPage.module.css'
+
+const CANVAS_BG_PRESETS = [
+  { label: '纯白', color: '#ffffff' },
+  { label: '米纸', color: '#fdfbf7' },
+  { label: '淡雾', color: '#f7f7f8' },
+  { label: '淡紫', color: '#f6f5ff' },
+  { label: '浅荷', color: '#f2fbf7' },
+  { label: '夜幕', color: '#141418' },
+] as const
+
+const MAX_HISTORY = 50
+
+function downloadBlob(filename: string, content: string, type: string) {
+  const blob = new Blob([content], { type })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** 把当前布局画到 canvas 上导出，节点外观与画布内保持一致。 */
+function renderDocToCanvas(root: MindNode): HTMLCanvasElement {
+  const map = layoutTree(root)
+  const { bounds } = map
+  const pad = 56
+  const scale = 2
+  const width = bounds.maxX - bounds.minX + pad * 2
+  const height = bounds.maxY - bounds.minY + pad * 2
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(width * scale)
+  canvas.height = Math.ceil(height * scale)
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(scale, scale)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.translate(pad - bounds.minX, pad - bounds.minY)
+
+  for (const edge of map.edges) {
+    const geo = buildEdge(edge)
+    const line = resolveLine(edge.child.node.line)
+    const color = line.color || '#0b0c0e'
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.globalAlpha = geo.tapered ? 0.9 : 0.55
+    ctx.lineWidth = geo.width
+    ctx.lineCap = 'round'
+    if (geo.dash) ctx.setLineDash(geo.dash.split(' ').map(Number))
+    if (geo.tapered) {
+      ctx.globalAlpha = 0.16
+      ctx.fillStyle = color
+      ctx.fill(new Path2D(geo.d))
+      ctx.globalAlpha = 0.7
+    }
+    ctx.stroke(new Path2D(geo.d))
+    ctx.restore()
+  }
+
+  for (const placed of map.nodes) {
+    const box = placed.box
+    ctx.save()
+    const radius = Math.min(box.height / 2, Number.parseFloat(box.radius) || 999)
+    ctx.beginPath()
+    ctx.roundRect(placed.x, placed.y, box.width, box.height, radius)
+    if (box.background && box.background !== 'transparent') {
+      ctx.fillStyle = box.background
+      ctx.fill()
+    }
+    if (box.borderWidth) {
+      ctx.strokeStyle = box.borderColor
+      ctx.lineWidth = box.borderWidth
+      ctx.stroke()
+    }
+    ctx.fillStyle = box.color
+    ctx.font = `${box.italic ? 'italic ' : ''}${box.bold ? 700 : 500} ${box.fontSize}px ${'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}`
+    ctx.textBaseline = 'middle'
+    const lineHeight = box.fontSize * box.lineHeight
+    const startY = placed.y + box.height / 2 - ((box.lines.length - 1) * lineHeight) / 2
+    box.lines.forEach((text, index) => {
+      const metrics = ctx.measureText(text)
+      let x = placed.x + box.padX
+      if (box.align === 'center') x = placed.x + (box.width - metrics.width) / 2
+      if (box.align === 'right') x = placed.x + box.width - box.padX - metrics.width
+      ctx.fillText(text, x, startY + index * lineHeight)
+    })
+    ctx.restore()
+  }
+
+  return canvas
+}
+
+export function MindMapEditorPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const userId = useAuth((s) => s.user?.id)
+  const queryClient = useQueryClient()
+
+  const mapId = id && /^\d+$/.test(id) ? Number(id) : null
+  const [deleted, setDeleted] = useState(false)
+  const detailQuery = useQuery({
+    ...mindMapDetailQuery(userId, mapId),
+    enabled: userId !== undefined && mapId !== null && !deleted,
+  })
+  const activeDetail = detailQuery.data
+
+  const [dirty, setDirty] = useState(false)
+  const bypassGuardRef = useRef(false)
+
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [formTitle, setFormTitle] = useState('')
+  const [formSubject, setFormSubject] = useState<string>('数据结构')
+  const [formChapter, setFormChapter] = useState('')
+  const [submittingRename, setSubmittingRename] = useState(false)
+
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [forking, setForking] = useState(false)
+
+  useEffect(() => {
+    bypassGuardRef.current = false
+    setDirty(false)
+    setDeleted(false)
+  }, [mapId])
+
+  const shouldBlock = dirty && Boolean(activeDetail) && !activeDetail!.isOfficial && !bypassGuardRef.current
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!shouldBlock) return false
+    return currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search
+  })
+
+  useBeforeUnload((event) => {
+    if (!shouldBlock) return
+    event.preventDefault()
+    event.returnValue = true
+  })
+
+  function openRenameModal() {
+    if (!activeDetail || activeDetail.isOfficial) return
+    setFormTitle(activeDetail.title)
+    setFormSubject(activeDetail.subject)
+    setFormChapter(activeDetail.chapter)
+    setRenameOpen(true)
+  }
+
+  async function submitRename(event: React.FormEvent) {
+    event.preventDefault()
+    if (!activeDetail || activeDetail.isOfficial || submittingRename) return
+    const title = formTitle.trim()
+    if (!title) {
+      toast('请填写导图标题', 'error')
+      return
+    }
+    setSubmittingRename(true)
+    try {
+      const { item } = await mindMapApi.update(activeDetail.id, {
+        title,
+        subject: formSubject,
+        chapter: formChapter.trim(),
+        data: activeDetail.data,
+      })
+      queryClient.setQueryData(['mind-map', userId, item.id], item)
+      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      setRenameOpen(false)
+      toast('已更新导图信息', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '操作失败，请重试', 'error')
+    } finally {
+      setSubmittingRename(false)
+    }
+  }
+
+  async function forkOfficialMap() {
+    if (!activeDetail || forking) return
+    setForking(true)
+    try {
+      const { item } = await mindMapApi.create({
+        title: `${activeDetail.title}（我的笔记）`,
+        subject: activeDetail.subject,
+        chapter: activeDetail.chapter,
+        sourceId: activeDetail.id,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      queryClient.setQueryData(['mind-map', userId, item.id], item)
+      bypassGuardRef.current = true
+      setDirty(false)
+      navigate(`/mind-map/${item.id}`)
+      toast('已复制到我的导图，可以自由编辑并保存', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '复制失败，请重试', 'error')
+    } finally {
+      setForking(false)
+    }
+  }
+
+  async function deleteActiveMap() {
+    if (!activeDetail || activeDetail.isOfficial || deleting) return
+    setDeleting(true)
+    try {
+      await mindMapApi.remove(activeDetail.id)
+      bypassGuardRef.current = true
+      setDeleted(true)
+      setConfirmDelete(false)
+      setDirty(false)
+      queryClient.removeQueries({ queryKey: ['mind-map', userId, activeDetail.id] })
+      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      toast('已删除导图', 'ok')
+      navigate('/mind-map', { replace: true })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '删除失败，请重试', 'error')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
+      <div className="app-page-content">
+        <section className={`v3-card ${styles.focusShell}`} aria-label="导图编辑器">
+          {mapId === null || detailQuery.isError ? (
+            <div className={styles.focusFallback}>
+              <button type="button" className={styles.backBtn} onClick={() => navigate('/mind-map')}>
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+                <span>返回</span>
+              </button>
+              <div className={styles.listEmpty}>
+                <p role="alert">{mapId === null ? '思维导图地址无效或不存在' : '读取导图内容失败'}</p>
+                {mapId !== null && (
+                  <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void detailQuery.refetch()}>
+                    重试
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : activeDetail ? (
+            <MapEditor
+              key={activeDetail.id}
+              detail={activeDetail}
+              userId={userId}
+              forking={forking}
+              onBack={() => navigate('/mind-map')}
+              onDirtyChange={setDirty}
+              onFork={() => void forkOfficialMap()}
+              onRename={openRenameModal}
+              onDelete={() => setConfirmDelete(true)}
+            />
+          ) : (
+            <div className={styles.focusFallback}>
+              <button type="button" className={styles.backBtn} onClick={() => navigate('/mind-map')}>
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+                <span>返回</span>
+              </button>
+              <div className={styles.listEmpty} aria-busy="true">
+                正在载入思维导图…
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <Modal
+        open={renameOpen}
+        title="编辑导图信息"
+        onClose={() => setRenameOpen(false)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setRenameOpen(false)}>
+              取消
+            </button>
+            <button type="submit" form="mindmap-rename-form" className="bh-btn bh-btn-grape" disabled={submittingRename}>
+              {submittingRename ? '提交中…' : '保存信息'}
+            </button>
+          </>
+        }
+      >
+        <form id="mindmap-rename-form" className={styles.modalForm} onSubmit={(e) => void submitRename(e)}>
+          <div className="bh-field">
+            <label htmlFor="mindmap-title-input">导图标题</label>
+            <input
+              id="mindmap-title-input"
+              className="bh-input"
+              maxLength={100}
+              placeholder="例如：树与二叉树错题总结"
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+            />
+          </div>
+          <div className="bh-field">
+            <label htmlFor="mindmap-subject-select">所属科目</label>
+            <select
+              id="mindmap-subject-select"
+              className="bh-select"
+              value={formSubject}
+              onChange={(e) => setFormSubject(e.target.value)}
+            >
+              {MINDMAP_SUBJECTS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div className="bh-field">
+            <label htmlFor="mindmap-chapter-input">章节（选填）</label>
+            <input
+              id="mindmap-chapter-input"
+              className="bh-input"
+              maxLength={64}
+              placeholder="例如：第5章 树与二叉树"
+              value={formChapter}
+              onChange={(e) => setFormChapter(e.target.value)}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={confirmDelete}
+        title="删除思维导图"
+        onClose={() => setConfirmDelete(false)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setConfirmDelete(false)}>
+              取消
+            </button>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={deleting} onClick={() => void deleteActiveMap()}>
+              {deleting ? '删除中…' : '确认删除'}
+            </button>
+          </>
+        }
+      >
+        <p className="bh-modal-text">确定要删除「{activeDetail?.title}」吗？删除后无法恢复。</p>
+      </Modal>
+
+      <Modal
+        open={blocker.state === 'blocked'}
+        title="当前导图有未保存修改"
+        onClose={() => blocker.reset?.()}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.reset?.()}>
+              留在这里
+            </button>
+            <button
+              type="button"
+              className="bh-btn bh-btn-grape"
+              onClick={() => {
+                bypassGuardRef.current = true
+                setDirty(false)
+                blocker.proceed?.()
+              }}
+            >
+              放弃修改并离开
+            </button>
+          </>
+        }
+      >
+        <p className="bh-modal-text">离开导图编辑页前请先点击「保存」，否则当前未保存的节点改动将丢失。</p>
+      </Modal>
+    </main>
+  )
+}
+
+function MapEditor({
+  detail,
+  userId,
+  forking,
+  onBack,
+  onDirtyChange,
+  onFork,
+  onRename,
+  onDelete,
+}: {
+  detail: MindMapDetail
+  userId: number | undefined
+  forking: boolean
+  onBack: () => void
+  onDirtyChange: (dirty: boolean) => void
+  onFork: () => void
+  onRename: () => void
+  onDelete: () => void
+}) {
+  const queryClient = useQueryClient()
+  const canvasRef = useRef<MindCanvasHandle>(null)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
+
+  const [initialDoc] = useState<MindDoc>(() => parseDoc(detail.data))
+  const [history, setHistory] = useState<{ past: MindDoc[]; present: MindDoc }>(() => ({
+    past: [],
+    present: initialDoc,
+  }))
+  const [savedDoc, setSavedDoc] = useState<MindDoc>(() => initialDoc)
+  const [saving, setSaving] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'dirty' | 'error'>('saved')
+  const [scale, setScale] = useState(100)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'note' | 'link' | 'image'; nodeId: string } | null>(null)
+  const [dialogValue, setDialogValue] = useState('')
+
+  const readOnly = detail.isOfficial
+  const doc = history.present
+  const isDirty = !readOnly && doc !== savedDoc
+  const canvasBg = typeof doc.meta?.canvasBg === 'string' ? doc.meta.canvasBg : ''
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
+
+  const outlineItems = useMemo(() => {
+    const out: Array<{ node: MindNode; depth: number }> = []
+    walkTree(doc.nodeData, (node, _parent, depth) => out.push({ node, depth }))
+    return out
+  }, [doc.nodeData])
+  const nodeCount = useMemo(() => countNodes(doc.nodeData), [doc.nodeData])
+
+  const commitDoc = useCallback(
+    (updater: (current: MindDoc) => MindDoc | null) => {
+      if (readOnly) return
+      setHistory((state) => {
+        const next = updater(state.present)
+        if (next === null || next === state.present) return state
+        const past = state.past.length >= MAX_HISTORY ? [...state.past.slice(1), state.present] : [...state.past, state.present]
+        return { past, present: next }
+      })
+      setSaveStatus('dirty')
+    },
+    [readOnly],
+  )
+
+  const undo = useCallback(() => {
+    if (readOnly) return
+    setHistory((state) => {
+      if (state.past.length === 0) return state
+      const previous = state.past[state.past.length - 1]
+      return { past: state.past.slice(0, -1), present: previous }
+    })
+  }, [readOnly])
+
+  function updateRoot(next: MindNode) {
+    commitDoc((current) => ({ ...current, nodeData: next }))
+  }
+
+  function handleToggleCollapse(id: string) {
+    if (readOnly) {
+      setHistory((state) => ({
+        ...state,
+        present: { ...state.present, nodeData: toggleCollapse(state.present.nodeData, id) },
+      }))
+      return
+    }
+    commitDoc((current) => ({ ...current, nodeData: toggleCollapse(current.nodeData, id) }))
+  }
+
+  function applyCanvasBg(color: string) {
+    commitDoc((current) => {
+      const meta = { ...(current.meta ?? {}) }
+      meta.canvasBg = color
+      return { ...current, meta }
+    })
+  }
+
+  const saveToServer = useCallback(async () => {
+    if (readOnly || saving) return
+    setSaving(true)
+    try {
+      const { item } = await mindMapApi.update(detail.id, {
+        title: detail.title,
+        subject: detail.subject,
+        chapter: detail.chapter,
+        data: JSON.stringify({ ...doc, version: 2 }),
+      })
+      queryClient.setQueryData(['mind-map', userId, item.id], item)
+      void queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      setSavedDoc(doc)
+      setSaveStatus('saved')
+      toast('导图已保存', 'ok')
+    } catch (error) {
+      setSaveStatus('error')
+      toast(error instanceof Error ? error.message : '保存失败，请重试', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }, [detail.chapter, detail.id, detail.subject, detail.title, doc, queryClient, readOnly, saving, userId])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === 's') {
+        event.preventDefault()
+        void saveToServer()
+        return
+      }
+      if (key === 'z' && !event.shiftKey) {
+        if (readOnly || dialog !== null) return
+        const target = event.target
+        if (target instanceof HTMLElement) {
+          const tag = target.tagName
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+        }
+        event.preventDefault()
+        undo()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [dialog, readOnly, saveToServer, undo])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onPointerDown(event: PointerEvent) {
+      if (!moreMenuRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  function openDialog(kind: 'note' | 'link' | 'image', node: MindNode) {
+    if (readOnly) return
+    setDialog({ kind, nodeId: node.id })
+    setDialogValue(kind === 'note' ? node.note ?? '' : kind === 'link' ? node.hyperLink ?? '' : node.image?.url ?? '')
+  }
+
+  function submitDialog() {
+    if (!dialog) return
+    const value = dialogValue.trim()
+    const { kind, nodeId } = dialog
+    commitDoc((current) => {
+      const next = updateNode(current.nodeData, nodeId, (node) => {
+        if (kind === 'note') return { ...node, note: value || undefined }
+        if (kind === 'link') return { ...node, hyperLink: value || undefined }
+        return { ...node, image: value ? { url: value, height: 96 } : undefined }
+      })
+      return { ...current, nodeData: next }
+    })
+    setDialog(null)
+  }
+
+  function exportPng() {
+    setMenuOpen(false)
+    const canvas = renderDocToCanvas(doc.nodeData)
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        toast('导出 PNG 失败，请重试', 'error')
+        return
+      }
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${detail.title}.png`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'image/png')
+  }
+
+  function exportJson() {
+    setMenuOpen(false)
+    downloadBlob(`${detail.title}.json`, JSON.stringify({ ...doc, version: 2 }, null, 2), 'application/json')
+  }
+
+  function exportMarkdown() {
+    setMenuOpen(false)
+    downloadBlob(`${detail.title}.md`, toMarkdown(doc.nodeData), 'text/markdown;charset=utf-8')
+  }
+
+  const dialogTitle = dialog?.kind === 'note' ? '节点备注' : dialog?.kind === 'link' ? '节点链接' : '节点图片'
+
+  return (
+    <div className={styles.focusWrap} data-outline={outlineOpen || undefined}>
+      <div className={styles.focusTop}>
+        <div className={styles.floatLeft}>
+          <button type="button" className={styles.backBtn} onClick={onBack}>
+            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>返回</span>
+          </button>
+          <h1 className={styles.focusTitle}>{detail.title}</h1>
+          <span className={readOnly ? styles.officialBadge : styles.mineBadge}>{readOnly ? '408' : '我的'}</span>
+        </div>
+
+        <div className={styles.floatRight}>
+          <button
+            type="button"
+            className={styles.outlineBtn}
+            aria-pressed={outlineOpen}
+            aria-controls="mindmap-outline-panel"
+            onClick={() => setOutlineOpen((open) => !open)}
+          >
+            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+            <span>大纲</span>
+          </button>
+
+          {readOnly ? (
+            <button type="button" className="bh-btn bh-btn-grape" disabled={forking} onClick={onFork}>
+              {forking ? '复制中…' : '复制为我的导图'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="bh-btn bh-btn-grape"
+              disabled={saving}
+              title={saveStatus === 'error' ? '上次保存失败，点击重试' : isDirty ? '有未保存修改 (Ctrl/Cmd + S)' : '已保存'}
+              onClick={() => void saveToServer()}
+            >
+              {saving ? '保存中…' : isDirty ? '保存*' : '保存'}
+            </button>
+          )}
+
+          <div className={styles.exportWrap} ref={moreMenuRef}>
+            <button
+              type="button"
+              className={styles.moreBtn}
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div className={styles.exportMenu} role="menu" aria-label="导图操作">
+                {!readOnly && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onRename()
+                    }}
+                  >
+                    重命名导图
+                  </button>
+                )}
+                <button type="button" role="menuitem" onClick={exportPng}>
+                  导出 PNG 图片
+                </button>
+                <button type="button" role="menuitem" onClick={exportMarkdown}>
+                  导出 Markdown
+                </button>
+                <button type="button" role="menuitem" onClick={exportJson}>
+                  导出 JSON
+                </button>
+                {!readOnly && (
+                  <>
+                    <span className={styles.menuSep} aria-hidden="true" />
+                    <div className={styles.menuSwatches} role="group" aria-label="画布背景">
+                      <span>画布背景</span>
+                      <div>
+                        {CANVAS_BG_PRESETS.map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className={styles.menuSwatch}
+                            title={preset.label}
+                            aria-label={`画布背景：${preset.label}`}
+                            aria-pressed={canvasBg === preset.color}
+                            style={{ background: preset.color }}
+                            onClick={() => {
+                              applyCanvasBg(preset.color)
+                              setMenuOpen(false)
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <span className={styles.menuSep} aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.menuDanger}
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onDelete()
+                      }}
+                    >
+                      删除导图
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className={`${styles.stageBody} ${outlineOpen ? styles.withOutline : ''}`}>
+        <div
+          className={styles.stage}
+          style={canvasBg ? ({ '--map-bg': canvasBg } as React.CSSProperties) : undefined}
+        >
+          <MindCanvas
+            ref={canvasRef}
+            root={doc.nodeData}
+            readOnly={readOnly}
+            onRootChange={updateRoot}
+            onToggleCollapse={handleToggleCollapse}
+            onSelectionChange={setActiveNodeId}
+            onScaleChange={(value) => setScale(Math.round(value * 100))}
+            onRequestNote={(node) => openDialog('note', node)}
+            onRequestLink={(node) => openDialog('link', node)}
+            onRequestImage={(node) => openDialog('image', node)}
+          />
+
+          <div className={styles.zoom} role="group" aria-label="画布缩放">
+            <button type="button" className={styles.zoomBtn} aria-label="缩小" onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}>
+              −
+            </button>
+            <span>{scale}%</span>
+            <button type="button" className={styles.zoomBtn} aria-label="放大" onClick={() => canvasRef.current?.zoomBy(1.2)}>
+              ＋
+            </button>
+            <button type="button" className={`${styles.zoomBtn} ${styles.zoomFit}`} onClick={() => canvasRef.current?.fit()}>
+              适应画布
+            </button>
+          </div>
+        </div>
+
+        <aside id="mindmap-outline-panel" className={styles.outlineDrawer} aria-label="导图大纲" aria-hidden={!outlineOpen}>
+          <div className={styles.outlineHead}>
+            <b>导图大纲</b>
+            <div className={styles.outlineHeadRight}>
+              <small>{nodeCount} 节点</small>
+              <button type="button" className={styles.outlineClose} aria-label="收起大纲" onClick={() => setOutlineOpen(false)}>
+                ×
+              </button>
+            </div>
+          </div>
+          <div className={styles.outlineScroll}>
+            {outlineItems.map(({ node, depth }) => (
+              <button
+                key={node.id}
+                type="button"
+                className={styles.outlineItem}
+                data-root={depth === 0 || undefined}
+                data-active={activeNodeId === node.id || undefined}
+                style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
+                onClick={() => canvasRef.current?.focus(node.id)}
+              >
+                <span className={styles.outlineMark} aria-hidden="true">
+                  {depth === 0 ? '•' : '└'}
+                </span>
+                <span className={styles.outlineTopic}>{node.topic || '未命名节点'}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      </div>
+
+      <Modal
+        open={dialog !== null}
+        title={dialogTitle}
+        onClose={() => setDialog(null)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
+              取消
+            </button>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={submitDialog}>
+              保存
+            </button>
+          </>
+        }
+      >
+        <div className="bh-field">
+          <label htmlFor="mindmap-node-dialog">
+            {dialog?.kind === 'note' ? '备注内容' : dialog?.kind === 'link' ? '链接地址' : '图片地址'}
+          </label>
+          {dialog?.kind === 'note' ? (
+            <textarea
+              id="mindmap-node-dialog"
+              className="bh-input"
+              rows={4}
+              placeholder="给这个节点补充说明，会显示在节点右上角的备注标记里"
+              value={dialogValue}
+              onChange={(event) => setDialogValue(event.target.value)}
+            />
+          ) : (
+            <input
+              id="mindmap-node-dialog"
+              className="bh-input"
+              placeholder={dialog?.kind === 'link' ? 'https://' : 'https://example.com/image.png'}
+              value={dialogValue}
+              onChange={(event) => setDialogValue(event.target.value)}
+            />
+          )}
+        </div>
+        <p className="bh-modal-text" style={{ marginTop: 10 }}>
+          {dialog?.kind === 'note'
+            ? '备注只在节点上显示一个小标记，汇总查看还在规划中。'
+            : dialog?.kind === 'link'
+              ? '留空可以移除链接。'
+              : '留空可以移除图片，图片会显示在节点文字上方。'}
+        </p>
+      </Modal>
+    </div>
+  )
+}

@@ -128,6 +128,8 @@
   background: var(--cream);
   box-shadow: inset 0 0 0 1px var(--line);
   text-align: left;
+  text-decoration: none;
+  color: inherit;
   cursor: pointer;
   overflow: hidden;
   transition: box-shadow 0.15s ease, background-color 0.15s ease;
@@ -265,17 +267,17 @@
 }
 
 /* ---------- 专注画布模式（方案 3 + 方案 4 竖向工具轨） ---------- */
-.focusShell {
+:global(.v3-card).focusShell {
   --map-bg: #ffffff;
-  --map-grid: rgba(11, 12, 14, 0.05);
   --hud-bg: rgba(255, 255, 255, 0.88);
-  padding: 12px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
 }
 
-:global(html.dark) .focusShell {
+:global(html.dark) :global(.v3-card).focusShell {
   /* 导图画布固定浅色纸张，节点配色按浅底设计 */
   --map-bg: #ffffff;
-  --map-grid: rgba(11, 12, 14, 0.05);
   --hud-bg: rgba(28, 28, 32, 0.88);
 }
 
@@ -286,7 +288,7 @@
 .focusFallback {
   display: grid;
   gap: 14px;
-  padding: 8px;
+  padding: 16px;
 }
 
 .focusFallback .backBtn {
@@ -514,8 +516,6 @@
   grid-template-columns: minmax(0, 1fr) 0px;
   transition: grid-template-columns 0.2s ease;
   overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid var(--line);
 }
 
 .stageBody.withOutline {
@@ -528,10 +528,6 @@
   min-width: 0;
   overflow: hidden;
   background: var(--map-bg);
-}
-
-.stage[data-custom-dark='true'] {
-  --map-grid: rgba(255, 255, 255, 0.06);
 }
 
 .outlineDrawer {
@@ -746,15 +742,11 @@
 }
 
 @media (max-width: 720px) {
-  .focusShell {
-    padding: 10px;
-  }
-
   .focusTop {
     position: static;
     flex-direction: column;
     align-items: stretch;
-    padding-bottom: 10px;
+    padding: 10px;
     pointer-events: auto;
   }
 

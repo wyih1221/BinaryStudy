@@ -38,6 +38,7 @@ const LibraryPage = lazyPage(() => import('./pages/library/LibraryPage').then((m
 const LoginPage = lazyPage(() => import('./pages/login/Login').then((module) => ({ default: module.LoginPage })))
 const MistakesPage = lazyPage(() => import('./pages/mistakes/MistakesPage').then((module) => ({ default: module.MistakesPage })))
 const MindMapPage = lazyPage(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
+const MindMapEditorPage = lazyPage(() => import('./pages/mind-map/MindMapEditorPage').then((module) => ({ default: module.MindMapEditorPage })))
 const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
 const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
@@ -70,6 +71,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/diary/write', Page: DiaryEditor },
   { path: '/diary/write/:at', Page: DiaryEditor },
   { path: '/mind-map', Page: MindMapPage },
+  { path: '/mind-map/:id', Page: MindMapEditorPage },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
   { path: '/profile', Page: ProfilePage },
@@ -197,6 +199,16 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
       pushData(import('./api/focus').then(({ focusSessionsQuery }) => queryClient.ensureQueryData(focusSessionsQuery(user.id))))
     } else if (page.Page === MindMapPage) {
       pushData(import('./api/mindmap').then(({ mindMapListQuery }) => queryClient.ensureQueryData(mindMapListQuery(user.id))))
+    } else if (page.Page === MindMapEditorPage) {
+      const mapMatch = matchPath('/mind-map/:id', effectivePath)
+      const mapId = mapMatch?.params.id && /^\d+$/.test(mapMatch.params.id) ? Number(mapMatch.params.id) : null
+      if (mapId !== null) {
+        pushData(
+          import('./api/mindmap').then(({ mindMapDetailQuery }) =>
+            queryClient.ensureQueryData(mindMapDetailQuery(user.id, mapId)).catch(() => undefined),
+          ),
+        )
+      }
     }
   }
 

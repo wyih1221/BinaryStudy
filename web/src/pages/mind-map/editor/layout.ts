@@ -72,7 +72,7 @@ export function layoutTree(root: MindNode): LayoutResult {
     { side: 0, nodes: [] },
     { side: 1, nodes: [] },
   ]
-  for (const child of root.children ?? []) {
+  for (const child of visibleChildren(root)) {
     sides[child.direction === 0 ? 0 : 1].nodes.push(child)
   }
 

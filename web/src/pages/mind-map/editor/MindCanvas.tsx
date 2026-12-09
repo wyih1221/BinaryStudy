@@ -20,7 +20,6 @@ import {
 } from './model'
 import s from './MindCanvas.module.css'
 
-const GRID = 52
 const MIN_SCALE = 0.2
 const MAX_SCALE = 2.5
 
@@ -36,6 +35,7 @@ interface MindCanvasProps {
   root: MindNode
   readOnly: boolean
   onRootChange: (root: MindNode) => void
+  onToggleCollapse?: (id: string) => void
   onSelectionChange?: (id: string | null) => void
   onScaleChange?: (scale: number) => void
   onRequestNote: (node: MindNode) => void
@@ -64,7 +64,7 @@ function cloneWithNewIds(node: MindNode): MindNode {
 }
 
 export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function MindCanvas(
-  { root, readOnly, onRootChange, onSelectionChange, onScaleChange, onRequestNote, onRequestLink, onRequestImage },
+  { root, readOnly, onRootChange, onToggleCollapse, onSelectionChange, onScaleChange, onRequestNote, onRequestLink, onRequestImage },
   ref,
 ) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -394,16 +394,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     window.addEventListener('pointerup', onUp)
   }
 
-  const gridSize = GRID * view.scale
-
   return (
     <div
       ref={viewportRef}
       className={s.viewport}
       data-panning={panning || undefined}
       style={{
-        backgroundSize: `${gridSize}px ${gridSize}px`,
-        backgroundPosition: `${view.x % gridSize}px ${view.y % gridSize}px`,
         '--bar-max': `${Math.max(240, viewportWidth - 16)}px`,
       } as React.CSSProperties}
       onPointerDown={startPan}
@@ -531,10 +527,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 <button
                   type="button"
                   className={s.nodeCollapse}
+                  data-collapsed={collapsed || undefined}
                   title={collapsed ? '展开' : '折叠'}
                   aria-label={collapsed ? '展开子节点' : '折叠子节点'}
                   onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => onRootChange(toggleCollapse(root, placed.node.id))}
+                  onClick={() => (onToggleCollapse ? onToggleCollapse(placed.node.id) : onRootChange(toggleCollapse(root, placed.node.id)))}
                 >
                   {collapsed ? '+' : '−'}
                 </button>
@@ -633,6 +630,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             top: view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 8,
           }}
           title="添加子节点 (Tab)"
+          onPointerDown={(event) => event.stopPropagation()}
           onClick={() => addChild(selectedNode.node.id)}
         >
           <span>
@@ -651,7 +649,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           node={selectedNode.node}
           depth={selectedNode.depth}
           left={clampBarLeft(centerX, 430)}
-          top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 12 : barTop}
+          top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
           below={below}
           readOnly={readOnly}
           onStyle={patchStyle}
@@ -689,7 +687,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           )
         })()}
 
-      {!readOnly && <div className={s.hint}>Tab 子节点 · Enter 编辑 · 拖拽节点调整层级 · 滚轮缩放</div>}
+      {!readOnly && <div className={s.hint}>Tab 子节点 · Enter 编辑 · 拖拽节点调整层级 · 滚轮缩放 · Ctrl+Z 撤销</div>}
     </div>
   )
 })
