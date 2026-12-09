@@ -167,14 +167,13 @@ export function SchedulePage() {
           <div className={styles.manageGrid}>
             <button type="button" className="bh-btn bh-btn-grape" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table:newTable()})}}>新建课表</button>
             {table&&<>
-              <button type="button" className={styles.manageBtn} disabled={busy} onClick={()=>void save({...data.document,active:table.id,primary:table.id===primaryId?'':table.id})}>{table.id===primaryId?'取消主课表':'设为主课表'}</button>
-              <button type="button" className={styles.manageBtn} disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
-              <button type="button" className={styles.manageBtn} disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>void save({...data.document,active:table.id,primary:table.id===primaryId?'':table.id})}>{table.id===primaryId?'取消主课表':'设为主课表'}</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>{setToolsOpen(false);setEditor({type:'term',table})}}>学期设置</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy||data.document.tables.length>=20} onClick={()=>{setToolsOpen(false);void saveTable({...table,id:crypto.randomUUID(),name:table.name.slice(0,56)+' 副本'})}}>复制课表</button>
             </>}
           </div>
           <label className={styles.dropzone}>
             <strong>点击选择导入文件（.xlsx / .md / .json）</strong>
-            <span>自动解析为新课表，不影响当前安排</span>
             <input type="file" accept=".xlsx,.md,.json" disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){setToolsOpen(false);void importFile(file)}}}/>
             <div className={styles.sampleLinks} onClick={e=>e.stopPropagation()}>
               <a href="/samples/course-schedule.xlsx" download>Excel 样例</a>
