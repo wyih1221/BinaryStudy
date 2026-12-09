@@ -21,6 +21,14 @@ import styles from './MindMapPage.module.css'
 
 const palette = ['#8165e6', '#0eaa98', '#e7785f', '#398dec', '#cc69a1', '#c58d21']
 
+const subjectAccent: Record<string, string> = {
+  数据结构: '#6366f1',
+  计算机组成原理: '#0eaa98',
+  操作系统: '#e7785f',
+  计算机网络: '#398dec',
+  自定义: '#cc69a1',
+}
+
 type ScopeFilter = 'all' | 'official' | 'mine'
 
 function toMarkdown(node: NodeObj, depth = 0): string {
@@ -55,7 +63,7 @@ export function MindMapPage() {
   const [keyword, setKeyword] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [dirty, setDirty] = useState(false)
-  const [pendingSwitchId, setPendingSwitchId] = useState<number | null>(null)
+  const [pendingLeave, setPendingLeave] = useState(false)
 
   const [formOpen, setFormOpen] = useState<'create' | 'rename' | null>(null)
   const [formTitle, setFormTitle] = useState('')
@@ -81,22 +89,21 @@ export function MindMapPage() {
     })
   }, [allItems, keyword, scope, subjectFilter])
 
-  const activeId = useMemo(() => {
-    if (selectedId !== null && allItems.some((item) => item.id === selectedId)) return selectedId
-    return filteredItems[0]?.id ?? allItems[0]?.id ?? null
-  }, [allItems, filteredItems, selectedId])
-
-  const detailQuery = useQuery(mindMapDetailQuery(userId, activeId))
+  const detailQuery = useQuery(mindMapDetailQuery(userId, selectedId))
   const activeDetail = detailQuery.data
 
-  function requestSelect(nextId: number) {
-    if (nextId === activeId) return
+  function enterMap(nextId: number) {
+    setDirty(false)
+    setSelectedId(nextId)
+  }
+
+  function requestBack() {
     if (dirty && activeDetail && !activeDetail.isOfficial) {
-      setPendingSwitchId(nextId)
+      setPendingLeave(true)
       return
     }
     setDirty(false)
-    setSelectedId(nextId)
+    setSelectedId(null)
   }
 
   function openCreateModal() {
@@ -200,116 +207,128 @@ export function MindMapPage() {
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
-        <header className="v3-page-head">
-          <h1 className="v41-page-title flex items-center gap-2">
-            <PageTitleIcon route="/mind-map" />思维导图
-          </h1>
-          <button type="button" className="bh-btn bh-btn-grape" onClick={openCreateModal}>
-            ＋ 新建导图
-          </button>
-        </header>
-
-        <div className={styles.layout} data-reveal="split">
-          <aside className={`v3-card ${styles.libraryCard}`} aria-label="导图列表">
-            <div className={styles.libraryHead}>
-              <h2 className={styles.sectionTitle}>导图库</h2>
-              <span className={styles.countChip}>{filteredItems.length} 份</span>
-            </div>
-
-            <div className={styles.pillGroup} role="group" aria-label="导图来源筛选">
-              {([
-                ['all', '全部'],
-                ['official', '官方 408'],
-                ['mine', '我的导图'],
-              ] as const).map(([value, text]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={styles.pillBtn}
-                  aria-pressed={scope === value}
-                  onClick={() => setScope(value)}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
-
-            <div className={styles.pillGroup} role="group" aria-label="科目筛选">
-              <button
-                type="button"
-                className={styles.pillBtn}
-                aria-pressed={subjectFilter === ''}
-                onClick={() => setSubjectFilter('')}
-              >
-                全部科目
+        {selectedId === null ? (
+          <>
+            <header className="v3-page-head">
+              <h1 className="v41-page-title flex items-center gap-2">
+                <PageTitleIcon route="/mind-map" />思维导图
+              </h1>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={openCreateModal}>
+                ＋ 新建导图
               </button>
-              {MINDMAP_SUBJECTS.map((subject) => (
+            </header>
+
+            <section className={`v3-card ${styles.hubBar}`} aria-label="导图筛选">
+              <div className={styles.hubBarRow}>
+                <div className={styles.pillGroup} role="group" aria-label="导图来源筛选">
+                  {([
+                    ['all', `全部 (${allItems.length})`],
+                    ['official', '官方 408'],
+                    ['mine', '我的导图'],
+                  ] as const).map(([value, text]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={styles.pillBtn}
+                      aria-pressed={scope === value}
+                      onClick={() => setScope(value)}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  className={`bh-input ${styles.hubSearch}`}
+                  aria-label="搜索导图标题或章节"
+                  placeholder="搜索标题或章节"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                />
+              </div>
+
+              <div className={styles.pillGroup} role="group" aria-label="科目筛选">
                 <button
-                  key={subject}
                   type="button"
                   className={styles.pillBtn}
-                  aria-pressed={subjectFilter === subject}
-                  onClick={() => setSubjectFilter(subject)}
+                  aria-pressed={subjectFilter === ''}
+                  onClick={() => setSubjectFilter('')}
                 >
-                  {subject}
+                  全部科目
                 </button>
-              ))}
-            </div>
-
-            <input
-              className="bh-input"
-              aria-label="搜索导图标题或章节"
-              placeholder="搜索标题或章节"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
+                {MINDMAP_SUBJECTS.map((subject) => (
+                  <button
+                    key={subject}
+                    type="button"
+                    className={styles.pillBtn}
+                    aria-pressed={subjectFilter === subject}
+                    onClick={() => setSubjectFilter(subject)}
+                  >
+                    {subject}
+                  </button>
+                ))}
+              </div>
+            </section>
 
             {listQuery.isError && !listQuery.data ? (
-              <div className={styles.listEmpty}>
+              <section className={`v3-card ${styles.hubEmpty}`}>
                 <p role="alert">暂时无法读取导图列表</p>
                 <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
                   重试
                 </button>
-              </div>
+              </section>
             ) : listQuery.isPending ? (
-              <div className={styles.listEmpty} aria-busy="true">
+              <section className={`v3-card ${styles.hubEmpty}`} aria-busy="true">
                 正在读取导图…
-              </div>
+              </section>
             ) : filteredItems.length === 0 ? (
-              <div className={styles.listEmpty}>
+              <section className={`v3-card ${styles.hubEmpty}`}>
                 {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
-              </div>
+              </section>
             ) : (
-              <ul className={styles.mapList}>
-                {filteredItems.map((item: MindMapSummary) => (
-                  <li key={item.id}>
+              <div className={styles.hubGrid} data-reveal="split">
+                {filteredItems.map((item: MindMapSummary) => {
+                  const accent = subjectAccent[item.subject] ?? '#6366f1'
+                  return (
                     <button
+                      key={item.id}
                       type="button"
-                      className={styles.mapItem}
-                      data-selected={item.id === activeId || undefined}
-                      onClick={() => requestSelect(item.id)}
+                      className={`v3-card ${styles.hubCard}`}
+                      onClick={() => enterMap(item.id)}
                     >
-                      <div className={styles.mapItemTop}>
-                        <div className={styles.mapBadges}>
-                          <span className={item.isOfficial ? styles.officialBadge : styles.mineBadge}>
-                            {item.isOfficial ? '官方 408' : '我的'}
-                          </span>
-                          <span className={styles.subjectTag}>{item.subject}</span>
-                        </div>
+                      <div className={styles.hubThumb} style={{ '--card-accent': accent } as React.CSSProperties}>
+                        <svg className={styles.thumbSvg} viewBox="0 0 180 64" aria-hidden="true">
+                          <path d="M90 32 C 66 32, 62 16, 38 16 M90 32 C 66 32, 62 48, 38 48 M90 32 C 114 32, 118 16, 142 16 M90 32 C 114 32, 118 48, 142 48" stroke="currentColor" strokeWidth="1.8" fill="none" opacity=".55" />
+                          <rect x="72" y="23" width="36" height="18" rx="6" fill="currentColor" opacity=".88" />
+                          <rect x="16" y="10" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
+                          <rect x="16" y="42" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
+                          <rect x="140" y="10" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
+                          <rect x="140" y="42" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
+                        </svg>
                         <span className={styles.nodeCount}>{item.nodeCount} 节点</span>
                       </div>
-                      <span className={styles.mapTitle}>{item.title}</span>
-                      <span className={styles.mapChapter}>
-                        {item.chapter || (item.isOfficial ? '408 官方章节' : `更新于 ${formatUpdated(item.updatedAt)}`)}
-                      </span>
+                      <div className={styles.hubCardBody}>
+                        <div className={styles.hubCardTop}>
+                          <span className={styles.hubCardTitle}>{item.title}</span>
+                          <span className={item.isOfficial ? styles.officialBadge : styles.mineBadge}>
+                            {item.isOfficial ? '408' : '我的'}
+                          </span>
+                        </div>
+                        <div className={styles.hubCardMeta}>
+                          <span>
+                            {item.subject} · {item.chapter || (item.isOfficial ? '408 官方章节' : formatUpdated(item.updatedAt))}
+                          </span>
+                          <span className={styles.openHint}>打开 →</span>
+                        </div>
+                      </div>
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  )
+                })}
+              </div>
             )}
-          </aside>
-
-          <section className={`v3-card ${styles.workspace}`} aria-label="导图编辑器">
+          </>
+        ) : (
+          <section className={`v3-card ${styles.focusShell}`} aria-label="导图编辑器">
             {activeDetail ? (
               <MapEditor
                 key={activeDetail.id}
@@ -317,25 +336,36 @@ export function MindMapPage() {
                 userId={userId}
                 dirty={dirty}
                 forking={forking}
+                onBack={requestBack}
                 onDirtyChange={setDirty}
                 onFork={() => void forkOfficialMap()}
                 onRename={openRenameModal}
                 onDelete={() => setConfirmDelete(true)}
               />
             ) : detailQuery.isError ? (
-              <div className={styles.listEmpty}>
-                <p role="alert">读取导图内容失败</p>
-                <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void detailQuery.refetch()}>
-                  重试
+              <div className={styles.focusFallback}>
+                <button type="button" className={styles.backBtn} onClick={() => setSelectedId(null)}>
+                  ← 返回导图库
                 </button>
+                <div className={styles.listEmpty}>
+                  <p role="alert">读取导图内容失败</p>
+                  <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void detailQuery.refetch()}>
+                    重试
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className={styles.listEmpty} aria-busy="true">
-                正在载入思维导图…
+              <div className={styles.focusFallback}>
+                <button type="button" className={styles.backBtn} onClick={() => setSelectedId(null)}>
+                  ← 返回导图库
+                </button>
+                <div className={styles.listEmpty} aria-busy="true">
+                  正在载入思维导图…
+                </div>
               </div>
             )}
           </section>
-        </div>
+        )}
       </div>
 
       <Modal
@@ -411,30 +441,29 @@ export function MindMapPage() {
       </Modal>
 
       <Modal
-        open={pendingSwitchId !== null}
+        open={pendingLeave}
         title="当前导图有未保存修改"
-        onClose={() => setPendingSwitchId(null)}
+        onClose={() => setPendingLeave(false)}
         footer={
           <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingSwitchId(null)}>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingLeave(false)}>
               留在这里
             </button>
             <button
               type="button"
               className="bh-btn bh-btn-grape"
               onClick={() => {
-                const next = pendingSwitchId
-                setPendingSwitchId(null)
+                setPendingLeave(false)
                 setDirty(false)
-                if (next !== null) setSelectedId(next)
+                setSelectedId(null)
               }}
             >
-              放弃修改并切换
+              放弃修改并返回
             </button>
           </>
         }
       >
-        <p className="bh-modal-text">切换前请先点击工具栏「保存」，否则当前未保存的节点改动将丢失。</p>
+        <p className="bh-modal-text">返回导图库前请先点击「保存」，否则当前未保存的节点改动将丢失。</p>
       </Modal>
     </main>
   )
@@ -445,6 +474,7 @@ function MapEditor({
   userId,
   dirty,
   forking,
+  onBack,
   onDirtyChange,
   onFork,
   onRename,
@@ -454,6 +484,7 @@ function MapEditor({
   userId: number | undefined
   dirty: boolean
   forking: boolean
+  onBack: () => void
   onDirtyChange: (dirty: boolean) => void
   onFork: () => void
   onRename: () => void
@@ -462,6 +493,8 @@ function MapEditor({
   const queryClient = useQueryClient()
   const canvas = useRef<HTMLDivElement>(null)
   const instance = useRef<MindElixir>()
+  const exportMenuRef = useRef<HTMLDivElement>(null)
+
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -470,6 +503,7 @@ function MapEditor({
   const [history, setHistory] = useState({ undo: false, redo: false })
   const [scale, setScale] = useState(100)
   const [exporting, setExporting] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
 
   const readOnly = detail.isOfficial
 
@@ -617,6 +651,22 @@ function MapEditor({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [readOnly, saveToServer])
 
+  useEffect(() => {
+    if (!exportOpen) return
+    function onPointerDown(event: PointerEvent) {
+      if (!exportMenuRef.current?.contains(event.target as Node)) setExportOpen(false)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setExportOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [exportOpen])
+
   function addChild() {
     const editor = instance.current
     if (editor && !readOnly) void editor.addChild(editor.currentNode ?? editor.findEle(editor.nodeData.id))
@@ -632,6 +682,7 @@ function MapEditor({
   async function exportPng() {
     const editor = instance.current
     if (!editor) return
+    setExportOpen(false)
     setExporting(true)
     try {
       const { downloadImage } = await import('@mind-elixir/export-mindmap')
@@ -646,6 +697,7 @@ function MapEditor({
   function exportJson() {
     const editor = instance.current
     if (!editor) return
+    setExportOpen(false)
     const payload = editor.getData()
     delete payload.theme
     downloadBlob(`${detail.title}.json`, JSON.stringify(payload, null, 2), 'application/json')
@@ -654,21 +706,35 @@ function MapEditor({
   function exportMarkdown() {
     const editor = instance.current
     if (!editor) return
+    setExportOpen(false)
     downloadBlob(`${detail.title}.md`, toMarkdown(editor.getData().nodeData), 'text/markdown;charset=utf-8')
   }
 
   return (
-    <>
-      <div className={styles.editorHead}>
-        <div className={styles.editorTitleGroup}>
-          <h2 className={styles.editorTitle}>{detail.title}</h2>
+    <div className={styles.focusWrap}>
+      <div className={styles.focusTop}>
+        <div className={styles.floatLeft}>
+          <button type="button" className={styles.backBtn} onClick={onBack}>
+            ← 返回导图库
+          </button>
+          <span className={styles.floatSep} aria-hidden="true" />
+          <h1 className={styles.focusTitle}>{detail.title}</h1>
           <span className={readOnly ? styles.officialBadge : styles.mineBadge}>
-            {readOnly ? '官方 408（不可删除）' : '我的导图'}
+            {readOnly ? '官方 408' : '我的导图'}
           </span>
           <span className={styles.countChip}>{detail.subject}</span>
+          <span className={styles.statusText} role="status" data-save={readOnly ? 'official' : saveStatus}>
+            {readOnly
+              ? '只读'
+              : saveStatus === 'error'
+                ? '保存失败'
+                : dirty
+                  ? '未保存'
+                  : '已保存'}
+          </span>
         </div>
 
-        <div className={styles.exportGroup}>
+        <div className={styles.floatRight}>
           {readOnly ? (
             <button type="button" className="bh-btn bh-btn-grape" disabled={forking} onClick={onFork}>
               {forking ? '复制中…' : '复制为我的导图'}
@@ -687,76 +753,36 @@ function MapEditor({
                 重命名
               </button>
               <button type="button" className="bh-btn bh-btn-ghost" onClick={onDelete}>
-                删除导图
+                删除
               </button>
             </>
           )}
-        </div>
-      </div>
 
-      <div className={styles.toolbar}>
-        {!readOnly ? (
-          <div className={styles.tools} role="group" aria-label="编辑节点">
-            <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolBtn}`} disabled={!ready} onClick={addChild}>
-              ＋ 子节点
-            </button>
+          <div className={styles.exportWrap} ref={exportMenuRef}>
             <button
               type="button"
-              className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-              disabled={!selection.editable}
-              onClick={() => void instance.current?.beginEdit()}
+              className="bh-btn bh-btn-ghost"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              disabled={!ready || exporting}
+              onClick={() => setExportOpen((open) => !open)}
             >
-              编辑
+              {exporting ? '导出中…' : '导出 ▾'}
             </button>
-            <button
-              type="button"
-              className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-              disabled={!selection.removable}
-              onClick={removeNodes}
-            >
-              删除节点
-            </button>
-            <button
-              type="button"
-              className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-              disabled={!history.undo}
-              onClick={() => instance.current?.undo()}
-            >
-              撤销
-            </button>
-            <button
-              type="button"
-              className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-              disabled={!history.redo}
-              onClick={() => instance.current?.redo()}
-            >
-              重做
-            </button>
+            {exportOpen && (
+              <div className={styles.exportMenu} role="menu" aria-label="导出格式">
+                <button type="button" role="menuitem" onClick={() => void exportPng()}>
+                  导出 PNG 图片
+                </button>
+                <button type="button" role="menuitem" onClick={exportMarkdown}>
+                  导出 Markdown
+                </button>
+                <button type="button" role="menuitem" onClick={exportJson}>
+                  导出 JSON
+                </button>
+              </div>
+            )}
           </div>
-        ) : (
-          <span className={styles.nodeCount}>官方章节导图不可修改或删除，点击「复制为我的导图」即可自由编辑</span>
-        )}
-
-        <div className={styles.exportGroup} role="group" aria-label="导出导图">
-          <button
-            type="button"
-            className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-            disabled={!ready || exporting}
-            onClick={() => void exportPng()}
-          >
-            {exporting ? '导出中…' : '导出 PNG'}
-          </button>
-          <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolBtn}`} disabled={!ready} onClick={exportJson}>
-            导出 JSON
-          </button>
-          <button
-            type="button"
-            className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
-            disabled={!ready}
-            onClick={exportMarkdown}
-          >
-            导出 Markdown
-          </button>
         </div>
       </div>
 
@@ -767,10 +793,75 @@ function MapEditor({
             <p role="alert">导图打开失败，请刷新重试</p>
           </div>
         )}
+
+        {!readOnly ? (
+          <div className={styles.vRail} role="group" aria-label="编辑节点">
+            <button
+              type="button"
+              className={`${styles.vRailBtn} ${styles.vRailPrimary}`}
+              title="添加子节点"
+              aria-label="添加子节点"
+              disabled={!ready}
+              onClick={addChild}
+            >
+              ＋
+            </button>
+            <button
+              type="button"
+              className={styles.vRailBtn}
+              title="编辑节点"
+              aria-label="编辑节点"
+              disabled={!selection.editable}
+              onClick={() => void instance.current?.beginEdit()}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              className={styles.vRailBtn}
+              title="删除节点"
+              aria-label="删除节点"
+              disabled={!selection.removable}
+              onClick={removeNodes}
+            >
+              ⌫
+            </button>
+            <span className={styles.vRailSep} aria-hidden="true" />
+            <button
+              type="button"
+              className={styles.vRailBtn}
+              title="撤销"
+              aria-label="撤销"
+              disabled={!history.undo}
+              onClick={() => instance.current?.undo()}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              className={styles.vRailBtn}
+              title="重做"
+              aria-label="重做"
+              disabled={!history.redo}
+              onClick={() => instance.current?.redo()}
+            >
+              ↷
+            </button>
+          </div>
+        ) : (
+          <div className={styles.readOnlyHint}>
+            官方 408 章节导图（只读）· 点击右上「复制为我的导图」即可自由编辑
+          </div>
+        )}
+
+        {!readOnly && (
+          <div className={styles.shortcutHint}>双击编辑节点 · 拖动画布移动 · Ctrl/Cmd + S 保存</div>
+        )}
+
         <div className={styles.zoom} role="group" aria-label="画布缩放">
           <button
             type="button"
-            className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
+            className={styles.zoomBtn}
             aria-label="缩小"
             disabled={!ready}
             onClick={() => {
@@ -783,7 +874,7 @@ function MapEditor({
           <span>{scale}%</span>
           <button
             type="button"
-            className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
+            className={styles.zoomBtn}
             aria-label="放大"
             disabled={!ready}
             onClick={() => {
@@ -795,7 +886,7 @@ function MapEditor({
           </button>
           <button
             type="button"
-            className={`bh-btn bh-btn-ghost ${styles.toolBtn}`}
+            className={`${styles.zoomBtn} ${styles.zoomFit}`}
             disabled={!ready}
             onClick={() => instance.current?.scaleFit()}
           >
@@ -803,19 +894,6 @@ function MapEditor({
           </button>
         </div>
       </div>
-
-      <footer className={styles.footer}>
-        <span>{readOnly ? '拖动画布浏览 · Ctrl/Cmd + 滚轮缩放' : '双击编辑节点 · 拖动画布移动 · Ctrl/Cmd + S 保存'}</span>
-        <span role="status" data-save={readOnly ? 'official' : saveStatus}>
-          {readOnly
-            ? '官方 408 导图（只读）'
-            : saveStatus === 'error'
-              ? '保存失败，请重试'
-              : dirty
-                ? '有未保存修改'
-                : '已保存到账号'}
-        </span>
-      </footer>
-    </>
+    </div>
   )
 }
