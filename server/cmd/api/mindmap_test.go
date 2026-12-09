@@ -62,7 +62,7 @@ func TestValidateMindMapInput(t *testing.T) {
 		t.Fatalf("expected defaultMindMapData to be valid, got %v", err)
 	}
 
-	v2JSON := `{"version":2,"direction":2,"meta":{"canvasBg":"#fdfbf7"},"nodeData":{"id":"root","topic":"中心主题","expanded":false,"style":{"background":"#1c1c1e","color":"#ffffff","radius":999},"children":[{"id":"c1","topic":"分支一","direction":1,"note":"备注","hyperLink":"https://example.com","image":{"url":"https://example.com/a.png","height":96},"line":{"color":"#3b82f6","width":2,"shape":"elbow","dash":"dashed","arrow":"end","bend":"L"}}]}}`
+	v2JSON := `{"version":2,"direction":2,"meta":{"canvasBg":"#fdfbf7"},"links":[{"id":"l1","fromId":"root","fromSide":"top","toId":"c1","toSide":"top","line":{"color":"#ef4444","width":2}}],"nodeData":{"id":"root","topic":"中心主题","expanded":false,"offset":{"x":120,"y":-60},"style":{"background":"#3d5bd8","color":"#ffffff","radius":999},"children":[{"id":"c1","topic":"分支一","direction":1,"note":"备注","hyperLink":"https://example.com","image":{"url":"https://example.com/a.png","height":96},"line":{"color":"#3b82f6","width":2,"shape":"elbow","dash":"dashed","arrow":"end","bend":"L"}}]}}`
 	if _, err := validateMindMapData(v2JSON); err != nil {
 		t.Fatalf("expected v2 mind map JSON to be valid, got %v", err)
 	}

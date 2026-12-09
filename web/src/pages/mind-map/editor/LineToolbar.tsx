@@ -31,9 +31,10 @@ export interface LineToolbarProps {
   below?: boolean
   readOnly: boolean
   onChange: (patch: Partial<NodeLine>) => void
+  onRemove?: () => void
 }
 
-export function LineToolbar({ line, left, top, below, readOnly, onChange }: LineToolbarProps) {
+export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemove }: LineToolbarProps) {
   const color = line.color ?? ''
   const width = line.width ?? 1.5
   const dash = line.dash ?? 'solid'
@@ -55,6 +56,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.barBtn}
           aria-label={`连线颜色：${item.label}`}
+          data-tip={item.label}
           aria-pressed={color === item.value}
           disabled={readOnly}
           onClick={() => onChange({ color: item.value })}
@@ -65,16 +67,18 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           />
         </button>
       ))}
-      <label className={`${s.barBtn} ${s.colorPick}`} title="自定义连线颜色">
-        <span className={`${s.swatch} ${s.swatchRainbow}`} style={{ width: 14, height: 14 }} />
-        <input
-          type="color"
-          aria-label="自定义连线颜色"
-          value={color || '#9ca3af'}
-          disabled={readOnly}
-          onChange={(event) => onChange({ color: event.target.value })}
-        />
-      </label>
+      <span className={s.tipAnchor} data-tip="自定义颜色">
+        <label className={`${s.barBtn} ${s.colorPick}`}>
+          <span className={`${s.swatch} ${s.swatchRainbow}`} style={{ width: 14, height: 14 }} />
+          <input
+            type="color"
+            aria-label="自定义连线颜色"
+            value={color || '#9ca3af'}
+            disabled={readOnly}
+            onChange={(event) => onChange({ color: event.target.value })}
+          />
+        </label>
+      </span>
 
       <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
 
@@ -84,6 +88,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.optionText}
           aria-label={`线宽 ${value}`}
+          data-tip={`线宽 ${value}`}
           aria-pressed={width === value}
           disabled={readOnly}
           onClick={() => onChange({ width: value })}
@@ -100,6 +105,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.barBtn}
           aria-label={item.label}
+          data-tip={item.label}
           aria-pressed={dash === item.value}
           disabled={readOnly}
           onClick={() => onChange({ dash: item.value })}
@@ -116,6 +122,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.barBtn}
           aria-label={item.label}
+          data-tip={item.label}
           aria-pressed={arrow === item.value}
           disabled={readOnly}
           onClick={() => onChange({ arrow: item.value })}
@@ -132,6 +139,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.barBtn}
           aria-label={item.label}
+          data-tip={item.label}
           aria-pressed={shape === item.value}
           disabled={readOnly}
           onClick={() => onChange({ shape: item.value })}
@@ -149,6 +157,7 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           type="button"
           className={s.optionText}
           aria-label={`曲率 ${value}`}
+          data-tip={`曲率 ${value}`}
           aria-pressed={bend === value}
           disabled={readOnly || shape !== 'curve'}
           onClick={() => onChange({ bend: value })}
@@ -156,6 +165,22 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange }: Line
           {value}
         </button>
       ))}
+
+      {onRemove && (
+        <>
+          <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
+          <button
+            type="button"
+            className={s.barBtn}
+            aria-label="删除连线"
+            data-tip="删除连线"
+            disabled={readOnly}
+            onClick={onRemove}
+          >
+            <Icon name="trash" />
+          </button>
+        </>
+      )}
     </div>
   )
 }

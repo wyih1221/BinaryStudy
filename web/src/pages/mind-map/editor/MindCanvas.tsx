@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { buildEdge, resolveLine } from './edges'
+import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './edges'
 import { layoutTree, type EdgeGeom, type PlacedNode } from './layout'
 import { Icon } from './icons'
 import { LineToolbar } from './LineToolbar'
@@ -8,12 +8,12 @@ import {
   createNode,
   insertChild,
   insertSibling,
-  isDescendant,
   makeId,
-  moveNode,
   removeSubtree,
   toggleCollapse,
   updateNode,
+  type HandleSide,
+  type MindLink,
   type MindNode,
   type NodeLine,
   type NodeStyle,
@@ -22,6 +22,7 @@ import s from './MindCanvas.module.css'
 
 const MIN_SCALE = 0.2
 const MAX_SCALE = 2.5
+const HANDLE_SIDES: readonly HandleSide[] = ['top', 'bottom', 'left', 'right']
 
 export interface MindCanvasHandle {
   fit: () => void
@@ -33,8 +34,10 @@ export interface MindCanvasHandle {
 
 interface MindCanvasProps {
   root: MindNode
+  links: MindLink[]
   readOnly: boolean
   onRootChange: (root: MindNode) => void
+  onLinksChange: (links: MindLink[]) => void
   onToggleCollapse?: (id: string) => void
   onSelectionChange?: (id: string | null) => void
   onScaleChange?: (scale: number) => void
@@ -43,7 +46,19 @@ interface MindCanvasProps {
   onRequestImage: (node: MindNode) => void
 }
 
-type Selection = { kind: 'node'; id: string } | { kind: 'line'; id: string } | null
+type Selection =
+  | { kind: 'node'; id: string }
+  | { kind: 'line'; id: string }
+  | { kind: 'link'; id: string }
+  | null
+
+interface ConnectState {
+  fromId: string
+  fromSide: HandleSide
+  toX: number
+  toY: number
+  snap: { toId: string; toSide: HandleSide; x: number; y: number } | null
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
@@ -59,24 +74,41 @@ function cloneWithNewIds(node: MindNode): MindNode {
   const copy: MindNode = { ...node, id: makeId() }
   if (node.style) copy.style = { ...node.style }
   if (node.line) copy.line = { ...node.line }
+  if (node.offset) copy.offset = { ...node.offset }
   if (node.children) copy.children = node.children.map(cloneWithNewIds)
   return copy
 }
 
 export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function MindCanvas(
-  { root, readOnly, onRootChange, onToggleCollapse, onSelectionChange, onScaleChange, onRequestNote, onRequestLink, onRequestImage },
+  {
+    root,
+    links,
+    readOnly,
+    onRootChange,
+    onLinksChange,
+    onToggleCollapse,
+    onSelectionChange,
+    onScaleChange,
+    onRequestNote,
+    onRequestLink,
+    onRequestImage,
+  },
   ref,
 ) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const initedRef = useRef(false)
-  const dragOverRef = useRef<string | null>(null)
+  const dragDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
+  const connectSnapRef = useRef<ConnectState['snap']>(null)
 
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 })
+  const viewRef = useRef(view)
+  viewRef.current = view
   const [selection, setSelection] = useState<Selection>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [panning, setPanning] = useState(false)
-  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; over: string | null } | null>(null)
+  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  const [connect, setConnect] = useState<ConnectState | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
 
   useLayoutEffect(() => {
@@ -95,11 +127,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     return Math.max(half + 8, Math.min(viewportWidth - half - 8, centerX))
   }
 
-  const layout = useMemo(() => layoutTree(root), [root])
+  const layout = useMemo(() => layoutTree(root, drag), [root, drag])
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   const selectedNode = selection?.kind === 'node' ? layout.byId.get(selection.id) ?? null : null
   const selectedLine = selection?.kind === 'line' ? layout.byId.get(selection.id) ?? null : null
+  const selectedLink = selection?.kind === 'link' ? links.find((item) => item.id === selection.id) ?? null : null
   const editingPlaced = editingId ? layout.byId.get(editingId) ?? null : null
 
   useEffect(() => {
@@ -202,13 +235,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     [addChild, computeFit, selection, view.scale],
   )
 
-  const toWorld = useCallback(
-    (clientX: number, clientY: number) => {
-      const rect = viewportRef.current!.getBoundingClientRect()
-      return { x: (clientX - rect.left - view.x) / view.scale, y: (clientY - rect.top - view.y) / view.scale }
-    },
-    [view],
-  )
+  const toWorld = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current!.getBoundingClientRect()
+    const current = viewRef.current
+    return { x: (clientX - rect.left - current.x) / current.scale, y: (clientY - rect.top - current.y) / current.scale }
+  }, [])
 
   const removeNode = useCallback(
     (id: string) => {
@@ -218,6 +249,15 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       setEditingId(null)
     },
     [onRootChange, readOnly, root],
+  )
+
+  const removeLink = useCallback(
+    (id: string) => {
+      if (readOnly) return
+      onLinksChange(links.filter((item) => item.id !== id))
+      setSelection(null)
+    },
+    [links, onLinksChange, readOnly],
   )
 
   const duplicateNode = useCallback(
@@ -243,14 +283,21 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
   const patchLine = useCallback(
     (patch: Partial<NodeLine>) => {
-      if (readOnly || selection?.kind !== 'line') return
-      const id = selection.id
-      onRootChange(updateNode(root, id, (node) => ({ ...node, line: { ...(node.line ?? {}), ...patch } })))
+      if (readOnly || !selection) return
+      if (selection.kind === 'line') {
+        const id = selection.id
+        onRootChange(updateNode(root, id, (node) => ({ ...node, line: { ...(node.line ?? {}), ...patch } })))
+        return
+      }
+      if (selection.kind === 'link') {
+        const id = selection.id
+        onLinksChange(links.map((item) => (item.id === id ? { ...item, line: { ...(item.line ?? {}), ...patch } } : item)))
+      }
     },
-    [onRootChange, readOnly, root, selection],
+    [links, onLinksChange, onRootChange, readOnly, root, selection],
   )
 
-  // 键盘：Tab 子节点 / Enter 编辑 / Delete 删除
+  // 键盘：Tab 子节点 / Enter 同级节点 / F2 编辑 / Delete 删除
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isEditableTarget(event.target)) return
@@ -259,32 +306,39 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         if (event.key === 'Escape') setSelection(null)
         return
       }
-      if (event.key === 'Tab') {
+      if (event.key === 'Tab' && selection.kind === 'node') {
         event.preventDefault()
         addChild(selection.id)
         return
       }
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && selection.kind === 'node') {
         event.preventDefault()
         addSibling(selection.id)
         return
       }
-      if (event.key === 'F2') {
+      if (event.key === 'F2' && selection.kind === 'node') {
         event.preventDefault()
         setEditingId(selection.id)
         setDraft(layout.byId.get(selection.id)?.node.topic ?? '')
         return
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selection.kind === 'node') {
-        event.preventDefault()
-        removeNode(selection.id)
-        return
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (selection.kind === 'node') {
+          event.preventDefault()
+          removeNode(selection.id)
+          return
+        }
+        if (selection.kind === 'link') {
+          event.preventDefault()
+          removeLink(selection.id)
+          return
+        }
       }
       if (event.key === 'Escape') setSelection(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [addChild, layout, readOnly, removeNode, selection])
+  }, [addChild, addSibling, layout, readOnly, removeLink, removeNode, selection])
 
   // 滚轮缩放（Shift + 滚轮横向平移）
   useEffect(() => {
@@ -319,6 +373,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
   function startPan(event: React.PointerEvent) {
     if (event.button !== 0) return
+    if (isEditableTarget(event.target)) return
     if (isToolbarTarget(event.target)) return
     const startX = event.clientX
     const startY = event.clientY
@@ -354,40 +409,133 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     }
 
     let moved = false
+    dragDeltaRef.current = { dx: 0, dy: 0 }
+
     function onMove(moveEvent: PointerEvent) {
-      const dx = moveEvent.clientX - startX
-      const dy = moveEvent.clientY - startY
-      if (!moved && Math.hypot(dx, dy) < 5) return
+      const rawDx = moveEvent.clientX - startX
+      const rawDy = moveEvent.clientY - startY
+      if (!moved && Math.hypot(rawDx, rawDy) < 4) return
       moved = true
-      const world = toWorld(moveEvent.clientX, moveEvent.clientY)
-      let over: string | null = null
-      const ordered = [...layout.nodes].sort((a, b) => b.depth - a.depth)
-      for (const item of ordered) {
-        if (item.node.id === id) continue
-        if (isDescendant(root, id, item.node.id)) continue
-        if (world.x >= item.x && world.x <= item.x + item.box.width && world.y >= item.y && world.y <= item.y + item.box.height) {
-          over = item.node.id
-          break
-        }
-      }
-      dragOverRef.current = over
-      setDrag({ id, dx, dy, over })
+      const scale = viewRef.current.scale
+      const dx = rawDx / scale
+      const dy = rawDy / scale
+      dragDeltaRef.current = { dx, dy }
+      setDrag({ id, dx, dy })
     }
 
     function onUp() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      const over = dragOverRef.current
-      dragOverRef.current = null
+      const { dx, dy } = dragDeltaRef.current
+      dragDeltaRef.current = { dx: 0, dy: 0 }
       setDrag(null)
       if (!moved) {
         setSelection({ kind: 'node', id })
         return
       }
-      if (over) {
-        onRootChange(moveNode(root, id, over))
-        setSelection({ kind: 'node', id })
+      onRootChange(
+        updateNode(root, id, (node) => ({
+          ...node,
+          offset: {
+            x: Math.round((node.offset?.x ?? 0) + dx),
+            y: Math.round((node.offset?.y ?? 0) + dy),
+          },
+        })),
+      )
+      setSelection({ kind: 'node', id })
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  function startConnect(event: React.PointerEvent, placed: PlacedNode, fromSide: HandleSide) {
+    if (event.button !== 0 || readOnly) return
+    event.stopPropagation()
+    event.preventDefault()
+
+    const fromId = placed.node.id
+    const origin = handleAnchor(placed, fromSide)
+    connectSnapRef.current = null
+    setConnect({ fromId, fromSide, toX: origin.x, toY: origin.y, snap: null })
+
+    function findSnap(world: { x: number; y: number }): ConnectState['snap'] {
+      let best: { toId: string; toSide: HandleSide; x: number; y: number; dist: number } | null = null
+      for (const item of layoutRef.current.nodes) {
+        if (item.node.id === fromId) continue
+        for (const side of HANDLE_SIDES) {
+          const anchor = handleAnchor(item, side)
+          const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
+          if (dist <= 24 && (!best || dist < best.dist)) {
+            best = { toId: item.node.id, toSide: side, x: anchor.x, y: anchor.y, dist }
+          }
+        }
       }
+      if (best) return { toId: best.toId, toSide: best.toSide, x: best.x, y: best.y }
+
+      for (const item of layoutRef.current.nodes) {
+        if (item.node.id === fromId) continue
+        if (
+          world.x >= item.x - 10 &&
+          world.x <= item.x + item.box.width + 10 &&
+          world.y >= item.y - 10 &&
+          world.y <= item.y + item.box.height + 10
+        ) {
+          let sideBest: { toSide: HandleSide; x: number; y: number; dist: number } | null = null
+          for (const side of HANDLE_SIDES) {
+            const anchor = handleAnchor(item, side)
+            const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
+            if (!sideBest || dist < sideBest.dist) {
+              sideBest = { toSide: side, x: anchor.x, y: anchor.y, dist }
+            }
+          }
+          if (sideBest) return { toId: item.node.id, toSide: sideBest.toSide, x: sideBest.x, y: sideBest.y }
+        }
+      }
+      return null
+    }
+
+    function onMove(moveEvent: PointerEvent) {
+      const world = toWorld(moveEvent.clientX, moveEvent.clientY)
+      const snap = findSnap(world)
+      connectSnapRef.current = snap
+      setConnect({
+        fromId,
+        fromSide,
+        toX: snap ? snap.x : world.x,
+        toY: snap ? snap.y : world.y,
+        snap,
+      })
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      const snap = connectSnapRef.current
+      connectSnapRef.current = null
+      setConnect(null)
+      if (!snap || snap.toId === fromId) return
+
+      const existing = links.find(
+        (item) =>
+          item.fromId === fromId &&
+          item.fromSide === fromSide &&
+          item.toId === snap.toId &&
+          item.toSide === snap.toSide,
+      )
+      if (existing) {
+        setSelection({ kind: 'link', id: existing.id })
+        return
+      }
+      const created: MindLink = {
+        id: makeId(),
+        fromId,
+        fromSide,
+        toId: snap.toId,
+        toSide: snap.toSide,
+      }
+      onLinksChange([...links, created])
+      setSelection({ kind: 'link', id: created.id })
     }
 
     window.addEventListener('pointermove', onMove)
@@ -399,6 +547,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       ref={viewportRef}
       className={s.viewport}
       data-panning={panning || undefined}
+      data-connecting={connect ? 'true' : undefined}
       style={{
         '--bar-max': `${Math.max(240, viewportWidth - 16)}px`,
       } as React.CSSProperties}
@@ -443,6 +592,71 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               </g>
             )
           })}
+
+          {links.map((link) => {
+            const fromPlaced = layout.byId.get(link.fromId)
+            const toPlaced = layout.byId.get(link.toId)
+            if (!fromPlaced || !toPlaced) return null
+            const start = handleAnchor(fromPlaced, link.fromSide)
+            const end = handleAnchor(toPlaced, link.toSide)
+            const geo = buildFreeLink(start, link.fromSide, end, link.toSide, link.line)
+            const active = selection?.kind === 'link' && selection.id === link.id
+            const markerId = `arw-link-${link.id}`
+            return (
+              <g key={`link-${link.id}`}>
+                <defs>
+                  <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill={geo.color} />
+                  </marker>
+                </defs>
+                <path
+                  className={s.edgeHit}
+                  d={geo.d}
+                  stroke="transparent"
+                  strokeWidth={Math.max(14, geo.width * 5)}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => setSelection({ kind: 'link', id: link.id })}
+                />
+                <path
+                  className={`${s.edgePath} ${active ? s.edgeSelected : ''}`}
+                  d={geo.d}
+                  stroke={geo.color}
+                  strokeWidth={active ? geo.width + 0.8 : geo.width}
+                  strokeOpacity={geo.tapered ? 0.9 : 0.85}
+                  strokeDasharray={geo.dash}
+                  strokeLinecap="round"
+                  fill={geo.tapered ? geo.color : 'none'}
+                  fillOpacity={geo.tapered ? 0.16 : undefined}
+                  markerEnd={geo.arrow === 'end' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
+                  markerStart={geo.arrow === 'start' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
+                />
+              </g>
+            )
+          })}
+
+          {connect &&
+            (() => {
+              const fromPlaced = layout.byId.get(connect.fromId)
+              if (!fromPlaced) return null
+              const start = handleAnchor(fromPlaced, connect.fromSide)
+              const geo = buildFreeLink(
+                start,
+                connect.fromSide,
+                { x: connect.toX, y: connect.toY },
+                connect.snap?.toSide ?? null,
+              )
+              return (
+                <path
+                  className={s.edgePath}
+                  d={geo.d}
+                  stroke="#3b82f6"
+                  strokeWidth={2}
+                  strokeOpacity={0.85}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              )
+            })()}
         </svg>
 
         {layout.nodes.map((placed) => {
@@ -450,14 +664,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           const isRoot = placed.depth === 0
           const selected = selection?.kind === 'node' && selection.id === placed.node.id
           const dragging = drag?.id === placed.node.id
-          const dropTarget = drag?.over === placed.node.id
           const hasChildren = Boolean(placed.node.children?.length)
           const collapsed = placed.node.expanded === false
           return (
             <div
               key={placed.node.id}
-              className={`${s.node} ${dropTarget ? s.nodeDropTarget : ''}`}
+              className={s.node}
               data-root={isRoot || undefined}
+              data-draggable={!readOnly || undefined}
+              data-dragging={dragging || undefined}
+              data-connect-source={connect?.fromId === placed.node.id || undefined}
               style={{
                 left: placed.x,
                 top: placed.y,
@@ -478,7 +694,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 boxShadow: selected
                   ? '0 0 0 2px rgba(59, 130, 246, 0.55), 0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)'
                   : '0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
-                opacity: dragging ? 0.3 : 1,
               }}
               onPointerDown={(event) => startNodeDrag(event, placed)}
               onDoubleClick={() => {
@@ -515,14 +730,17 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   )}
                 </span>
               )}
-              {!readOnly && (
-                <>
-                  <span className={s.nodeHandle} data-side="top" aria-hidden="true" />
-                  <span className={s.nodeHandle} data-side="bottom" aria-hidden="true" />
-                  <span className={s.nodeHandle} data-side="left" aria-hidden="true" />
-                  <span className={s.nodeHandle} data-side="right" aria-hidden="true" />
-                </>
-              )}
+              {!readOnly &&
+                HANDLE_SIDES.map((side) => (
+                  <span
+                    key={side}
+                    className={s.nodeHandle}
+                    data-side={side}
+                    data-snap={(connect?.snap?.toId === placed.node.id && connect.snap.toSide === side) || undefined}
+                    aria-hidden="true"
+                    onPointerDown={(event) => startConnect(event, placed, side)}
+                  />
+                ))}
               {hasChildren && (
                 <button
                   type="button"
@@ -539,42 +757,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             </div>
           )
         })}
-
-        {drag &&
-          (() => {
-            const placed = layout.byId.get(drag.id)
-            if (!placed) return null
-            return (
-              <div
-                className={`${s.node} ${s.nodeGhost}`}
-                style={{
-                  left: placed.x + drag.dx / view.scale,
-                  top: placed.y + drag.dy / view.scale,
-                  width: placed.box.width,
-                  height: placed.box.height,
-                  padding: `${placed.box.padY}px ${placed.box.padX}px`,
-                  borderRadius: placed.box.radius,
-                  transform: placed.box.transform || undefined,
-                  background: placed.box.background,
-                  color: placed.box.color,
-                  fontSize: placed.box.fontSize,
-                  lineHeight: placed.box.lineHeight,
-                  fontFamily: placed.box.fontStack,
-                  fontWeight: placed.box.bold ? 700 : 500,
-                  fontStyle: placed.box.italic ? 'italic' : 'normal',
-                  textAlign: placed.box.align,
-                  border: placed.box.borderWidth ? `${placed.box.borderWidth}px solid ${placed.box.borderColor}` : '0 solid transparent',
-                  boxShadow: '0 14px 30px -12px rgba(9, 9, 11, 0.5)',
-                }}
-              >
-                {placed.box.lines.map((line, index) => (
-                  <span key={index} className={s.nodeText}>
-                    {line || '\u00a0'}
-                  </span>
-                ))}
-              </div>
-            )
-          })()}
 
         {editingPlaced && (
           <textarea
@@ -598,6 +780,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               fontStyle: editingPlaced.box.italic ? 'italic' : 'normal',
               textAlign: editingPlaced.box.align,
             }}
+            onPointerDown={(event) => event.stopPropagation()}
             onChange={(event) => setDraft(event.target.value)}
             onBlur={() => commitTopic(editingPlaced.node.id, draft)}
             onKeyDown={(event) => {
@@ -621,7 +804,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         )}
       </div>
 
-      {!readOnly && selectedNode && !editingId && !drag && (
+      {!readOnly && selectedNode && !editingId && !drag && !connect && (
         <button
           type="button"
           className={s.addFloat}
@@ -640,26 +823,26 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         </button>
       )}
 
-      {!readOnly && selectedNode && !editingId && !drag && (() => {
+      {!readOnly && selectedNode && !editingId && !drag && !connect && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
         const below = barTop < 100
         return (
-        <NodeToolbar
-          node={selectedNode.node}
-          depth={selectedNode.depth}
-          left={clampBarLeft(centerX, 430)}
-          top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
-          below={below}
-          readOnly={readOnly}
-          onStyle={patchStyle}
-          onAddChild={() => addChild(selectedNode.node.id)}
-          onDuplicate={() => duplicateNode(selectedNode.node.id)}
-          onRemove={() => removeNode(selectedNode.node.id)}
-          onNote={() => onRequestNote(selectedNode.node)}
-          onLink={() => onRequestLink(selectedNode.node)}
-          onImage={() => onRequestImage(selectedNode.node)}
-        />
+          <NodeToolbar
+            node={selectedNode.node}
+            depth={selectedNode.depth}
+            left={clampBarLeft(centerX, 430)}
+            top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
+            below={below}
+            readOnly={readOnly}
+            onStyle={patchStyle}
+            onAddChild={() => addChild(selectedNode.node.id)}
+            onDuplicate={() => duplicateNode(selectedNode.node.id)}
+            onRemove={() => removeNode(selectedNode.node.id)}
+            onNote={() => onRequestNote(selectedNode.node)}
+            onLink={() => onRequestLink(selectedNode.node)}
+            onImage={() => onRequestImage(selectedNode.node)}
+          />
         )
       })()}
 
@@ -667,6 +850,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         selectedLine &&
         !editingId &&
         !drag &&
+        !connect &&
         (() => {
           const edge: EdgeGeom | undefined = layout.edges.find((item) => item.child.node.id === selectedLine.node.id)
           if (!edge) return null
@@ -687,7 +871,36 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           )
         })()}
 
-      {!readOnly && <div className={s.hint}>Tab 子节点 · Enter 编辑 · 拖拽节点调整层级 · 滚轮缩放 · Ctrl+Z 撤销</div>}
+      {!readOnly &&
+        selectedLink &&
+        !editingId &&
+        !drag &&
+        !connect &&
+        (() => {
+          const fromPlaced = layout.byId.get(selectedLink.fromId)
+          const toPlaced = layout.byId.get(selectedLink.toId)
+          if (!fromPlaced || !toPlaced) return null
+          const start = handleAnchor(fromPlaced, selectedLink.fromSide)
+          const end = handleAnchor(toPlaced, selectedLink.toSide)
+          const geo = buildFreeLink(start, selectedLink.fromSide, end, selectedLink.toSide, selectedLink.line)
+          const mid = { x: (geo.start.x + geo.end.x) / 2, y: (geo.start.y + geo.end.y) / 2 }
+          const centerX = view.x + mid.x * view.scale
+          const barTop = view.y + mid.y * view.scale - 14
+          const below = barTop < 60
+          return (
+            <LineToolbar
+              line={selectedLink.line ?? {}}
+              left={clampBarLeft(centerX, 680)}
+              top={below ? view.y + mid.y * view.scale + 18 : barTop}
+              below={below}
+              readOnly={readOnly}
+              onChange={patchLine}
+              onRemove={() => removeLink(selectedLink.id)}
+            />
+          )
+        })()}
+
+      {!readOnly && <div className={s.hint}>Tab 子节点 · Enter 编辑 · 拖拽节点移动位置 · 滚轮缩放 · Ctrl+Z 撤销</div>}
     </div>
   )
 })

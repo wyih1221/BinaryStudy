@@ -11,16 +11,18 @@ import {
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
-import { buildEdge, resolveLine } from './editor/edges'
+import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
 import { layoutTree } from './editor/layout'
 import {
   countNodes,
   parseDoc,
+  pruneLinks,
   toggleCollapse,
   toMarkdown,
   updateNode,
   walkTree,
   type MindDoc,
+  type MindLink,
   type MindNode,
 } from './editor/model'
 import styles from './MindMapPage.module.css'
@@ -47,7 +49,7 @@ function downloadBlob(filename: string, content: string, type: string) {
 }
 
 /** 把当前布局画到 canvas 上导出，节点外观与画布内保持一致。 */
-function renderDocToCanvas(root: MindNode): HTMLCanvasElement {
+function renderDocToCanvas(root: MindNode, links?: MindLink[]): HTMLCanvasElement {
   const map = layoutTree(root)
   const { bounds } = map
   const pad = 56
@@ -78,6 +80,27 @@ function renderDocToCanvas(root: MindNode): HTMLCanvasElement {
       ctx.fillStyle = color
       ctx.fill(new Path2D(geo.d))
       ctx.globalAlpha = 0.7
+    }
+    ctx.stroke(new Path2D(geo.d))
+    ctx.restore()
+  }
+
+  for (const link of links ?? []) {
+    const fromPlaced = map.byId.get(link.fromId)
+    const toPlaced = map.byId.get(link.toId)
+    if (!fromPlaced || !toPlaced) continue
+    const geo = buildFreeLink(handleAnchor(fromPlaced, link.fromSide), link.fromSide, handleAnchor(toPlaced, link.toSide), link.toSide, link.line)
+    ctx.save()
+    ctx.strokeStyle = geo.color
+    ctx.globalAlpha = geo.tapered ? 0.9 : 0.85
+    ctx.lineWidth = geo.width
+    ctx.lineCap = 'round'
+    if (geo.dash) ctx.setLineDash(geo.dash.split(' ').map(Number))
+    if (geo.tapered) {
+      ctx.globalAlpha = 0.16
+      ctx.fillStyle = geo.color
+      ctx.fill(new Path2D(geo.d))
+      ctx.globalAlpha = 0.85
     }
     ctx.stroke(new Path2D(geo.d))
     ctx.restore()
@@ -467,7 +490,11 @@ function MapEditor({
   }, [readOnly])
 
   function updateRoot(next: MindNode) {
-    commitDoc((current) => ({ ...current, nodeData: next }))
+    commitDoc((current) => ({ ...current, nodeData: next, links: pruneLinks(next, current.links) }))
+  }
+
+  function updateLinks(links: MindLink[]) {
+    commitDoc((current) => ({ ...current, links: links.length ? links : undefined }))
   }
 
   function handleToggleCollapse(id: string) {
@@ -575,7 +602,7 @@ function MapEditor({
 
   function exportPng() {
     setMenuOpen(false)
-    const canvas = renderDocToCanvas(doc.nodeData)
+    const canvas = renderDocToCanvas(doc.nodeData, doc.links)
     canvas.toBlob((blob) => {
       if (!blob) {
         toast('导出 PNG 失败，请重试', 'error')
@@ -735,8 +762,10 @@ function MapEditor({
           <MindCanvas
             ref={canvasRef}
             root={doc.nodeData}
+            links={doc.links ?? []}
             readOnly={readOnly}
             onRootChange={updateRoot}
+            onLinksChange={updateLinks}
             onToggleCollapse={handleToggleCollapse}
             onSelectionChange={setActiveNodeId}
             onScaleChange={(value) => setScale(Math.round(value * 100))}

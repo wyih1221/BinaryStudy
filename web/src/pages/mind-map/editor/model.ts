@@ -15,6 +15,21 @@ export type LineShape = 'curve' | 'taper' | 'wave' | 'elbow' | 'step' | 'straigh
 export type LineDash = 'solid' | 'dashed' | 'dotted'
 export type LineArrow = 'none' | 'start' | 'end' | 'both'
 export type LineBend = 'S' | 'M' | 'L'
+export type HandleSide = 'top' | 'bottom' | 'left' | 'right'
+
+export interface NodeOffset {
+  x: number
+  y: number
+}
+
+export interface MindLink {
+  id: string
+  fromId: string
+  fromSide: HandleSide
+  toId: string
+  toSide: HandleSide
+  line?: NodeLine
+}
 
 export interface NodeStyle {
   background?: string
@@ -50,6 +65,7 @@ export interface MindNode {
   expanded?: boolean
   style?: NodeStyle
   line?: NodeLine
+  offset?: NodeOffset
   note?: string
   hyperLink?: string
   image?: { url: string; width?: number; height?: number }
@@ -59,6 +75,7 @@ export interface MindDoc {
   version?: number
   direction?: number
   nodeData: MindNode
+  links?: MindLink[]
   meta?: Record<string, unknown>
 }
 
@@ -234,11 +251,29 @@ function normalizeNode(raw: unknown, depth = 0): MindNode | null {
   if (style) node.style = style
   const line = normalizeLine(src.line)
   if (line) node.line = line
+  if (src.offset && typeof src.offset === 'object') {
+    const off = src.offset as Record<string, unknown>
+    const ox = typeof off.x === 'number' && Number.isFinite(off.x) ? off.x : 0
+    const oy = typeof off.y === 'number' && Number.isFinite(off.y) ? off.y : 0
+    if (ox !== 0 || oy !== 0) node.offset = { x: ox, y: oy }
+  }
   if (Array.isArray(src.children)) {
     const children = src.children.map((child) => normalizeNode(child, depth + 1)).filter((child): child is MindNode => Boolean(child))
     if (children.length) node.children = children
   }
   return node
+}
+
+function isHandleSide(value: unknown): value is HandleSide {
+  return value === 'top' || value === 'bottom' || value === 'left' || value === 'right'
+}
+
+export function pruneLinks(root: MindNode, links: MindLink[] | undefined): MindLink[] | undefined {
+  if (!links?.length) return undefined
+  const ids = new Set<string>()
+  walkTree(root, (node) => ids.add(node.id))
+  const filtered = links.filter((link) => ids.has(link.fromId) && ids.has(link.toId) && link.fromId !== link.toId)
+  return filtered.length ? filtered : undefined
 }
 
 export function parseDoc(raw: string | undefined): MindDoc {
@@ -247,10 +282,41 @@ export function parseDoc(raw: string | undefined): MindDoc {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const node = normalizeNode(parsed.nodeData)
     if (node) {
+      let links: MindLink[] | undefined
+      if (Array.isArray(parsed.links)) {
+        const parsedLinks: MindLink[] = []
+        for (const item of parsed.links) {
+          if (!item || typeof item !== 'object') continue
+          const src = item as Record<string, unknown>
+          if (
+            typeof src.id === 'string' &&
+            src.id &&
+            typeof src.fromId === 'string' &&
+            src.fromId &&
+            typeof src.toId === 'string' &&
+            src.toId &&
+            isHandleSide(src.fromSide) &&
+            isHandleSide(src.toSide)
+          ) {
+            const link: MindLink = {
+              id: src.id,
+              fromId: src.fromId,
+              fromSide: src.fromSide,
+              toId: src.toId,
+              toSide: src.toSide,
+            }
+            const line = normalizeLine(src.line)
+            if (line) link.line = line
+            parsedLinks.push(link)
+          }
+        }
+        links = pruneLinks(node, parsedLinks)
+      }
       return {
         version: 2,
         direction: typeof parsed.direction === 'number' ? parsed.direction : 2,
         nodeData: node,
+        links,
         meta: (parsed.meta as Record<string, unknown> | undefined) ?? undefined,
       }
     }
@@ -307,7 +373,8 @@ export function updateNode(root: MindNode, id: string, patch: (node: MindNode) =
 export function insertChild(root: MindNode, parentId: string, child: MindNode): MindNode {
   return updateNode(root, parentId, (node) => {
     // 新节点跟着父节点所在的一侧，避免在左分支上长出右边子节点
-    const next = node.direction === undefined ? child : { ...child, direction: node.direction }
+    let next = node.direction === undefined ? child : { ...child, direction: node.direction }
+    if (node.offset) next = { ...next, offset: { ...node.offset } }
     return { ...node, expanded: true, children: [...(node.children ?? []), next] }
   })
 }
@@ -316,7 +383,8 @@ export function insertSibling(root: MindNode, siblingId: string, child: MindNode
   const parent = findParent(root, siblingId)
   if (!parent) return root
   const sibling = parent.children?.find((item) => item.id === siblingId)
-  const next = sibling?.direction === undefined ? child : { ...child, direction: sibling.direction }
+  let next = sibling?.direction === undefined ? child : { ...child, direction: sibling.direction }
+  if (sibling?.offset) next = { ...next, offset: { ...sibling.offset } }
   return updateNode(root, parent.id, (node) => {
     const index = (node.children ?? []).findIndex((item) => item.id === siblingId)
     const children = [...(node.children ?? [])]
@@ -395,7 +463,7 @@ export interface NodeBox {
 const MAX_TEXT_WIDTH = 240
 const MIN_TEXT_WIDTH = 40
 const MIN_HEIGHT = 36
-const NODE_INK = '#1c1c1e'
+export const ROOT_DEFAULT_BG = '#3d5bd8'
 
 let measureCtx: CanvasRenderingContext2D | null = null
 function textContext(): CanvasRenderingContext2D | null {
@@ -458,7 +526,7 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const padX = 20
   const padY = 12
   const lineHeight = 1.4
-  const background = style.background ?? (isRoot ? NODE_INK : '#ffffff')
+  const background = style.background ?? (isRoot ? ROOT_DEFAULT_BG : '#ffffff')
   const filled = background !== 'transparent' && isDarkColor(background)
   const color = style.color ?? (filled ? '#ffffff' : '#18181b')
   const borderWidth = style.borderWidth ?? (isRoot ? 0 : 1)

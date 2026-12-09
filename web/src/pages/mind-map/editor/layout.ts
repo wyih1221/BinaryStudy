@@ -50,7 +50,7 @@ function subtreeSpan(node: MindNode, depth: number, cache: Map<string, number>):
  * 双侧树布局：根节点在原点，一级分支按 direction 分到左右两侧。
  * 每棵子树在自己的侧向空间里垂直堆叠，父节点对齐子节点块的中线。
  */
-export function layoutTree(root: MindNode): LayoutResult {
+export function layoutTree(root: MindNode, liveDrag?: { id: string; dx: number; dy: number } | null): LayoutResult {
   const cache = new Map<string, number>()
   const placed: PlacedNode[] = []
   const byId = new Map<string, PlacedNode>()
@@ -123,6 +123,17 @@ export function layoutTree(root: MindNode): LayoutResult {
 
   placeSide(1, sides[1].nodes)
   placeSide(0, sides[0].nodes)
+
+  for (const item of placed) {
+    const ox = item.node.offset?.x ?? 0
+    const oy = item.node.offset?.y ?? 0
+    const lx = liveDrag && liveDrag.id === item.node.id ? liveDrag.dx : 0
+    const ly = liveDrag && liveDrag.id === item.node.id ? liveDrag.dy : 0
+    if (ox || oy || lx || ly) {
+      item.x += ox + lx
+      item.y += oy + ly
+    }
+  }
 
   const edges: EdgeGeom[] = []
   for (const item of placed) {
