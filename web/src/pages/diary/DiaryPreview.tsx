@@ -108,8 +108,9 @@ function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, on
       data-diary-end={end}
       contentEditable
       onFocus={onFocus}
-      onBlur={() => {
+      onBlur={(event) => {
         leaveOnTab.current = false
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest('[aria-label="图片调整"]')) return
         onBlur()
       }}
       onInput={(event) => {

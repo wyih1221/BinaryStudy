@@ -21,7 +21,7 @@ interface Props {
   onResizePixels?: (width: number, height: number) => void
   onClose: () => void
   onDelete: () => void
-  onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string) => Promise<void>
+  onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string, croppedBox?: { widthRatio: number; heightRatio: number }) => Promise<void>
 }
 
 export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePixels, onClose, onDelete, onApply }: Props) {
@@ -126,17 +126,45 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
     try {
       const { naturalWidth: width, naturalHeight: height } = image
       const area = flipX || flipY ? undefined : crop
+      let sx = 0
+      let sy = 0
+      let sw = width
+      let sh = height
+      if (area && rect.width > 0 && rect.height > 0) {
+        const dispRatio = rect.width / rect.height
+        const natRatio = width / height
+        if (natRatio > dispRatio + 0.001) {
+          sw = height * dispRatio
+          sx = (width - sw) / 2
+        } else if (natRatio < dispRatio - 0.001) {
+          sh = width / dispRatio
+          sy = (height - sh) / 2
+        }
+      }
+      const srcX = sx + sw * (area?.x ?? 0) / 100
+      const srcY = sy + sh * (area?.y ?? 0) / 100
+      const srcW = sw * (area?.width ?? 100) / 100
+      const srcH = sh * (area?.height ?? 100) / 100
       const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(width * (area?.width ?? 100) / 100))
-      canvas.height = Math.max(1, Math.round(height * (area?.height ?? 100) / 100))
+      canvas.width = Math.max(1, Math.round(srcW))
+      canvas.height = Math.max(1, Math.round(srcH))
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('Canvas unavailable')
       ctx.translate(flipX ? canvas.width : 0, flipY ? canvas.height : 0)
       ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
-      ctx.drawImage(image, width * (area?.x ?? 0) / 100, height * (area?.y ?? 0) / 100,
-        width * (area?.width ?? 100) / 100, height * (area?.height ?? 100) / 100,
-        0, 0, canvas.width, canvas.height)
-      await onApply({}, canvas.toDataURL('image/webp', .92))
+      ctx.drawImage(image, srcX, srcY, srcW, srcH, 0, 0, canvas.width, canvas.height)
+      if (!flipX && !flipY && area && area.width && area.height) {
+        const maxW = Math.max(1, containerWidth())
+        const nextWidthPct = Math.max(10, Math.min(100, Math.round(((rect.width * area.width / 100) / maxW) * 100)))
+        const nextRatio = Number((canvas.height / Math.max(1, canvas.width)).toFixed(4))
+        await onApply(
+          { width: nextWidthPct, ratio: nextRatio },
+          canvas.toDataURL('image/webp', .92),
+          { widthRatio: area.width / 100, heightRatio: area.height / 100 },
+        )
+      } else {
+        await onApply({}, canvas.toDataURL('image/webp', .92))
+      }
       setCropping(false)
       setCrop(undefined)
     } catch {
@@ -156,7 +184,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
       {size && <img className={styles.photoResizeGhost} src={image.src} alt="" />}
       {cropping ? (
         <ReactCrop className={styles.photoInlineCrop} crop={crop} onChange={(_, percent) => setCrop(percent)}>
-          <img src={image.src} alt="裁剪预览" draggable={false} style={{ width: rect.width, height: rect.height }} />
+          <img src={image.src} alt="裁剪预览" draggable={false} style={{ width: rect.width, height: rect.height, objectFit: 'cover' }} />
         </ReactCrop>
       ) : handles.map(([position, x, y, label]) => (
         <button key={position} className={styles.photoHandle} data-position={position} type="button"

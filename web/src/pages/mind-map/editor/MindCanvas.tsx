@@ -1428,7 +1428,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             setSelectedIds([])
           }}
           onDelete={() => removeNode(selectedNode.node.id)}
-          onApply={async (changes, source) => {
+          onApply={async (changes, source, croppedBox) => {
             const targetId = selectedNode.node.id
             const curImg = selectedNode.node.image!
             const curW = curImg.width ?? selectedNode.box.width
@@ -1444,8 +1444,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               const img = new Image()
               img.src = source
               await img.decode()
-              const nextH = Math.max(48, Math.round(curW * (img.naturalHeight / Math.max(1, img.naturalWidth))))
-              updateAnyNode(targetId, (n) => ({ ...n, image: { url: nextUrl, width: curW, height: nextH } }))
+              const nextW = croppedBox ? Math.max(32, Math.round(curW * croppedBox.widthRatio)) : curW
+              const nextH = croppedBox
+                ? Math.max(32, Math.round(curH * croppedBox.heightRatio))
+                : Math.max(32, Math.round(nextW * (img.naturalHeight / Math.max(1, img.naturalWidth))))
+              updateAnyNode(targetId, (n) => ({ ...n, image: { url: nextUrl, width: nextW, height: nextH } }))
               return
             }
             const maxW = Math.max(320, Math.round((viewportWidth || 800) * 0.7))

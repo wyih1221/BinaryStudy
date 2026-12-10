@@ -4,7 +4,7 @@
   overflow: hidden;
   touch-action: none;
   cursor: default;
-  background-color: var(--map-bg, #ffffff);
+  background: transparent;
 }
 
 .viewport[data-panning='true'] {
