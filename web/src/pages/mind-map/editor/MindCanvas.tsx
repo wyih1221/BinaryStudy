@@ -39,7 +39,6 @@ export interface MindCanvasHandle {
   selectNode: (id: string) => void
   addChildToSelection: () => void
   addFloatingRoot: () => void
-  editSelected: () => void
   removeSelected: () => void
   tidyLayout: () => void
 }
@@ -300,11 +299,20 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     if (!readOnly) {
       onRootChange(clearNodeOffsets(root))
       if (extraRoots?.length && onExtraRootsChange) {
-        onExtraRootsChange(extraRoots.map(clearNodeOffsets))
+        onExtraRootsChange(extraRoots.map((r) => clearNodeOffsets(r)))
+      }
+      if (links.some((item) => item.line?.cp1 || item.line?.cp2)) {
+        onLinksChange(
+          links.map((item) => {
+            if (!item.line) return item
+            const { cp1: _cp1, cp2: _cp2, ...rest } = item.line
+            return { ...item, line: Object.keys(rest).length ? rest : undefined }
+          }),
+        )
       }
     }
     window.setTimeout(() => setView(computeFit()), 20)
-  }, [computeFit, extraRoots, onExtraRootsChange, onRootChange, readOnly, root])
+  }, [computeFit, extraRoots, links, onExtraRootsChange, onLinksChange, onRootChange, readOnly, root])
 
   const removeNodes = useCallback(
     (ids: string[]) => {
@@ -372,15 +380,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         addChild(selection?.kind === 'node' ? selection.id : root.id)
       },
       addFloatingRoot,
-      editSelected: () => {
-        const targetId = selection?.kind === 'node' ? selection.id : root.id
-        const placed = layoutRef.current.byId.get(targetId)
-        if (!placed || (placed.box.hasImage && !placed.node.topic.trim())) return
-        setSelection({ kind: 'node', id: targetId })
-        setSelectedIds([targetId])
-        setEditingId(targetId)
-        setDraft(placed.node.topic)
-      },
       removeSelected: () => {
         const ids = selectedIds.length ? selectedIds : selection?.kind === 'node' ? [selection.id] : []
         removeNodes(ids)
@@ -668,7 +667,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     if (event.button !== 0) return
     if (isEditableTarget(event.target)) return
     if (isToolbarTarget(event.target)) return
-    if (event.shiftKey) {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault()
       const rect = viewportRef.current?.getBoundingClientRect()
       if (!rect) return
       const sx = event.clientX - rect.left

@@ -254,6 +254,8 @@
   box-shadow: var(--sh-2), inset 0 0 0 1px var(--line);
   backdrop-filter: blur(16px);
   transform: translate(-50%, calc(-100% - 4px));
+  user-select: none;
+  -webkit-user-select: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
   animation: barIn 0.13s ease-out;
 }
@@ -445,6 +447,8 @@
   font-weight: 500;
   color: var(--ink-soft);
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
   transform: translate(-50%, 0);
   transition: color 0.14s ease, border-color 0.14s ease;
 }
@@ -578,6 +582,8 @@
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--sh-2), inset 0 0 0 1px var(--line);
+  user-select: none;
+  -webkit-user-select: none;
   animation: popIn 0.12s ease-out;
 }
 
@@ -715,6 +721,8 @@
   color: var(--ink);
   font-size: 12px;
   text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
   outline: none;
 }
 

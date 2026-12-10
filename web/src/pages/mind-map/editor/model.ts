@@ -443,10 +443,23 @@ export function toggleCollapse(root: MindNode, id: string): MindNode {
   return updateNode(root, id, (node) => ({ ...node, expanded: node.expanded === false }))
 }
 
-export function clearNodeOffsets(node: MindNode): MindNode {
-  const { offset: _off, ...rest } = node
-  if (!rest.children?.length) return rest
-  return { ...rest, children: rest.children.map(clearNodeOffsets) }
+export function clearNodeOffsets(node: MindNode, depth = 0): MindNode {
+  const { offset: _off, line, ...rest } = node
+  let nextLine = line
+  if (line) {
+    const { cp1: _cp1, cp2: _cp2, ...lineRest } = line
+    nextLine = Object.keys(lineRest).length ? lineRest : undefined
+  }
+  const next: MindNode = nextLine ? { ...rest, line: nextLine } : rest
+  if (!next.children?.length) return next
+  return {
+    ...next,
+    children: next.children.map((child, index) => {
+      const cleaned = clearNodeOffsets(child, depth + 1)
+      if (depth === 0) return { ...cleaned, direction: index % 2 === 0 ? 1 : 0 }
+      return cleaned
+    }),
+  }
 }
 
 export function cloneSubtree(node: MindNode): MindNode {

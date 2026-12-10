@@ -306,6 +306,18 @@
   position: relative;
 }
 
+.focusWrap:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  background: var(--map-bg, var(--paper));
+}
+
+.focusWrap:fullscreen .stageBody,
+.focusWrap:fullscreen .stage {
+  height: 100vh;
+  max-height: 100vh;
+}
+
 .focusFallback {
   display: grid;
   gap: 14px;
@@ -327,6 +339,8 @@
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition: right 0.2s ease;
 }
 
@@ -754,6 +768,8 @@
   background: var(--hud-bg);
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 24px -6px rgba(16, 24, 40, 0.16), inset 0 0 0 1px var(--line);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .sideRailBtn {
@@ -820,6 +836,8 @@
   background: var(--hud-bg);
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 24px -6px rgba(16, 24, 40, 0.16), inset 0 0 0 1px var(--line);
+  user-select: none;
+  -webkit-user-select: none;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

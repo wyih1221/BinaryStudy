@@ -1005,17 +1005,6 @@ function MapEditor({
                 <button
                   type="button"
                   className={styles.sideRailBtn}
-                  title="编辑节点 (F2)"
-                  aria-label="编辑节点"
-                  onClick={() => canvasRef.current?.editSelected()}
-                >
-                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className={styles.sideRailBtn}
                   title="删除节点 (Delete)"
                   aria-label="删除节点"
                   disabled={!activeNodeId || activeNodeId === doc.nodeData.id}
@@ -1182,7 +1171,7 @@ function MapEditor({
             ['添加同级节点', 'Enter'],
             ['换行', 'Shift+Enter'],
             ['多选节点', 'Ctrl+Click'],
-            ['框选区域节点', 'Shift+Drag'],
+            ['框选区域节点', 'Ctrl+Drag'],
             ['全选', 'Ctrl+A'],
             ['复制节点', 'Ctrl+C'],
             ['剪切节点', 'Ctrl+X'],
