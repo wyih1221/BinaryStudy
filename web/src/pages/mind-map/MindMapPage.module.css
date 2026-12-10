@@ -291,17 +291,15 @@
 
 /* ---------- 专注画布模式（方案 3 + 方案 4 竖向工具轨） ---------- */
 :global(.v3-card).focusShell {
-  --map-bg: #ffffff;
-  --hud-bg: rgba(255, 255, 255, 0.88);
+  --map-bg: var(--paper);
+  --map-edge: color-mix(in srgb, var(--ink-soft) 72%, transparent);
+  --map-node-bg: var(--paper);
+  --map-node-ink: var(--ink);
+  --map-node-border: var(--line);
+  --hud-bg: color-mix(in srgb, var(--paper) 90%, transparent);
   padding: 0;
   border: 0;
   overflow: hidden;
-}
-
-:global(html.dark) :global(.v3-card).focusShell {
-  /* 导图画布固定浅色纸张，节点配色按浅底设计 */
-  --map-bg: #ffffff;
-  --hud-bg: rgba(28, 28, 32, 0.88);
 }
 
 .focusWrap {

@@ -557,7 +557,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           {layout.edges.map((edge) => {
             const geo = buildEdge(edge)
             const line = resolveLine(edge.child.node.line)
-            const color = line.color || '#0b0c0e'
+            const color = line.color || 'var(--map-edge, #0b0c0e)'
             const active = selection?.kind === 'line' && selection.id === edge.child.node.id
             const markerId = `arw-${edge.child.node.id}`
             return (
@@ -681,15 +681,17 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 padding: `${box.padY}px ${box.padX}px`,
                 borderRadius: box.radius,
                 transform: box.transform || undefined,
-                background: box.background,
-                color: box.color,
+                background: !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background,
+                color: !placed.node.style?.color && !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-ink, #18181b)' : box.color,
                 fontSize: box.fontSize,
                 lineHeight: box.lineHeight,
                 fontFamily: box.fontStack,
                 fontWeight: box.bold ? 700 : 500,
                 fontStyle: box.italic ? 'italic' : 'normal',
                 textAlign: box.align,
-                border: box.borderWidth ? `${box.borderWidth}px solid ${box.borderColor}` : '0 solid transparent',
+                border: box.borderWidth
+                  ? `${box.borderWidth}px solid ${placed.node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)'}`
+                  : '0 solid transparent',
                 boxShadow: selected
                   ? '0 0 0 2px rgba(59, 130, 246, 0.55), 0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)'
                   : '0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
@@ -770,8 +772,14 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               height: editingPlaced.box.height,
               padding: `${editingPlaced.box.padY}px ${editingPlaced.box.padX}px`,
               borderRadius: editingPlaced.box.radius,
-              background: editingPlaced.box.background,
-              color: editingPlaced.box.color,
+              background:
+                !editingPlaced.node.style?.background && editingPlaced.depth > 0
+                  ? 'var(--map-node-bg, #ffffff)'
+                  : editingPlaced.box.background,
+              color:
+                !editingPlaced.node.style?.color && !editingPlaced.node.style?.background && editingPlaced.depth > 0
+                  ? 'var(--map-node-ink, #18181b)'
+                  : editingPlaced.box.color,
               fontSize: editingPlaced.box.fontSize,
               lineHeight: editingPlaced.box.lineHeight,
               fontFamily: editingPlaced.box.fontStack,
