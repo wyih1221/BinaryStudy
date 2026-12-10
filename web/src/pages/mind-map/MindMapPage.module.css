@@ -568,7 +568,7 @@
 .floatLeft {
   flex: 0 1 auto;
   flex-wrap: nowrap;
-  max-width: min(560px, 100%);
+  max-width: min(720px, 100%);
   min-width: 0;
   padding-right: 12px;
 }
@@ -660,23 +660,79 @@
   box-shadow: inset 0 0 0 1px var(--grape-soft2);
 }
 
+.focusHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.focusHeading .backBtn {
+  flex: none;
+}
+
 .focusTitle {
   margin: 0;
   min-width: 0;
-  flex-shrink: 3;
-  max-width: 240px;
+  max-width: 250px;
+  height: 32px;
+  padding-bottom: 2px;
   font-size: 14.5px;
   font-weight: 800;
+  line-height: 30px;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: center;
   white-space: nowrap;
 }
 
 .focusTags {
-  flex: 0 1 190px;
-  min-width: 44px;
-  max-width: 190px;
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100% - 96px);
+  min-height: 32px;
+  margin-inline: auto;
+  overflow: clip;
+}
+
+.focusTags[data-overfull='true'] {
+  flex-shrink: 1;
+  min-width: 48px;
+}
+
+.focusHeading:has(+ .focusTags[data-overfull='true']) {
+  flex-shrink: 0;
+  max-width: calc(100% - 56px);
+}
+
+.focusTagLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.focusTagLine .hubTagChip {
+  flex: none;
+  margin: 0;
+}
+
+.focusTagEllipsis {
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.focusTagMeasure {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .exportWrap {
@@ -1277,10 +1333,6 @@
     max-width: 100%;
     width: 100%;
     padding: 8px 10px;
-  }
-
-  .focusTitle {
-    max-width: 45%;
   }
 
   .stageBody,

@@ -18,6 +18,7 @@ import { displayMindMapTitle } from './mindMapTitle'
 import { mindMapTags } from './mindMapTags'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { MindMapOutline } from './editor/MindMapOutline'
+import { MindMapEditorTags } from './editor/MindMapEditorTags'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
 import { layoutTree } from './editor/layout'
 import {
@@ -495,7 +496,7 @@ function MapEditor({
 
   const readOnly = detail.isOfficial
   const displayTitle = displayMindMapTitle(detail)
-  const tags = mindMapTags(detail, displayTitle)
+  const tags = useMemo(() => mindMapTags(detail, displayTitle), [detail, displayTitle])
   const doc = history.present
   const isDirty = !readOnly && doc !== savedDoc
   const { canvasBg, canvasPattern } = canvasBackground(doc.meta)
@@ -845,22 +846,16 @@ function MapEditor({
     <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined} data-fullscreen={isFullscreen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
-          <button
-            type="button"
-            className={styles.backBtn}
-            onClick={onBack}
-          >
-            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-            <span>返回</span>
-          </button>
-          <h1 className={styles.focusTitle}>{displayTitle}</h1>
-          <div className={`${styles.hubCardTags} ${styles.focusTags}`} aria-label="导图标签" title={tags.map(({ tag }) => tag).join("、")}>
-            {tags.map(({ tag, builtIn }) => (
-              <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
-            ))}
+          <div className={styles.focusHeading}>
+            <button type="button" className={styles.backBtn} onClick={onBack}>
+              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              <span>返回</span>
+            </button>
+            <h1 className={styles.focusTitle} title={displayTitle}>{displayTitle}</h1>
           </div>
+          <MindMapEditorTags tags={tags} />
         </div>
 
         <div className={styles.floatRight}>
