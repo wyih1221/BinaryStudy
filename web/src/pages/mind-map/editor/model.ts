@@ -616,12 +616,15 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     ctx.font = font
     for (const line of decorated) textWidth = Math.max(textWidth, ctx.measureText(line).width)
   }
-  // 云朵中央的 x: 18–82%、y: 28–72% 区域可完整容纳内容。
-  const isCloud = shape === 'cloud'
+  // 将内容放在不规则轮廓中央能完整容纳的矩形内。
+  const insetX = shape === 'cloud' ? 0.18 : shape === 'blob' ? 0.24 : 0
+  const insetY = shape === 'cloud' ? 0.28 : shape === 'blob' ? 0.35 : 0
+  const usableWidth = 1 - 2 * insetX
+  const usableHeight = 1 - 2 * insetY
   const horizontalPadding = 20
   const widthAllowance = 3 // 留出 DOM 子像素取整的余量。
-  const maxTextWidth = isCloud
-    ? Math.floor((MAX_TEXT_WIDTH + 2 * horizontalPadding) * 0.64) - widthAllowance
+  const maxTextWidth = insetX
+    ? Math.floor((MAX_TEXT_WIDTH + 2 * horizontalPadding) * usableWidth) - widthAllowance
     : MAX_TEXT_WIDTH
   const innerWidth = Math.min(maxTextWidth, Math.max(textWidth, MIN_TEXT_WIDTH))
   const lines = decorated.flatMap((line) => wrapText(line, maxTextWidth, font))
@@ -629,8 +632,8 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : 0
   const contentHeight = lines.length * fontSize * lineHeight + imageHeight
   const contentWidth = innerWidth + widthAllowance
-  const padX = isCloud ? Math.max(horizontalPadding, Math.ceil(contentWidth * 0.18 / 0.64)) : horizontalPadding
-  const padY = isCloud ? Math.max(12, Math.ceil(contentHeight * 0.28 / 0.44)) : 12
+  const padX = Math.max(horizontalPadding, Math.ceil(contentWidth * insetX / usableWidth))
+  const padY = Math.max(12, Math.ceil(contentHeight * insetY / usableHeight))
   const height = Math.max(MIN_HEIGHT, Math.round(contentHeight + padY * 2))
   const width = Math.round(contentWidth + padX * 2)
 

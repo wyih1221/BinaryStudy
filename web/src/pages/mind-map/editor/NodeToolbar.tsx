@@ -259,6 +259,8 @@ export function NodeToolbar({
           <Icon name="shape_cloud" />
         </button>
 
+        {isImageOnly && <span className={s.barSep} aria-hidden="true" />}
+
         {!isImageOnly && (
           <>
             <button
@@ -410,6 +412,8 @@ export function NodeToolbar({
         >
           <Icon name="image" />
         </button>
+
+        <span className={s.barSep} aria-hidden="true" />
 
         <button
           type="button"
