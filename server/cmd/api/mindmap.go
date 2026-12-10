@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -110,6 +111,7 @@ func mindMapFailure(c *gin.Context, err error) {
 	case errors.Is(err, sql.ErrNoRows):
 		c.JSON(http.StatusNotFound, response{Code: 40401, Message: "思维导图不存在"})
 	default:
+		log.Printf("mindmap error: %v", err)
 		c.JSON(http.StatusInternalServerError, response{Code: 50001, Message: "思维导图操作失败，请稍后重试"})
 	}
 }
