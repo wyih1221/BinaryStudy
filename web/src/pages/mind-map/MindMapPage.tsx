@@ -24,6 +24,11 @@ const subjectAccent: Record<string, string> = {
   自定义: '#cc69a1',
 }
 
+const legacySubjectPrefix: Partial<Record<string, string>> = {
+  计算机组成原理: '计组',
+  计算机网络: '计网',
+}
+
 type ScopeFilter = 'all' | 'official' | 'mine'
 
 function subjectLabel(subject: string) {
@@ -40,8 +45,9 @@ function chapterName(chapter: string) {
 
 function cardTitle(item: MindMapSummary) {
   const title = item.title.trim()
-  if (!title.startsWith(item.subject)) return item.isOfficial ? chapterName(title) || title : title
-  const suffix = title.slice(item.subject.length)
+  const prefix = [item.subject, legacySubjectPrefix[item.subject]].find((name) => name && title.startsWith(name))
+  if (!prefix) return item.isOfficial ? chapterName(title) || title : title
+  const suffix = title.slice(prefix.length)
   const withoutSubject = suffix.replace(/^[\s:：·|｜/／—–-]+/u, '')
   const chapter = chapterName(item.chapter)
   if (!suffix) return chapter || title
