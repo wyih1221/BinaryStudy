@@ -585,6 +585,7 @@ function MapEditor({
         title: detail.title,
         subject: detail.subject,
         chapter: detail.chapter,
+        tags: detail.tags,
         data: JSON.stringify({ ...doc, version: 2 }),
       })
       queryClient.setQueryData(['mind-map', userId, item.id], item)
@@ -600,8 +601,16 @@ function MapEditor({
     }
   }, [detail.chapter, detail.id, detail.subject, detail.title, doc, queryClient, readOnly, saving, userId])
 
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => !prev)
+  }, [])
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && isFullscreen && !shortcutsOpen && !searchOpen && dialog === null) {
+        setIsFullscreen(false)
+        return
+      }
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return
       const key = event.key.toLowerCase()
       if (key === 's') {
@@ -639,23 +648,7 @@ function MapEditor({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [dialog, readOnly, redo, saveToServer, undo])
-
-  useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
-    document.addEventListener('fullscreenchange', onFsChange)
-    return () => document.removeEventListener('fullscreenchange', onFsChange)
-  }, [])
-
-  function toggleFullscreen() {
-    const el = focusWrapRef.current
-    if (!el) return
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {})
-    } else {
-      void el.requestFullscreen().catch(() => {})
-    }
-  }
+  }, [dialog, isFullscreen, readOnly, redo, saveToServer, searchOpen, shortcutsOpen, undo])
 
   function jumpSearch(step: number) {
     if (!searchMatches.length) return
@@ -775,10 +768,14 @@ function MapEditor({
   const dialogTitle = '节点链接'
 
   return (
-    <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined}>
+    <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined} data-fullscreen={isFullscreen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
-          <button type="button" className={styles.backBtn} onClick={onBack}>
+          <button
+            type="button"
+            className={styles.backBtn}
+            onClick={onBack}
+          >
             <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
               <path d="M15 18l-6-6 6-6" />
             </svg>
@@ -984,6 +981,7 @@ function MapEditor({
                   className={`${styles.sideRailBtn} ${styles.sideRailAdd}`}
                   title="添加子节点 (Tab)"
                   aria-label="添加子节点"
+                  disabled={!activeNodeId}
                   onClick={() => canvasRef.current?.addChildToSelection()}
                 >
                   <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
@@ -1041,6 +1039,21 @@ function MapEditor({
                     <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
                   </svg>
                 </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="整理导图 (Ctrl+E)"
+                  aria-label="整理导图"
+                  onClick={() => canvasRef.current?.tidyLayout()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="6" height="4" rx="1" />
+                    <rect x="15" y="4" width="6" height="4" rx="1" />
+                    <rect x="15" y="10" width="6" height="4" rx="1" />
+                    <rect x="15" y="16" width="6" height="4" rx="1" />
+                    <path d="M9 6h6M12 6v12h3M12 12h3" />
+                  </svg>
+                </button>
                 <span className={styles.sideRailSep} aria-hidden="true" />
               </>
             )}
@@ -1066,7 +1079,7 @@ function MapEditor({
             <button
               type="button"
               className={styles.sideRailBtn}
-              title={isFullscreen ? '退出全屏' : '全屏'}
+              title={isFullscreen ? '退出全屏 (Esc)' : '全屏'}
               aria-label={isFullscreen ? '退出全屏' : '全屏'}
               aria-pressed={isFullscreen}
               onClick={toggleFullscreen}

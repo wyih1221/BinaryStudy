@@ -306,14 +306,32 @@
   position: relative;
 }
 
-.focusWrap:fullscreen {
+:global(.app-page-content):has(.focusWrap[data-fullscreen='true']) {
+  transform: none !important;
+}
+
+:global(.v3-card).focusShell:has(.focusWrap[data-fullscreen='true']) {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   width: 100vw;
   height: 100vh;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+  transform: none;
   background: var(--map-bg, var(--paper));
 }
 
-.focusWrap:fullscreen .stageBody,
-.focusWrap:fullscreen .stage {
+.focusWrap[data-fullscreen='true'] {
+  width: 100%;
+  height: 100%;
+  background: var(--map-bg, var(--paper));
+}
+
+.focusWrap[data-fullscreen='true'] .stageBody,
+.focusWrap[data-fullscreen='true'] .stage {
   height: 100vh;
   max-height: 100vh;
 }
@@ -801,6 +819,11 @@
 .sideRailAdd:hover:not(:disabled) {
   background: var(--grape);
   color: #ffffff;
+}
+
+.sideRailAdd:disabled {
+  background: transparent;
+  color: var(--ink-soft);
 }
 
 .sideRailSep {

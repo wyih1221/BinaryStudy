@@ -30,6 +30,14 @@ const MIN_SCALE = 0.2
 const MAX_SCALE = 2.5
 const HANDLE_SIDES: readonly HandleSide[] = ['top', 'bottom', 'left', 'right']
 
+function normalizeNodeHref(raw?: string): string | null {
+  const trimmed = raw?.trim()
+  if (!trimmed) return null
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) return trimmed
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null
+  return `https://${trimmed}`
+}
+
 export interface MindCanvasHandle {
   fit: () => void
   zoomBy: (factor: number) => void
@@ -124,6 +132,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [barVisible, setBarVisible] = useState(true)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const editInputRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    if (!editingId) return
+    const el = editInputRef.current
+    if (!el) return
+    el.focus()
+    const len = el.value.length
+    el.setSelectionRange(len, len)
+  }, [editingId])
   const [draft, setDraft] = useState('')
   const [panning, setPanning] = useState(false)
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
@@ -132,11 +150,23 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [marquee, setMarquee] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
   const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null)
+  const prevViewportRef = useRef<{ width: number; height: number } | null>(null)
 
   useLayoutEffect(() => {
     const el = viewportRef.current
     if (!el) return
-    const update = () => setViewportWidth(el.clientWidth)
+    const update = () => {
+      const nextW = el.clientWidth
+      const nextH = el.clientHeight
+      setViewportWidth(nextW)
+      const prev = prevViewportRef.current
+      if (prev && nextW > 0 && nextH > 0 && (prev.width !== nextW || prev.height !== nextH)) {
+        const dx = (nextW - prev.width) / 2
+        const dy = (nextH - prev.height) / 2
+        setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }))
+      }
+      if (nextW > 0 && nextH > 0) prevViewportRef.current = { width: nextW, height: nextH }
+    }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(el)
@@ -377,7 +407,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         setSelectedIds([id])
       },
       addChildToSelection: () => {
-        addChild(selection?.kind === 'node' ? selection.id : root.id)
+        if (selection?.kind !== 'node') return
+        addChild(selection.id)
       },
       addFloatingRoot,
       removeSelected: () => {
@@ -692,7 +723,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           .map((n) => n.node.id)
         setSelectedIds(hits)
         setSelection(hits.length ? { kind: 'node', id: hits[0] } : null)
-        if (hits.length) showBar()
+        if (hits.length === 1) showBar()
+        else hideBarImmediately()
       }
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
@@ -757,13 +789,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       setDrag(null)
       if (!moved) {
         if (event.ctrlKey || event.metaKey) {
-          setSelectedIds((prev) => {
-            const exists = prev.includes(id)
-            const next = exists ? prev.filter((item) => item !== id) : [...prev, id]
-            setSelection(next.length ? { kind: 'node', id: next[next.length - 1] } : null)
-            return next
-          })
-          showBar()
+          const exists = selectedIds.includes(id)
+          const next = exists ? selectedIds.filter((item) => item !== id) : [...selectedIds, id]
+          setSelectedIds(next)
+          setSelection(next.length ? { kind: 'node', id: next[next.length - 1] } : null)
+          if (next.length === 1) showBar()
+          else hideBarImmediately()
           return
         }
         setSelection({ kind: 'node', id })
@@ -1133,13 +1164,27 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   {line || '\u00a0'}
                 </span>
               ))}
-              {placed.node.hyperLink && (
-                <span className={s.nodeBadges}>
-                  <span className={s.nodeBadge} title="链接">
-                    <Icon name="link" />
+              {(() => {
+                const href = normalizeNodeHref(placed.node.hyperLink)
+                if (!href) return null
+                return (
+                  <span className={s.nodeBadges}>
+                    <a
+                      className={s.nodeBadge}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={placed.node.hyperLink}
+                      aria-label={`打开链接 ${placed.node.hyperLink}`}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <Icon name="link" />
+                    </a>
                   </span>
-                </span>
-              )}
+                )
+              })()}
               {!readOnly &&
                 HANDLE_SIDES.map((side) => (
                   <span
@@ -1170,6 +1215,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
         {editingPlaced && (
           <textarea
+            ref={editInputRef}
             className={s.editInput}
             autoFocus
             value={draft}
@@ -1232,26 +1278,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         />
       )}
 
-      {!readOnly && selectedNode && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (
-        <button
-          type="button"
-          className={s.addFloat}
-          style={{
-            left: view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale,
-            top: view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 8,
-          }}
-          title="添加子节点 (Tab)"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => addChild(selectedNode.node.id)}
-        >
-          <span>
-            <Icon name="plus" />
-          </span>
-          添加
-        </button>
-      )}
-
-      {!readOnly && selectedNode && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (() => {
+      {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
         const below = barTop < 100
@@ -1282,12 +1309,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         )
       })()}
 
-      {!readOnly && selectedNode && !editingId && !drag && !connect && !selectedNode.node.topic.trim() && selectedNode.node.image?.url && selectedImageEl && (
+      {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && !selectedNode.node.topic.trim() && selectedNode.node.image?.url && selectedImageEl && (
         <DiaryPhotoEditor
           image={selectedImageEl}
           maxWidth={Math.max(320, Math.round((viewportWidth || 800) * 0.7))}
           trackKey={`${view.x},${view.y},${view.scale},${selectedNode.x},${selectedNode.y},${selectedNode.box.width},${selectedNode.box.height}`}
-          zIndex={65}
+          zIndex={150}
           onResizePixels={(pxW, pxH) => {
             const targetId = selectedNode.node.id
             const curImg = selectedNode.node.image!
