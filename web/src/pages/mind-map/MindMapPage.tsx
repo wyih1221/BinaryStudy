@@ -8,13 +8,13 @@ import {
   MINDMAP_SUBJECTS,
   mindMapApi,
   mindMapListQuery,
-  type MindMapSummary,
 } from '../../api/mindmap'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { MindMapThumbnail } from './MindMapThumbnail'
-import { chapterName, displayMindMapTitle } from './mindMapTitle'
+import { displayMindMapTitle } from './mindMapTitle'
+import { mindMapTags, subjectLabel } from './mindMapTags'
 import styles from './MindMapPage.module.css'
 
 type ScopeFilter = 'official' | 'mine'
@@ -28,23 +28,8 @@ const SUBJECT_DOT_COLOR: Record<string, string> = {
   自定义: '#9ca3af',
 }
 
-function subjectLabel(subject: string) {
-  return subject === '自定义' ? '其他' : subject
-}
-
 function subjectGroup(subject: string) {
   return MINDMAP_SUBJECTS.some((value) => value === subject) ? subject : '自定义'
-}
-
-function cardTags(item: MindMapSummary, title: string) {
-  const subject = subjectLabel(item.subject)
-  const chapter = chapterName(item.chapter)
-  const tags = (item.tags ?? []).map(subjectLabel)
-  const chapterLabel = chapter && tags.includes(title) ? title : chapter
-  const builtIn = new Set<string>([...MINDMAP_SUBJECTS.filter((value) => value !== '自定义'), chapter, chapterLabel, '408', '官方'])
-  const ordered = [subject, chapterLabel, ...(item.isOfficial ? ['408', '官方'] : ['我的']), ...tags]
-  return [...new Set(ordered.filter(Boolean).filter((tag) => tag !== chapter || !chapterLabel || chapter === chapterLabel))]
-    .map((tag) => ({ tag, builtIn: tag !== '其他' && tag !== '我的' && builtIn.has(tag) }))
 }
 
 export function MindMapPage() {
@@ -67,7 +52,7 @@ export function MindMapPage() {
   const listQuery = useQuery(mindMapListQuery(userId))
   const allItems = useMemo(() => (listQuery.data ?? []).map((item) => {
     const title = displayMindMapTitle(item)
-    return { item, title, tags: cardTags(item, title) }
+    return { item, title, tags: mindMapTags(item, title) }
   }), [listQuery.data])
 
   const tagSuggestions = useMemo(() => {

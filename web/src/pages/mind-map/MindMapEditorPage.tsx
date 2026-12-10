@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { preparePhoto } from '../diary/diaryStore'
 import { displayMindMapTitle } from './mindMapTitle'
+import { mindMapTags } from './mindMapTags'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { MindMapOutline } from './editor/MindMapOutline'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
@@ -252,7 +253,7 @@ export function MindMapEditorPage() {
         title: `${activeDetail.title}（我的笔记）`,
         subject: activeDetail.subject,
         chapter: activeDetail.chapter,
-        tags: [...new Set([...(activeDetail.tags ?? []).filter((tag) => tag !== '408'), '我的'])],
+        tags: [...new Set(['408', ...(activeDetail.tags ?? []).filter((tag) => tag !== '官方'), '我的'])],
         sourceId: activeDetail.id,
       })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
@@ -494,6 +495,7 @@ function MapEditor({
 
   const readOnly = detail.isOfficial
   const displayTitle = displayMindMapTitle(detail)
+  const tags = mindMapTags(detail, displayTitle)
   const doc = history.present
   const isDirty = !readOnly && doc !== savedDoc
   const { canvasBg, canvasPattern } = canvasBackground(doc.meta)
@@ -854,7 +856,11 @@ function MapEditor({
             <span>返回</span>
           </button>
           <h1 className={styles.focusTitle}>{displayTitle}</h1>
-          <span className={readOnly ? styles.officialBadge : styles.mineBadge}>{readOnly ? '408' : '我的'}</span>
+          <div className={`${styles.hubCardTags} ${styles.focusTags}`} aria-label="导图标签" title={tags.map(({ tag }) => tag).join("、")}>
+            {tags.map(({ tag, builtIn }) => (
+              <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
+            ))}
+          </div>
         </div>
 
         <div className={styles.floatRight}>
