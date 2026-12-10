@@ -552,6 +552,15 @@ function MapEditor({
     }))
   }
 
+  function updateTrees(nextRoot: MindNode, nextExtras: MindNode[]) {
+    commitDoc((current) => ({
+      ...current,
+      nodeData: nextRoot,
+      extraRoots: nextExtras.length ? nextExtras : undefined,
+      links: pruneLinks(nextRoot, current.links, nextExtras),
+    }))
+  }
+
   function updateLinks(links: MindLink[]) {
     commitDoc((current) => ({ ...current, links: links.length ? links : undefined }))
   }
@@ -916,6 +925,7 @@ function MapEditor({
             readOnly={readOnly}
             onRootChange={updateRoot}
             onExtraRootsChange={updateExtraRoots}
+            onTreesChange={updateTrees}
             onLinksChange={updateLinks}
             onToggleCollapse={handleToggleCollapse}
             onSelectionChange={setActiveNodeId}

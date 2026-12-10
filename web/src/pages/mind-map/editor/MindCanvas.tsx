@@ -12,8 +12,10 @@ import {
   cloneSubtree,
   createNode,
   findNode,
+  findParent,
   insertChild,
   insertSibling,
+  isDescendant,
   makeId,
   removeSubtree,
   updateNode,
@@ -58,6 +60,7 @@ interface MindCanvasProps {
   readOnly: boolean
   onRootChange: (root: MindNode) => void
   onExtraRootsChange?: (extraRoots: MindNode[]) => void
+  onTreesChange?: (root: MindNode, extraRoots: MindNode[]) => void
   onLinksChange: (links: MindLink[]) => void
   onToggleCollapse?: (id: string) => void
   onSelectionChange?: (id: string | null) => void
@@ -107,6 +110,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     readOnly,
     onRootChange,
     onExtraRootsChange,
+    onTreesChange,
     onLinksChange,
     onToggleCollapse,
     onSelectionChange,
@@ -119,6 +123,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const viewportRef = useRef<HTMLDivElement>(null)
   const initedRef = useRef(false)
   const dragDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
+  const dropTargetRef = useRef<string | null>(null)
   const connectSnapRef = useRef<ConnectState['snap']>(null)
   const bezierDragRef = useRef<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const fadeTimerRef = useRef<number | null>(null)
@@ -145,6 +150,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [draft, setDraft] = useState('')
   const [panning, setPanning] = useState(false)
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const [connect, setConnect] = useState<ConnectState | null>(null)
   const [bezierDrag, setBezierDrag] = useState<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const [marquee, setMarquee] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null)
@@ -256,6 +262,58 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       }
     },
     [extraRoots, onExtraRootsChange, onRootChange, root],
+  )
+
+  const reparentNode = useCallback(
+    (id: string, newParentId: string, dropSide?: 0 | 1) => {
+      if (readOnly || id === root.id || id === newParentId) return
+      const trees = [root, ...(extraRoots ?? [])]
+      const sourceTree = trees.find((t) => findNode(t, id))
+      if (!sourceTree) return
+      if (isDescendant(sourceTree, id, newParentId)) return
+      const currentParent = findParent(sourceTree, id)
+      if (currentParent?.id === newParentId) return
+      const movingRaw = findNode(sourceTree, id)
+      if (!movingRaw) return
+      const targetTree = trees.find((t) => findNode(t, newParentId))
+      const targetNode = targetTree ? findNode(targetTree, newParentId) : null
+      if (!targetNode) return
+
+      const { offset: _off, ...movingBase } = movingRaw
+      const nextDirection =
+        targetNode.direction !== undefined
+          ? targetNode.direction
+          : dropSide !== undefined
+            ? dropSide
+            : movingBase.direction
+      const moving: MindNode = nextDirection === undefined ? movingBase : { ...movingBase, direction: nextDirection }
+
+      const detach = (tree: MindNode): MindNode | null => (tree.id === id ? null : removeSubtree(tree, id))
+      const attach = (tree: MindNode): MindNode =>
+        findNode(tree, newParentId)
+          ? updateNode(tree, newParentId, (node) => ({
+              ...node,
+              expanded: true,
+              children: [...(node.children ?? []), moving],
+            }))
+          : tree
+
+      const nextRoot = attach(removeSubtree(root, id))
+      const nextExtras = (extraRoots ?? [])
+        .map(detach)
+        .filter((t): t is MindNode => t !== null)
+        .map(attach)
+
+      if (onTreesChange) {
+        onTreesChange(nextRoot, nextExtras)
+      } else {
+        if (nextRoot !== root) onRootChange(nextRoot)
+        if (onExtraRootsChange) onExtraRootsChange(nextExtras)
+      }
+      setSelection({ kind: 'node', id })
+      setSelectedIds([id])
+    },
+    [extraRoots, onExtraRootsChange, onRootChange, onTreesChange, readOnly, root],
   )
 
   const commitTopic = useCallback(
@@ -768,6 +826,30 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
     let moved = false
     dragDeltaRef.current = { dx: 0, dy: 0 }
+    dropTargetRef.current = null
+
+    const excludedDropIds = new Set<string>()
+    if (id !== root.id) {
+      const trees = [root, ...(extraRoots ?? [])]
+      const sourceTree = trees.find((t) => findNode(t, id))
+      const movingNode = sourceTree ? findNode(sourceTree, id) : null
+      if (movingNode) walkTree(movingNode, (n) => excludedDropIds.add(n.id))
+      const parentNode = sourceTree ? findParent(sourceTree, id) : null
+      if (parentNode) excludedDropIds.add(parentNode.id)
+    }
+
+    function findDropTarget(world: { x: number; y: number }): string | null {
+      if (id === root.id) return null
+      const nodes = layoutRef.current.nodes
+      for (let i = nodes.length - 1; i >= 0; i -= 1) {
+        const n = nodes[i]
+        if (excludedDropIds.has(n.node.id)) continue
+        if (world.x >= n.x && world.x <= n.x + n.box.width && world.y >= n.y && world.y <= n.y + n.box.height) {
+          return n.node.id
+        }
+      }
+      return null
+    }
 
     function onMove(moveEvent: PointerEvent) {
       const rawDx = moveEvent.clientX - startX
@@ -779,13 +861,21 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       const dy = rawDy / scale
       dragDeltaRef.current = { dx, dy }
       setDrag({ id, dx, dy })
+      const hitId = findDropTarget(toWorld(moveEvent.clientX, moveEvent.clientY))
+      if (hitId !== dropTargetRef.current) {
+        dropTargetRef.current = hitId
+        setDropTargetId(hitId)
+      }
     }
 
-    function onUp() {
+    function onUp(upEvent: PointerEvent) {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       const { dx, dy } = dragDeltaRef.current
+      const targetId = dropTargetRef.current
       dragDeltaRef.current = { dx: 0, dy: 0 }
+      dropTargetRef.current = null
+      setDropTargetId(null)
       setDrag(null)
       if (!moved) {
         if (event.ctrlKey || event.metaKey) {
@@ -803,6 +893,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         return
       }
       hideBarImmediately()
+      if (targetId) {
+        const targetPlaced = layoutRef.current.byId.get(targetId)
+        const dropSide = targetPlaced
+          ? toWorld(upEvent.clientX, upEvent.clientY).x < targetPlaced.x + targetPlaced.box.width / 2
+            ? 0
+            : 1
+          : undefined
+        reparentNode(id, targetId, dropSide)
+        return
+      }
       updateAnyNode(id, (node) => ({
         ...node,
         offset: {
@@ -1113,6 +1213,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               data-draggable={!readOnly || undefined}
               data-dragging={dragging || undefined}
               data-connect-target={connect?.snap?.toId === placed.node.id || undefined}
+              data-drop-target={dropTargetId === placed.node.id || undefined}
               style={{
                 left: placed.x,
                 top: placed.y,
