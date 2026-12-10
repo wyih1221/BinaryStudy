@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { IRREGULAR_SHAPES } from './model'
 
 const PATHS: Record<string, ReactNode> = {
   circle: <circle cx="12" cy="12" r="10" />,
@@ -167,10 +168,10 @@ const PATHS: Record<string, ReactNode> = {
   corner_Soft: <rect x="3" y="3" width="18" height="18" rx="10" />,
   corner_Round: <circle cx="12" cy="12" r="9" />,
   corner_Pill: <rect x="2" y="6.5" width="20" height="11" rx="5.5" />,
-  shape_rect: <rect x="2" y="6.5" width="20" height="11" rx="3.5" />,
+  shape_rect: <rect x="2" y="6.5" width="20" height="11" />,
   shape_tilt: <rect x="3" y="7" width="18" height="10" rx="2.5" transform="rotate(-6 12 12)" />,
-  shape_cloud: <path d="M7 18a3.4 3.4 0 0 1-.4-6.8 4.6 4.6 0 0 1 8.9-1.6 3.6 3.6 0 0 1 .5 7.2 3 3 0 0 1-1 1.2H7Z" />,
-  shape_blob: <path d="M3.5 12.5c0-4.2 3.3-7 8.5-7s8.5 2.6 8.5 6.6-3.3 7-8.5 7-8.5-2.4-8.5-6.6Z" />,
+  shape_cloud: <path d={IRREGULAR_SHAPES.cloud} transform="translate(1 2) scale(22 20)" vectorEffect="non-scaling-stroke" />,
+  shape_blob: <path d={IRREGULAR_SHAPES.blob} transform="translate(1 2) scale(22 20)" vectorEffect="non-scaling-stroke" />,
 }
 
 export function Icon({ name, className }: { name: keyof typeof PATHS | string; className?: string }) {

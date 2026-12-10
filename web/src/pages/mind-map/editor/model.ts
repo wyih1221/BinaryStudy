@@ -103,6 +103,7 @@ export const RADIUS_STEPS = [
 export const BORDER_COLORS = ['#e4e4e7', '#a1a1aa', '#52525b', '#1c1c1e', '#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981'] as const
 
 export const BORDER_WIDTHS = [0, 1, 1.5, 2, 3, 4] as const
+export const MAX_BORDER_WIDTH = 16
 
 export const BG_PRESETS = ['#ffffff', '#1c1c1e', '#fef3c7', '#dbeafe', '#dcfce7', '#fce7f3', '#f3e8ff'] as const
 
@@ -123,6 +124,11 @@ export const SHAPE_OPTIONS: Array<{ key: ShapeKey; label: string }> = [
   { key: 'cloud', label: '云朵' },
   { key: 'blob', label: '豆形' },
 ]
+
+export const IRREGULAR_SHAPES = {
+  cloud: 'M.15 .84 C.04 .84 .01 .72 .02 .59 C.03 .45 .09 .35 .18 .37 C.17 .20 .23 .10 .32 .10 C.39 .10 .43 .16 .46 .21 C.50 .08 .60 .04 .68 .10 C.77 .15 .81 .25 .80 .35 C.90 .32 .98 .44 .98 .59 C.98 .74 .92 .84 .84 .84 C.79 .96 .68 .97 .61 .88 C.54 .99 .43 .98 .37 .89 C.30 .97 .20 .95 .15 .84 Z',
+  blob: 'M.03 .64 C.03 .40 .16 .13 .38 .10 C.51 .08 .49 .30 .62 .31 C.72 .31 .75 .13 .85 .18 C.96 .24 .99 .46 .95 .62 C.90 .84 .70 .93 .48 .94 C.25 .95 .04 .86 .03 .64 Z',
+}
 
 export const STYLE_PRESETS: Array<{ label: string; background: string; color: string }> = [
   { label: 'Minimal', background: '#ffffff', color: '#3f3f46' },
@@ -563,8 +569,12 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const bold = style.bold ?? isRoot
   const hasImage = Boolean(node.image?.url)
   const fontStack = FONT_OPTIONS.find((item) => item.key === style.fontFamily)?.stack ?? FONT_STACK
+  const isImageOnly = hasImage && !node.topic.trim()
+  const shape = style.shape ?? 'rect'
+  const radius = `${style.radius ?? (style.shape === 'rect' ? 0 : isImageOnly ? 12 : 999)}px`
+  const transform = shape === 'tilt' ? 'rotate(-2deg)' : ''
 
-  if (hasImage && !node.topic.trim()) {
+  if (isImageOnly) {
     return {
       width: node.image?.width ?? 220,
       height: node.image?.height ?? 160,
@@ -573,12 +583,12 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
       fontSize,
       lineHeight: 1.4,
       lines: [],
-      radius: '12px',
-      transform: '',
+      radius,
+      transform,
       fontStack,
       background: 'transparent',
-      borderColor: 'transparent',
-      borderWidth: 0,
+      borderColor: style.borderColor ?? '#e4e4e7',
+      borderWidth: style.borderWidth ?? 0,
       color: '#18181b',
       bold,
       italic: Boolean(style.italic),
@@ -595,8 +605,6 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const color = style.color ?? (filled ? '#ffffff' : '#18181b')
   const borderWidth = style.borderWidth ?? (isRoot ? 0 : 1)
   const borderColor = style.borderColor ?? '#e4e4e7'
-  const shape = style.shape ?? 'rect'
-  const radiusValue = style.radius ?? 999
   const weight = bold ? 700 : 500
   const font = `${style.italic ? 'italic ' : ''}${weight} ${fontSize}px ${fontStack}`
   const bullet = style.bullet && style.bullet !== 'none' ? style.bullet : 'none'
@@ -617,15 +625,6 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const height = Math.max(MIN_HEIGHT, Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight))
   // +3px 抵消 canvas 测量与 DOM 子像素取整的差异，避免末字被省略号吃掉
   const width = Math.round(innerWidth + padX * 2 + 3)
-
-  // 「形状」在胶囊/圆角矩形之外提供云朵、豆形两种不规则外形
-  let radius = `${radiusValue}px`
-  let transform = ''
-  if (typeof style.radius !== 'number' || style.radius !== 999) {
-    if (shape === 'cloud') radius = '52% 48% 46% 54% / 56% 44% 56% 44%'
-    else if (shape === 'blob') radius = '42% 58% 62% 38% / 52% 38% 62% 48%'
-  }
-  if (shape === 'tilt') transform = 'rotate(-2deg)'
 
   return {
     width,

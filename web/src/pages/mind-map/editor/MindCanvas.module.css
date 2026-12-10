@@ -105,13 +105,24 @@
 }
 
 .nodeText {
+  position: relative;
   display: block;
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.nodeSilhouette {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
 .nodeThumb {
+  position: relative;
   display: block;
   width: 100%;
   border-radius: 8px;
@@ -121,7 +132,7 @@
 
 .nodeThumbPure {
   height: 100%;
-  border-radius: 12px;
+  border-radius: inherit;
   margin-bottom: 0;
 }
 
@@ -679,7 +690,7 @@
 
 .popRadiusBtn {
   flex: none;
-  width: 28px;
+  width: 24px;
   height: 28px;
   display: grid;
   place-items: center;
@@ -692,13 +703,24 @@
   color: var(--ink);
 }
 
+.popRadiusBtn:disabled,
+.popRadiusInput:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.popRadiusBtn:disabled:hover {
+  background: transparent;
+  color: var(--ink-soft);
+}
+
 .popRadiusBtn svg {
   width: 13px;
   height: 13px;
 }
 
 .popRadiusInput {
-  width: 44px;
+  width: 52px;
   height: 28px;
   margin-left: 6px;
   padding: 0 6px;
@@ -710,6 +732,12 @@
   user-select: text;
   -webkit-user-select: text;
   outline: none;
+  appearance: textfield;
+}
+
+.popRadiusInput::-webkit-inner-spin-button,
+.popRadiusInput::-webkit-outer-spin-button {
+  appearance: none;
 }
 
 .popRadiusInput::placeholder {

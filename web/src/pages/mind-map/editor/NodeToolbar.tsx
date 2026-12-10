@@ -6,6 +6,7 @@ import {
   BORDER_WIDTHS,
   FONT_OPTIONS,
   FONT_SIZES,
+  MAX_BORDER_WIDTH,
   RADIUS_STEPS,
   ROOT_DEFAULT_BG,
   SHAPE_OPTIONS,
@@ -71,6 +72,7 @@ const RADIUS_LABELS: Record<number, string> = {
 export interface NodeToolbarProps {
   node: MindNode
   depth: number
+  maxRadius: number
   left: number
   top: number
   below?: boolean
@@ -90,6 +92,7 @@ export interface NodeToolbarProps {
 export function NodeToolbar({
   node,
   depth,
+  maxRadius,
   left,
   top,
   below,
@@ -109,6 +112,7 @@ export function NodeToolbar({
   const [popover, setPopover] = useState<PopoverKey>(null)
   const [popLeft, setPopLeft] = useState(0)
   const [radiusInput, setRadiusInput] = useState('')
+  const [borderWidthInput, setBorderWidthInput] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
 
@@ -143,10 +147,11 @@ export function NodeToolbar({
 
   const style = node.style ?? {}
   const isRoot = depth === 0
-  const radius = style.radius ?? 999
+  const radius = style.radius ?? (style.shape === 'rect' ? 0 : isImageOnly ? 12 : 999)
   const borderColor = style.borderColor ?? '#e4e4e7'
-  const borderWidth = style.borderWidth ?? (isRoot ? 0 : 1)
+  const borderWidth = style.borderWidth ?? (isRoot || isImageOnly ? 0 : 1)
   const shape = style.shape ?? 'rect'
+  const radiusDisabled = shape !== 'rect' && shape !== 'tilt'
   const align = style.align ?? 'left'
   const bullet = style.bullet ?? 'none'
   const fontSize = style.fontSize ?? 14
@@ -170,9 +175,15 @@ export function NodeToolbar({
   }
 
   function commitRadius(raw: string) {
-    const value = Number.parseInt(raw, 10)
+    const value = Number(raw)
     setRadiusInput('')
-    if (Number.isFinite(value) && value >= 0) onStyle({ radius: Math.min(value, 999) })
+    if (raw && Number.isFinite(value)) onStyle({ radius: Math.min(maxRadius, Math.max(0, Math.round(value))) })
+  }
+
+  function commitBorderWidth(raw: string) {
+    const value = Number(raw)
+    setBorderWidthInput('')
+    if (raw && Number.isFinite(value)) onStyle({ borderWidth: Math.min(MAX_BORDER_WIDTH, Math.max(0, value)) })
   }
 
   return (
@@ -394,7 +405,6 @@ export function NodeToolbar({
           className={s.barBtn}
           aria-label="添加图片"
           data-tip="添加图片"
-          aria-pressed={Boolean(node.image)}
           disabled={readOnly}
           onClick={onImage}
         >
@@ -505,32 +515,37 @@ export function NodeToolbar({
 
       {popover === 'radius' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popWide}`} style={{ left: popLeft }}>
-          <div className={s.popTitle}>圆角</div>
+          <div className={s.popTitle}>圆角 · {radiusDisabled ? '仅矩形和轻微倾斜可用' : `0–${maxRadius} px`}</div>
           <div className={s.popRadiusRow}>
             {RADIUS_STEPS.map((step) => (
               <button
                 key={step.label}
                 type="button"
-                className={`${s.popRadiusBtn} ${radius === step.value ? s.popPressed : ''}`}
+                className={`${s.popRadiusBtn} ${!radiusDisabled && radius === step.value ? s.popPressed : ''}`}
                 aria-label={`圆角 ${RADIUS_LABELS[step.value] ?? step.label}`}
                 data-tip={RADIUS_LABELS[step.value] ?? step.label}
-                aria-pressed={radius === step.value}
+                aria-pressed={!radiusDisabled && radius === step.value}
+                disabled={radiusDisabled}
                 onClick={() => onStyle({ radius: step.value })}
               >
                 <Icon name={`corner_${step.label}`} />
               </button>
             ))}
-            <span className={s.tipAnchor} data-tip="自定义圆角">
+            <span className={s.tipAnchor} data-tip={`自定义圆角 0–${maxRadius} px`}>
               <input
                 className={s.popRadiusInput}
+                type="number"
                 inputMode="numeric"
-                placeholder="999"
+                min={0}
+                max={maxRadius}
+                placeholder="自定义"
                 aria-label="自定义圆角"
+                disabled={radiusDisabled}
                 value={radiusInput}
-                onChange={(event) => setRadiusInput(event.target.value.replace(/[^\d]/g, ''))}
+                onChange={(event) => setRadiusInput(event.target.value)}
                 onBlur={() => commitRadius(radiusInput)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') commitRadius(radiusInput)
+                  if (event.key === 'Enter') event.currentTarget.blur()
                 }}
               />
             </span>
@@ -572,7 +587,7 @@ export function NodeToolbar({
           </div>
 
           <div className={s.popDivider} />
-          <div className={s.popTitle}>边框粗细</div>
+          <div className={s.popTitle}>边框粗细 · 0–{MAX_BORDER_WIDTH} px</div>
           <div className={s.popWidthRow}>
             {BORDER_WIDTHS.map((value) => (
               <button
@@ -587,6 +602,24 @@ export function NodeToolbar({
                 {value}
               </button>
             ))}
+            <span className={s.tipAnchor} data-tip={`自定义边框粗细 0–${MAX_BORDER_WIDTH} px`}>
+              <input
+                className={s.popRadiusInput}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={MAX_BORDER_WIDTH}
+                step="any"
+                placeholder="自定义"
+                aria-label="自定义边框粗细"
+                value={borderWidthInput}
+                onChange={(event) => setBorderWidthInput(event.target.value)}
+                onBlur={() => commitBorderWidth(borderWidthInput)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                }}
+              />
+            </span>
           </div>
         </div>
       )}

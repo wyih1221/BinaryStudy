@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { diaryApi } from '../../../api/diary'
 import { USE_MOCK } from '../../../api/http'
 import { DiaryPhotoEditor } from '../../diary/DiaryPhotoEditor'
@@ -15,6 +15,7 @@ import {
   findParent,
   insertChild,
   insertSibling,
+  IRREGULAR_SHAPES,
   isDescendant,
   makeId,
   removeSubtree,
@@ -124,7 +125,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const initedRef = useRef(false)
   const dragDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
   const dropTargetRef = useRef<string | null>(null)
-  const connectSnapRef = useRef<ConnectState['snap']>(null)
+  const shapeIdPrefix = useId()
   const bezierDragRef = useRef<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const fadeTimerRef = useRef<number | null>(null)
   const pointerInBarRef = useRef(false)
@@ -928,15 +929,23 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     hideBarImmediately()
 
     const fromId = placed.node.id
-    const origin = handleAnchor(placed, fromSide)
-    connectSnapRef.current = null
-    setConnect({ fromId, fromSide, toX: origin.x, toY: origin.y, snap: null })
+    const sourceNode = event.currentTarget.parentElement
+    const { clientX: startX, clientY: startY, pointerId } = event
+    let moved = false
 
-    function findSnap(world: { x: number; y: number }): ConnectState['snap'] {
+    function findSnap(world: { x: number; y: number }, pointer: PointerEvent): ConnectState['snap'] {
+      const handle = document.elementFromPoint(pointer.clientX, pointer.clientY)
+      if (handle instanceof HTMLElement && handle.parentElement === sourceNode && handle.classList.contains(s.nodeHandle)) {
+        const side = HANDLE_SIDES.find((item) => item === handle.dataset.side)
+        if (side && side !== fromSide) {
+          const anchor = handleAnchor(placed, side)
+          return { toId: fromId, toSide: side, ...anchor }
+        }
+      }
       let best: { toId: string; toSide: HandleSide; x: number; y: number; dist: number } | null = null
       for (const item of layoutRef.current.nodes) {
+        if (item.node.id === fromId) continue
         for (const side of HANDLE_SIDES) {
-          if (item.node.id === fromId && side === fromSide) continue
           const anchor = handleAnchor(item, side)
           const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
           if (dist <= 24 && (!best || dist < best.dist)) {
@@ -947,6 +956,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       if (best) return { toId: best.toId, toSide: best.toSide, x: best.x, y: best.y }
 
       for (const item of layoutRef.current.nodes) {
+        if (item.node.id === fromId) continue
         if (
           world.x >= item.x - 10 &&
           world.x <= item.x + item.box.width + 10 &&
@@ -955,7 +965,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         ) {
           let sideBest: { toSide: HandleSide; x: number; y: number; dist: number } | null = null
           for (const side of HANDLE_SIDES) {
-            if (item.node.id === fromId && side === fromSide) continue
             const anchor = handleAnchor(item, side)
             const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
             if (!sideBest || dist < sideBest.dist) {
@@ -969,9 +978,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     }
 
     function onMove(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return
+      if (!moved && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return
+      moved = true
       const world = toWorld(moveEvent.clientX, moveEvent.clientY)
-      const snap = findSnap(world)
-      connectSnapRef.current = snap
+      const snap = findSnap(world, moveEvent)
       setConnect({
         fromId,
         fromSide,
@@ -981,13 +992,23 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       })
     }
 
-    function onUp() {
+    function stopConnect() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      const snap = connectSnapRef.current
-      connectSnapRef.current = null
+      window.removeEventListener('pointercancel', onCancel)
       setConnect(null)
-      if (!snap || (snap.toId === fromId && snap.toSide === fromSide)) return
+    }
+
+    function onCancel(cancelEvent: PointerEvent) {
+      if (cancelEvent.pointerId === pointerId) stopConnect()
+    }
+
+    function onUp(upEvent: PointerEvent) {
+      if (upEvent.pointerId !== pointerId) return
+      stopConnect()
+      if (!moved) return
+      const snap = findSnap(toWorld(upEvent.clientX, upEvent.clientY), upEvent)
+      if (!snap) return
 
       const existing = links.find(
         (item) =>
@@ -1013,6 +1034,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
   }
 
   return (
@@ -1201,13 +1223,20 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             })()}
         </svg>
 
-        {layout.nodes.map((placed) => {
+        {layout.nodes.map((placed, index) => {
           const { box } = placed
           const isRoot = placed.depth === 0
           const selected = (selection?.kind === 'node' && selection.id === placed.node.id) || selectedIds.includes(placed.node.id)
           const dragging = drag?.id === placed.node.id
           const hasChildren = Boolean(placed.node.children?.length)
           const collapsed = placed.node.expanded === false
+          const shape = placed.node.style?.shape
+          const shapePath = shape === 'cloud' || shape === 'blob' ? IRREGULAR_SHAPES[shape] : undefined
+          const shapeId = `${shapeIdPrefix}-${index}`
+          const isImageOnly = box.hasImage && !placed.node.topic.trim()
+          const background = !isImageOnly && !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background
+          const border = placed.node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)'
+          const selectionColor = 'rgba(59, 130, 246, 0.55)'
           return (
             <div
               key={placed.node.id}
@@ -1225,7 +1254,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 padding: `${box.padY}px ${box.padX}px`,
                 borderRadius: box.radius,
                 transform: box.transform || undefined,
-                background: !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background,
+                background: shapePath ? undefined : background,
                 color: !placed.node.style?.color && !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-ink, #18181b)' : box.color,
                 fontSize: box.fontSize,
                 lineHeight: box.lineHeight,
@@ -1233,12 +1262,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 fontWeight: box.bold ? 700 : 500,
                 fontStyle: box.italic ? 'italic' : 'normal',
                 textAlign: box.align,
-                border: box.borderWidth
-                  ? `${box.borderWidth}px solid ${placed.node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)'}`
-                  : '0 solid transparent',
-                boxShadow: selected
-                  ? '0 0 0 2px rgba(59, 130, 246, 0.55), 0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)'
-                  : '0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
+                boxShadow: shapePath ? undefined : [
+                  box.borderWidth > 0 && `0 0 0 ${box.borderWidth}px ${border}`,
+                  selected && `0 0 0 ${box.borderWidth + 2}px ${selectionColor}`,
+                  '0 4px 14px rgba(0, 0, 0, 0.12)',
+                  '0 1px 3px rgba(0, 0, 0, 0.08)',
+                ].filter(Boolean).join(', '),
               }}
               onPointerDown={(event) => startNodeDrag(event, placed)}
               onPointerEnter={() => {
@@ -1253,6 +1282,24 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 setDraft(placed.node.topic)
               }}
             >
+              {shapePath && (
+                <svg className={s.nodeSilhouette} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <clipPath id={`${shapeId}-clip`} clipPathUnits="objectBoundingBox">
+                      <path d={shapePath} />
+                    </clipPath>
+                    <mask id={`${shapeId}-border`} maskUnits="userSpaceOnUse" x="-1" y="-1" width="3" height="3">
+                      <rect x="-1" y="-1" width="3" height="3" fill="white" />
+                      <path d={shapePath} fill="black" />
+                    </mask>
+                  </defs>
+                  <path d={shapePath} fill={background} />
+                  <g fill="none" mask={`url(#${shapeId}-border)`} strokeLinejoin="round">
+                    {selected && <path d={shapePath} stroke={selectionColor} strokeWidth={2 * (box.borderWidth + 2)} vectorEffect="non-scaling-stroke" />}
+                    {box.borderWidth > 0 && <path d={shapePath} stroke={border} strokeWidth={2 * box.borderWidth} vectorEffect="non-scaling-stroke" />}
+                  </g>
+                </svg>
+              )}
               {box.hasImage && placed.node.image?.url && (
                 <img
                   ref={selected && !placed.node.topic.trim() ? setSelectedImageEl : undefined}
@@ -1260,7 +1307,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   src={placed.node.image.url}
                   alt=""
                   draggable={false}
-                  style={!placed.node.topic.trim() ? undefined : { height: placed.node.image.height ?? 96 }}
+                  style={isImageOnly ? { clipPath: shapePath ? `url(#${shapeId}-clip)` : undefined } : { height: placed.node.image.height ?? 96 }}
                 />
               )}
               {box.lines.map((line, index) => (
@@ -1402,6 +1449,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           <NodeToolbar
             node={selectedNode.node}
             depth={selectedNode.node.id === root.id ? 0 : Math.max(1, selectedNode.depth)}
+            maxRadius={Math.floor(Math.min(selectedNode.box.width, selectedNode.box.height) / 2)}
             left={clampBarLeft(centerX, imageActions ? 236 : 430)}
             top={below ? (imageActions && viewportRef.current ? Math.min(belowTop, viewportRef.current.clientHeight - 96) : belowTop) : barTop}
             below={below}
