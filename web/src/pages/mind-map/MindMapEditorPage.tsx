@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
+import { diaryApi } from '../../api/diary'
+import { USE_MOCK } from '../../api/http'
 import {
   MINDMAP_SUBJECTS,
   mindMapApi,
@@ -11,11 +13,14 @@ import {
 } from '../../api/mindmap'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
+import { preparePhoto } from '../diary/diaryStore'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
 import { layoutTree } from './editor/layout'
 import {
   countNodes,
+  insertChild,
+  makeId,
   parseDoc,
   pruneLinks,
   toggleCollapse,
@@ -122,18 +127,20 @@ function renderDocToCanvas(root: MindNode, links?: MindLink[]): HTMLCanvasElemen
       ctx.lineWidth = box.borderWidth
       ctx.stroke()
     }
-    ctx.fillStyle = box.color
-    ctx.font = `${box.italic ? 'italic ' : ''}${box.bold ? 700 : 500} ${box.fontSize}px ${'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}`
-    ctx.textBaseline = 'middle'
-    const lineHeight = box.fontSize * box.lineHeight
-    const startY = placed.y + box.height / 2 - ((box.lines.length - 1) * lineHeight) / 2
-    box.lines.forEach((text, index) => {
-      const metrics = ctx.measureText(text)
-      let x = placed.x + box.padX
-      if (box.align === 'center') x = placed.x + (box.width - metrics.width) / 2
-      if (box.align === 'right') x = placed.x + box.width - box.padX - metrics.width
-      ctx.fillText(text, x, startY + index * lineHeight)
-    })
+    if (box.lines.length > 0) {
+      ctx.fillStyle = box.color
+      ctx.font = `${box.italic ? 'italic ' : ''}${box.bold ? 700 : 500} ${box.fontSize}px ${'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'}`
+      ctx.textBaseline = 'middle'
+      const lineHeight = box.fontSize * box.lineHeight
+      const startY = placed.y + box.height / 2 - ((box.lines.length - 1) * lineHeight) / 2
+      box.lines.forEach((text, index) => {
+        const metrics = ctx.measureText(text)
+        let x = placed.x + box.padX
+        if (box.align === 'center') x = placed.x + (box.width - metrics.width) / 2
+        if (box.align === 'right') x = placed.x + box.width - box.padX - metrics.width
+        ctx.fillText(text, x, startY + index * lineHeight)
+      })
+    }
     ctx.restore()
   }
 
@@ -446,11 +453,14 @@ function MapEditor({
   const queryClient = useQueryClient()
   const canvasRef = useRef<MindCanvasHandle>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const imageTargetRef = useRef<string | null>(null)
 
   const [initialDoc] = useState<MindDoc>(() => parseDoc(detail.data))
-  const [history, setHistory] = useState<{ past: MindDoc[]; present: MindDoc }>(() => ({
+  const [history, setHistory] = useState<{ past: MindDoc[]; present: MindDoc; future: MindDoc[] }>(() => ({
     past: [],
     present: initialDoc,
+    future: [],
   }))
   const [savedDoc, setSavedDoc] = useState<MindDoc>(() => initialDoc)
   const [saving, setSaving] = useState(false)
@@ -459,7 +469,7 @@ function MapEditor({
   const [menuOpen, setMenuOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<{ kind: 'note' | 'link' | 'image'; nodeId: string } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'link'; nodeId: string } | null>(null)
   const [dialogValue, setDialogValue] = useState('')
 
   const readOnly = detail.isOfficial
@@ -485,7 +495,7 @@ function MapEditor({
         const next = updater(state.present)
         if (next === null || next === state.present) return state
         const past = state.past.length >= MAX_HISTORY ? [...state.past.slice(1), state.present] : [...state.past, state.present]
-        return { past, present: next }
+        return { past, present: next, future: [] }
       })
       setSaveStatus('dirty')
     },
@@ -497,7 +507,17 @@ function MapEditor({
     setHistory((state) => {
       if (state.past.length === 0) return state
       const previous = state.past[state.past.length - 1]
-      return { past: state.past.slice(0, -1), present: previous }
+      return { past: state.past.slice(0, -1), present: previous, future: [state.present, ...state.future] }
+    })
+  }, [readOnly])
+
+  const redo = useCallback(() => {
+    if (readOnly) return
+    setHistory((state) => {
+      if (state.future.length === 0) return state
+      const next = state.future[0]
+      const past = state.past.length >= MAX_HISTORY ? [...state.past.slice(1), state.present] : [...state.past, state.present]
+      return { past, present: next, future: state.future.slice(1) }
     })
   }, [readOnly])
 
@@ -569,11 +589,22 @@ function MapEditor({
         }
         event.preventDefault()
         undo()
+        return
+      }
+      if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        if (readOnly || dialog !== null) return
+        const target = event.target
+        if (target instanceof HTMLElement) {
+          const tag = target.tagName
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+        }
+        event.preventDefault()
+        redo()
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [dialog, readOnly, saveToServer, undo])
+  }, [dialog, readOnly, redo, saveToServer, undo])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -591,25 +622,60 @@ function MapEditor({
     }
   }, [menuOpen])
 
-  function openDialog(kind: 'note' | 'link' | 'image', node: MindNode) {
+  function openLinkDialog(node: MindNode) {
     if (readOnly) return
-    setDialog({ kind, nodeId: node.id })
-    setDialogValue(kind === 'note' ? node.note ?? '' : kind === 'link' ? node.hyperLink ?? '' : node.image?.url ?? '')
+    setDialog({ kind: 'link', nodeId: node.id })
+    setDialogValue(node.hyperLink ?? '')
   }
 
   function submitDialog() {
     if (!dialog) return
     const value = dialogValue.trim()
-    const { kind, nodeId } = dialog
+    const { nodeId } = dialog
     commitDoc((current) => {
-      const next = updateNode(current.nodeData, nodeId, (node) => {
-        if (kind === 'note') return { ...node, note: value || undefined }
-        if (kind === 'link') return { ...node, hyperLink: value || undefined }
-        return { ...node, image: value ? { url: value, height: 96 } : undefined }
-      })
+      const next = updateNode(current.nodeData, nodeId, (node) => ({ ...node, hyperLink: value || undefined }))
       return { ...current, nodeData: next }
     })
     setDialog(null)
+  }
+
+  function openImagePicker(node: MindNode) {
+    if (readOnly) return
+    imageTargetRef.current = node.id
+    imageInputRef.current?.click()
+  }
+
+  async function handleImagePicked(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    const parentId = imageTargetRef.current
+    if (!file || !parentId || readOnly) return
+    try {
+      const prepared = await preparePhoto(file)
+      let url = prepared.src ?? ''
+      if (!USE_MOCK && url) {
+        const res = await fetch(url)
+        const blob = await res.blob()
+        const uploaded = await diaryApi.uploadPhoto(blob, prepared.id)
+        url = uploaded.url
+      }
+      if (!url) throw new Error('图片读取失败')
+      const vp = canvasRef.current?.getViewportSize() ?? { width: 960, height: 600 }
+      const maxW = Math.min(340, Math.max(160, Math.round(vp.width * 0.32)))
+      const maxH = Math.min(240, Math.max(120, Math.round(vp.height * 0.36)))
+      const ratio = prepared.ratio || 0.75
+      let width = maxW
+      let height = Math.round(width * ratio)
+      if (height > maxH) {
+        height = maxH
+        width = Math.max(80, Math.round(height / ratio))
+      }
+      const child: MindNode = { id: makeId(), topic: '', image: { url, width, height } }
+      commitDoc((current) => ({ ...current, nodeData: insertChild(current.nodeData, parentId, child) }))
+      window.setTimeout(() => canvasRef.current?.selectNode(child.id), 30)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '导入图片失败，请重试', 'error')
+    }
   }
 
   function exportPng() {
@@ -639,7 +705,7 @@ function MapEditor({
     downloadBlob(`${detail.title}.md`, toMarkdown(doc.nodeData), 'text/markdown;charset=utf-8')
   }
 
-  const dialogTitle = dialog?.kind === 'note' ? '节点备注' : dialog?.kind === 'link' ? '节点链接' : '节点图片'
+  const dialogTitle = '节点链接'
 
   return (
     <div className={styles.focusWrap} data-outline={outlineOpen || undefined}>
@@ -781,10 +847,83 @@ function MapEditor({
             onToggleCollapse={handleToggleCollapse}
             onSelectionChange={setActiveNodeId}
             onScaleChange={(value) => setScale(Math.round(value * 100))}
-            onRequestNote={(node) => openDialog('note', node)}
-            onRequestLink={(node) => openDialog('link', node)}
-            onRequestImage={(node) => openDialog('image', node)}
+            onRequestLink={openLinkDialog}
+            onRequestImage={openImagePicker}
           />
+
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => void handleImagePicked(event)}
+          />
+
+          {!readOnly && (
+            <div className={styles.sideRail} role="toolbar" aria-label="导图快捷操作">
+              <button
+                type="button"
+                className={`${styles.sideRailBtn} ${styles.sideRailAdd}`}
+                title="添加子节点 (Tab)"
+                aria-label="添加子节点"
+                onClick={() => canvasRef.current?.addChildToSelection()}
+              >
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={styles.sideRailBtn}
+                title="编辑节点 (F2)"
+                aria-label="编辑节点"
+                onClick={() => canvasRef.current?.editSelected()}
+              >
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={styles.sideRailBtn}
+                title="删除节点 (Delete)"
+                aria-label="删除节点"
+                disabled={!activeNodeId || activeNodeId === doc.nodeData.id}
+                onClick={() => canvasRef.current?.removeSelected()}
+              >
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM18 9l-6 6M12 9l6 6" />
+                </svg>
+              </button>
+              <span className={styles.sideRailSep} aria-hidden="true" />
+              <button
+                type="button"
+                className={styles.sideRailBtn}
+                title="撤销 (Ctrl+Z)"
+                aria-label="撤销"
+                disabled={history.past.length === 0}
+                onClick={undo}
+              >
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 14 4 9l5-5" />
+                  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={styles.sideRailBtn}
+                title="重做 (Ctrl+Y)"
+                aria-label="重做"
+                disabled={history.future.length === 0}
+                onClick={redo}
+              >
+                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m15 14 5-5-5-5" />
+                  <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
+                </svg>
+              </button>
+            </div>
+          )}
 
           <div className={styles.zoom} role="group" aria-label="画布缩放">
             <button type="button" className={styles.zoomBtn} aria-label="缩小" onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}>
@@ -847,34 +986,17 @@ function MapEditor({
         }
       >
         <div className="bh-field">
-          <label htmlFor="mindmap-node-dialog">
-            {dialog?.kind === 'note' ? '备注内容' : dialog?.kind === 'link' ? '链接地址' : '图片地址'}
-          </label>
-          {dialog?.kind === 'note' ? (
-            <textarea
-              id="mindmap-node-dialog"
-              className="bh-input"
-              rows={4}
-              placeholder="给这个节点补充说明，会显示在节点右上角的备注标记里"
-              value={dialogValue}
-              onChange={(event) => setDialogValue(event.target.value)}
-            />
-          ) : (
-            <input
-              id="mindmap-node-dialog"
-              className="bh-input"
-              placeholder={dialog?.kind === 'link' ? 'https://' : 'https://example.com/image.png'}
-              value={dialogValue}
-              onChange={(event) => setDialogValue(event.target.value)}
-            />
-          )}
+          <label htmlFor="mindmap-node-dialog">链接地址</label>
+          <input
+            id="mindmap-node-dialog"
+            className="bh-input"
+            placeholder="https://"
+            value={dialogValue}
+            onChange={(event) => setDialogValue(event.target.value)}
+          />
         </div>
         <p className="bh-modal-text" style={{ marginTop: 10 }}>
-          {dialog?.kind === 'note'
-            ? '备注只在节点上显示一个小标记，汇总查看还在规划中。'
-            : dialog?.kind === 'link'
-              ? '留空可以移除链接。'
-              : '留空可以移除图片，图片会显示在节点文字上方。'}
+          留空可以移除链接。
         </p>
       </Modal>
     </div>

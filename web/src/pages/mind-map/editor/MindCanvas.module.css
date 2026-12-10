@@ -43,13 +43,34 @@
   filter: drop-shadow(0 0 3px rgba(59, 130, 246, 0.55));
 }
 
+.bezierGuide {
+  stroke: #3b82f6;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.bezierHandle {
+  fill: var(--paper);
+  stroke: #3b82f6;
+  stroke-width: 2;
+  cursor: grab;
+  pointer-events: all;
+  transition: r 0.12s ease;
+}
+
+.bezierHandle:hover {
+  r: 7;
+}
+
 .node {
   position: absolute;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   box-sizing: border-box;
   cursor: default;
@@ -69,6 +90,7 @@
 
 .nodeText {
   display: block;
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -79,6 +101,12 @@
   border-radius: 8px;
   object-fit: cover;
   margin-bottom: 6px;
+}
+
+.nodeThumbPure {
+  height: 100%;
+  border-radius: 12px;
+  margin-bottom: 0;
 }
 
 .nodeBadges {
@@ -402,6 +430,10 @@
 .addFloat:hover {
   color: var(--grape);
   border-color: var(--grape-soft2, var(--grape));
+}
+
+.addFloat:active:not(:disabled) {
+  transform: translate(-50%, 0) !important;
 }
 
 .addFloat span {

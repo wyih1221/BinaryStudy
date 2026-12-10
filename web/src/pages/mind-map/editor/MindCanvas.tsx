@@ -1,4 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { diaryApi } from '../../../api/diary'
+import { USE_MOCK } from '../../../api/http'
+import { DiaryPhotoEditor } from '../../diary/DiaryPhotoEditor'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './edges'
 import { layoutTree, type EdgeGeom, type PlacedNode } from './layout'
 import { Icon } from './icons'
@@ -28,8 +31,12 @@ export interface MindCanvasHandle {
   fit: () => void
   zoomBy: (factor: number) => void
   getScale: () => number
+  getViewportSize: () => { width: number; height: number }
   focus: (id: string) => void
+  selectNode: (id: string) => void
   addChildToSelection: () => void
+  editSelected: () => void
+  removeSelected: () => void
 }
 
 interface MindCanvasProps {
@@ -41,7 +48,6 @@ interface MindCanvasProps {
   onToggleCollapse?: (id: string) => void
   onSelectionChange?: (id: string | null) => void
   onScaleChange?: (scale: number) => void
-  onRequestNote: (node: MindNode) => void
   onRequestLink: (node: MindNode) => void
   onRequestImage: (node: MindNode) => void
 }
@@ -89,7 +95,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     onToggleCollapse,
     onSelectionChange,
     onScaleChange,
-    onRequestNote,
     onRequestLink,
     onRequestImage,
   },
@@ -99,6 +104,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const initedRef = useRef(false)
   const dragDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
   const connectSnapRef = useRef<ConnectState['snap']>(null)
+  const bezierDragRef = useRef<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
 
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 })
   const viewRef = useRef(view)
@@ -109,7 +115,9 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [panning, setPanning] = useState(false)
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
   const [connect, setConnect] = useState<ConnectState | null>(null)
+  const [bezierDrag, setBezierDrag] = useState<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null)
 
   useLayoutEffect(() => {
     const el = viewportRef.current
@@ -217,6 +225,10 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         })
       },
       getScale: () => view.scale,
+      getViewportSize: () => {
+        const rect = viewportRef.current?.getBoundingClientRect()
+        return { width: rect?.width ?? 960, height: rect?.height ?? 600 }
+      },
       focus: (id: string) => {
         const placed = layoutRef.current.byId.get(id)
         const rect = viewportRef.current?.getBoundingClientRect()
@@ -228,11 +240,30 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           y: rect.height / 2 - (placed.y + placed.box.height / 2) * current.scale,
         }))
       },
+      selectNode: (id: string) => {
+        setSelection({ kind: 'node', id })
+      },
       addChildToSelection: () => {
-        if (selection?.kind === 'node') addChild(selection.id)
+        addChild(selection?.kind === 'node' ? selection.id : root.id)
+      },
+      editSelected: () => {
+        const targetId = selection?.kind === 'node' ? selection.id : root.id
+        const placed = layoutRef.current.byId.get(targetId)
+        if (!placed || (placed.box.hasImage && !placed.node.topic.trim())) return
+        setSelection({ kind: 'node', id: targetId })
+        setEditingId(targetId)
+        setDraft(placed.node.topic)
+      },
+      removeSelected: () => {
+        if (selection?.kind === 'node' && selection.id !== root.id) {
+          if (readOnly) return
+          onRootChange(removeSubtree(root, selection.id))
+          setSelection(null)
+          setEditingId(null)
+        }
       },
     }),
-    [addChild, computeFit, selection, view.scale],
+    [addChild, computeFit, onRootChange, readOnly, root, selection, view.scale],
   )
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
@@ -369,6 +400,83 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
   function isToolbarTarget(target: EventTarget | null): boolean {
     return target instanceof Element && Boolean(target.closest('[role="toolbar"]'))
+  }
+
+  function startBezierDrag(
+    event: React.PointerEvent,
+    kind: 'line' | 'link',
+    id: string,
+    which: 'cp1' | 'cp2',
+    base: { x: number; y: number },
+  ) {
+    if (event.button !== 0 || readOnly) return
+    event.stopPropagation()
+    event.preventDefault()
+
+    function updateFromEvent(clientX: number, clientY: number) {
+      const world = toWorld(clientX, clientY)
+      const next = {
+        kind,
+        id,
+        which,
+        cp: { x: Math.round(world.x - base.x), y: Math.round(world.y - base.y) },
+      }
+      bezierDragRef.current = next
+      setBezierDrag(next)
+    }
+
+    updateFromEvent(event.clientX, event.clientY)
+
+    function onMove(moveEvent: PointerEvent) {
+      updateFromEvent(moveEvent.clientX, moveEvent.clientY)
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      const final = bezierDragRef.current
+      bezierDragRef.current = null
+      setBezierDrag(null)
+      if (!final) return
+      if (final.kind === 'line') {
+        onRootChange(
+          updateNode(root, final.id, (node) => ({
+            ...node,
+            line: { ...(node.line ?? {}), shape: 'curve', [final.which]: final.cp },
+          })),
+        )
+      } else {
+        onLinksChange(
+          links.map((item) =>
+            item.id === final.id ? { ...item, line: { ...(item.line ?? {}), shape: 'curve', [final.which]: final.cp } } : item,
+          ),
+        )
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  function resetBezierHandles(kind: 'line' | 'link', id: string) {
+    if (readOnly) return
+    if (kind === 'line') {
+      onRootChange(
+        updateNode(root, id, (node) => {
+          if (!node.line) return node
+          const { cp1: _cp1, cp2: _cp2, ...rest } = node.line
+          return { ...node, line: Object.keys(rest).length ? rest : undefined }
+        }),
+      )
+    } else {
+      onLinksChange(
+        links.map((item) => {
+          if (item.id !== id || !item.line) return item
+          const { cp1: _cp1, cp2: _cp2, ...rest } = item.line
+          return { ...item, line: Object.keys(rest).length ? rest : undefined }
+        }),
+      )
+    }
   }
 
   function startPan(event: React.PointerEvent) {
@@ -555,10 +663,14 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       <div className={s.stage} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
         <svg className={s.edgeLayer} width={1} height={1} aria-hidden="true">
           {layout.edges.map((edge) => {
-            const geo = buildEdge(edge)
-            const line = resolveLine(edge.child.node.line)
-            const color = line.color || 'var(--map-edge, #0b0c0e)'
             const active = selection?.kind === 'line' && selection.id === edge.child.node.id
+            const previewLine =
+              active && bezierDrag?.kind === 'line' && bezierDrag.id === edge.child.node.id
+                ? { ...(edge.child.node.line ?? {}), shape: 'curve' as const, [bezierDrag.which]: bezierDrag.cp }
+                : edge.child.node.line
+            const geo = buildEdge({ ...edge, child: { ...edge.child, node: { ...edge.child.node, line: previewLine } } })
+            const line = resolveLine(previewLine)
+            const color = line.color || 'var(--map-edge, #0b0c0e)'
             const markerId = `arw-${edge.child.node.id}`
             return (
               <g key={edge.child.node.id}>
@@ -588,6 +700,28 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   markerEnd={geo.arrow === 'end' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
                   markerStart={geo.arrow === 'start' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
                 />
+                {!readOnly && active && (
+                  <>
+                    <line className={s.bezierGuide} x1={geo.start.x} y1={geo.start.y} x2={geo.c1.x} y2={geo.c1.y} />
+                    <line className={s.bezierGuide} x1={geo.end.x} y1={geo.end.y} x2={geo.c2.x} y2={geo.c2.y} />
+                    <circle
+                      className={s.bezierHandle}
+                      cx={geo.c1.x}
+                      cy={geo.c1.y}
+                      r={5.5}
+                      onPointerDown={(event) => startBezierDrag(event, 'line', edge.child.node.id, 'cp1', geo.baseC1)}
+                      onDoubleClick={() => resetBezierHandles('line', edge.child.node.id)}
+                    />
+                    <circle
+                      className={s.bezierHandle}
+                      cx={geo.c2.x}
+                      cy={geo.c2.y}
+                      r={5.5}
+                      onPointerDown={(event) => startBezierDrag(event, 'line', edge.child.node.id, 'cp2', geo.baseC2)}
+                      onDoubleClick={() => resetBezierHandles('line', edge.child.node.id)}
+                    />
+                  </>
+                )}
               </g>
             )
           })}
@@ -598,8 +732,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             if (!fromPlaced || !toPlaced) return null
             const start = handleAnchor(fromPlaced, link.fromSide)
             const end = handleAnchor(toPlaced, link.toSide)
-            const geo = buildFreeLink(start, link.fromSide, end, link.toSide, link.line)
             const active = selection?.kind === 'link' && selection.id === link.id
+            const previewLine =
+              active && bezierDrag?.kind === 'link' && bezierDrag.id === link.id
+                ? { ...(link.line ?? {}), shape: 'curve' as const, [bezierDrag.which]: bezierDrag.cp }
+                : link.line
+            const geo = buildFreeLink(start, link.fromSide, end, link.toSide, previewLine)
             const markerId = `arw-link-${link.id}`
             return (
               <g key={`link-${link.id}`}>
@@ -629,6 +767,28 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   markerEnd={geo.arrow === 'end' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
                   markerStart={geo.arrow === 'start' || geo.arrow === 'both' ? `url(#${markerId})` : undefined}
                 />
+                {!readOnly && active && (
+                  <>
+                    <line className={s.bezierGuide} x1={geo.start.x} y1={geo.start.y} x2={geo.c1.x} y2={geo.c1.y} />
+                    <line className={s.bezierGuide} x1={geo.end.x} y1={geo.end.y} x2={geo.c2.x} y2={geo.c2.y} />
+                    <circle
+                      className={s.bezierHandle}
+                      cx={geo.c1.x}
+                      cy={geo.c1.y}
+                      r={5.5}
+                      onPointerDown={(event) => startBezierDrag(event, 'link', link.id, 'cp1', geo.baseC1)}
+                      onDoubleClick={() => resetBezierHandles('link', link.id)}
+                    />
+                    <circle
+                      className={s.bezierHandle}
+                      cx={geo.c2.x}
+                      cy={geo.c2.y}
+                      r={5.5}
+                      onPointerDown={(event) => startBezierDrag(event, 'link', link.id, 'cp2', geo.baseC2)}
+                      onDoubleClick={() => resetBezierHandles('link', link.id)}
+                    />
+                  </>
+                )}
               </g>
             )
           })}
@@ -698,18 +858,19 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               }}
               onPointerDown={(event) => startNodeDrag(event, placed)}
               onDoubleClick={() => {
-                if (readOnly) return
+                if (readOnly || (box.hasImage && !placed.node.topic.trim())) return
                 setEditingId(placed.node.id)
                 setDraft(placed.node.topic)
               }}
             >
               {box.hasImage && placed.node.image?.url && (
                 <img
-                  className={s.nodeThumb}
+                  ref={selected && !placed.node.topic.trim() ? setSelectedImageEl : undefined}
+                  className={`${s.nodeThumb} ${!placed.node.topic.trim() ? s.nodeThumbPure : ''}`}
                   src={placed.node.image.url}
                   alt=""
                   draggable={false}
-                  style={{ height: placed.node.image.height ?? 96 }}
+                  style={!placed.node.topic.trim() ? undefined : { height: placed.node.image.height ?? 96 }}
                 />
               )}
               {box.lines.map((line, index) => (
@@ -717,18 +878,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   {line || '\u00a0'}
                 </span>
               ))}
-              {(placed.node.note || placed.node.hyperLink) && (
+              {placed.node.hyperLink && (
                 <span className={s.nodeBadges}>
-                  {placed.node.note && (
-                    <span className={s.nodeBadge} title="备注">
-                      <Icon name="note" />
-                    </span>
-                  )}
-                  {placed.node.hyperLink && (
-                    <span className={s.nodeBadge} title="链接">
-                      <Icon name="link" />
-                    </span>
-                  )}
+                  <span className={s.nodeBadge} title="链接">
+                    <Icon name="link" />
+                  </span>
                 </span>
               )}
               {!readOnly &&
@@ -830,7 +984,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         </button>
       )}
 
-      {!readOnly && selectedNode && !editingId && !drag && !connect && (() => {
+      {!readOnly && selectedNode && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
         const below = barTop < 100
@@ -846,12 +1000,45 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             onAddChild={() => addChild(selectedNode.node.id)}
             onDuplicate={() => duplicateNode(selectedNode.node.id)}
             onRemove={() => removeNode(selectedNode.node.id)}
-            onNote={() => onRequestNote(selectedNode.node)}
             onLink={() => onRequestLink(selectedNode.node)}
             onImage={() => onRequestImage(selectedNode.node)}
           />
         )
       })()}
+
+      {!readOnly && selectedNode && !editingId && !drag && !connect && !selectedNode.node.topic.trim() && selectedNode.node.image?.url && selectedImageEl && (
+        <DiaryPhotoEditor
+          image={selectedImageEl}
+          maxWidth={Math.max(320, Math.round((viewportWidth || 800) * 0.7))}
+          onClose={() => setSelection(null)}
+          onDelete={() => removeNode(selectedNode.node.id)}
+          onApply={async (changes, source) => {
+            const targetId = selectedNode.node.id
+            const curImg = selectedNode.node.image!
+            const curW = curImg.width ?? selectedNode.box.width
+            const curH = curImg.height ?? selectedNode.box.height
+            if (source) {
+              let nextUrl = source
+              if (!USE_MOCK && source.startsWith('data:')) {
+                const res = await fetch(source)
+                const blob = await res.blob()
+                const uploaded = await diaryApi.uploadPhoto(blob, makeId())
+                nextUrl = uploaded.url
+              }
+              const img = new Image()
+              img.src = source
+              await img.decode()
+              const nextH = Math.max(48, Math.round(curW * (img.naturalHeight / Math.max(1, img.naturalWidth))))
+              onRootChange(updateNode(root, targetId, (n) => ({ ...n, image: { url: nextUrl, width: curW, height: nextH } })))
+              return
+            }
+            const maxW = Math.max(320, Math.round((viewportWidth || 800) * 0.7))
+            const nextW = changes.width ? Math.max(60, Math.round((changes.width / 100) * maxW / view.scale)) : curW
+            const nextH = changes.ratio ? Math.max(48, Math.round(nextW * changes.ratio)) : curH
+            onRootChange(updateNode(root, targetId, (n) => ({ ...n, image: { ...curImg, width: nextW, height: nextH } })))
+          }}
+        />
+      )}
 
       {!readOnly &&
         selectedLine &&

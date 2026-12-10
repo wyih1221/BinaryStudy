@@ -79,7 +79,6 @@ export interface NodeToolbarProps {
   onAddChild: () => void
   onDuplicate: () => void
   onRemove: () => void
-  onNote: () => void
   onLink: () => void
   onImage: () => void
 }
@@ -95,7 +94,6 @@ export function NodeToolbar({
   onAddChild,
   onDuplicate,
   onRemove,
-  onNote,
   onLink,
   onImage,
 }: NodeToolbarProps) {
@@ -350,17 +348,6 @@ export function NodeToolbar({
 
         <span className={s.barSep} aria-hidden="true" />
 
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="备注"
-          data-tip="备注"
-          aria-pressed={Boolean(node.note)}
-          disabled={readOnly}
-          onClick={onNote}
-        >
-          <Icon name="note" />
-        </button>
         <button
           type="button"
           className={s.barBtn}

@@ -663,6 +663,74 @@
   white-space: nowrap;
 }
 
+.sideRail {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--hud-bg);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px -6px rgba(16, 24, 40, 0.16), inset 0 0 0 1px var(--line);
+}
+
+.sideRailBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sideRailBtn:hover:not(:disabled) {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.sideRailBtn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.sideRailAdd {
+  background: var(--grape-soft2, var(--grape-soft));
+  color: var(--grape-deep, var(--grape));
+}
+
+.sideRailAdd:hover:not(:disabled) {
+  background: var(--grape);
+  color: #ffffff;
+}
+
+.sideRailSep {
+  width: 20px;
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+@media (max-width: 640px) {
+  .sideRail {
+    left: 10px;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .sideRailBtn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
 .zoom {
   position: absolute;
   right: 14px;

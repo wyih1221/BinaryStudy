@@ -15,12 +15,13 @@ const handles = [
 
 interface Props {
   image: HTMLImageElement
+  maxWidth?: number
   onClose: () => void
   onDelete: () => void
   onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
+export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }: Props) {
   const overlay = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState(() => image.getBoundingClientRect())
   const [size, setSize] = useState<{ width: number; height: number }>()
@@ -72,6 +73,7 @@ export function DiaryPhotoEditor({ image, onClose, onDelete, onApply }: Props) {
   }, [image, onClose, onDelete, cropping, busy])
 
   function containerWidth() {
+    if (maxWidth && maxWidth > 0) return maxWidth
     return image.closest<HTMLElement>('[data-source-photo]')?.parentElement?.clientWidth ?? image.closest<HTMLElement>('[data-diary-end]')?.querySelector('p')?.clientWidth ?? image.parentElement?.clientWidth ?? rect.width
   }
 

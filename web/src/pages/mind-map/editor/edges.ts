@@ -12,11 +12,15 @@ export interface EdgeStyle {
   arrow: NodeLine['arrow']
   start: { x: number; y: number }
   end: { x: number; y: number }
+  c1: { x: number; y: number }
+  c2: { x: number; y: number }
+  baseC1: { x: number; y: number }
+  baseC2: { x: number; y: number }
   d: string
   tapered: string | null
 }
 
-export function resolveLine(line: NodeLine | undefined): Required<Omit<NodeLine, 'color'>> & { color: string } {
+export function resolveLine(line: NodeLine | undefined): Required<Omit<NodeLine, 'color' | 'cp1' | 'cp2'>> & { color: string } {
   return {
     color: line?.color ?? DEFAULT_LINE.color,
     width: line?.width ?? DEFAULT_LINE.width,
@@ -85,10 +89,12 @@ export function buildFreeLink(
   const color = line.color || '#3b82f6'
   const n1 = SIDE_NORMALS[fromSide]
   const dist = Math.min(180, Math.max(40, Math.hypot(end.x - start.x, end.y - start.y) * BEND_FACTOR[line.bend]))
-  const c1 = { x: start.x + n1.x * dist, y: start.y + n1.y * dist }
-  const c2 = toSide
+  const baseC1 = { x: start.x + n1.x * dist, y: start.y + n1.y * dist }
+  const baseC2 = toSide
     ? { x: end.x + SIDE_NORMALS[toSide].x * dist, y: end.y + SIDE_NORMALS[toSide].y * dist }
     : { x: end.x - (end.x - start.x) * 0.2, y: end.y - (end.y - start.y) * 0.2 }
+  const c1 = { x: baseC1.x + (rawLine?.cp1?.x ?? 0), y: baseC1.y + (rawLine?.cp1?.y ?? 0) }
+  const c2 = { x: baseC2.x + (rawLine?.cp2?.x ?? 0), y: baseC2.y + (rawLine?.cp2?.y ?? 0) }
   const midX = (start.x + end.x) / 2
   const midY = (start.y + end.y) / 2
   let d = ''
@@ -139,6 +145,10 @@ export function buildFreeLink(
     arrow: line.arrow,
     start,
     end,
+    c1,
+    c2,
+    baseC1,
+    baseC2,
     d,
     tapered,
   }
@@ -149,8 +159,10 @@ export function buildEdge(edge: EdgeGeom): EdgeStyle {
   const { start, end, forward } = edgeAnchors(edge)
   const span = Math.abs(end.x - start.x)
   const dx = Math.max(18, span * BEND_FACTOR[line.bend])
-  const c1 = { x: start.x + forward * dx, y: start.y }
-  const c2 = { x: end.x - forward * dx, y: end.y }
+  const baseC1 = { x: start.x + forward * dx, y: start.y }
+  const baseC2 = { x: end.x - forward * dx, y: end.y }
+  const c1 = { x: baseC1.x + (edge.child.node.line?.cp1?.x ?? 0), y: baseC1.y + (edge.child.node.line?.cp1?.y ?? 0) }
+  const c2 = { x: baseC2.x + (edge.child.node.line?.cp2?.x ?? 0), y: baseC2.y + (edge.child.node.line?.cp2?.y ?? 0) }
   const midX = (start.x + end.x) / 2
   const midY = (start.y + end.y) / 2
   let d = ''
@@ -200,6 +212,10 @@ export function buildEdge(edge: EdgeGeom): EdgeStyle {
     arrow: line.arrow,
     start,
     end,
+    c1,
+    c2,
+    baseC1,
+    baseC2,
     d,
     tapered,
   }

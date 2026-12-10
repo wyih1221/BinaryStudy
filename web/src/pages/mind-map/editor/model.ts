@@ -54,6 +54,8 @@ export interface NodeLine {
   shape?: LineShape
   bend?: LineBend
   arrow?: LineArrow
+  cp1?: { x: number; y: number }
+  cp2?: { x: number; y: number }
 }
 
 export interface MindNode {
@@ -222,6 +224,15 @@ function normalizeLine(raw: unknown): NodeLine | undefined {
   if (bend === 'S' || bend === 'M' || bend === 'L') line.bend = bend
   const arrow = String(src.arrow ?? '')
   if (arrow === 'none' || arrow === 'start' || arrow === 'end' || arrow === 'both') line.arrow = arrow
+  for (const key of ['cp1', 'cp2'] as const) {
+    const rawCp = src[key]
+    if (rawCp && typeof rawCp === 'object') {
+      const cp = rawCp as Record<string, unknown>
+      const x = typeof cp.x === 'number' && Number.isFinite(cp.x) ? cp.x : 0
+      const y = typeof cp.y === 'number' && Number.isFinite(cp.y) ? cp.y : 0
+      if (x !== 0 || y !== 0) line[key] = { x, y }
+    }
+  }
   return Object.keys(line).length ? line : undefined
 }
 
@@ -523,6 +534,32 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const style = node.style ?? {}
   const fontSize = style.fontSize ?? 14
   const bold = style.bold ?? isRoot
+  const hasImage = Boolean(node.image?.url)
+  const fontStack = FONT_OPTIONS.find((item) => item.key === style.fontFamily)?.stack ?? FONT_STACK
+
+  if (hasImage && !node.topic.trim()) {
+    return {
+      width: node.image?.width ?? 220,
+      height: node.image?.height ?? 160,
+      padX: 0,
+      padY: 0,
+      fontSize,
+      lineHeight: 1.4,
+      lines: [],
+      radius: '12px',
+      transform: '',
+      fontStack,
+      background: 'transparent',
+      borderColor: 'transparent',
+      borderWidth: 0,
+      color: '#18181b',
+      bold,
+      italic: Boolean(style.italic),
+      align: style.align ?? 'left',
+      hasImage: true,
+    }
+  }
+
   const padX = 20
   const padY = 12
   const lineHeight = 1.4
@@ -533,7 +570,6 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const borderColor = style.borderColor ?? '#e4e4e7'
   const shape = style.shape ?? 'rect'
   const radiusValue = style.radius ?? 999
-  const fontStack = FONT_OPTIONS.find((item) => item.key === style.fontFamily)?.stack ?? FONT_STACK
   const weight = bold ? 700 : 500
   const font = `${style.italic ? 'italic ' : ''}${weight} ${fontSize}px ${fontStack}`
   const bullet = style.bullet && style.bullet !== 'none' ? style.bullet : 'none'
@@ -550,7 +586,6 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
   const innerWidth = Math.min(MAX_TEXT_WIDTH, Math.max(textWidth, MIN_TEXT_WIDTH))
   const lines = decorated.flatMap((line) => wrapText(line, MAX_TEXT_WIDTH, font))
 
-  const hasImage = Boolean(node.image?.url)
   const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : 0
   const height = Math.max(MIN_HEIGHT, Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight))
   // +3px 抵消 canvas 测量与 DOM 子像素取整的差异，避免末字被省略号吃掉
