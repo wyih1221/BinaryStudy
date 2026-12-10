@@ -12,11 +12,128 @@
   display: grid;
   gap: 12px;
   padding: 14px;
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.sideTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+
+.sideTitle svg {
+  color: var(--grape);
+}
+
+.sideSearchWrap {
+  position: relative;
+}
+
+.sideSearchIcon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-faint);
+  pointer-events: none;
 }
 
 .hubSearch {
   width: 100%;
-  min-height: 36px;
+  height: 36px;
+  padding: 0 28px 0 32px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 13px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hubSearch::placeholder {
+  color: var(--ink-faint);
+}
+
+.hubSearch:focus {
+  outline: none;
+  border-color: var(--grape);
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--grape-soft);
+}
+
+.sideSearchClear {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-faint);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sideSearchClear:hover {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.scopeDock {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--cream);
+}
+
+.scopeDockBtn {
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scopeDockBtn:hover {
+  color: var(--ink);
+}
+
+.scopeDockBtn small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.scopeDockBtn[aria-pressed='true'] {
+  background: var(--grape);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.14);
+}
+
+.scopeDockBtn[aria-pressed='true'] small {
+  opacity: 0.9;
 }
 
 .sideGroup {
@@ -25,27 +142,51 @@
 }
 
 .sideLabel {
-  padding: 2px 10px 4px;
+  padding: 2px 8px 4px;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-soft);
+  font-weight: 600;
+  color: var(--ink-faint);
 }
 
 .sideNavBtn {
   width: 100%;
   min-height: 34px;
   padding: 6px 10px;
-  border-radius: 10px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-soft);
+  font-weight: 500;
+  color: #374151;
   background: transparent;
   text-align: left;
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sideNavBtn[data-empty='true']:not([aria-pressed='true']) {
+  opacity: 0.52;
+}
+
+.sideNavName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sideNavName > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideDot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
 }
 
 .sideNavBtn:hover {
@@ -57,29 +198,94 @@
   min-width: 22px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--cream);
-  color: var(--ink-soft);
+  color: var(--ink-faint);
   font-size: 12px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .sideNavBtn[aria-pressed='true'] {
-  background: var(--grape);
-  color: #fff;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font-weight: 600;
 }
 
 .sideNavBtn[aria-pressed='true'] small {
-  background: rgba(255, 255, 255, 0.22);
+  background: #fff;
+  color: var(--grape);
+}
+
+:global(html.dark) .hubLayout .hubSide {
+  background: linear-gradient(180deg, #1e1b4b 0%, #24205c 52%, #1b1842 100%);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:global(html.dark) .sideTitle {
+  color: #c7d2fe;
+}
+
+:global(html.dark) .hubSearch {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
 
-.sideSep {
-  height: 1px;
-  background: var(--line);
+:global(html.dark) .hubSearch::placeholder {
+  color: rgba(199, 210, 254, 0.65);
+}
+
+:global(html.dark) .hubSearch:focus {
+  border-color: #818cf8;
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: none;
+}
+
+:global(html.dark) .sideSearchIcon,
+:global(html.dark) .sideSearchClear {
+  color: #a5b4fc;
+}
+
+:global(html.dark) .scopeDock {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+:global(html.dark) .scopeDockBtn {
+  color: rgba(199, 210, 254, 0.8);
+}
+
+:global(html.dark) .scopeDockBtn:hover {
+  color: #fff;
+}
+
+:global(html.dark) .sideLabel {
+  color: rgba(199, 210, 254, 0.72);
+}
+
+:global(html.dark) .sideNavBtn {
+  color: rgba(224, 231, 255, 0.88);
+}
+
+:global(html.dark) .sideNavBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+:global(html.dark) .sideNavBtn small {
+  color: rgba(199, 210, 254, 0.75);
+}
+
+:global(html.dark) .sideNavBtn[aria-pressed='true'] {
+  background: #fff;
+  color: #1e1b4b;
+}
+
+:global(html.dark) .sideNavBtn[aria-pressed='true'] small {
+  background: #e0e7ff;
+  color: #4338ca;
 }
 
 .hubLayout .hubMain {
@@ -1057,6 +1263,10 @@
     padding: 5px 10px;
     border-radius: 999px;
     background: var(--cream);
+  }
+
+  :global(html.dark) .sideNavBtn:not([aria-pressed='true']) {
+    background: rgba(255, 255, 255, 0.08);
   }
 }
 

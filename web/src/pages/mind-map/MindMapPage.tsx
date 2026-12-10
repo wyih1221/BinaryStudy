@@ -17,7 +17,16 @@ import { MindMapThumbnail } from './MindMapThumbnail'
 import { chapterName, displayMindMapTitle } from './mindMapTitle'
 import styles from './MindMapPage.module.css'
 
-type ScopeFilter = 'all' | 'official' | 'mine'
+type ScopeFilter = 'official' | 'mine'
+
+const SUBJECT_DOT_COLOR: Record<string, string> = {
+  '': '#4f46e5',
+  数据结构: '#6366f1',
+  计算机组成原理: '#0ea5e9',
+  操作系统: '#10b981',
+  计算机网络: '#f97316',
+  自定义: '#9ca3af',
+}
 
 function subjectLabel(subject: string) {
   return subject === '自定义' ? '其他' : subject
@@ -44,7 +53,7 @@ export function MindMapPage() {
   const userId = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
 
-  const [scope, setScope] = useState<ScopeFilter>('all')
+  const [scope, setScope] = useState<ScopeFilter>('official')
   const [subjectFilter, setSubjectFilter] = useState('')
   const [keyword, setKeyword] = useState('')
 
@@ -69,15 +78,8 @@ export function MindMapPage() {
     return [...set]
   }, [allItems])
 
-  const officialCount = useMemo(() => allItems.filter(({ item }) => item.isOfficial).length, [allItems])
-  const mineCount = allItems.length - officialCount
-
   const subjectCounts = useMemo(() => {
-    const scoped = allItems.filter(({ item }) => {
-      if (scope === 'official' && !item.isOfficial) return false
-      if (scope === 'mine' && item.isOfficial) return false
-      return true
-    })
+    const scoped = allItems.filter(({ item }) => (scope === 'official' ? item.isOfficial : !item.isOfficial))
     const counts: Record<string, number> = {}
     for (const subject of MINDMAP_SUBJECTS) counts[subject] = 0
     for (const { item } of scoped) {
@@ -150,59 +152,93 @@ export function MindMapPage() {
 
         <div className={styles.hubLayout}>
           <aside className={`v3-card ${styles.hubSide}`} aria-label="导图筛选">
-            <input
-              className={`bh-input ${styles.hubSearch}`}
-              aria-label="搜索导图名称或标签"
-              placeholder="搜索导图名称或标签"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
+            <div className={styles.sideHead}>
+              <span className={styles.sideTitle}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
+                </svg>
+                导图索引
+              </span>
+            </div>
 
-            <div className={styles.sideGroup} role="group" aria-label="导图来源筛选">
-              <span className={styles.sideLabel}>来源</span>
+            <div className={styles.sideSearchWrap}>
+              <svg className={styles.sideSearchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                className={styles.hubSearch}
+                aria-label="搜索导图名称或标签"
+                placeholder="搜索导图或标签…"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+              />
+              {keyword && (
+                <button
+                  type="button"
+                  className={styles.sideSearchClear}
+                  aria-label="清空搜索"
+                  onClick={() => setKeyword('')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              )}
+            </div>
+
+            <div className={styles.scopeDock} role="group" aria-label="导图来源筛选">
               {([
-                ['all', '全部', allItems.length],
-                ['official', '官方 408', officialCount],
-                ['mine', '我的导图', mineCount],
-              ] as const).map(([value, text, count]) => (
+                ['official', '官方'],
+                ['mine', '我的'],
+              ] as const).map(([value, text]) => (
                 <button
                   key={value}
                   type="button"
-                  className={styles.sideNavBtn}
+                  className={styles.scopeDockBtn}
                   aria-pressed={scope === value}
                   onClick={() => setScope(value)}
                 >
                   <span>{text}</span>
-                  <small>{count}</small>
                 </button>
               ))}
             </div>
 
-            <span className={styles.sideSep} aria-hidden="true" />
-
             <div className={styles.sideGroup} role="group" aria-label="科目筛选">
-              <span className={styles.sideLabel}>科目</span>
+              <span className={styles.sideLabel}>科目导航</span>
               <button
                 type="button"
                 className={styles.sideNavBtn}
                 aria-pressed={subjectFilter === ''}
+                data-empty={subjectCounts.total === 0 ? 'true' : undefined}
                 onClick={() => setSubjectFilter('')}
               >
-                <span>全部科目</span>
+                <span className={styles.sideNavName}>
+                  <span className={styles.sideDot} style={{ background: SUBJECT_DOT_COLOR[''] }} aria-hidden="true" />
+                  <span>全部科目</span>
+                </span>
                 <small>{subjectCounts.total}</small>
               </button>
-              {MINDMAP_SUBJECTS.map((subject) => (
-                <button
-                  key={subject}
-                  type="button"
-                  className={styles.sideNavBtn}
-                  aria-pressed={subjectFilter === subject}
-                  onClick={() => setSubjectFilter(subject)}
-                >
-                  <span>{subjectLabel(subject)}</span>
-                  <small>{subjectCounts.bySubject[subject] ?? 0}</small>
-                </button>
-              ))}
+              {MINDMAP_SUBJECTS.map((subject) => {
+                const count = subjectCounts.bySubject[subject] ?? 0
+                return (
+                  <button
+                    key={subject}
+                    type="button"
+                    className={styles.sideNavBtn}
+                    aria-pressed={subjectFilter === subject}
+                    data-empty={count === 0 ? 'true' : undefined}
+                    onClick={() => setSubjectFilter(subject)}
+                  >
+                    <span className={styles.sideNavName}>
+                      <span className={styles.sideDot} style={{ background: SUBJECT_DOT_COLOR[subject] ?? '#9ca3af' }} aria-hidden="true" />
+                      <span>{subjectLabel(subject)}</span>
+                    </span>
+                    <small>{count}</small>
+                  </button>
+                )
+              })}
             </div>
           </aside>
 

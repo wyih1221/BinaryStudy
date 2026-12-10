@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>思维导图左侧筛选卡 · 大胆重构 PLANM</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#1e1b4b',
+            'ink-sub': '#374151',
+            'ink-muted': '#6b7280',
+            grape: '#4f46e5',
+            'grape-deep': '#4338ca',
+            'grape-soft': '#eef2ff',
+            'grape-ring': '#c7d2fe',
+            line: '#e5e7eb',
+            cream: '#f3f4f6',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef2ff;
+      --ink: #1e1b4b;
+      --ink-sub: #374151;
+      --ink-muted: #6b7280;
+      --grape: #4f46e5;
+      --line: #e5e7eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* 全页严格 <= 5 种字号：24 / 16 / 14 / 13 / 12 */
+    .fz-title { font-size: 24px; line-height: 1.25; }
+    .fz-num { font-size: 16px; line-height: 1.2; }
+    .fz-body { font-size: 14px; line-height: 1.45; }
+    .fz-nav { font-size: 13px; line-height: 1.35; }
+    .fz-meta { font-size: 12px; line-height: 1.35; }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .stage-bg {
+      background-color: #f3f5fc;
+      background-image: radial-gradient(#d8def0 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+
+    .sidebar-shell {
+      width: 256px;
+      max-width: 100%;
+    }
+
+    button { font: inherit; cursor: pointer; }
+    input { font: inherit; }
+  </style>
+</head>
+<body>
+  <main class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="fz-title font-bold tracking-tight text-ink">思维导图左侧筛选卡 · 大胆重构版</h1>
+        <p class="fz-body mt-1 text-ink-muted">
+          6 种截然不同的信息架构与视觉语言（深色指令坞 / Bento 磁贴 / 408 地铁轨道 / 贴纸硬投影 / 速筛工作台 / 双层渐变头），均可直接点击交互。
+        </p>
+      </div>
+      <div class="fz-meta flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-ink-muted shadow-sm">
+        <span class="inline-block h-2 w-2 rounded-full bg-grape"></span>
+        当前筛选：<strong id="global-status" class="font-semibold text-ink">全部 · 全部科目（25）</strong>
+        <button id="global-reset" type="button" class="ml-1 hidden font-semibold text-grape hover:underline">重置</button>
+      </div>
+    </header>
+
+    <div id="grid" class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"></div>
+  </main>
+
+  <script>
+    const DATA = [
+      { id: 1, title: '线性表与顺序存储', scope: 'official', subject: '数据结构', tags: ['408', '线性表'] },
+      { id: 2, title: '栈、队列与数组', scope: 'official', subject: '数据结构', tags: ['408', '栈'] },
+      { id: 3, title: '树与二叉树遍历', scope: 'official', subject: '数据结构', tags: ['408', '二叉树'] },
+      { id: 4, title: '图论与最短路径', scope: 'official', subject: '数据结构', tags: ['408', '图'] },
+      { id: 5, title: '查找算法与B树', scope: 'official', subject: '数据结构', tags: ['408', '查找'] },
+      { id: 6, title: '内部排序对比', scope: 'official', subject: '数据结构', tags: ['408', '排序'] },
+      { id: 7, title: '外部排序与归并', scope: 'official', subject: '数据结构', tags: ['408', '外排'] },
+      { id: 8, title: '串的模式匹配 KMP', scope: 'official', subject: '数据结构', tags: ['408', 'KMP'] },
+      { id: 9, title: '计算机系统概述', scope: 'official', subject: '计算机组成原理', tags: ['408', '概论'] },
+      { id: 10, title: '定点数与IEEE754浮点', scope: 'official', subject: '计算机组成原理', tags: ['408', '浮点'] },
+      { id: 11, title: 'Cache与主存映射', scope: 'official', subject: '计算机组成原理', tags: ['408', 'Cache'] },
+      { id: 12, title: '指令系统与寻址方式', scope: 'official', subject: '计算机组成原理', tags: ['408', '指令'] },
+      { id: 13, title: 'CPU流水线与冒险', scope: 'official', subject: '计算机组成原理', tags: ['408', '流水线'] },
+      { id: 14, title: '总线与I/O中断', scope: 'official', subject: '计算机组成原理', tags: ['408', 'I/O'] },
+      { id: 15, title: '进程与线程调度', scope: 'official', subject: '操作系统', tags: ['408', '进程'] },
+      { id: 16, title: '信号量与PV经典同步', scope: 'official', subject: '操作系统', tags: ['408', 'PV'] },
+      { id: 17, title: '死锁预防与银行家算法', scope: 'official', subject: '操作系统', tags: ['408', '死锁'] },
+      { id: 18, title: '请求分页与页面置换', scope: 'official', subject: '操作系统', tags: ['408', '虚存'] },
+      { id: 19, title: '文件系统与磁盘调度', scope: 'official', subject: '操作系统', tags: ['408', '文件'] },
+      { id: 20, title: '体系结构与物理层', scope: 'official', subject: '计算机网络', tags: ['408', '物理层'] },
+      { id: 21, title: '数据链路层与CSMA', scope: 'official', subject: '计算机网络', tags: ['408', 'MAC'] },
+      { id: 22, title: 'IP子网划分与路由', scope: 'official', subject: '计算机网络', tags: ['408', 'IP'] },
+      { id: 23, title: 'TCP三次握手与拥塞', scope: 'official', subject: '计算机网络', tags: ['408', 'TCP'] },
+      { id: 24, title: 'HTTP/DNS应用层协议', scope: 'official', subject: '计算机网络', tags: ['408', '应用层'] },
+      { id: 25, title: '网络安全与VPN', scope: 'official', subject: '计算机网络', tags: ['408', '安全'] },
+    ];
+
+    const SUBJECTS = [
+      { key: '', label: '全部科目', short: '全部', dot: '#4f46e5', soft: '#eef2ff', accent: '#4338ca' },
+      { key: '数据结构', label: '数据结构', short: '数据结构', dot: '#6366f1', soft: '#e0e7ff', accent: '#4338ca' },
+      { key: '计算机组成原理', label: '计算机组成原理', short: '组成原理', dot: '#0ea5e9', soft: '#e0f2fe', accent: '#0369a1' },
+      { key: '操作系统', label: '操作系统', short: '操作系统', dot: '#10b981', soft: '#d1fae5', accent: '#047857' },
+      { key: '计算机网络', label: '计算机网络', short: '计网', dot: '#f97316', soft: '#ffedd5', accent: '#c2410c' },
+      { key: '自定义', label: '其他', short: '其他', dot: '#9ca3af', soft: '#f3f4f6', accent: '#4b5563' },
+    ];
+
+    const SCOPES = [
+      { key: 'all', label: '全部', short: '全部' },
+      { key: 'official', label: '官方 408', short: '官方' },
+      { key: 'mine', label: '我的导图', short: '我的' },
+    ];
+
+    const QUICK_TAGS = ['二叉树', 'Cache', 'PV', 'TCP', 'KMP'];
+
+    const ICONS = {
+      search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+      clear: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+      sparkles: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>',
+    };
+
+    const state = {
+      scope: 'all',
+      subject: '',
+      keyword: '',
+    };
+
+    function computeStats() {
+      const kw = state.keyword.trim().toLowerCase();
+      const byKeyword = DATA.filter((item) => {
+        if (!kw) return true;
+        return item.title.toLowerCase().includes(kw) || item.tags.some((t) => t.toLowerCase().includes(kw));
+      });
+      const scopeCounts = {
+        all: byKeyword.length,
+        official: byKeyword.filter((x) => x.scope === 'official').length,
+        mine: byKeyword.filter((x) => x.scope === 'mine').length,
+      };
+      const inScope = byKeyword.filter((x) => state.scope === 'all' || x.scope === state.scope);
+      const subjectCounts = { '': inScope.length };
+      for (const s of SUBJECTS) {
+        if (s.key) subjectCounts[s.key] = inScope.filter((x) => x.subject === s.key).length;
+      }
+      const matched = inScope.filter((x) => !state.subject || x.subject === state.subject).length;
+      return { scopeCounts, subjectCounts, matched };
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    const VARIANTS = [
+      {
+        id: 'v1',
+        name: 'V1 · 深靛指令坞 (Dark Dock)',
+        desc: '彻底跳出白卡片：深邃靛蓝渐变底座 + 玻璃态搜索栏 + 发光选中胶囊，像 Raycast/Arc 侧栏。',
+        tag: '夜间工作台',
+        render: (stats) => `
+          <aside class="sidebar-shell rounded-2xl bg-gradient-to-b from-[#1e1b4b] via-[#24205c] to-[#1b1842] p-3.5 text-white shadow-[0_14px_30px_-10px_rgba(30,27,75,0.45)] ring-1 ring-white/10">
+            <div class="mb-3 flex items-center justify-between px-1">
+              <span class="fz-meta flex items-center gap-1.5 font-semibold tracking-wide text-indigo-200">
+                ${ICONS.sparkles} 导图索引
+              </span>
+              <span class="fz-meta tabular rounded-full bg-white/10 px-2 py-0.5 text-indigo-100">${stats.matched} 份</span>
+            </div>
+
+            <div class="relative mb-3.5">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-indigo-300">${ICONS.search}</span>
+              <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="搜索导图或标签…"
+                class="fz-nav h-9 w-full rounded-xl border border-white/15 bg-white/10 pl-8 pr-7 text-white placeholder:text-indigo-200/60 focus:border-indigo-400 focus:bg-white/15 focus:outline-none" />
+              ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-indigo-200 hover:bg-white/15 hover:text-white">${ICONS.clear}</button>` : ''}
+            </div>
+
+            <div class="mb-3.5 grid grid-cols-3 gap-1 rounded-xl bg-black/25 p-1">
+              ${SCOPES.map((sc) => {
+                const active = state.scope === sc.key;
+                const count = stats.scopeCounts[sc.key];
+                return `
+                  <button data-scope="${sc.key}" type="button"
+                    class="fz-meta flex items-center justify-center gap-1 rounded-lg py-1.5 transition-all ${
+                      active ? 'bg-indigo-500 font-semibold text-white shadow-sm' : 'text-indigo-200/80 hover:text-white'
+                    }">
+                    <span>${sc.short}</span>
+                    <span class="tabular opacity-80">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="space-y-1">
+              <div class="fz-meta px-2 pb-1 font-medium text-indigo-300/75">科目导航</div>
+              ${SUBJECTS.map((sb) => {
+                const active = state.subject === sb.key;
+                const count = stats.subjectCounts[sb.key] ?? 0;
+                return `
+                  <button data-subject="${sb.key}" type="button"
+                    class="fz-nav flex h-8 w-full items-center justify-between rounded-xl px-2.5 text-left transition-all ${
+                      active
+                        ? 'bg-white text-ink font-semibold shadow-sm'
+                        : 'text-indigo-100/85 hover:bg-white/10 hover:text-white'
+                    } ${count === 0 && !active ? 'opacity-45' : ''}">
+                    <span class="flex min-w-0 items-center gap-2">
+                      <span class="h-2 w-2 shrink-0 rounded-full" style="background:${sb.dot}"></span>
+                      <span class="truncate">${sb.label}</span>
+                    </span>
+                    <span class="fz-meta tabular rounded-md px-1.5 py-0.5 ${
+                      active ? 'bg-indigo-100 font-bold text-indigo-700' : 'text-indigo-200/75'
+                    }">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+          </aside>
+        `,
+      },
+      {
+        id: 'v2',
+        name: 'V2 · Bento 双栏磁贴 (Grid Tiles)',
+        desc: '把干瘪的竖排文字重构成 2 列 Bento 磁贴，大号数字一眼看清各科体量，点击手感更强。',
+        tag: 'Bento 卡片',
+        render: (stats) => `
+          <aside class="sidebar-shell rounded-2xl border border-line bg-white p-3.5 shadow-sm">
+            <div class="relative mb-3">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted">${ICONS.search}</span>
+              <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="搜索导图或标签"
+                class="fz-nav h-9 w-full rounded-xl border border-line bg-[#f8fafc] pl-8 pr-7 text-ink placeholder:text-ink-muted focus:border-grape focus:bg-white focus:outline-none focus:ring-2 focus:ring-grape-soft" />
+              ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink">${ICONS.clear}</button>` : ''}
+            </div>
+
+            <div class="mb-3 flex gap-1.5">
+              ${SCOPES.map((sc) => {
+                const active = state.scope === sc.key;
+                const count = stats.scopeCounts[sc.key];
+                return `
+                  <button data-scope="${sc.key}" type="button"
+                    class="fz-meta flex-1 rounded-lg border py-1.5 text-center transition-all ${
+                      active
+                        ? 'border-grape bg-grape text-white font-semibold shadow-sm'
+                        : 'border-line bg-white text-ink-sub hover:border-grape-ring hover:bg-grape-soft/40'
+                    }">
+                    ${sc.short} <span class="tabular opacity-80">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="fz-meta mb-2 px-0.5 font-medium text-ink-muted">选择科目</div>
+            <div class="grid grid-cols-2 gap-2">
+              ${SUBJECTS.map((sb) => {
+                const active = state.subject === sb.key;
+                const count = stats.subjectCounts[sb.key] ?? 0;
+                return `
+                  <button data-subject="${sb.key}" type="button"
+                    class="flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all ${
+                      active
+                        ? 'border-grape bg-grape-soft/80 ring-2 ring-grape/20'
+                        : 'border-line bg-[#fafafa] hover:border-grape-ring hover:bg-white'
+                    } ${count === 0 && !active ? 'opacity-50' : ''}">
+                    <div class="flex w-full items-center justify-between">
+                      <span class="h-2.5 w-2.5 rounded-full" style="background:${sb.dot}"></span>
+                      <span class="fz-num tabular font-bold ${active ? 'text-grape-deep' : 'text-ink'}">${count}</span>
+                    </div>
+                    <span class="fz-meta mt-2 truncate font-semibold ${active ? 'text-grape-deep' : 'text-ink-sub'}">${sb.short}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+          </aside>
+        `,
+      },
+      {
+        id: 'v3',
+        name: 'V3 · 408 地铁轨道 (Metro Rail)',
+        desc: '用一条纵向时间轴/轨道把 408 科目串成学习路径，节点色点会随选中状态点亮放大。',
+        tag: '路径轨道',
+        render: (stats) => `
+          <aside class="sidebar-shell rounded-2xl border border-line bg-white p-3.5 shadow-sm">
+            <div class="relative mb-3">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted">${ICONS.search}</span>
+              <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="过滤路线节点…"
+                class="fz-nav h-9 w-full rounded-full border border-line bg-[#f8fafc] pl-8 pr-7 text-ink placeholder:text-ink-muted focus:border-grape focus:bg-white focus:outline-none" />
+              ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-ink-muted hover:text-ink">${ICONS.clear}</button>` : ''}
+            </div>
+
+            <div class="mb-3.5 flex items-center justify-between rounded-xl bg-cream p-1">
+              ${SCOPES.map((sc) => {
+                const active = state.scope === sc.key;
+                const count = stats.scopeCounts[sc.key];
+                return `
+                  <button data-scope="${sc.key}" type="button"
+                    class="fz-meta flex-1 rounded-lg py-1 text-center transition-all ${
+                      active ? 'bg-white font-semibold text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                    }">
+                    ${sc.short}·<span class="tabular">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="relative pl-4">
+              <div class="pointer-events-none absolute bottom-4 left-[21px] top-4 w-[2px] bg-gradient-to-b from-indigo-300 via-sky-300 to-gray-200"></div>
+              <div class="space-y-1.5">
+                ${SUBJECTS.map((sb) => {
+                  const active = state.subject === sb.key;
+                  const count = stats.subjectCounts[sb.key] ?? 0;
+                  return `
+                    <button data-subject="${sb.key}" type="button"
+                      class="fz-nav group relative flex h-8 w-full items-center justify-between rounded-xl pl-5 pr-2.5 text-left transition-all ${
+                        active
+                          ? 'bg-grape-soft font-semibold text-grape-deep'
+                          : 'font-medium text-ink-sub hover:bg-cream/80'
+                      } ${count === 0 && !active ? 'opacity-50' : ''}">
+                      <span class="absolute left-[1px] top-1/2 flex h-3.5 w-3.5 -translate-y-1/2 items-center justify-center rounded-full bg-white ring-2 transition-transform ${
+                        active ? 'scale-110 ring-grape' : 'ring-line group-hover:ring-grape-ring'
+                      }">
+                        <span class="h-1.5 w-1.5 rounded-full" style="background:${sb.dot}"></span>
+                      </span>
+                      <span class="truncate">${sb.label}</span>
+                      <span class="fz-meta tabular font-semibold ${active ? 'text-grape' : 'text-ink-muted'}">${count}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+            </div>
+          </aside>
+        `,
+      },
+      {
+        id: 'v4',
+        name: 'V4 · 贴纸硬投影风 (Sticker Pop)',
+        desc: '呼应项目 token 里的「贴纸感硬投影」，2px 深墨描边 + 硬阴影 + 彩色科目标签，更有学习 App 活力。',
+        tag: '贴纸风格',
+        render: (stats) => `
+          <aside class="sidebar-shell rounded-2xl border-2 border-ink bg-white p-3.5 shadow-[4px_4px_0_#1e1b4b]">
+            <div class="relative mb-3">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink">${ICONS.search}</span>
+              <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="搜导图 / 标签"
+                class="fz-nav h-9 w-full rounded-xl border-2 border-ink bg-[#fefce8] pl-8 pr-7 font-medium text-ink placeholder:text-ink-muted focus:bg-white focus:outline-none" />
+              ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink hover:bg-cream">${ICONS.clear}</button>` : ''}
+            </div>
+
+            <div class="mb-3 grid grid-cols-3 gap-1.5">
+              ${SCOPES.map((sc) => {
+                const active = state.scope === sc.key;
+                const count = stats.scopeCounts[sc.key];
+                return `
+                  <button data-scope="${sc.key}" type="button"
+                    class="fz-meta rounded-lg border-2 border-ink py-1 font-bold transition-all ${
+                      active
+                        ? 'translate-x-[1px] translate-y-[1px] bg-grape text-white shadow-none'
+                        : 'bg-white text-ink shadow-[2px_2px_0_#1e1b4b] hover:bg-grape-soft'
+                    }">
+                    ${sc.short}(${count})
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="space-y-1.5">
+              ${SUBJECTS.map((sb) => {
+                const active = state.subject === sb.key;
+                const count = stats.subjectCounts[sb.key] ?? 0;
+                return `
+                  <button data-subject="${sb.key}" type="button"
+                    class="fz-nav flex h-8 w-full items-center justify-between rounded-xl border-2 px-2.5 text-left font-bold transition-all ${
+                      active
+                        ? 'border-ink bg-[#fde047] text-ink shadow-[2px_2px_0_#1e1b4b]'
+                        : 'border-transparent bg-cream/70 text-ink-sub hover:border-ink/40 hover:bg-white'
+                    } ${count === 0 && !active ? 'opacity-50' : ''}">
+                    <span class="flex min-w-0 items-center gap-2">
+                      <span class="h-2.5 w-2.5 shrink-0 rounded-sm border border-ink" style="background:${sb.dot}"></span>
+                      <span class="truncate">${sb.label}</span>
+                    </span>
+                    <span class="fz-meta tabular rounded-md border border-ink/20 bg-white px-1.5 text-ink">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+          </aside>
+        `,
+      },
+      {
+        id: 'v5',
+        name: 'V5 · 速筛工作台 (Smart Workbench)',
+        desc: '顶部突出匹配总数的数字仪表，底部新增高频考点标签云（点 Cache/TCP/PV 直接填入搜索）。',
+        tag: '高频考点速筛',
+        render: (stats) => `
+          <aside class="sidebar-shell rounded-2xl border border-line bg-white p-3.5 shadow-sm">
+            <div class="mb-3 flex items-baseline justify-between rounded-xl bg-gradient-to-r from-grape-soft to-[#f5f3ff] px-3 py-2.5">
+              <div>
+                <div class="fz-meta font-medium text-grape-deep">当前命中导图</div>
+                <div class="fz-num tabular mt-0.5 font-bold text-ink">${stats.matched} <span class="fz-meta font-normal text-ink-muted">/ ${DATA.length} 份</span></div>
+              </div>
+              <div class="flex gap-1">
+                ${SCOPES.map((sc) => {
+                  const active = state.scope === sc.key;
+                  return `
+                    <button data-scope="${sc.key}" type="button"
+                      class="fz-meta rounded-md px-1.5 py-0.5 transition-colors ${
+                        active ? 'bg-grape font-semibold text-white' : 'bg-white/80 text-ink-sub hover:bg-white'
+                      }">${sc.short}</button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="relative mb-3">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted">${ICONS.search}</span>
+              <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="搜索名称或点下方标签"
+                class="fz-nav h-9 w-full rounded-xl border border-line bg-white pl-8 pr-7 text-ink placeholder:text-ink-muted focus:border-grape focus:outline-none focus:ring-2 focus:ring-grape-soft" />
+              ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink">${ICONS.clear}</button>` : ''}
+            </div>
+
+            <div class="space-y-1">
+              ${SUBJECTS.map((sb) => {
+                const active = state.subject === sb.key;
+                const count = stats.subjectCounts[sb.key] ?? 0;
+                return `
+                  <button data-subject="${sb.key}" type="button"
+                    class="fz-nav flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left transition-colors ${
+                      active
+                        ? 'bg-grape-soft font-semibold text-grape-deep'
+                        : 'font-medium text-ink-sub hover:bg-cream'
+                    } ${count === 0 && !active ? 'opacity-45' : ''}">
+                    <span class="truncate">${sb.label}</span>
+                    <span class="fz-meta tabular font-semibold ${active ? 'text-grape' : 'text-ink-muted'}">${count}</span>
+                  </button>`;
+              }).join('')}
+            </div>
+
+            <div class="mt-3 border-t border-line pt-2.5">
+              <div class="fz-meta mb-1.5 font-medium text-ink-muted">高频考点速查</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${QUICK_TAGS.map((tag) => {
+                  const active = state.keyword.trim().toLowerCase() === tag.toLowerCase();
+                  return `
+                    <button data-tag="${tag}" type="button"
+                      class="fz-meta rounded-full border px-2 py-0.5 transition-colors ${
+                        active
+                          ? 'border-grape bg-grape text-white font-semibold'
+                          : 'border-line bg-[#fafafa] text-ink-sub hover:border-grape-ring hover:text-grape'
+                      }">#${tag}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          </aside>
+        `,
+      },
+      {
+        id: 'v6',
+        name: 'V6 · 双层渐变头卡 (Layered Header)',
+        desc: '把搜索与来源集成进顶部靛紫渐变头盖，下方纯白区只保留带柔和占比条的科目清单。',
+        tag: '上下分层',
+        render: (stats) => {
+          const maxSubject = Math.max(1, stats.subjectCounts[''] || 1);
+          return `
+            <aside class="sidebar-shell overflow-hidden rounded-2xl border border-line bg-white shadow-[0_8px_24px_-12px_rgba(79,70,229,0.28)]">
+              <div class="bg-gradient-to-br from-[#4f46e5] via-[#4338ca] to-[#6366f1] p-3.5 text-white">
+                <div class="relative mb-2.5">
+                  <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-indigo-100">${ICONS.search}</span>
+                  <input data-search type="text" value="${escapeHtml(state.keyword)}" placeholder="搜索导图名称或标签"
+                    class="fz-nav h-9 w-full rounded-xl border border-white/20 bg-white/15 pl-8 pr-7 text-white placeholder:text-indigo-100/75 focus:border-white/50 focus:bg-white/25 focus:outline-none" />
+                  ${state.keyword ? `<button data-clear type="button" aria-label="清空" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-indigo-100 hover:bg-white/20 hover:text-white">${ICONS.clear}</button>` : ''}
+                </div>
+                <div class="flex gap-1">
+                  ${SCOPES.map((sc) => {
+                    const active = state.scope === sc.key;
+                    const count = stats.scopeCounts[sc.key];
+                    return `
+                      <button data-scope="${sc.key}" type="button"
+                        class="fz-meta flex-1 rounded-lg py-1 text-center transition-all ${
+                          active ? 'bg-white font-bold text-grape-deep shadow-sm' : 'bg-white/10 text-indigo-100 hover:bg-white/20'
+                        }">
+                        ${sc.short} <span class="tabular opacity-80">${count}</span>
+                      </button>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-1 p-3">
+                ${SUBJECTS.map((sb) => {
+                  const active = state.subject === sb.key;
+                  const count = stats.subjectCounts[sb.key] ?? 0;
+                  const pct = sb.key ? Math.round((count / maxSubject) * 100) : 0;
+                  return `
+                    <button data-subject="${sb.key}" type="button"
+                      class="fz-nav relative flex h-8 w-full items-center justify-between overflow-hidden rounded-xl px-2.5 text-left transition-colors ${
+                        active
+                          ? 'bg-grape-soft font-semibold text-grape-deep ring-1 ring-grape-ring'
+                          : 'font-medium text-ink-sub hover:bg-cream'
+                      } ${count === 0 && !active ? 'opacity-45' : ''}">
+                      ${!active && sb.key && pct > 0 ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-grape-soft/55" style="width:${pct}%"></span>` : ''}
+                      <span class="relative z-10 flex min-w-0 items-center gap-2">
+                        <span class="h-2 w-2 shrink-0 rounded-full" style="background:${sb.dot}"></span>
+                        <span class="truncate">${sb.label}</span>
+                      </span>
+                      <span class="fz-meta tabular relative z-10 font-semibold ${active ? 'text-grape' : 'text-ink-muted'}">${count}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+            </aside>
+          `;
+        },
+      },
+    ];
+
+    function renderAll() {
+      const stats = computeStats();
+      const scopeText = SCOPES.find((s) => s.key === state.scope)?.label || '全部';
+      const subjectText = SUBJECTS.find((s) => s.key === state.subject)?.label || '全部科目';
+      const kwText = state.keyword.trim() ? ` · "${state.keyword.trim()}"` : '';
+      document.getElementById('global-status').textContent = `${scopeText} · ${subjectText}${kwText}（${stats.matched}）`;
+
+      const resetBtn = document.getElementById('global-reset');
+      const dirty = state.scope !== 'all' || state.subject !== '' || state.keyword !== '';
+      resetBtn.classList.toggle('hidden', !dirty);
+
+      const activeInputId = document.activeElement?.closest('[data-variant]')?.dataset.variant;
+      const selectionStart = document.activeElement?.tagName === 'INPUT' ? document.activeElement.selectionStart : null;
+
+      const grid = document.getElementById('grid');
+      grid.innerHTML = VARIANTS.map((v) => `
+        <section data-variant="${v.id}" class="flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+          <div class="border-b border-line px-4 py-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="fz-body font-bold text-ink">${v.name}</h2>
+              <span class="fz-meta shrink-0 rounded-full bg-grape-soft px-2 py-0.5 font-medium text-grape">${v.tag}</span>
+            </div>
+            <p class="fz-meta mt-1 text-ink-muted">${v.desc}</p>
+          </div>
+          <div class="stage-bg flex flex-1 items-start justify-center p-5">
+            ${v.render(stats)}
+          </div>
+        </section>
+      `).join('');
+
+      if (activeInputId && selectionStart !== null) {
+        const input = grid.querySelector(`[data-variant="${activeInputId}"] input[data-search]`);
+        if (input) {
+          input.focus();
+          input.setSelectionRange(selectionStart, selectionStart);
+        }
+      }
+    }
+
+    document.getElementById('grid').addEventListener('click', (e) => {
+      const scopeBtn = e.target.closest('[data-scope]');
+      if (scopeBtn) {
+        state.scope = scopeBtn.dataset.scope;
+        renderAll();
+        return;
+      }
+      const subjectBtn = e.target.closest('[data-subject]');
+      if (subjectBtn) {
+        state.subject = subjectBtn.dataset.subject;
+        renderAll();
+        return;
+      }
+      const tagBtn = e.target.closest('[data-tag]');
+      if (tagBtn) {
+        const tag = tagBtn.dataset.tag;
+        state.keyword = state.keyword.trim().toLowerCase() === tag.toLowerCase() ? '' : tag;
+        renderAll();
+        return;
+      }
+      if (e.target.closest('[data-clear]')) {
+        state.keyword = '';
+        renderAll();
+      }
+    });
+
+    document.getElementById('grid').addEventListener('input', (e) => {
+      if (e.target.matches('[data-search]')) {
+        state.keyword = e.target.value;
+        renderAll();
+      }
+    });
+
+    document.getElementById('global-reset').addEventListener('click', () => {
+      state.scope = 'all';
+      state.subject = '';
+      state.keyword = '';
+      renderAll();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
