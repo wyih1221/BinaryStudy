@@ -151,6 +151,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
   const toolbarInside = (size?.left ?? rect.left) + activeWidth + 48 > window.innerWidth
   return createPortal(
     <div ref={overlay} className={styles.photoSelection} role="group" aria-label="图片调整"
+      onPointerDown={(event) => event.stopPropagation()}
       style={{ left: size?.left ?? rect.left, top: size?.top ?? rect.top, width: activeWidth, height: size?.height ?? rect.height, zIndex }}>
       {size && <img className={styles.photoResizeGhost} src={image.src} alt="" />}
       {cropping ? (
