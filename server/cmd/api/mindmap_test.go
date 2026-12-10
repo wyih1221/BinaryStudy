@@ -1,9 +1,24 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
+
+func checkUniqueMindMapNodeIDs(t *testing.T, key string, node mindElixirNode, seen map[string]bool) {
+	t.Helper()
+	if strings.TrimSpace(node.ID) == "" || strings.TrimSpace(node.Topic) == "" {
+		t.Fatalf("official map %q has node with empty id or topic: %+v", key, node)
+	}
+	if seen[node.ID] {
+		t.Fatalf("official map %q has duplicate node id %q", key, node.ID)
+	}
+	seen[node.ID] = true
+	for _, child := range node.Children {
+		checkUniqueMindMapNodeIDs(t, key, child, seen)
+	}
+}
 
 func TestOfficialMindMapsIntegrity(t *testing.T) {
 	if len(officialMindMaps) != 25 {
@@ -31,7 +46,12 @@ func TestOfficialMindMapsIntegrity(t *testing.T) {
 		if _, err := validateMindMapData(item.Data); err != nil {
 			t.Fatalf("official map %q has invalid data: %v", item.Key, err)
 		}
-		if countMindMapNodes(item.Data) < 8 {
+		var doc mindElixirDoc
+		if err := json.Unmarshal([]byte(item.Data), &doc); err != nil {
+			t.Fatalf("official map %q unmarshal failed: %v", item.Key, err)
+		}
+		checkUniqueMindMapNodeIDs(t, item.Key, doc.NodeData, make(map[string]bool))
+		if countMindMapNodes(item.Data) < 15 {
 			t.Fatalf("official map %q has too few nodes (%d)", item.Key, countMindMapNodes(item.Data))
 		}
 	}
