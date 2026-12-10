@@ -552,6 +552,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isEditableTarget(event.target)) return
+      if (event.target instanceof Element && event.target.closest('[data-ignore-canvas-shortcuts]')) return
       if (readOnly) {
         if (event.key === 'Escape') {
           setSelection(null)

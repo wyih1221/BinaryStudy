@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { preparePhoto } from '../diary/diaryStore'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
+import { MindMapOutline } from './editor/MindMapOutline'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
 import { layoutTree } from './editor/layout'
 import {
@@ -461,6 +462,7 @@ function MapEditor({
 }) {
   const queryClient = useQueryClient()
   const canvasRef = useRef<MindCanvasHandle>(null)
+  const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const focusWrapRef = useRef<HTMLDivElement>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -480,6 +482,7 @@ function MapEditor({
   const [menuOpen, setMenuOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  const [pendingOutlineFocus, setPendingOutlineFocus] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchIndex, setSearchIndex] = useState(0)
@@ -502,10 +505,10 @@ function MapEditor({
   }, [isDirty, onDirtyChange])
 
   const outlineItems = useMemo(() => {
-    const out: Array<{ node: MindNode; depth: number }> = []
-    walkTree(doc.nodeData, (node, _parent, depth) => out.push({ node, depth }))
+    const out: Array<{ node: MindNode; parent: MindNode | null }> = []
+    walkTree(doc.nodeData, (node, parent) => out.push({ node, parent }))
     for (const extra of doc.extraRoots ?? []) {
-      walkTree(extra, (node, _parent, depth) => out.push({ node, depth }))
+      walkTree(extra, (node, parent) => out.push({ node, parent }))
     }
     return out
   }, [doc.extraRoots, doc.nodeData])
@@ -589,6 +592,47 @@ function MapEditor({
     }
     commitDoc(toggleDoc)
   }
+
+  function closeOutline() {
+    setOutlineOpen(false)
+    outlineButtonRef.current?.focus({ preventScroll: true })
+  }
+
+  function locateOutlineNode(id: string) {
+    const parents = new Map(outlineItems.map(({ node, parent }) => [node.id, parent]))
+    const collapsed = new Set<string>()
+    for (let parent = parents.get(id); parent; parent = parents.get(parent.id)) {
+      if (parent.expanded === false) collapsed.add(parent.id)
+    }
+
+    if (window.matchMedia('(max-width: 720px)').matches) closeOutline()
+    if (!collapsed.size) {
+      canvasRef.current?.focus(id)
+      return
+    }
+
+    function reveal(node: MindNode): MindNode {
+      let next = node
+      for (const id of collapsed) {
+        next = updateNode(next, id, (ancestor) => ({ ...ancestor, expanded: true }))
+      }
+      return next
+    }
+    const revealDoc = (current: MindDoc): MindDoc => ({
+      ...current,
+      nodeData: reveal(current.nodeData),
+      extraRoots: current.extraRoots?.map(reveal),
+    })
+    if (readOnly) setHistory((current) => ({ ...current, present: revealDoc(current.present) }))
+    else commitDoc(revealDoc)
+    setPendingOutlineFocus(id)
+  }
+
+  useEffect(() => {
+    if (pendingOutlineFocus === null) return
+    canvasRef.current?.focus(pendingOutlineFocus)
+    setPendingOutlineFocus(null)
+  }, [pendingOutlineFocus])
 
   function applyCanvasBg(color: string) {
     commitDoc((current) => {
@@ -816,10 +860,12 @@ function MapEditor({
 
         <div className={styles.floatRight}>
           <button
+            ref={outlineButtonRef}
             type="button"
             className={styles.outlineBtn}
-            aria-pressed={outlineOpen}
+            aria-expanded={outlineOpen}
             aria-controls="mindmap-outline-panel"
+            data-ignore-canvas-shortcuts
             onClick={() => setOutlineOpen((open) => !open)}
           >
             <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
@@ -1167,35 +1213,15 @@ function MapEditor({
           </div>
         </div>
 
-        <aside id="mindmap-outline-panel" className={styles.outlineDrawer} aria-label="导图大纲" aria-hidden={!outlineOpen}>
-          <div className={styles.outlineHead}>
-            <b>导图大纲</b>
-            <div className={styles.outlineHeadRight}>
-              <small>{nodeCount} 节点</small>
-              <button type="button" className={styles.outlineClose} aria-label="收起大纲" onClick={() => setOutlineOpen(false)}>
-                ×
-              </button>
-            </div>
-          </div>
-          <div className={styles.outlineScroll}>
-            {outlineItems.map(({ node, depth }) => (
-              <button
-                key={node.id}
-                type="button"
-                className={styles.outlineItem}
-                data-root={depth === 0 || undefined}
-                data-active={activeNodeId === node.id || undefined}
-                style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
-                onClick={() => canvasRef.current?.focus(node.id)}
-              >
-                <span className={styles.outlineMark} aria-hidden="true">
-                  {depth === 0 ? '•' : '└'}
-                </span>
-                <span className={styles.outlineTopic}>{node.topic || '未命名节点'}</span>
-              </button>
-            ))}
-          </div>
-        </aside>
+        <MindMapOutline
+          root={doc.nodeData}
+          extraRoots={doc.extraRoots}
+          nodeCount={nodeCount}
+          activeNodeId={activeNodeId}
+          open={outlineOpen}
+          onLocate={locateOutlineNode}
+          onClose={closeOutline}
+        />
       </div>
 
       <Modal
