@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 import {
   BG_PRESETS,
@@ -84,6 +84,7 @@ export interface NodeToolbarProps {
   onRemove: () => void
   onLink: () => void
   onImage: () => void
+  imageActions?: ReactNode
 }
 
 export function NodeToolbar({
@@ -102,6 +103,7 @@ export function NodeToolbar({
   onRemove,
   onLink,
   onImage,
+  imageActions,
 }: NodeToolbarProps) {
   const [popover, setPopover] = useState<PopoverKey>(null)
   const [popLeft, setPopLeft] = useState(0)
@@ -416,6 +418,8 @@ export function NodeToolbar({
           <Icon name="trash" />
         </button>
       </div>
+
+      {imageActions && <div className={s.barRow}>{imageActions}</div>}
 
       {popover === 'bg' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>

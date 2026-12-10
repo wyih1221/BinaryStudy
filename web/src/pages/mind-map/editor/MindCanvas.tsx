@@ -155,6 +155,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [bezierDrag, setBezierDrag] = useState<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const [marquee, setMarquee] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [imageMode, setImageMode] = useState<'idle' | 'crop' | 'resize'>('idle')
+  const flipImage = useRef<(axis: 'horizontal' | 'vertical') => void>(null)
   const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null)
   const prevViewportRef = useRef<{ width: number; height: number } | null>(null)
 
@@ -194,6 +196,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const editingPlaced = editingId ? layout.byId.get(editingId) ?? null : null
 
   useEffect(() => {
+    setImageMode('idle')
     onSelectionChange?.(selection?.kind === 'node' ? selection.id : null)
   }, [selection, onSelectionChange])
 
@@ -1379,16 +1382,28 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         />
       )}
 
-      {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (() => {
+      {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && imageMode === 'idle' && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
-        const below = barTop < 100
+        const imageActions = !selectedNode.node.topic.trim() && Boolean(selectedNode.node.image?.url) && selectedImageEl
+        const below = barTop < (imageActions ? 165 : 100)
+        const belowTop = view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44
+        function openImageMode(mode: 'crop' | 'resize') {
+          if (!viewportRef.current || !selectedImageEl) return
+          const frame = viewportRef.current.getBoundingClientRect()
+          const image = selectedImageEl.getBoundingClientRect()
+          const inset = 16
+          const left = Math.max(frame.left + inset, Math.min(image.left, frame.right - inset - image.width))
+          const top = Math.max(frame.top + inset, Math.min(image.top, frame.bottom - inset - image.height))
+          setView((current) => ({ ...current, x: current.x + left - image.left, y: current.y + top - image.top }))
+          setImageMode(mode)
+        }
         return (
           <NodeToolbar
             node={selectedNode.node}
             depth={selectedNode.node.id === root.id ? 0 : Math.max(1, selectedNode.depth)}
             left={clampBarLeft(centerX, 430)}
-            top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
+            top={below ? (imageActions && viewportRef.current ? Math.min(belowTop, viewportRef.current.clientHeight - 165) : belowTop) : barTop}
             below={below}
             hidden={!barVisible}
             readOnly={readOnly}
@@ -1406,13 +1421,24 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             onRemove={() => removeNode(selectedNode.node.id)}
             onLink={() => onRequestLink(selectedNode.node)}
             onImage={() => onRequestImage(selectedNode.node)}
+            imageActions={imageActions && (
+              <>
+                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => openImageMode('crop')}>裁剪</button>
+                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => flipImage.current?.('horizontal')}>水平翻转</button>
+                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => flipImage.current?.('vertical')}>垂直翻转</button>
+                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => openImageMode('resize')}>调整大小</button>
+              </>
+            )}
           />
         )
       })()}
 
       {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && !selectedNode.node.topic.trim() && selectedNode.node.image?.url && selectedImageEl && (
         <DiaryPhotoEditor
+          key={selectedNode.node.id}
           image={selectedImageEl}
+          mode={imageMode}
+          flipRef={flipImage}
           maxWidth={Math.max(320, Math.round((viewportWidth || 800) * 0.7))}
           trackKey={`${view.x},${view.y},${view.scale},${selectedNode.x},${selectedNode.y},${selectedNode.box.width},${selectedNode.box.height}`}
           zIndex={150}
@@ -1423,10 +1449,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             const nextH = Math.max(48, Math.round(pxH / view.scale))
             updateAnyNode(targetId, (n) => ({ ...n, image: { ...curImg, width: nextW, height: nextH } }))
           }}
-          onClose={() => {
-            setSelection(null)
-            setSelectedIds([])
-          }}
+          onClose={() => setImageMode('idle')}
           onDelete={() => removeNode(selectedNode.node.id)}
           onApply={async (changes, source, croppedBox) => {
             const targetId = selectedNode.node.id

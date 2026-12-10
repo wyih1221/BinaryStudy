@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 
 import ReactCrop, { type PercentCrop } from 'react-image-crop'
@@ -18,19 +18,22 @@ interface Props {
   maxWidth?: number
   trackKey?: string
   zIndex?: number
+  mode?: 'idle' | 'crop' | 'resize'
+  flipRef?: Ref<(axis: 'horizontal' | 'vertical') => void>
   onResizePixels?: (width: number, height: number) => void
   onClose: () => void
   onDelete: () => void
   onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string, croppedBox?: { widthRatio: number; heightRatio: number }) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePixels, onClose, onDelete, onApply }: Props) {
+export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flipRef, onResizePixels, onClose, onDelete, onApply }: Props) {
   const overlay = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState(() => image.getBoundingClientRect())
   const [size, setSize] = useState<{ left: number; top: number; width: number; height: number }>()
   const sizeRef = useRef<typeof size>()
   const drag = useRef<{ x: number; y: number; left: number; top: number; width: number; height: number; max: number }>()
-  const [cropping, setCropping] = useState(false)
+  const [diaryCropping, setCropping] = useState(false)
+  const cropping = mode === undefined ? diaryCropping : mode === 'crop'
   const [crop, setCrop] = useState<PercentCrop>()
   const [busy, setBusy] = useState(false)
 
@@ -49,6 +52,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
   }, [image, trackKey])
 
   useLayoutEffect(() => {
+    if (mode === 'idle') return
     function outside(event: globalThis.PointerEvent) {
       if (event.target instanceof Node && !overlay.current?.contains(event.target) && event.target !== image) onClose()
     }
@@ -64,7 +68,11 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
         return
       }
       if (event.key !== 'Escape') return
-      if (cropping) { setCropping(false); setCrop(undefined) }
+      if (mode !== undefined) {
+        event.stopPropagation()
+        setCrop(undefined)
+        onClose()
+      } else if (cropping) { setCropping(false); setCrop(undefined) }
       else onClose()
     }
     document.addEventListener('pointerdown', outside)
@@ -73,7 +81,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [image, onClose, onDelete, cropping, busy])
+  }, [image, onClose, onDelete, cropping, busy, mode])
 
   function containerWidth() {
     if (maxWidth && maxWidth > 0) return maxWidth
@@ -167,6 +175,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
       }
       setCropping(false)
       setCrop(undefined)
+      if (mode === 'crop') onClose()
     } catch {
       toast('图片调整失败，请重试', 'error')
     } finally {
@@ -174,7 +183,9 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
     }
   }
 
-  if (!rect.width || !rect.height) return null
+  useImperativeHandle(flipRef, () => (axis) => void transform(axis === 'horizontal', axis === 'vertical'))
+
+  if (mode === 'idle' || !rect.width || !rect.height) return null
   const activeWidth = size?.width ?? rect.width
   const toolbarInside = (size?.left ?? rect.left) + activeWidth + 48 > window.innerWidth
   return createPortal(
@@ -208,8 +219,10 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePi
         {cropping ? (
           <>
             <button type="button" title="应用裁剪" aria-label="应用裁剪" disabled={busy || !crop?.width || !crop.height} onClick={() => void transform()}>✓</button>
-            <button type="button" title="取消裁剪" aria-label="取消裁剪" disabled={busy} onClick={() => { setCropping(false); setCrop(undefined) }}>×</button>
+            <button type="button" title="取消裁剪" aria-label="取消裁剪" disabled={busy} onClick={() => { setCropping(false); setCrop(undefined); if (mode) onClose() }}>×</button>
           </>
+        ) : mode === 'resize' ? (
+          <button type="button" title="完成调整大小" aria-label="完成调整大小" onClick={onClose}>✓</button>
         ) : (
           <>
             <button type="button" title="裁剪" aria-label="裁剪" disabled={busy} onClick={() => setCropping(true)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 2v16h16M2 6h16v16" /></svg></button>

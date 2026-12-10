@@ -1,7 +1,7 @@
 .viewport {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   cursor: default;
   background: transparent;
@@ -351,6 +351,12 @@
 .barBtn:hover {
   background: var(--cream);
   color: var(--ink);
+}
+
+.barBtn.barTextBtn {
+  width: auto;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .barBtn[aria-pressed='true'] {
