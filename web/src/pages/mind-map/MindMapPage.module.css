@@ -113,7 +113,7 @@
 
 .hubGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -160,8 +160,13 @@
 }
 
 .thumbSvg {
-  width: 170px;
-  height: 60px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+}
+
+.thumbStatus {
+  font-size: 11px;
+  color: var(--ink-soft);
 }
 
 .hubThumb .nodeCount {
@@ -187,35 +192,37 @@
   padding: 0 2px;
 }
 
-.hubCardTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
 .hubCardTags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .hubTagChip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
+  display: inline-block;
+  max-width: min(100%, 10em);
+  margin-inline-end: 4px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--paper);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--mint-soft);
   font-size: 11px;
   font-weight: 700;
-  color: var(--ink-soft);
+  color: var(--mint-deep);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.hubTagChip:last-child {
+  margin-inline-end: 0;
+}
+
+.hubTagChip[data-built-in='true'] {
+  background: color-mix(in srgb, #5284f5 20%, var(--paper));
+  color: color-mix(in srgb, #4d7cec 70%, var(--ink));
 }
 
 .hubCardTitle {
@@ -235,13 +242,6 @@
   gap: 8px;
   font-size: 12px;
   color: var(--ink-soft);
-}
-
-.hubCardMeta > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .openHint {
@@ -1017,12 +1017,6 @@
   gap: 12px;
 }
 
-@media (max-width: 1220px) {
-  .hubGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 900px) {
   .hubLayout {
     grid-template-columns: minmax(0, 1fr);
@@ -1142,11 +1136,5 @@
   .zoom {
     right: 8px;
     bottom: 8px;
-  }
-}
-
-@media (max-width: 640px) {
-  .hubGrid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

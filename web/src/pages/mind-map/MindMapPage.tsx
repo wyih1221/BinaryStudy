@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
@@ -14,6 +13,7 @@ import {
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
+import { MindMapThumbnail } from './MindMapThumbnail'
 import styles from './MindMapPage.module.css'
 
 const subjectAccent: Record<string, string> = {
@@ -26,10 +26,39 @@ const subjectAccent: Record<string, string> = {
 
 type ScopeFilter = 'all' | 'official' | 'mine'
 
-function formatUpdated(iso: string) {
-  const date = new Date(iso)
-  if (!Number.isFinite(date.getTime())) return ''
-  return format(date, 'MM-dd HH:mm')
+function subjectLabel(subject: string) {
+  return subject === '自定义' ? '其他' : subject
+}
+
+function subjectGroup(subject: string) {
+  return MINDMAP_SUBJECTS.some((value) => value === subject) ? subject : '自定义'
+}
+
+function chapterName(chapter: string) {
+  return chapter.replace(/^第\s*[\d一二三四五六七八九十百]+\s*章[\s:：、.．]*/u, '').trim()
+}
+
+function cardTitle(item: MindMapSummary) {
+  const title = item.title.trim()
+  if (!title.startsWith(item.subject)) return item.isOfficial ? chapterName(title) || title : title
+  const suffix = title.slice(item.subject.length)
+  const withoutSubject = suffix.replace(/^[\s:：·|｜/／—–-]+/u, '')
+  const chapter = chapterName(item.chapter)
+  if (!suffix) return chapter || title
+  return withoutSubject !== suffix || suffix === chapter || suffix === item.chapter
+    ? chapterName(withoutSubject) || title
+    : title
+}
+
+function cardTags(item: MindMapSummary, title: string) {
+  const subject = subjectLabel(item.subject)
+  const chapter = chapterName(item.chapter)
+  const tags = (item.tags ?? []).map(subjectLabel)
+  const chapterLabel = chapter && tags.includes(title) ? title : chapter
+  const builtIn = new Set<string>([...MINDMAP_SUBJECTS.filter((value) => value !== '自定义'), chapter, chapterLabel, '408', '官方'])
+  const ordered = [subject, chapterLabel, ...(item.isOfficial ? ['408', '官方'] : ['我的']), ...tags]
+  return [...new Set(ordered.filter(Boolean).filter((tag) => tag !== chapter || !chapterLabel || chapter === chapterLabel))]
+    .map((tag) => ({ tag, builtIn: tag !== '其他' && tag !== '我的' && builtIn.has(tag) }))
 }
 
 export function MindMapPage() {
@@ -50,41 +79,45 @@ export function MindMapPage() {
   const [submittingCreate, setSubmittingCreate] = useState(false)
 
   const listQuery = useQuery(mindMapListQuery(userId))
-  const allItems = listQuery.data ?? []
+  const allItems = useMemo(() => (listQuery.data ?? []).map((item) => {
+    const title = cardTitle(item)
+    return { item, title, tags: cardTags(item, title) }
+  }), [listQuery.data])
 
   const tagSuggestions = useMemo(() => {
-    const set = new Set<string>(['408', ...MINDMAP_SUBJECTS])
-    for (const item of allItems) {
+    const set = new Set<string>(['408', ...MINDMAP_SUBJECTS.map(subjectLabel)])
+    for (const { item } of allItems) {
       for (const tag of item.tags ?? []) set.add(tag)
     }
     return [...set]
   }, [allItems])
 
-  const officialCount = useMemo(() => allItems.filter((item) => item.isOfficial).length, [allItems])
+  const officialCount = useMemo(() => allItems.filter(({ item }) => item.isOfficial).length, [allItems])
   const mineCount = allItems.length - officialCount
 
   const subjectCounts = useMemo(() => {
-    const scoped = allItems.filter((item) => {
+    const scoped = allItems.filter(({ item }) => {
       if (scope === 'official' && !item.isOfficial) return false
       if (scope === 'mine' && item.isOfficial) return false
       return true
     })
     const counts: Record<string, number> = {}
     for (const subject of MINDMAP_SUBJECTS) counts[subject] = 0
-    for (const item of scoped) {
-      counts[item.subject] = (counts[item.subject] ?? 0) + 1
+    for (const { item } of scoped) {
+      const group = subjectGroup(item.subject)
+      counts[group] += 1
     }
     return { total: scoped.length, bySubject: counts }
   }, [allItems, scope])
 
   const filteredItems = useMemo(() => {
     const q = keyword.trim().replace(/^#+/, '').toLocaleLowerCase()
-    return allItems.filter((item) => {
+    return allItems.filter(({ item, title, tags }) => {
       if (scope === 'official' && !item.isOfficial) return false
       if (scope === 'mine' && item.isOfficial) return false
-      if (subjectFilter && item.subject !== subjectFilter) return false
+      if (subjectFilter && subjectGroup(item.subject) !== subjectFilter) return false
       if (!q) return true
-      return [item.title, item.chapter, item.subject, ...(item.tags ?? [])].some((text) =>
+      return [item.title, title, item.chapter, item.subject, ...tags.map(({ tag }) => tag)].some((text) =>
         text.toLocaleLowerCase().includes(q),
       )
     })
@@ -189,7 +222,7 @@ export function MindMapPage() {
                   aria-pressed={subjectFilter === subject}
                   onClick={() => setSubjectFilter(subject)}
                 >
-                  <span>{subject}</span>
+                  <span>{subjectLabel(subject)}</span>
                   <small>{subjectCounts.bySubject[subject] ?? 0}</small>
                 </button>
               ))}
@@ -214,45 +247,23 @@ export function MindMapPage() {
               </div>
             ) : (
               <div className={styles.hubGrid}>
-                {filteredItems.map((item: MindMapSummary) => {
-                  const accent = subjectAccent[item.subject] ?? '#6366f1'
+                {filteredItems.map(({ item, title, tags }) => {
+                  const accent = subjectAccent[subjectGroup(item.subject)]
                   return (
                     <Link
                       key={item.id}
                       to={`/mind-map/${item.id}`}
                       className={styles.hubCard}
                     >
-                      <div className={styles.hubThumb} style={{ '--card-accent': accent } as React.CSSProperties}>
-                        <svg className={styles.thumbSvg} viewBox="0 0 180 64" aria-hidden="true">
-                          <path d="M90 32 C 66 32, 62 16, 38 16 M90 32 C 66 32, 62 48, 38 48 M90 32 C 114 32, 118 16, 142 16 M90 32 C 114 32, 118 48, 142 48" stroke="currentColor" strokeWidth="1.8" fill="none" opacity=".55" />
-                          <rect x="72" y="23" width="36" height="18" rx="6" fill="currentColor" opacity=".88" />
-                          <rect x="16" y="10" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
-                          <rect x="16" y="42" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
-                          <rect x="140" y="10" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
-                          <rect x="140" y="42" width="24" height="12" rx="4" fill="currentColor" opacity=".28" />
-                        </svg>
-                        <span className={styles.nodeCount}>{item.nodeCount} 节点</span>
-                      </div>
+                      <MindMapThumbnail item={item} userId={userId} accent={accent} />
                       <div className={styles.hubCardBody}>
-                        <div className={styles.hubCardTop}>
-                          <span className={styles.hubCardTitle}>{item.title}</span>
-                          <span className={item.isOfficial ? styles.officialBadge : styles.mineBadge}>
-                            {item.isOfficial ? '408' : '我的'}
-                          </span>
-                        </div>
-                        {(item.tags?.length ?? 0) > 0 && (
-                          <div className={styles.hubCardTags} aria-label="导图标签">
-                            {item.tags.slice(0, 4).map((tag) => (
-                              <span key={tag} className={styles.hubTagChip}>
-                                #{tag}
-                              </span>
+                        <span className={styles.hubCardTitle} title={title}>{title}</span>
+                        <div className={styles.hubCardMeta}>
+                          <div className={styles.hubCardTags} aria-label="导图标签" title={tags.map(({ tag }) => tag).join('、')}>
+                            {tags.map(({ tag, builtIn }) => (
+                              <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
                             ))}
                           </div>
-                        )}
-                        <div className={styles.hubCardMeta}>
-                          <span>
-                            {item.subject} · {item.chapter || (item.isOfficial ? '408 官方章节' : formatUpdated(item.updatedAt))}
-                          </span>
                           <span className={styles.openHint}>打开 →</span>
                         </div>
                       </div>
@@ -301,7 +312,7 @@ export function MindMapPage() {
               onChange={(e) => setFormSubject(e.target.value)}
             >
               {MINDMAP_SUBJECTS.map((s) => (
-                <option key={s} value={s}>{s}</option>
+                <option key={s} value={s}>{subjectLabel(s)}</option>
               ))}
             </select>
           </div>
