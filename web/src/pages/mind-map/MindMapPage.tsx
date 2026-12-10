@@ -16,14 +16,6 @@ import { useAuth } from '../../stores/auth'
 import { MindMapThumbnail } from './MindMapThumbnail'
 import styles from './MindMapPage.module.css'
 
-const subjectAccent: Record<string, string> = {
-  数据结构: '#6366f1',
-  计算机组成原理: '#0eaa98',
-  操作系统: '#e7785f',
-  计算机网络: '#398dec',
-  自定义: '#cc69a1',
-}
-
 const legacySubjectPrefix: Partial<Record<string, string>> = {
   计算机组成原理: '计组',
   计算机网络: '计网',
@@ -254,14 +246,13 @@ export function MindMapPage() {
             ) : (
               <div className={styles.hubGrid}>
                 {filteredItems.map(({ item, title, tags }) => {
-                  const accent = subjectAccent[subjectGroup(item.subject)]
                   return (
                     <Link
                       key={item.id}
                       to={`/mind-map/${item.id}`}
                       className={styles.hubCard}
                     >
-                      <MindMapThumbnail item={item} userId={userId} accent={accent} />
+                      <MindMapThumbnail item={item} userId={userId} />
                       <div className={styles.hubCardBody}>
                         <span className={styles.hubCardTitle} title={title}>{title}</span>
                         <div className={styles.hubCardMeta}>

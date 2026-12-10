@@ -19,6 +19,7 @@ import { MindMapOutline } from './editor/MindMapOutline'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
 import { layoutTree } from './editor/layout'
 import {
+  canvasBackground,
   countNodes,
   findNode,
   insertChild,
@@ -29,6 +30,7 @@ import {
   toMarkdown,
   updateNode,
   walkTree,
+  type CanvasBgPattern,
   type MindDoc,
   type MindLink,
   type MindNode,
@@ -42,8 +44,6 @@ const CANVAS_BG_PRESETS = [
   { label: '淡紫', color: '#f6f5ff' },
   { label: '浅荷', color: '#f2fbf7' },
 ] as const
-
-type CanvasBgPattern = 'blank' | 'dots' | 'grid' | 'ruled'
 
 const CANVAS_BG_PATTERNS: ReadonlyArray<{ key: CanvasBgPattern; label: string }> = [
   { key: 'blank', label: '空白' },
@@ -494,11 +494,8 @@ function MapEditor({
   const readOnly = detail.isOfficial
   const doc = history.present
   const isDirty = !readOnly && doc !== savedDoc
-  const canvasBg = typeof doc.meta?.canvasBg === 'string' ? doc.meta.canvasBg : ''
+  const { canvasBg, canvasPattern } = canvasBackground(doc.meta)
   const isCustomBg = Boolean(canvasBg && !CANVAS_BG_PRESETS.some((preset) => preset.color === canvasBg))
-  const rawPattern = doc.meta?.canvasPattern
-  const canvasPattern: CanvasBgPattern =
-    rawPattern === 'dots' || rawPattern === 'grid' || rawPattern === 'ruled' ? rawPattern : 'blank'
 
   useEffect(() => {
     onDirtyChange(isDirty)

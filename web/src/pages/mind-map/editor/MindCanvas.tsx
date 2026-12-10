@@ -18,6 +18,7 @@ import {
   IRREGULAR_SHAPES,
   isDescendant,
   makeId,
+  nodeSurface,
   removeSubtree,
   updateNode,
   walkTree,
@@ -1235,8 +1236,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           const shapePath = shape === 'cloud' || shape === 'blob' ? IRREGULAR_SHAPES[shape] : undefined
           const shapeId = `${shapeIdPrefix}-${index}`
           const isImageOnly = box.hasImage && !placed.node.topic.trim()
-          const background = !isImageOnly && !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background
-          const border = placed.node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)'
+          const { background, border } = nodeSurface(placed.node, box, placed.depth)
           const selectionColor = 'rgba(59, 130, 246, 0.55)'
           return (
             <div

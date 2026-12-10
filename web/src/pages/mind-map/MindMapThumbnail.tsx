@@ -3,15 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { mindMapDetailQuery, type MindMapSummary } from '../../api/mindmap'
 import { buildEdge, buildFreeLink, handleAnchor } from './editor/edges'
 import { layoutTree } from './editor/layout'
-import { IRREGULAR_SHAPES, parseDoc } from './editor/model'
+import { canvasBackground, IRREGULAR_SHAPES, nodeSurface, parseDoc, type MindDoc } from './editor/model'
 import styles from './MindMapPage.module.css'
 
-function MiniMap({ data }: { data: string }) {
+function MiniMap({ doc }: { doc: MindDoc }) {
   const idPrefix = useId()
-  const { doc, layout } = useMemo(() => {
-    const doc = parseDoc(data)
-    return { doc, layout: layoutTree(doc.nodeData, null, doc.extraRoots) }
-  }, [data])
+  const layout = useMemo(() => layoutTree(doc.nodeData, null, doc.extraRoots), [doc])
   const { minX, minY, maxX, maxY } = layout.bounds
   const width = Math.max(240, maxX - minX + 30)
   const height = Math.max(80, maxY - minY + 20)
@@ -21,34 +18,42 @@ function MiniMap({ data }: { data: string }) {
     <svg className={styles.thumbSvg} viewBox={viewBox} aria-hidden="true">
       {layout.edges.map((edge) => {
         const line = buildEdge(edge)
-        const color = edge.child.node.line?.color ?? 'currentColor'
-        return <path key={edge.child.node.id} d={line.d} fill={line.tapered ? color : 'none'} stroke={line.tapered ? 'none' : color} strokeWidth={line.width} strokeDasharray={line.dash} opacity=".6" />
+        const color = line.color || 'var(--map-edge, #0b0c0e)'
+        return <path key={edge.child.node.id} d={line.d} fill={line.tapered ? color : 'none'} fillOpacity=".16" stroke={color} strokeWidth={line.width} strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.55} strokeLinecap="round" />
       })}
       {doc.links?.map((link) => {
         const from = layout.byId.get(link.fromId)
         const to = layout.byId.get(link.toId)
         if (!from || !to) return null
         const line = buildFreeLink(handleAnchor(from, link.fromSide), link.fromSide, handleAnchor(to, link.toSide), link.toSide, link.line)
-        const color = link.line?.color ?? 'currentColor'
-        return <path key={link.id} d={line.d} fill={line.tapered ? color : 'none'} stroke={line.tapered ? 'none' : color} strokeWidth={line.width} strokeDasharray={line.dash} opacity=".6" />
+        return <path key={link.id} d={line.d} fill={line.tapered ? line.color : 'none'} fillOpacity=".16" stroke={line.color} strokeWidth={line.width} strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.85} strokeLinecap="round" />
       })}
       {layout.nodes.map(({ node, box, x, y, depth }, index) => {
         const clipId = `${idPrefix}-${index}`
         const shape = node.style?.shape
         const path = shape === 'cloud' || shape === 'blob' ? IRREGULAR_SHAPES[shape] : undefined
         const radius = Math.min(Number.parseFloat(box.radius), box.height / 2, box.width / 2)
+        const { background, border } = nodeSurface(node, box, depth)
         const silhouette = path
-          ? <path d={path} transform={`scale(${box.width} ${box.height})`} />
+          ? <path d={path} transform={`scale(${box.width} ${box.height})`} vectorEffect="non-scaling-stroke" />
           : <rect width={box.width} height={box.height} rx={radius} />
         return (
           <g key={node.id} transform={`translate(${x} ${y})${shape === 'tilt' ? ` rotate(-2 ${box.width / 2} ${box.height / 2})` : ''}`}>
-            <g fill={node.style?.background ?? 'currentColor'} opacity={node.style?.background ? 1 : depth === 0 ? 0.9 : 0.28}>
+            <g fill={background} stroke={box.borderWidth ? border : 'none'} strokeWidth={box.borderWidth} strokeLinejoin="round" paintOrder="stroke fill">
               {silhouette}
             </g>
             {node.image?.url && (
               <>
                 <clipPath id={clipId}>{silhouette}</clipPath>
-                <image href={node.image.url} width={box.width} height={node.topic.trim() ? node.image.height ?? 96 : box.height} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clipId})`} />
+                <image
+                  href={node.image.url}
+                  x={box.padX}
+                  y={box.padY}
+                  width={box.width - 2 * box.padX}
+                  height={node.topic.trim() ? node.image.height ?? 96 : box.height}
+                  preserveAspectRatio="xMidYMid slice"
+                  clipPath={`url(#${clipId})`}
+                />
               </>
             )}
           </g>
@@ -58,10 +63,13 @@ function MiniMap({ data }: { data: string }) {
   )
 }
 
-export function MindMapThumbnail({ item, userId, accent }: { item: MindMapSummary; userId: number | undefined; accent: string }) {
+export function MindMapThumbnail({ item, userId }: { item: MindMapSummary; userId: number | undefined }) {
   const thumbRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const detail = useQuery({ ...mindMapDetailQuery(userId, item.id), enabled: visible && userId !== undefined })
+  const data = detail.data?.data
+  const doc = useMemo(() => data ? parseDoc(data) : undefined, [data])
+  const { canvasBg, canvasPattern } = canvasBackground(doc?.meta)
 
   useEffect(() => {
     if (visible || !thumbRef.current) return
@@ -73,8 +81,13 @@ export function MindMapThumbnail({ item, userId, accent }: { item: MindMapSummar
   }, [visible])
 
   return (
-    <div ref={thumbRef} className={styles.hubThumb} style={{ '--card-accent': accent } as React.CSSProperties}>
-      {detail.data ? <MiniMap data={detail.data.data} />
+    <div
+      ref={thumbRef}
+      className={styles.hubThumb}
+      data-bg-pattern={canvasPattern !== 'blank' ? canvasPattern : undefined}
+      style={canvasBg ? ({ '--map-bg': canvasBg } as React.CSSProperties) : undefined}
+    >
+      {doc ? <MiniMap doc={doc} />
         : <span className={styles.thumbStatus}>{detail.isError ? '缩略图暂不可用' : '加载缩略图…'}</span>}
       <span className={styles.nodeCount}>{item.nodeCount} 节点</span>
     </div>

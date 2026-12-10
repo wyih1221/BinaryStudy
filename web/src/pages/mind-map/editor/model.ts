@@ -82,6 +82,16 @@ export interface MindDoc {
   meta?: Record<string, unknown>
 }
 
+export type CanvasBgPattern = 'blank' | 'dots' | 'grid' | 'ruled'
+
+export function canvasBackground(meta: MindDoc['meta']): { canvasBg?: string; canvasPattern: CanvasBgPattern } {
+  const pattern = meta?.canvasPattern
+  return {
+    canvasBg: typeof meta?.canvasBg === 'string' ? meta.canvasBg : undefined,
+    canvasPattern: pattern === 'dots' || pattern === 'grid' || pattern === 'ruled' ? pattern : 'blank',
+  }
+}
+
 export const DEFAULT_LINE: Required<Pick<NodeLine, 'color' | 'width' | 'dash' | 'shape' | 'bend' | 'arrow'>> = {
   color: '',
   width: 1.5,
@@ -502,6 +512,14 @@ export interface NodeBox {
   italic: boolean
   align: AlignKey
   hasImage: boolean
+}
+
+export function nodeSurface(node: MindNode, box: NodeBox, depth: number) {
+  const isImageOnly = box.hasImage && !node.topic.trim()
+  return {
+    background: !isImageOnly && !node.style?.background && depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background,
+    border: node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)',
+  }
 }
 
 const MAX_TEXT_WIDTH = 240
