@@ -74,7 +74,10 @@ export interface NodeToolbarProps {
   left: number
   top: number
   below?: boolean
+  hidden?: boolean
   readOnly: boolean
+  onPointerEnter?: () => void
+  onPointerLeave?: () => void
   onStyle: (patch: Partial<NodeStyle>) => void
   onAddChild: () => void
   onDuplicate: () => void
@@ -89,7 +92,10 @@ export function NodeToolbar({
   left,
   top,
   below,
+  hidden,
   readOnly,
+  onPointerEnter,
+  onPointerLeave,
   onStyle,
   onAddChild,
   onDuplicate,
@@ -106,6 +112,10 @@ export function NodeToolbar({
   useEffect(() => {
     setPopover(null)
   }, [node.id])
+
+  useEffect(() => {
+    if (hidden) setPopover(null)
+  }, [hidden])
 
   useEffect(() => {
     if (!popover) return
@@ -167,9 +177,13 @@ export function NodeToolbar({
       ref={rootRef}
       className={`${s.bar} ${s.barMulti}`}
       data-below={below || undefined}
+      data-hidden={hidden || undefined}
       style={{ left, top }}
       role="toolbar"
       aria-label="节点样式"
+      aria-hidden={hidden || undefined}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
     >
       <div className={s.barRow}>
         <button

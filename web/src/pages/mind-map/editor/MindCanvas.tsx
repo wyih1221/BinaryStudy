@@ -105,11 +105,14 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const dragDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
   const connectSnapRef = useRef<ConnectState['snap']>(null)
   const bezierDragRef = useRef<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
+  const fadeTimerRef = useRef<number | null>(null)
+  const pointerInBarRef = useRef(false)
 
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 })
   const viewRef = useRef(view)
   viewRef.current = view
   const [selection, setSelection] = useState<Selection>(null)
+  const [barVisible, setBarVisible] = useState(true)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [panning, setPanning] = useState(false)
@@ -146,6 +149,34 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   useEffect(() => {
     onSelectionChange?.(selection?.kind === 'node' ? selection.id : null)
   }, [selection, onSelectionChange])
+
+  const clearFadeTimer = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current)
+      fadeTimerRef.current = null
+    }
+  }, [])
+
+  const showBar = useCallback(() => {
+    clearFadeTimer()
+    setBarVisible(true)
+  }, [clearFadeTimer])
+
+  const hideBarImmediately = useCallback(() => {
+    clearFadeTimer()
+    pointerInBarRef.current = false
+    setBarVisible(false)
+  }, [clearFadeTimer])
+
+  const scheduleFade = useCallback(() => {
+    clearFadeTimer()
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null
+      if (!pointerInBarRef.current) setBarVisible(false)
+    }, 260)
+  }, [clearFadeTimer])
+
+  useEffect(() => () => clearFadeTimer(), [clearFadeTimer])
 
   useEffect(() => {
     onScaleChange?.(view.scale)
@@ -412,6 +443,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     if (event.button !== 0 || readOnly) return
     event.stopPropagation()
     event.preventDefault()
+    hideBarImmediately()
 
     function updateFromEvent(clientX: number, clientY: number) {
       const world = toWorld(clientX, clientY)
@@ -539,8 +571,10 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       setDrag(null)
       if (!moved) {
         setSelection({ kind: 'node', id })
+        showBar()
         return
       }
+      hideBarImmediately()
       onRootChange(
         updateNode(root, id, (node) => ({
           ...node,
@@ -561,6 +595,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     if (event.button !== 0 || readOnly) return
     event.stopPropagation()
     event.preventDefault()
+    hideBarImmediately()
 
     const fromId = placed.node.id
     const origin = handleAnchor(placed, fromSide)
@@ -685,7 +720,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   stroke="transparent"
                   strokeWidth={Math.max(14, geo.width * 5)}
                   onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => setSelection({ kind: 'line', id: edge.child.node.id })}
+                  onPointerEnter={() => {
+                    if (active) clearFadeTimer()
+                  }}
+                  onPointerLeave={() => {
+                    if (active && barVisible) scheduleFade()
+                  }}
+                  onClick={() => {
+                    setSelection({ kind: 'line', id: edge.child.node.id })
+                    showBar()
+                  }}
                 />
                 <path
                   className={`${s.edgePath} ${active ? s.edgeSelected : ''}`}
@@ -752,7 +796,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   stroke="transparent"
                   strokeWidth={Math.max(14, geo.width * 5)}
                   onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => setSelection({ kind: 'link', id: link.id })}
+                  onPointerEnter={() => {
+                    if (active) clearFadeTimer()
+                  }}
+                  onPointerLeave={() => {
+                    if (active && barVisible) scheduleFade()
+                  }}
+                  onClick={() => {
+                    setSelection({ kind: 'link', id: link.id })
+                    showBar()
+                  }}
                 />
                 <path
                   className={`${s.edgePath} ${active ? s.edgeSelected : ''}`}
@@ -857,6 +910,12 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   : '0 4px 14px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
               }}
               onPointerDown={(event) => startNodeDrag(event, placed)}
+              onPointerEnter={() => {
+                if (selected) clearFadeTimer()
+              }}
+              onPointerLeave={() => {
+                if (selected && barVisible) scheduleFade()
+              }}
               onDoubleClick={() => {
                 if (readOnly || (box.hasImage && !placed.node.topic.trim())) return
                 setEditingId(placed.node.id)
@@ -995,7 +1054,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             left={clampBarLeft(centerX, 430)}
             top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
             below={below}
+            hidden={!barVisible}
             readOnly={readOnly}
+            onPointerEnter={() => {
+              pointerInBarRef.current = true
+              clearFadeTimer()
+            }}
+            onPointerLeave={() => {
+              pointerInBarRef.current = false
+              scheduleFade()
+            }}
             onStyle={patchStyle}
             onAddChild={() => addChild(selectedNode.node.id)}
             onDuplicate={() => duplicateNode(selectedNode.node.id)}
@@ -1059,7 +1127,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               left={clampBarLeft(centerX, 240)}
               top={below ? view.y + mid.y * view.scale + 18 : barTop}
               below={below}
+              hidden={!barVisible}
               readOnly={readOnly}
+              onPointerEnter={() => {
+                pointerInBarRef.current = true
+                clearFadeTimer()
+              }}
+              onPointerLeave={() => {
+                pointerInBarRef.current = false
+                scheduleFade()
+              }}
               onChange={patchLine}
             />
           )
@@ -1087,7 +1164,16 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               left={clampBarLeft(centerX, 240)}
               top={below ? view.y + mid.y * view.scale + 18 : barTop}
               below={below}
+              hidden={!barVisible}
               readOnly={readOnly}
+              onPointerEnter={() => {
+                pointerInBarRef.current = true
+                clearFadeTimer()
+              }}
+              onPointerLeave={() => {
+                pointerInBarRef.current = false
+                scheduleFade()
+              }}
               onChange={patchLine}
               onRemove={() => removeLink(selectedLink.id)}
             />

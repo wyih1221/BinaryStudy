@@ -39,12 +39,26 @@ export interface LineToolbarProps {
   left: number
   top: number
   below?: boolean
+  hidden?: boolean
   readOnly: boolean
+  onPointerEnter?: () => void
+  onPointerLeave?: () => void
   onChange: (patch: Partial<NodeLine>) => void
   onRemove?: () => void
 }
 
-export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemove }: LineToolbarProps) {
+export function LineToolbar({
+  line,
+  left,
+  top,
+  below,
+  hidden,
+  readOnly,
+  onPointerEnter,
+  onPointerLeave,
+  onChange,
+  onRemove,
+}: LineToolbarProps) {
   const [popover, setPopover] = useState<LinePopoverKey>(null)
   const [popLeft, setPopLeft] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -56,6 +70,10 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemo
   const shape = line.shape ?? 'curve'
   const arrow = line.arrow ?? 'none'
   const bend = line.bend ?? 'M'
+
+  useEffect(() => {
+    if (hidden) setPopover(null)
+  }, [hidden])
 
   useEffect(() => {
     if (!popover) return
@@ -103,9 +121,13 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemo
       ref={rootRef}
       className={s.bar}
       data-below={below || undefined}
+      data-hidden={hidden || undefined}
       style={{ left, top }}
       role="toolbar"
       aria-label="连线样式"
+      aria-hidden={hidden || undefined}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
     >
       <button
         type="button"
