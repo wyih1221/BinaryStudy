@@ -151,9 +151,9 @@
 }
 
 .node:hover .nodeHandle,
+.node[data-connect-target='true'] .nodeHandle,
 .nodeHandle:hover,
-.nodeHandle[data-snap='true'],
-.viewport[data-connecting='true'] .node:not([data-connect-source='true']) .nodeHandle {
+.nodeHandle[data-snap='true'] {
   opacity: 1;
 }
 

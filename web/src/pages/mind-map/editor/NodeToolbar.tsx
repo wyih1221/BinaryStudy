@@ -27,6 +27,47 @@ const POPOVER_WIDTHS: Record<Exclude<PopoverKey, null>, number> = {
   font: 240,
 }
 
+const BG_LABELS: Record<string, string> = {
+  '#ffffff': '纯白',
+  '#1c1c1e': '深墨',
+  '#fef3c7': '暖杏',
+  '#dbeafe': '天青',
+  '#dcfce7': '薄荷',
+  '#fce7f3': '樱粉',
+  '#f3e8ff': '淡紫',
+}
+
+const TEXT_LABELS: Record<string, string> = {
+  '#18181b': '墨黑',
+  '#ffffff': '纯白',
+  '#3b82f6': '晴蓝',
+  '#ef4444': '珊瑚红',
+  '#10b981': '碧绿',
+  '#8b5cf6': '藤紫',
+}
+
+const BORDER_LABELS: Record<string, string> = {
+  '#e4e4e7': '浅灰',
+  '#a1a1aa': '中灰',
+  '#52525b': '深灰',
+  '#1c1c1e': '深墨',
+  '#3b82f6': '晴蓝',
+  '#8b5cf6': '藤紫',
+  '#ec4899': '玫粉',
+  '#ef4444': '珊瑚红',
+  '#f59e0b': '琥珀橙',
+  '#10b981': '碧绿',
+}
+
+const RADIUS_LABELS: Record<number, string> = {
+  0: '直角 (0)',
+  2: '极小圆角 (2)',
+  6: '小圆角 (6)',
+  12: '柔和圆角 (12)',
+  20: '大圆角 (20)',
+  999: '胶囊 (999)',
+}
+
 export interface NodeToolbarProps {
   node: MindNode
   depth: number
@@ -385,24 +426,27 @@ export function NodeToolbar({
                 type="button"
                 className={s.popDot}
                 style={{ background: color }}
-                aria-label={`背景 ${color}`}
+                aria-label={`背景 ${BG_LABELS[color] ?? color}`}
+                data-tip={BG_LABELS[color] ?? color}
                 aria-pressed={background === color}
                 onClick={() => onStyle({ background: color })}
               />
             ))}
-            <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
-              <input
-                type="color"
-                aria-label="自定义背景色"
-                value={background === 'transparent' ? '#ffffff' : background}
-                onChange={(event) => onStyle({ background: event.target.value })}
-              />
-            </label>
+            <span className={s.tipAnchor} data-tip="自定义背景色">
+              <label className={`${s.popDot} ${s.popDotCustom}`}>
+                <input
+                  type="color"
+                  aria-label="自定义背景色"
+                  value={background === 'transparent' ? '#ffffff' : background}
+                  onChange={(event) => onStyle({ background: event.target.value })}
+                />
+              </label>
+            </span>
             <button
               type="button"
               className={`${s.popDot} ${s.popDotNone}`}
-              title="无填充"
               aria-label="无填充"
+              data-tip="无填充"
               aria-pressed={background === 'transparent'}
               onClick={() => onStyle({ background: 'transparent' })}
             />
@@ -420,19 +464,22 @@ export function NodeToolbar({
                 type="button"
                 className={s.popDot}
                 style={{ background: color }}
-                aria-label={`文字 ${color}`}
+                aria-label={`文字 ${TEXT_LABELS[color] ?? color}`}
+                data-tip={TEXT_LABELS[color] ?? color}
                 aria-pressed={style.color === color}
                 onClick={() => onStyle({ color })}
               />
             ))}
-            <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
-              <input
-                type="color"
-                aria-label="自定义文字颜色"
-                value={style.color ?? '#18181b'}
-                onChange={(event) => onStyle({ color: event.target.value })}
-              />
-            </label>
+            <span className={s.tipAnchor} data-tip="自定义文字色">
+              <label className={`${s.popDot} ${s.popDotCustom}`}>
+                <input
+                  type="color"
+                  aria-label="自定义文字颜色"
+                  value={style.color ?? '#18181b'}
+                  onChange={(event) => onStyle({ color: event.target.value })}
+                />
+              </label>
+            </span>
           </div>
         </div>
       )}
@@ -446,26 +493,28 @@ export function NodeToolbar({
                 key={step.label}
                 type="button"
                 className={`${s.popRadiusBtn} ${radius === step.value ? s.popPressed : ''}`}
-                title={step.label}
-                aria-label={`圆角 ${step.label}`}
+                aria-label={`圆角 ${RADIUS_LABELS[step.value] ?? step.label}`}
+                data-tip={RADIUS_LABELS[step.value] ?? step.label}
                 aria-pressed={radius === step.value}
                 onClick={() => onStyle({ radius: step.value })}
               >
                 <Icon name={`corner_${step.label}`} />
               </button>
             ))}
-            <input
-              className={s.popRadiusInput}
-              inputMode="numeric"
-              placeholder="999"
-              aria-label="自定义圆角"
-              value={radiusInput}
-              onChange={(event) => setRadiusInput(event.target.value.replace(/[^\d]/g, ''))}
-              onBlur={() => commitRadius(radiusInput)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') commitRadius(radiusInput)
-              }}
-            />
+            <span className={s.tipAnchor} data-tip="自定义圆角">
+              <input
+                className={s.popRadiusInput}
+                inputMode="numeric"
+                placeholder="999"
+                aria-label="自定义圆角"
+                value={radiusInput}
+                onChange={(event) => setRadiusInput(event.target.value.replace(/[^\d]/g, ''))}
+                onBlur={() => commitRadius(radiusInput)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') commitRadius(radiusInput)
+                }}
+              />
+            </span>
           </div>
 
           <div className={s.popDivider} />
@@ -477,25 +526,27 @@ export function NodeToolbar({
                 type="button"
                 className={s.popDot}
                 style={{ background: color }}
-                title={color}
-                aria-label={`边框 ${color}`}
+                aria-label={`边框 ${BORDER_LABELS[color] ?? color}`}
+                data-tip={BORDER_LABELS[color] ?? color}
                 aria-pressed={borderColor === color}
                 onClick={() => onStyle({ borderColor: color })}
               />
             ))}
-            <label className={`${s.popDot} ${s.popDotCustom}`} title="自定义">
-              <input
-                type="color"
-                aria-label="自定义边框颜色"
-                value={borderColor}
-                onChange={(event) => onStyle({ borderColor: event.target.value })}
-              />
-            </label>
+            <span className={s.tipAnchor} data-tip="自定义边框色">
+              <label className={`${s.popDot} ${s.popDotCustom}`}>
+                <input
+                  type="color"
+                  aria-label="自定义边框颜色"
+                  value={borderColor}
+                  onChange={(event) => onStyle({ borderColor: event.target.value })}
+                />
+              </label>
+            </span>
             <button
               type="button"
               className={`${s.popDot} ${s.popDotNone}`}
-              title="无边框"
               aria-label="无边框"
+              data-tip="无边框"
               aria-pressed={borderWidth === 0}
               onClick={() => onStyle({ borderWidth: 0 })}
             />
@@ -509,7 +560,8 @@ export function NodeToolbar({
                 key={value}
                 type="button"
                 className={`${s.popWidthBtn} ${borderWidth === value ? s.popPressed : ''}`}
-                aria-label={`边框 ${value}px`}
+                aria-label={value === 0 ? '无边框' : `边框 ${value}px`}
+                data-tip={value === 0 ? '无边框' : `边框 ${value}px`}
                 aria-pressed={borderWidth === value}
                 onClick={() => onStyle({ borderWidth: value })}
               >
@@ -529,8 +581,8 @@ export function NodeToolbar({
                 key={item.key}
                 type="button"
                 className={`${s.popShapeBtn} ${shape === item.key ? s.popPressed : ''}`}
-                title={item.label}
                 aria-label={`形状 ${item.label}`}
+                data-tip={item.label}
                 aria-pressed={shape === item.key}
                 onClick={() => onStyle({ shape: item.key })}
               >
@@ -550,6 +602,7 @@ export function NodeToolbar({
                 key={preset.label}
                 type="button"
                 className={s.popStyleBtn}
+                data-tip={`样式：${preset.label}`}
                 onClick={() => onStyle({ background: preset.background, color: preset.color })}
               >
                 <span className={s.popStyleBadge} style={{ background: preset.background, color: preset.color }}>
@@ -572,6 +625,7 @@ export function NodeToolbar({
                 type="button"
                 className={`${s.popChip} ${fontSize === value ? s.popPressed : ''}`}
                 aria-label={`字号 ${value}`}
+                data-tip={`字号 ${value}px`}
                 aria-pressed={fontSize === value}
                 onClick={() => onStyle({ fontSize: value })}
               >
@@ -587,6 +641,7 @@ export function NodeToolbar({
                 type="button"
                 className={`${s.popFontBtn} ${fontFamily === item.key ? s.popPressed : ''}`}
                 style={{ fontFamily: item.stack }}
+                data-tip={`字体：${item.label}`}
                 aria-pressed={fontFamily === item.key}
                 onClick={() => onStyle({ fontFamily: item.key })}
               >

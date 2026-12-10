@@ -547,7 +547,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       ref={viewportRef}
       className={s.viewport}
       data-panning={panning || undefined}
-      data-connecting={connect ? 'true' : undefined}
       style={{
         '--bar-max': `${Math.max(240, viewportWidth - 16)}px`,
       } as React.CSSProperties}
@@ -673,7 +672,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               data-root={isRoot || undefined}
               data-draggable={!readOnly || undefined}
               data-dragging={dragging || undefined}
-              data-connect-source={connect?.fromId === placed.node.id || undefined}
+              data-connect-target={connect?.snap?.toId === placed.node.id || undefined}
               style={{
                 left: placed.x,
                 top: placed.y,

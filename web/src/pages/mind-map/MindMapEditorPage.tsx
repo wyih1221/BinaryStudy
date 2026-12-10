@@ -154,6 +154,8 @@ export function MindMapEditorPage() {
   const activeDetail = detailQuery.data
 
   const [dirty, setDirty] = useState(false)
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
   const bypassGuardRef = useRef(false)
 
   const [renameOpen, setRenameOpen] = useState(false)
@@ -172,14 +174,15 @@ export function MindMapEditorPage() {
     setDeleted(false)
   }, [mapId])
 
-  const shouldBlock = dirty && Boolean(activeDetail) && !activeDetail!.isOfficial && !bypassGuardRef.current
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (!shouldBlock) return false
+    if (bypassGuardRef.current) return false
+    if (!dirtyRef.current || !activeDetail || activeDetail.isOfficial) return false
     return currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search
   })
 
   useBeforeUnload((event) => {
-    if (!shouldBlock) return
+    if (bypassGuardRef.current) return
+    if (!dirtyRef.current || !activeDetail || activeDetail.isOfficial) return
     event.preventDefault()
     event.returnValue = true
   })
