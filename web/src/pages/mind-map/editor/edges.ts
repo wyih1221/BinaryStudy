@@ -88,11 +88,22 @@ export function buildFreeLink(
   const line = resolveLine(rawLine)
   const color = line.color || '#3b82f6'
   const n1 = SIDE_NORMALS[fromSide]
+  const n2 = toSide ? SIDE_NORMALS[toSide] : null
   const dist = Math.min(180, Math.max(40, Math.hypot(end.x - start.x, end.y - start.y) * BEND_FACTOR[line.bend]))
-  const baseC1 = { x: start.x + n1.x * dist, y: start.y + n1.y * dist }
-  const baseC2 = toSide
-    ? { x: end.x + SIDE_NORMALS[toSide].x * dist, y: end.y + SIDE_NORMALS[toSide].y * dist }
+  let baseC1 = { x: start.x + n1.x * dist, y: start.y + n1.y * dist }
+  let baseC2 = n2
+    ? { x: end.x + n2.x * dist, y: end.y + n2.y * dist }
     : { x: end.x - (end.x - start.x) * 0.2, y: end.y - (end.y - start.y) * 0.2 }
+  // 同一节点上下或左右对向自连时，控制点若与线段共线会压扁成直线，向外侧偏移形成圆弧
+  if (n2 && n1.x + n2.x === 0 && n1.y + n2.y === 0) {
+    if (n1.x !== 0 && Math.abs(start.y - end.y) < 4) {
+      baseC1 = { x: start.x + n1.x * 56, y: start.y - 52 }
+      baseC2 = { x: end.x + n2.x * 56, y: end.y - 52 }
+    } else if (n1.y !== 0 && Math.abs(start.x - end.x) < 4) {
+      baseC1 = { x: start.x + 56, y: start.y + n1.y * 56 }
+      baseC2 = { x: end.x + 56, y: end.y + n2.y * 56 }
+    }
+  }
   const c1 = { x: baseC1.x + (rawLine?.cp1?.x ?? 0), y: baseC1.y + (rawLine?.cp1?.y ?? 0) }
   const c2 = { x: baseC2.x + (rawLine?.cp2?.x ?? 0), y: baseC2.y + (rawLine?.cp2?.y ?? 0) }
   const midX = (start.x + end.x) / 2

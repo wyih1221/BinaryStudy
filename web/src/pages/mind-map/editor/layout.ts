@@ -46,11 +46,11 @@ function subtreeSpan(node: MindNode, depth: number, cache: Map<string, number>):
   return span
 }
 
-/**
- * 双侧树布局：根节点在原点，一级分支按 direction 分到左右两侧。
- * 每棵子树在自己的侧向空间里垂直堆叠，父节点对齐子节点块的中线。
- */
-export function layoutTree(root: MindNode, liveDrag?: { id: string; dx: number; dy: number } | null): LayoutResult {
+function layoutSingleTree(
+  root: MindNode,
+  offsetY: number,
+  liveDrag?: { id: string; dx: number; dy: number } | null,
+): LayoutResult {
   const cache = new Map<string, number>()
   const placed: PlacedNode[] = []
   const byId = new Map<string, PlacedNode>()
@@ -62,7 +62,7 @@ export function layoutTree(root: MindNode, liveDrag?: { id: string; dx: number; 
     depth: 0,
     side: 1,
     x: 0,
-    y: -rootBox.height / 2,
+    y: offsetY - rootBox.height / 2,
     box: rootBox,
   }
   placed.push(rootPlaced)
@@ -80,7 +80,7 @@ export function layoutTree(root: MindNode, liveDrag?: { id: string; dx: number; 
     if (!list.length) return
     const spans = list.map((node) => subtreeSpan(node, 1, cache))
     const total = spans.reduce((sum, span) => sum + span, 0) + GAP_Y * (list.length - 1)
-    let cursor = -total / 2
+    let cursor = offsetY - total / 2
     const parentStack: PlacedNode[] = [rootPlaced]
 
     const walk = (node: MindNode, depth: number, centerY: number) => {
@@ -154,4 +154,36 @@ export function layoutTree(root: MindNode, liveDrag?: { id: string; dx: number; 
   }
 
   return { nodes: placed, byId, edges, bounds: { minX, minY, maxX, maxY } }
+}
+
+/**
+ * 双侧树布局：主根节点在原点，额外自由根节点依次向下独立排布。
+ */
+export function layoutTree(
+  root: MindNode,
+  liveDrag?: { id: string; dx: number; dy: number } | null,
+  extraRoots?: MindNode[],
+): LayoutResult {
+  const main = layoutSingleTree(root, 0, liveDrag)
+  if (!extraRoots?.length) return main
+
+  const nodes = [...main.nodes]
+  const byId = new Map(main.byId)
+  const edges = [...main.edges]
+  const bounds = { ...main.bounds }
+  let nextCenterY = main.bounds.maxY + 110
+
+  for (const extra of extraRoots) {
+    const sub = layoutSingleTree(extra, nextCenterY, liveDrag)
+    nodes.push(...sub.nodes)
+    for (const [k, v] of sub.byId) byId.set(k, v)
+    edges.push(...sub.edges)
+    bounds.minX = Math.min(bounds.minX, sub.bounds.minX)
+    bounds.minY = Math.min(bounds.minY, sub.bounds.minY)
+    bounds.maxX = Math.max(bounds.maxX, sub.bounds.maxX)
+    bounds.maxY = Math.max(bounds.maxY, sub.bounds.maxY)
+    nextCenterY = sub.bounds.maxY + 110
+  }
+
+  return { nodes, byId, edges, bounds }
 }

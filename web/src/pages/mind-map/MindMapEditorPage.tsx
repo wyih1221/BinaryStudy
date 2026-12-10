@@ -19,6 +19,7 @@ import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/ed
 import { layoutTree } from './editor/layout'
 import {
   countNodes,
+  findNode,
   insertChild,
   makeId,
   parseDoc,
@@ -55,8 +56,8 @@ function downloadBlob(filename: string, content: string, type: string) {
 }
 
 /** 把当前布局画到 canvas 上导出，节点外观与画布内保持一致。 */
-function renderDocToCanvas(root: MindNode, links?: MindLink[]): HTMLCanvasElement {
-  const map = layoutTree(root)
+function renderDocToCanvas(root: MindNode, links?: MindLink[], extraRoots?: MindNode[]): HTMLCanvasElement {
+  const map = layoutTree(root, null, extraRoots)
   const { bounds } = map
   const pad = 56
   const scale = 2
@@ -452,8 +453,10 @@ function MapEditor({
 }) {
   const queryClient = useQueryClient()
   const canvasRef = useRef<MindCanvasHandle>(null)
+  const focusWrapRef = useRef<HTMLDivElement>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const imageTargetRef = useRef<string | null>(null)
 
   const [initialDoc] = useState<MindDoc>(() => parseDoc(detail.data))
@@ -467,7 +470,12 @@ function MapEditor({
   const [saveStatus, setSaveStatus] = useState<'saved' | 'dirty' | 'error'>('saved')
   const [scale, setScale] = useState(100)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchIndex, setSearchIndex] = useState(0)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'link'; nodeId: string } | null>(null)
   const [dialogValue, setDialogValue] = useState('')
@@ -484,9 +492,20 @@ function MapEditor({
   const outlineItems = useMemo(() => {
     const out: Array<{ node: MindNode; depth: number }> = []
     walkTree(doc.nodeData, (node, _parent, depth) => out.push({ node, depth }))
+    for (const extra of doc.extraRoots ?? []) {
+      walkTree(extra, (node, _parent, depth) => out.push({ node, depth }))
+    }
     return out
-  }, [doc.nodeData])
-  const nodeCount = useMemo(() => countNodes(doc.nodeData), [doc.nodeData])
+  }, [doc.extraRoots, doc.nodeData])
+  const nodeCount = useMemo(
+    () => countNodes(doc.nodeData) + (doc.extraRoots ?? []).reduce((sum, r) => sum + countNodes(r), 0),
+    [doc.extraRoots, doc.nodeData],
+  )
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase()
+    if (!q) return []
+    return outlineItems.filter((item) => item.node.topic.toLocaleLowerCase().includes(q)).map((item) => item.node.id)
+  }, [outlineItems, searchQuery])
 
   const commitDoc = useCallback(
     (updater: (current: MindDoc) => MindDoc | null) => {
@@ -522,7 +541,15 @@ function MapEditor({
   }, [readOnly])
 
   function updateRoot(next: MindNode) {
-    commitDoc((current) => ({ ...current, nodeData: next, links: pruneLinks(next, current.links) }))
+    commitDoc((current) => ({ ...current, nodeData: next, links: pruneLinks(next, current.links, current.extraRoots) }))
+  }
+
+  function updateExtraRoots(nextExtras: MindNode[]) {
+    commitDoc((current) => ({
+      ...current,
+      extraRoots: nextExtras.length ? nextExtras : undefined,
+      links: pruneLinks(current.nodeData, current.links, nextExtras),
+    }))
   }
 
   function updateLinks(links: MindLink[]) {
@@ -530,14 +557,16 @@ function MapEditor({
   }
 
   function handleToggleCollapse(id: string) {
+    const toggleDoc = (d: MindDoc): MindDoc => ({
+      ...d,
+      nodeData: toggleCollapse(d.nodeData, id),
+      extraRoots: d.extraRoots?.map((r) => toggleCollapse(r, id)),
+    })
     if (readOnly) {
-      setHistory((state) => ({
-        ...state,
-        present: { ...state.present, nodeData: toggleCollapse(state.present.nodeData, id) },
-      }))
+      setHistory((state) => ({ ...state, present: toggleDoc(state.present) }))
       return
     }
-    commitDoc((current) => ({ ...current, nodeData: toggleCollapse(current.nodeData, id) }))
+    commitDoc(toggleDoc)
   }
 
   function applyCanvasBg(color: string) {
@@ -580,6 +609,12 @@ function MapEditor({
         void saveToServer()
         return
       }
+      if (key === 'f') {
+        event.preventDefault()
+        setSearchOpen(true)
+        window.setTimeout(() => searchInputRef.current?.focus(), 20)
+        return
+      }
       if (key === 'z' && !event.shiftKey) {
         if (readOnly || dialog !== null) return
         const target = event.target
@@ -605,6 +640,29 @@ function MapEditor({
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [dialog, readOnly, redo, saveToServer, undo])
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => document.removeEventListener('fullscreenchange', onFsChange)
+  }, [])
+
+  function toggleFullscreen() {
+    const el = focusWrapRef.current
+    if (!el) return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    } else {
+      void el.requestFullscreen().catch(() => {})
+    }
+  }
+
+  function jumpSearch(step: number) {
+    if (!searchMatches.length) return
+    const nextIdx = (searchIndex + step + searchMatches.length) % searchMatches.length
+    setSearchIndex(nextIdx)
+    canvasRef.current?.focus(searchMatches[nextIdx])
+  }
 
   useEffect(() => {
     if (!menuOpen) return
@@ -671,7 +729,15 @@ function MapEditor({
         width = Math.max(80, Math.round(height / ratio))
       }
       const child: MindNode = { id: makeId(), topic: '', image: { url, width, height } }
-      commitDoc((current) => ({ ...current, nodeData: insertChild(current.nodeData, parentId, child) }))
+      commitDoc((current) => {
+        if (findNode(current.nodeData, parentId)) {
+          return { ...current, nodeData: insertChild(current.nodeData, parentId, child) }
+        }
+        return {
+          ...current,
+          extraRoots: current.extraRoots?.map((r) => (findNode(r, parentId) ? insertChild(r, parentId, child) : r)),
+        }
+      })
       window.setTimeout(() => canvasRef.current?.selectNode(child.id), 30)
     } catch (error) {
       toast(error instanceof Error ? error.message : '导入图片失败，请重试', 'error')
@@ -680,7 +746,7 @@ function MapEditor({
 
   function exportPng() {
     setMenuOpen(false)
-    const canvas = renderDocToCanvas(doc.nodeData, doc.links)
+    const canvas = renderDocToCanvas(doc.nodeData, doc.links, doc.extraRoots)
     canvas.toBlob((blob) => {
       if (!blob) {
         toast('导出 PNG 失败，请重试', 'error')
@@ -702,13 +768,14 @@ function MapEditor({
 
   function exportMarkdown() {
     setMenuOpen(false)
-    downloadBlob(`${detail.title}.md`, toMarkdown(doc.nodeData), 'text/markdown;charset=utf-8')
+    const md = [toMarkdown(doc.nodeData), ...(doc.extraRoots ?? []).map((r) => toMarkdown(r))].join('\n\n')
+    downloadBlob(`${detail.title}.md`, md, 'text/markdown;charset=utf-8')
   }
 
   const dialogTitle = '节点链接'
 
   return (
-    <div className={styles.focusWrap} data-outline={outlineOpen || undefined}>
+    <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
           <button type="button" className={styles.backBtn} onClick={onBack}>
@@ -789,6 +856,16 @@ function MapEditor({
                 <button type="button" role="menuitem" onClick={exportJson}>
                   导出 JSON
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setShortcutsOpen(true)
+                  }}
+                >
+                  快捷键
+                </button>
                 {!readOnly && (
                   <>
                     <span className={styles.menuSep} aria-hidden="true" />
@@ -804,10 +881,7 @@ function MapEditor({
                             aria-label={`画布背景：${preset.label}`}
                             aria-pressed={canvasBg === preset.color}
                             style={{ background: preset.color }}
-                            onClick={() => {
-                              applyCanvasBg(preset.color)
-                              setMenuOpen(false)
-                            }}
+                            onClick={() => applyCanvasBg(preset.color)}
                           />
                         ))}
                       </div>
@@ -840,9 +914,11 @@ function MapEditor({
           <MindCanvas
             ref={canvasRef}
             root={doc.nodeData}
+            extraRoots={doc.extraRoots}
             links={doc.links ?? []}
             readOnly={readOnly}
             onRootChange={updateRoot}
+            onExtraRootsChange={updateExtraRoots}
             onLinksChange={updateLinks}
             onToggleCollapse={handleToggleCollapse}
             onSelectionChange={setActiveNodeId}
@@ -859,71 +935,162 @@ function MapEditor({
             onChange={(event) => void handleImagePicked(event)}
           />
 
-          {!readOnly && (
-            <div className={styles.sideRail} role="toolbar" aria-label="导图快捷操作">
-              <button
-                type="button"
-                className={`${styles.sideRailBtn} ${styles.sideRailAdd}`}
-                title="添加子节点 (Tab)"
-                aria-label="添加子节点"
-                onClick={() => canvasRef.current?.addChildToSelection()}
-              >
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
+          {searchOpen && (
+            <div className={styles.searchFloat} role="search" aria-label="搜索导图节点">
+              <input
+                ref={searchInputRef}
+                className={styles.searchFloatInput}
+                placeholder="搜索节点内容..."
+                value={searchQuery}
+                onChange={(event) => {
+                  const val = event.target.value
+                  setSearchQuery(val)
+                  setSearchIndex(0)
+                  const q = val.trim().toLocaleLowerCase()
+                  if (q) {
+                    const hit = outlineItems.find((item) => item.node.topic.toLocaleLowerCase().includes(q))
+                    if (hit) canvasRef.current?.focus(hit.node.id)
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    jumpSearch(event.shiftKey ? -1 : 1)
+                  } else if (event.key === 'Escape') {
+                    setSearchOpen(false)
+                  }
+                }}
+              />
+              <span className={styles.searchFloatCount}>
+                {searchMatches.length ? `${(searchIndex % searchMatches.length) + 1}/${searchMatches.length}` : '0/0'}
+              </span>
+              <button type="button" className={styles.searchFloatBtn} aria-label="上一个" onClick={() => jumpSearch(-1)} disabled={!searchMatches.length}>
+                ↑
               </button>
-              <button
-                type="button"
-                className={styles.sideRailBtn}
-                title="编辑节点 (F2)"
-                aria-label="编辑节点"
-                onClick={() => canvasRef.current?.editSelected()}
-              >
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                </svg>
+              <button type="button" className={styles.searchFloatBtn} aria-label="下一个" onClick={() => jumpSearch(1)} disabled={!searchMatches.length}>
+                ↓
               </button>
-              <button
-                type="button"
-                className={styles.sideRailBtn}
-                title="删除节点 (Delete)"
-                aria-label="删除节点"
-                disabled={!activeNodeId || activeNodeId === doc.nodeData.id}
-                onClick={() => canvasRef.current?.removeSelected()}
-              >
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM18 9l-6 6M12 9l6 6" />
-                </svg>
-              </button>
-              <span className={styles.sideRailSep} aria-hidden="true" />
-              <button
-                type="button"
-                className={styles.sideRailBtn}
-                title="撤销 (Ctrl+Z)"
-                aria-label="撤销"
-                disabled={history.past.length === 0}
-                onClick={undo}
-              >
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 14 4 9l5-5" />
-                  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className={styles.sideRailBtn}
-                title="重做 (Ctrl+Y)"
-                aria-label="重做"
-                disabled={history.future.length === 0}
-                onClick={redo}
-              >
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m15 14 5-5-5-5" />
-                  <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
-                </svg>
+              <button type="button" className={styles.searchFloatBtn} aria-label="关闭搜索" onClick={() => setSearchOpen(false)}>
+                ×
               </button>
             </div>
           )}
+
+          <div className={styles.sideRail} role="toolbar" aria-label="导图快捷操作">
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  className={`${styles.sideRailBtn} ${styles.sideRailAdd}`}
+                  title="添加子节点 (Tab)"
+                  aria-label="添加子节点"
+                  onClick={() => canvasRef.current?.addChildToSelection()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="添加根节点（独立自由主题）"
+                  aria-label="添加根节点"
+                  onClick={() => canvasRef.current?.addFloatingRoot()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="8" height="6" rx="2" />
+                    <path d="M11 7h4a2 2 0 0 1 2 2v3M14 16h6M17 13v6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="编辑节点 (F2)"
+                  aria-label="编辑节点"
+                  onClick={() => canvasRef.current?.editSelected()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="删除节点 (Delete)"
+                  aria-label="删除节点"
+                  disabled={!activeNodeId || activeNodeId === doc.nodeData.id}
+                  onClick={() => canvasRef.current?.removeSelected()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM18 9l-6 6M12 9l6 6" />
+                  </svg>
+                </button>
+                <span className={styles.sideRailSep} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="撤销 (Ctrl+Z)"
+                  aria-label="撤销"
+                  disabled={history.past.length === 0}
+                  onClick={undo}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 14 4 9l5-5" />
+                    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
+                  title="重做 (Ctrl+Y)"
+                  aria-label="重做"
+                  disabled={history.future.length === 0}
+                  onClick={redo}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m15 14 5-5-5-5" />
+                    <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
+                  </svg>
+                </button>
+                <span className={styles.sideRailSep} aria-hidden="true" />
+              </>
+            )}
+            <button
+              type="button"
+              className={styles.sideRailBtn}
+              title="搜索节点 (Ctrl+F)"
+              aria-label="搜索节点"
+              aria-pressed={searchOpen}
+              onClick={() => {
+                setSearchOpen((open) => {
+                  const next = !open
+                  if (next) window.setTimeout(() => searchInputRef.current?.focus(), 20)
+                  return next
+                })
+              }}
+            >
+              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={styles.sideRailBtn}
+              title={isFullscreen ? '退出全屏' : '全屏'}
+              aria-label={isFullscreen ? '退出全屏' : '全屏'}
+              aria-pressed={isFullscreen}
+              onClick={toggleFullscreen}
+            >
+              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                {isFullscreen ? (
+                  <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+                ) : (
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                )}
+              </svg>
+            </button>
+          </div>
 
           <div className={styles.zoom} role="group" aria-label="画布缩放">
             <button type="button" className={styles.zoomBtn} aria-label="缩小" onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}>
@@ -998,6 +1165,39 @@ function MapEditor({
         <p className="bh-modal-text" style={{ marginTop: 10 }}>
           留空可以移除链接。
         </p>
+      </Modal>
+      <Modal
+        open={shortcutsOpen}
+        title="快捷键"
+        onClose={() => setShortcutsOpen(false)}
+        footer={
+          <button type="button" className="bh-btn bh-btn-grape" onClick={() => setShortcutsOpen(false)}>
+            知道了
+          </button>
+        }
+      >
+        <div className={styles.shortcutList}>
+          {[
+            ['添加子节点', 'Tab'],
+            ['添加同级节点', 'Enter'],
+            ['换行', 'Shift+Enter'],
+            ['多选节点', 'Ctrl+Click'],
+            ['框选区域节点', 'Shift+Drag'],
+            ['全选', 'Ctrl+A'],
+            ['复制节点', 'Ctrl+C'],
+            ['剪切节点', 'Ctrl+X'],
+            ['粘贴节点', 'Ctrl+V'],
+            ['撤销', 'Ctrl+Z'],
+            ['重做', 'Ctrl+Y'],
+            ['整理', 'Ctrl+E'],
+            ['删除', 'Del'],
+          ].map(([label, keys]) => (
+            <div key={label} className={styles.shortcutRow}>
+              <span>{label}</span>
+              <kbd>{keys}</kbd>
+            </div>
+          ))}
+        </div>
       </Modal>
     </div>
   )

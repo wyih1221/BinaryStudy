@@ -77,6 +77,7 @@ export interface MindDoc {
   version?: number
   direction?: number
   nodeData: MindNode
+  extraRoots?: MindNode[]
   links?: MindLink[]
   meta?: Record<string, unknown>
 }
@@ -279,11 +280,14 @@ function isHandleSide(value: unknown): value is HandleSide {
   return value === 'top' || value === 'bottom' || value === 'left' || value === 'right'
 }
 
-export function pruneLinks(root: MindNode, links: MindLink[] | undefined): MindLink[] | undefined {
+export function pruneLinks(root: MindNode, links: MindLink[] | undefined, extraRoots?: MindNode[]): MindLink[] | undefined {
   if (!links?.length) return undefined
   const ids = new Set<string>()
   walkTree(root, (node) => ids.add(node.id))
-  const filtered = links.filter((link) => ids.has(link.fromId) && ids.has(link.toId) && link.fromId !== link.toId)
+  for (const extra of extraRoots ?? []) walkTree(extra, (node) => ids.add(node.id))
+  const filtered = links.filter(
+    (link) => ids.has(link.fromId) && ids.has(link.toId) && (link.fromId !== link.toId || link.fromSide !== link.toSide),
+  )
   return filtered.length ? filtered : undefined
 }
 
@@ -293,6 +297,9 @@ export function parseDoc(raw: string | undefined): MindDoc {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const node = normalizeNode(parsed.nodeData)
     if (node) {
+      const extraRoots = Array.isArray(parsed.extraRoots)
+        ? parsed.extraRoots.map((item) => normalizeNode(item, 0)).filter((item): item is MindNode => Boolean(item))
+        : undefined
       let links: MindLink[] | undefined
       if (Array.isArray(parsed.links)) {
         const parsedLinks: MindLink[] = []
@@ -321,12 +328,13 @@ export function parseDoc(raw: string | undefined): MindDoc {
             parsedLinks.push(link)
           }
         }
-        links = pruneLinks(node, parsedLinks)
+        links = pruneLinks(node, parsedLinks, extraRoots)
       }
       return {
         version: 2,
         direction: typeof parsed.direction === 'number' ? parsed.direction : 2,
         nodeData: node,
+        extraRoots: extraRoots?.length ? extraRoots : undefined,
         links,
         meta: (parsed.meta as Record<string, unknown> | undefined) ?? undefined,
       }
@@ -433,6 +441,12 @@ export function moveNode(root: MindNode, id: string, newParentId: string): MindN
 
 export function toggleCollapse(root: MindNode, id: string): MindNode {
   return updateNode(root, id, (node) => ({ ...node, expanded: node.expanded === false }))
+}
+
+export function clearNodeOffsets(node: MindNode): MindNode {
+  const { offset: _off, ...rest } = node
+  if (!rest.children?.length) return rest
+  return { ...rest, children: rest.children.map(clearNodeOffsets) }
 }
 
 export function cloneSubtree(node: MindNode): MindNode {

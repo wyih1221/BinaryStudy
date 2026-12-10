@@ -16,17 +16,20 @@ const handles = [
 interface Props {
   image: HTMLImageElement
   maxWidth?: number
+  trackKey?: string
+  zIndex?: number
+  onResizePixels?: (width: number, height: number) => void
   onClose: () => void
   onDelete: () => void
   onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }: Props) {
+export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, onResizePixels, onClose, onDelete, onApply }: Props) {
   const overlay = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState(() => image.getBoundingClientRect())
-  const [size, setSize] = useState<{ width: number; height: number }>()
+  const [size, setSize] = useState<{ left: number; top: number; width: number; height: number }>()
   const sizeRef = useRef<typeof size>()
-  const drag = useRef<{ x: number; y: number; width: number; height: number; max: number }>()
+  const drag = useRef<{ x: number; y: number; left: number; top: number; width: number; height: number; max: number }>()
   const [cropping, setCropping] = useState(false)
   const [crop, setCrop] = useState<PercentCrop>()
   const [busy, setBusy] = useState(false)
@@ -43,7 +46,7 @@ export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }
       window.removeEventListener('scroll', update, true)
       window.removeEventListener('resize', update)
     }
-  }, [image])
+  }, [image, trackKey])
 
   useLayoutEffect(() => {
     function outside(event: globalThis.PointerEvent) {
@@ -79,16 +82,21 @@ export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }
 
   function startResize(event: PointerEvent<HTMLButtonElement>) {
     event.preventDefault()
-    drag.current = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height, max: containerWidth() }
+    event.stopPropagation()
+    drag.current = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height, max: containerWidth() }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   function moveResize(event: PointerEvent<HTMLButtonElement>, x: number, y: number) {
     const start = drag.current
     if (!start) return
+    const width = Math.min(start.max, Math.max(Math.min(48, start.max * 0.1), start.width + x * (event.clientX - start.x)))
+    const height = Math.min(1200, Math.max(24, start.height + y * (event.clientY - start.y)))
     const next = {
-      width: Math.min(start.max, Math.max(start.max * .1, start.width + x * (event.clientX - start.x))),
-      height: Math.min(1200, Math.max(24, start.height + y * (event.clientY - start.y))),
+      left: x < 0 ? start.left + (start.width - width) : start.left,
+      top: y < 0 ? start.top + (start.height - height) : start.top,
+      width,
+      height,
     }
     sizeRef.current = next
     setSize(next)
@@ -101,6 +109,10 @@ export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }
     sizeRef.current = undefined
     setSize(undefined)
     if (!cancel && start && next) {
+      if (onResizePixels) {
+        onResizePixels(next.width, next.height)
+        return
+      }
       void onApply({
         ...(x ? { width: Math.round(Math.min(100, next.width / start.max * 100)) } : {}),
         ratio: Number((next.height / Math.max(1, next.width)).toFixed(4)),
@@ -136,10 +148,10 @@ export function DiaryPhotoEditor({ image, maxWidth, onClose, onDelete, onApply }
 
   if (!rect.width || !rect.height) return null
   const activeWidth = size?.width ?? rect.width
-  const toolbarInside = rect.left + activeWidth + 48 > window.innerWidth
+  const toolbarInside = (size?.left ?? rect.left) + activeWidth + 48 > window.innerWidth
   return createPortal(
     <div ref={overlay} className={styles.photoSelection} role="group" aria-label="图片调整"
-      style={{ left: rect.left, top: rect.top, width: activeWidth, height: size?.height ?? rect.height }}>
+      style={{ left: size?.left ?? rect.left, top: size?.top ?? rect.top, width: activeWidth, height: size?.height ?? rect.height, zIndex }}>
       {size && <img className={styles.photoResizeGhost} src={image.src} alt="" />}
       {cropping ? (
         <ReactCrop className={styles.photoInlineCrop} crop={crop} onChange={(_, percent) => setCrop(percent)}>

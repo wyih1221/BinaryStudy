@@ -400,7 +400,7 @@ export function NodeToolbar({
           className={s.barBtn}
           aria-label="复制节点"
           data-tip="复制节点"
-          disabled={readOnly}
+          disabled={readOnly || depth === 0}
           onClick={onDuplicate}
         >
           <Icon name="copy" />

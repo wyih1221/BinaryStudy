@@ -8,13 +8,16 @@ import { Icon } from './icons'
 import { LineToolbar } from './LineToolbar'
 import { NodeToolbar } from './NodeToolbar'
 import {
+  clearNodeOffsets,
+  cloneSubtree,
   createNode,
+  findNode,
   insertChild,
   insertSibling,
   makeId,
   removeSubtree,
-  toggleCollapse,
   updateNode,
+  walkTree,
   type HandleSide,
   type MindLink,
   type MindNode,
@@ -35,15 +38,19 @@ export interface MindCanvasHandle {
   focus: (id: string) => void
   selectNode: (id: string) => void
   addChildToSelection: () => void
+  addFloatingRoot: () => void
   editSelected: () => void
   removeSelected: () => void
+  tidyLayout: () => void
 }
 
 interface MindCanvasProps {
   root: MindNode
+  extraRoots?: MindNode[]
   links: MindLink[]
   readOnly: boolean
   onRootChange: (root: MindNode) => void
+  onExtraRootsChange?: (extraRoots: MindNode[]) => void
   onLinksChange: (links: MindLink[]) => void
   onToggleCollapse?: (id: string) => void
   onSelectionChange?: (id: string | null) => void
@@ -88,9 +95,11 @@ function cloneWithNewIds(node: MindNode): MindNode {
 export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function MindCanvas(
   {
     root,
+    extraRoots,
     links,
     readOnly,
     onRootChange,
+    onExtraRootsChange,
     onLinksChange,
     onToggleCollapse,
     onSelectionChange,
@@ -107,11 +116,13 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const bezierDragRef = useRef<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
   const fadeTimerRef = useRef<number | null>(null)
   const pointerInBarRef = useRef(false)
+  const clipboardRef = useRef<MindNode[]>([])
 
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 })
   const viewRef = useRef(view)
   viewRef.current = view
   const [selection, setSelection] = useState<Selection>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [barVisible, setBarVisible] = useState(true)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -119,6 +130,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
   const [connect, setConnect] = useState<ConnectState | null>(null)
   const [bezierDrag, setBezierDrag] = useState<{ kind: 'line' | 'link'; id: string; which: 'cp1' | 'cp2'; cp: { x: number; y: number } } | null>(null)
+  const [marquee, setMarquee] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
   const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null)
 
@@ -138,7 +150,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     return Math.max(half + 8, Math.min(viewportWidth - half - 8, centerX))
   }
 
-  const layout = useMemo(() => layoutTree(root, drag), [root, drag])
+  const layout = useMemo(() => layoutTree(root, drag, extraRoots), [drag, extraRoots, root])
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   const selectedNode = selection?.kind === 'node' ? layout.byId.get(selection.id) ?? null : null
@@ -204,39 +216,119 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     setView(computeFit())
   }, [computeFit])
 
+  const updateAnyNode = useCallback(
+    (id: string, patch: (node: MindNode) => MindNode) => {
+      if (findNode(root, id)) {
+        onRootChange(updateNode(root, id, patch))
+        return
+      }
+      if (extraRoots?.length && onExtraRootsChange) {
+        onExtraRootsChange(extraRoots.map((r) => (findNode(r, id) ? updateNode(r, id, patch) : r)))
+      }
+    },
+    [extraRoots, onExtraRootsChange, onRootChange, root],
+  )
+
   const commitTopic = useCallback(
     (id: string, topic: string) => {
       const next = topic.trim()
-      if (next) onRootChange(updateNode(root, id, (node) => ({ ...node, topic: next })))
+      if (next) updateAnyNode(id, (node) => ({ ...node, topic: next }))
       setEditingId(null)
     },
-    [onRootChange, root],
+    [updateAnyNode],
   )
 
   const addChild = useCallback(
     (parentId: string) => {
       if (readOnly) return
       const child = createNode()
-      onRootChange(insertChild(root, parentId, child))
+      if (findNode(root, parentId)) {
+        onRootChange(insertChild(root, parentId, child))
+      } else if (extraRoots?.length && onExtraRootsChange) {
+        onExtraRootsChange(extraRoots.map((r) => (findNode(r, parentId) ? insertChild(r, parentId, child) : r)))
+      } else {
+        return
+      }
       setSelection({ kind: 'node', id: child.id })
+      setSelectedIds([child.id])
       setDraft('')
       setEditingId(child.id)
     },
-    [onRootChange, readOnly, root],
+    [extraRoots, onExtraRootsChange, onRootChange, readOnly, root],
   )
 
   const addSibling = useCallback(
     (siblingId: string) => {
       if (readOnly) return
       const child = createNode()
-      const next = insertSibling(root, siblingId, child)
-      if (next === root) return
-      onRootChange(next)
+      if (findNode(root, siblingId)) {
+        const next = insertSibling(root, siblingId, child)
+        if (next === root) return
+        onRootChange(next)
+      } else if (extraRoots?.length && onExtraRootsChange) {
+        let inserted = false
+        const nextExtras = extraRoots.map((r) => {
+          if (!findNode(r, siblingId)) return r
+          const next = insertSibling(r, siblingId, child)
+          if (next !== r) inserted = true
+          return next
+        })
+        if (!inserted) return
+        onExtraRootsChange(nextExtras)
+      } else {
+        return
+      }
       setSelection({ kind: 'node', id: child.id })
+      setSelectedIds([child.id])
       setDraft('')
       setEditingId(child.id)
     },
-    [onRootChange, readOnly, root],
+    [extraRoots, onExtraRootsChange, onRootChange, readOnly, root],
+  )
+
+  const addFloatingRoot = useCallback(() => {
+    if (readOnly || !onExtraRootsChange) return
+    const nextRoot = createNode('自由主题')
+    onExtraRootsChange([...(extraRoots ?? []), nextRoot])
+    setSelection({ kind: 'node', id: nextRoot.id })
+    setSelectedIds([nextRoot.id])
+    setDraft('')
+    setEditingId(nextRoot.id)
+  }, [extraRoots, onExtraRootsChange, readOnly])
+
+  const tidyLayout = useCallback(() => {
+    if (!readOnly) {
+      onRootChange(clearNodeOffsets(root))
+      if (extraRoots?.length && onExtraRootsChange) {
+        onExtraRootsChange(extraRoots.map(clearNodeOffsets))
+      }
+    }
+    window.setTimeout(() => setView(computeFit()), 20)
+  }, [computeFit, extraRoots, onExtraRootsChange, onRootChange, readOnly, root])
+
+  const removeNodes = useCallback(
+    (ids: string[]) => {
+      if (readOnly) return
+      const targets = new Set(ids.filter((id) => id !== root.id))
+      if (!targets.size) return
+      let nextRoot = root
+      for (const id of targets) nextRoot = removeSubtree(nextRoot, id)
+      if (nextRoot !== root) onRootChange(nextRoot)
+      if (extraRoots?.length && onExtraRootsChange) {
+        const nextExtras = extraRoots
+          .filter((r) => !targets.has(r.id))
+          .map((r) => {
+            let cur = r
+            for (const id of targets) cur = removeSubtree(cur, id)
+            return cur
+          })
+        onExtraRootsChange(nextExtras)
+      }
+      setSelection(null)
+      setSelectedIds([])
+      setEditingId(null)
+    },
+    [extraRoots, onExtraRootsChange, onRootChange, readOnly, root],
   )
 
   useImperativeHandle(
@@ -265,6 +357,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         const rect = viewportRef.current?.getBoundingClientRect()
         if (!placed || !rect) return
         setSelection({ kind: 'node', id })
+        setSelectedIds([id])
         setView((current) => ({
           ...current,
           x: rect.width / 2 - (placed.x + placed.box.width / 2) * current.scale,
@@ -273,28 +366,28 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       },
       selectNode: (id: string) => {
         setSelection({ kind: 'node', id })
+        setSelectedIds([id])
       },
       addChildToSelection: () => {
         addChild(selection?.kind === 'node' ? selection.id : root.id)
       },
+      addFloatingRoot,
       editSelected: () => {
         const targetId = selection?.kind === 'node' ? selection.id : root.id
         const placed = layoutRef.current.byId.get(targetId)
         if (!placed || (placed.box.hasImage && !placed.node.topic.trim())) return
         setSelection({ kind: 'node', id: targetId })
+        setSelectedIds([targetId])
         setEditingId(targetId)
         setDraft(placed.node.topic)
       },
       removeSelected: () => {
-        if (selection?.kind === 'node' && selection.id !== root.id) {
-          if (readOnly) return
-          onRootChange(removeSubtree(root, selection.id))
-          setSelection(null)
-          setEditingId(null)
-        }
+        const ids = selectedIds.length ? selectedIds : selection?.kind === 'node' ? [selection.id] : []
+        removeNodes(ids)
       },
+      tidyLayout,
     }),
-    [addChild, computeFit, onRootChange, readOnly, root, selection, view.scale],
+    [addChild, addFloatingRoot, computeFit, removeNodes, root.id, selectedIds, selection, tidyLayout, view.scale],
   )
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
@@ -305,12 +398,9 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
   const removeNode = useCallback(
     (id: string) => {
-      if (readOnly || root.id === id) return
-      onRootChange(removeSubtree(root, id))
-      setSelection(null)
-      setEditingId(null)
+      removeNodes([id])
     },
-    [onRootChange, readOnly, root],
+    [removeNodes],
   )
 
   const removeLink = useCallback(
@@ -328,19 +418,26 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       const placed = layout.byId.get(id)
       if (!placed?.parentId) return
       const copy = cloneWithNewIds(placed.node)
-      onRootChange(insertSibling(root, id, copy))
+      if (findNode(root, id)) {
+        onRootChange(insertSibling(root, id, copy))
+      } else if (extraRoots?.length && onExtraRootsChange) {
+        onExtraRootsChange(extraRoots.map((r) => (findNode(r, id) ? insertSibling(r, id, copy) : r)))
+      }
       setSelection({ kind: 'node', id: copy.id })
+      setSelectedIds([copy.id])
     },
-    [layout, onRootChange, readOnly, root],
+    [extraRoots, layout, onExtraRootsChange, onRootChange, readOnly, root],
   )
 
   const patchStyle = useCallback(
     (patch: Partial<NodeStyle>) => {
       if (readOnly || selection?.kind !== 'node') return
-      const id = selection.id
-      onRootChange(updateNode(root, id, (node) => ({ ...node, style: { ...(node.style ?? {}), ...patch } })))
+      const targets = selectedIds.length > 1 ? selectedIds : [selection.id]
+      for (const id of targets) {
+        updateAnyNode(id, (node) => ({ ...node, style: { ...(node.style ?? {}), ...patch } }))
+      }
     },
-    [onRootChange, readOnly, root, selection],
+    [readOnly, selectedIds, selection, updateAnyNode],
   )
 
   const patchLine = useCallback(
@@ -348,7 +445,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       if (readOnly || !selection) return
       if (selection.kind === 'line') {
         const id = selection.id
-        onRootChange(updateNode(root, id, (node) => ({ ...node, line: { ...(node.line ?? {}), ...patch } })))
+        updateAnyNode(id, (node) => ({ ...node, line: { ...(node.line ?? {}), ...patch } }))
         return
       }
       if (selection.kind === 'link') {
@@ -356,18 +453,75 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         onLinksChange(links.map((item) => (item.id === id ? { ...item, line: { ...(item.line ?? {}), ...patch } } : item)))
       }
     },
-    [links, onLinksChange, onRootChange, readOnly, root, selection],
+    [links, onLinksChange, readOnly, selection, updateAnyNode],
   )
 
-  // 键盘：Tab 子节点 / Enter 同级节点 / F2 编辑 / Delete 删除
+  // 键盘：Tab / Enter / F2 / Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+E / Delete
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isEditableTarget(event.target)) return
-      if (!selection) return
       if (readOnly) {
-        if (event.key === 'Escape') setSelection(null)
+        if (event.key === 'Escape') {
+          setSelection(null)
+          setSelectedIds([])
+        }
         return
       }
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      if (mod && !event.altKey) {
+        if (key === 'a') {
+          event.preventDefault()
+          const allIds: string[] = []
+          walkTree(root, (n) => allIds.push(n.id))
+          for (const extra of extraRoots ?? []) walkTree(extra, (n) => allIds.push(n.id))
+          setSelectedIds(allIds)
+          if (allIds.length) setSelection({ kind: 'node', id: allIds[0] })
+          return
+        }
+        if (key === 'c' || key === 'x') {
+          const ids = (selectedIds.length ? selectedIds : selection?.kind === 'node' ? [selection.id] : []).filter((id) => id !== root.id)
+          if (!ids.length) return
+          event.preventDefault()
+          const copied: MindNode[] = []
+          for (const id of ids) {
+            const placed = layoutRef.current.byId.get(id)
+            if (placed) copied.push(cloneSubtree(placed.node))
+          }
+          clipboardRef.current = copied
+          if (key === 'x') removeNodes(ids)
+          return
+        }
+        if (key === 'v') {
+          if (!clipboardRef.current.length) return
+          event.preventDefault()
+          const targetParentId = selection?.kind === 'node' ? selection.id : root.id
+          const clones = clipboardRef.current.map(cloneSubtree)
+          if (findNode(root, targetParentId)) {
+            let nextRoot = root
+            for (const c of clones) nextRoot = insertChild(nextRoot, targetParentId, c)
+            onRootChange(nextRoot)
+          } else if (extraRoots?.length && onExtraRootsChange) {
+            onExtraRootsChange(
+              extraRoots.map((r) => {
+                if (!findNode(r, targetParentId)) return r
+                let cur = r
+                for (const c of clones) cur = insertChild(cur, targetParentId, c)
+                return cur
+              }),
+            )
+          }
+          setSelectedIds(clones.map((c) => c.id))
+          setSelection({ kind: 'node', id: clones[0].id })
+          return
+        }
+        if (key === 'e') {
+          event.preventDefault()
+          tidyLayout()
+          return
+        }
+      }
+      if (!selection) return
       if (event.key === 'Tab' && selection.kind === 'node') {
         event.preventDefault()
         addChild(selection.id)
@@ -387,7 +541,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (selection.kind === 'node') {
           event.preventDefault()
-          removeNode(selection.id)
+          removeNodes(selectedIds.length ? selectedIds : [selection.id])
           return
         }
         if (selection.kind === 'link') {
@@ -396,11 +550,14 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           return
         }
       }
-      if (event.key === 'Escape') setSelection(null)
+      if (event.key === 'Escape') {
+        setSelection(null)
+        setSelectedIds([])
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [addChild, addSibling, layout, readOnly, removeLink, removeNode, selection])
+  }, [addChild, addSibling, extraRoots, layout, onExtraRootsChange, onRootChange, readOnly, removeLink, removeNodes, root, selectedIds, selection, tidyLayout])
 
   // 滚轮缩放（Shift + 滚轮横向平移）
   useEffect(() => {
@@ -471,12 +628,10 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       setBezierDrag(null)
       if (!final) return
       if (final.kind === 'line') {
-        onRootChange(
-          updateNode(root, final.id, (node) => ({
-            ...node,
-            line: { ...(node.line ?? {}), shape: 'curve', [final.which]: final.cp },
-          })),
-        )
+        updateAnyNode(final.id, (node) => ({
+          ...node,
+          line: { ...(node.line ?? {}), shape: 'curve', [final.which]: final.cp },
+        }))
       } else {
         onLinksChange(
           links.map((item) =>
@@ -493,13 +648,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   function resetBezierHandles(kind: 'line' | 'link', id: string) {
     if (readOnly) return
     if (kind === 'line') {
-      onRootChange(
-        updateNode(root, id, (node) => {
-          if (!node.line) return node
-          const { cp1: _cp1, cp2: _cp2, ...rest } = node.line
-          return { ...node, line: Object.keys(rest).length ? rest : undefined }
-        }),
-      )
+      updateAnyNode(id, (node) => {
+        if (!node.line) return node
+        const { cp1: _cp1, cp2: _cp2, ...rest } = node.line
+        return { ...node, line: Object.keys(rest).length ? rest : undefined }
+      })
     } else {
       onLinksChange(
         links.map((item) => {
@@ -515,6 +668,36 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     if (event.button !== 0) return
     if (isEditableTarget(event.target)) return
     if (isToolbarTarget(event.target)) return
+    if (event.shiftKey) {
+      const rect = viewportRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const sx = event.clientX - rect.left
+      const sy = event.clientY - rect.top
+      setMarquee({ startX: sx, startY: sy, curX: sx, curY: sy })
+      let latest = { startX: sx, startY: sy, curX: sx, curY: sy }
+      function onMove(moveEvent: PointerEvent) {
+        latest = { startX: sx, startY: sy, curX: moveEvent.clientX - rect!.left, curY: moveEvent.clientY - rect!.top }
+        setMarquee(latest)
+      }
+      function onUp() {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        setMarquee(null)
+        const minX = (Math.min(latest.startX, latest.curX) - viewRef.current.x) / viewRef.current.scale
+        const maxX = (Math.max(latest.startX, latest.curX) - viewRef.current.x) / viewRef.current.scale
+        const minY = (Math.min(latest.startY, latest.curY) - viewRef.current.y) / viewRef.current.scale
+        const maxY = (Math.max(latest.startY, latest.curY) - viewRef.current.y) / viewRef.current.scale
+        const hits = layoutRef.current.nodes
+          .filter((n) => n.x + n.box.width >= minX && n.x <= maxX && n.y + n.box.height >= minY && n.y <= maxY)
+          .map((n) => n.node.id)
+        setSelectedIds(hits)
+        setSelection(hits.length ? { kind: 'node', id: hits[0] } : null)
+        if (hits.length) showBar()
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      return
+    }
     const startX = event.clientX
     const startY = event.clientY
     const origin = { ...view }
@@ -529,7 +712,10 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       setPanning(false)
-      if (!moved) setSelection(null)
+      if (!moved) {
+        setSelection(null)
+        setSelectedIds([])
+      }
     }
     setPanning(true)
     window.addEventListener('pointermove', onMove)
@@ -570,21 +756,31 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       dragDeltaRef.current = { dx: 0, dy: 0 }
       setDrag(null)
       if (!moved) {
+        if (event.ctrlKey || event.metaKey) {
+          setSelectedIds((prev) => {
+            const exists = prev.includes(id)
+            const next = exists ? prev.filter((item) => item !== id) : [...prev, id]
+            setSelection(next.length ? { kind: 'node', id: next[next.length - 1] } : null)
+            return next
+          })
+          showBar()
+          return
+        }
         setSelection({ kind: 'node', id })
+        setSelectedIds([id])
         showBar()
         return
       }
       hideBarImmediately()
-      onRootChange(
-        updateNode(root, id, (node) => ({
-          ...node,
-          offset: {
-            x: Math.round((node.offset?.x ?? 0) + dx),
-            y: Math.round((node.offset?.y ?? 0) + dy),
-          },
-        })),
-      )
+      updateAnyNode(id, (node) => ({
+        ...node,
+        offset: {
+          x: Math.round((node.offset?.x ?? 0) + dx),
+          y: Math.round((node.offset?.y ?? 0) + dy),
+        },
+      }))
       setSelection({ kind: 'node', id })
+      setSelectedIds([id])
     }
 
     window.addEventListener('pointermove', onMove)
@@ -605,8 +801,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
     function findSnap(world: { x: number; y: number }): ConnectState['snap'] {
       let best: { toId: string; toSide: HandleSide; x: number; y: number; dist: number } | null = null
       for (const item of layoutRef.current.nodes) {
-        if (item.node.id === fromId) continue
         for (const side of HANDLE_SIDES) {
+          if (item.node.id === fromId && side === fromSide) continue
           const anchor = handleAnchor(item, side)
           const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
           if (dist <= 24 && (!best || dist < best.dist)) {
@@ -617,7 +813,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       if (best) return { toId: best.toId, toSide: best.toSide, x: best.x, y: best.y }
 
       for (const item of layoutRef.current.nodes) {
-        if (item.node.id === fromId) continue
         if (
           world.x >= item.x - 10 &&
           world.x <= item.x + item.box.width + 10 &&
@@ -626,6 +821,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         ) {
           let sideBest: { toSide: HandleSide; x: number; y: number; dist: number } | null = null
           for (const side of HANDLE_SIDES) {
+            if (item.node.id === fromId && side === fromSide) continue
             const anchor = handleAnchor(item, side)
             const dist = Math.hypot(world.x - anchor.x, world.y - anchor.y)
             if (!sideBest || dist < sideBest.dist) {
@@ -657,7 +853,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       const snap = connectSnapRef.current
       connectSnapRef.current = null
       setConnect(null)
-      if (!snap || snap.toId === fromId) return
+      if (!snap || (snap.toId === fromId && snap.toSide === fromSide)) return
 
       const existing = links.find(
         (item) =>
@@ -874,7 +1070,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         {layout.nodes.map((placed) => {
           const { box } = placed
           const isRoot = placed.depth === 0
-          const selected = selection?.kind === 'node' && selection.id === placed.node.id
+          const selected = (selection?.kind === 'node' && selection.id === placed.node.id) || selectedIds.includes(placed.node.id)
           const dragging = drag?.id === placed.node.id
           const hasChildren = Boolean(placed.node.children?.length)
           const collapsed = placed.node.expanded === false
@@ -963,7 +1159,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                   title={collapsed ? '展开' : '折叠'}
                   aria-label={collapsed ? '展开子节点' : '折叠子节点'}
                   onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => (onToggleCollapse ? onToggleCollapse(placed.node.id) : onRootChange(toggleCollapse(root, placed.node.id)))}
+                  onClick={() => (onToggleCollapse ? onToggleCollapse(placed.node.id) : updateAnyNode(placed.node.id, (n) => ({ ...n, expanded: n.expanded === false })))}
                 >
                   {collapsed ? '+' : '−'}
                 </button>
@@ -1024,7 +1220,19 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         )}
       </div>
 
-      {!readOnly && selectedNode && !editingId && !drag && !connect && (
+      {marquee && (
+        <div
+          className={s.marqueeBox}
+          style={{
+            left: Math.min(marquee.startX, marquee.curX),
+            top: Math.min(marquee.startY, marquee.curY),
+            width: Math.abs(marquee.curX - marquee.startX),
+            height: Math.abs(marquee.curY - marquee.startY),
+          }}
+        />
+      )}
+
+      {!readOnly && selectedNode && !editingId && !drag && !connect && (selectedNode.node.topic.trim() || !selectedNode.node.image?.url) && (
         <button
           type="button"
           className={s.addFloat}
@@ -1050,7 +1258,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         return (
           <NodeToolbar
             node={selectedNode.node}
-            depth={selectedNode.depth}
+            depth={selectedNode.node.id === root.id ? 0 : Math.max(1, selectedNode.depth)}
             left={clampBarLeft(centerX, 430)}
             top={below ? view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44 : barTop}
             below={below}
@@ -1078,7 +1286,19 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         <DiaryPhotoEditor
           image={selectedImageEl}
           maxWidth={Math.max(320, Math.round((viewportWidth || 800) * 0.7))}
-          onClose={() => setSelection(null)}
+          trackKey={`${view.x},${view.y},${view.scale},${selectedNode.x},${selectedNode.y},${selectedNode.box.width},${selectedNode.box.height}`}
+          zIndex={65}
+          onResizePixels={(pxW, pxH) => {
+            const targetId = selectedNode.node.id
+            const curImg = selectedNode.node.image!
+            const nextW = Math.max(60, Math.round(pxW / view.scale))
+            const nextH = Math.max(48, Math.round(pxH / view.scale))
+            updateAnyNode(targetId, (n) => ({ ...n, image: { ...curImg, width: nextW, height: nextH } }))
+          }}
+          onClose={() => {
+            setSelection(null)
+            setSelectedIds([])
+          }}
           onDelete={() => removeNode(selectedNode.node.id)}
           onApply={async (changes, source) => {
             const targetId = selectedNode.node.id
@@ -1097,13 +1317,13 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
               img.src = source
               await img.decode()
               const nextH = Math.max(48, Math.round(curW * (img.naturalHeight / Math.max(1, img.naturalWidth))))
-              onRootChange(updateNode(root, targetId, (n) => ({ ...n, image: { url: nextUrl, width: curW, height: nextH } })))
+              updateAnyNode(targetId, (n) => ({ ...n, image: { url: nextUrl, width: curW, height: nextH } }))
               return
             }
             const maxW = Math.max(320, Math.round((viewportWidth || 800) * 0.7))
             const nextW = changes.width ? Math.max(60, Math.round((changes.width / 100) * maxW / view.scale)) : curW
             const nextH = changes.ratio ? Math.max(48, Math.round(nextW * changes.ratio)) : curH
-            onRootChange(updateNode(root, targetId, (n) => ({ ...n, image: { ...curImg, width: nextW, height: nextH } })))
+            updateAnyNode(targetId, (n) => ({ ...n, image: { ...curImg, width: nextW, height: nextH } }))
           }}
         />
       )}
@@ -1180,7 +1400,6 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           )
         })()}
 
-      {!readOnly && <div className={s.hint}>Tab 子节点 · Enter 编辑 · 拖拽节点移动位置 · 滚轮缩放 · Ctrl+Z 撤销</div>}
     </div>
   )
 })

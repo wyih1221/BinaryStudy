@@ -3,13 +3,15 @@ import { Icon } from './icons'
 import { LINE_COLORS, LINE_WIDTHS, type LineArrow, type LineDash, type LineShape, type NodeLine } from './model'
 import s from './MindCanvas.module.css'
 
-type LinePopoverKey = 'color' | 'stroke' | 'shape' | 'arrow' | null
+type LinePopoverKey = 'color' | 'dash' | 'width' | 'shape' | 'bend' | 'arrow' | null
 
 const POPOVER_WIDTHS: Record<Exclude<LinePopoverKey, null>, number> = {
   color: 220,
-  stroke: 220,
+  dash: 180,
+  width: 200,
   shape: 240,
-  arrow: 220,
+  bend: 180,
+  arrow: 200,
 }
 
 const SHAPES: Array<{ value: LineShape; label: string }> = [
@@ -145,12 +147,12 @@ export function LineToolbar({
       <button
         type="button"
         className={s.barBtn}
-        aria-label="线型与粗细"
-        data-tip="线型与粗细"
+        aria-label="线型"
+        data-tip="线型"
         data-popover-trigger="true"
-        aria-expanded={popover === 'stroke'}
+        aria-expanded={popover === 'dash'}
         disabled={readOnly}
-        onClick={(event) => toggle('stroke', event.currentTarget)}
+        onClick={(event) => toggle('dash', event.currentTarget)}
       >
         <Icon name={dashIcon} />
       </button>
@@ -158,8 +160,21 @@ export function LineToolbar({
       <button
         type="button"
         className={s.barBtn}
-        aria-label="形状与曲率"
-        data-tip="形状与曲率"
+        aria-label="粗细"
+        data-tip="粗细"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'width'}
+        disabled={readOnly}
+        onClick={(event) => toggle('width', event.currentTarget)}
+      >
+        <span className={s.barBtnText}>{width}</span>
+      </button>
+
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="形状"
+        data-tip="形状"
         data-popover-trigger="true"
         aria-expanded={popover === 'shape'}
         disabled={readOnly}
@@ -171,7 +186,20 @@ export function LineToolbar({
       <button
         type="button"
         className={s.barBtn}
-        aria-label="箭头方向"
+        aria-label="曲率"
+        data-tip="曲率"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'bend'}
+        disabled={readOnly || shape !== 'curve'}
+        onClick={(event) => toggle('bend', event.currentTarget)}
+      >
+        <span className={s.barBtnText}>{bend}</span>
+      </button>
+
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="箭头"
         data-tip="箭头"
         data-popover-trigger="true"
         aria-expanded={popover === 'arrow'}
@@ -227,7 +255,7 @@ export function LineToolbar({
         </div>
       )}
 
-      {popover === 'stroke' && (
+      {popover === 'dash' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
           <div className={s.popTitle}>线型</div>
           <div className={s.popWidthRow}>
@@ -245,8 +273,12 @@ export function LineToolbar({
               </button>
             ))}
           </div>
-          <div className={s.popDivider} />
-          <div className={s.popTitle}>线宽</div>
+        </div>
+      )}
+
+      {popover === 'width' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>粗细</div>
           <div className={s.popWidthRow}>
             {LINE_WIDTHS.map((value) => (
               <button
@@ -266,7 +298,7 @@ export function LineToolbar({
 
       {popover === 'shape' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popWide}`} style={{ left: popLeft }}>
-          <div className={s.popTitle}>连线形状</div>
+          <div className={s.popTitle}>形状</div>
           <div className={s.popWidthRow}>
             {SHAPES.map((item) => (
               <button
@@ -282,8 +314,12 @@ export function LineToolbar({
               </button>
             ))}
           </div>
-          <div className={s.popDivider} />
-          <div className={s.popTitle}>曲率（仅曲线生效）</div>
+        </div>
+      )}
+
+      {popover === 'bend' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>曲率</div>
           <div className={s.popWidthRow}>
             {(['S', 'M', 'L'] as const).map((value) => (
               <button
@@ -292,7 +328,6 @@ export function LineToolbar({
                 className={`${s.popWidthBtn} ${bend === value ? s.popPressed : ''}`}
                 aria-label={`曲率 ${value}`}
                 aria-pressed={bend === value}
-                disabled={shape !== 'curve'}
                 onClick={() => onChange({ bend: value })}
               >
                 {value}
@@ -304,7 +339,7 @@ export function LineToolbar({
 
       {popover === 'arrow' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
-          <div className={s.popTitle}>箭头方向</div>
+          <div className={s.popTitle}>箭头</div>
           <div className={s.popWidthRow}>
             {ARROWS.map((item) => (
               <button
