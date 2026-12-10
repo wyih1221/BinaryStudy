@@ -40,8 +40,16 @@ const CANVAS_BG_PRESETS = [
   { label: '淡雾', color: '#f7f7f8' },
   { label: '淡紫', color: '#f6f5ff' },
   { label: '浅荷', color: '#f2fbf7' },
-  { label: '夜幕', color: '#141418' },
 ] as const
+
+type CanvasBgPattern = 'blank' | 'dots' | 'grid' | 'ruled'
+
+const CANVAS_BG_PATTERNS: ReadonlyArray<{ key: CanvasBgPattern; label: string }> = [
+  { key: 'blank', label: '空白' },
+  { key: 'dots', label: '点阵' },
+  { key: 'grid', label: '网格' },
+  { key: 'ruled', label: '线装' },
+]
 
 const MAX_HISTORY = 50
 
@@ -484,6 +492,10 @@ function MapEditor({
   const doc = history.present
   const isDirty = !readOnly && doc !== savedDoc
   const canvasBg = typeof doc.meta?.canvasBg === 'string' ? doc.meta.canvasBg : ''
+  const isCustomBg = Boolean(canvasBg && !CANVAS_BG_PRESETS.some((preset) => preset.color === canvasBg))
+  const rawPattern = doc.meta?.canvasPattern
+  const canvasPattern: CanvasBgPattern =
+    rawPattern === 'dots' || rawPattern === 'grid' || rawPattern === 'ruled' ? rawPattern : 'blank'
 
   useEffect(() => {
     onDirtyChange(isDirty)
@@ -582,6 +594,14 @@ function MapEditor({
     commitDoc((current) => {
       const meta = { ...(current.meta ?? {}) }
       meta.canvasBg = color
+      return { ...current, meta }
+    })
+  }
+
+  function applyCanvasPattern(pattern: CanvasBgPattern) {
+    commitDoc((current) => {
+      const meta = { ...(current.meta ?? {}) }
+      meta.canvasPattern = pattern
       return { ...current, meta }
     })
   }
@@ -890,6 +910,34 @@ function MapEditor({
                             onClick={() => applyCanvasBg(preset.color)}
                           />
                         ))}
+                        <label
+                          className={`${styles.menuSwatch} ${styles.menuSwatchCustom}`}
+                          title="自定义颜色"
+                          data-active={isCustomBg || undefined}
+                        >
+                          <input
+                            type="color"
+                            aria-label="画布背景：自定义颜色"
+                            value={canvasBg || '#ffffff'}
+                            onChange={(event) => applyCanvasBg(event.target.value)}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <div className={styles.menuPatterns} role="group" aria-label="背景样式">
+                      <span>背景样式</span>
+                      <div className={styles.menuPatternGrid}>
+                        {CANVAS_BG_PATTERNS.map((pat) => (
+                          <button
+                            key={pat.key}
+                            type="button"
+                            className={styles.menuPatternBtn}
+                            aria-pressed={canvasPattern === pat.key}
+                            onClick={() => applyCanvasPattern(pat.key)}
+                          >
+                            {pat.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                     <span className={styles.menuSep} aria-hidden="true" />
@@ -915,6 +963,7 @@ function MapEditor({
       <div className={`${styles.stageBody} ${outlineOpen ? styles.withOutline : ''}`}>
         <div
           className={styles.stage}
+          data-bg-pattern={canvasPattern !== 'blank' ? canvasPattern : undefined}
           style={canvasBg ? ({ '--map-bg': canvasBg } as React.CSSProperties) : undefined}
         >
           <MindCanvas

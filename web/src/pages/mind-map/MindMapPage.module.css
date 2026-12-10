@@ -558,8 +558,62 @@
   box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.14);
 }
 
-.exportMenu .menuSwatch[aria-pressed='true'] {
+.exportMenu .menuSwatch[aria-pressed='true'],
+.exportMenu .menuSwatchCustom[data-active='true'] {
   box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.14), 0 0 0 2px var(--grape);
+}
+
+.menuSwatchCustom {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  background: conic-gradient(#f43f5e, #f59e0b, #facc15, #10b981, #3b82f6, #8b5cf6, #f43f5e);
+}
+
+.menuSwatchCustom input {
+  position: absolute;
+  inset: -6px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.menuPatterns {
+  display: grid;
+  gap: 6px;
+  padding: 4px 10px 6px;
+}
+
+.menuPatterns > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.menuPatternGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.exportMenu .menuPatternBtn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: var(--cream);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.exportMenu .menuPatternBtn[aria-pressed='true'] {
+  background: var(--grape-soft);
+  color: var(--grape);
+  box-shadow: inset 0 0 0 1px var(--grape);
 }
 
 .stageBody {
@@ -580,7 +634,27 @@
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  background: var(--map-bg);
+  background-color: var(--map-bg);
+}
+
+.stage[data-bg-pattern='dots'] {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--ink-soft) 24%, transparent) 1.1px, transparent 1.1px);
+  background-size: 20px 20px;
+}
+
+.stage[data-bg-pattern='grid'] {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--ink-soft) 14%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ink-soft) 14%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.stage[data-bg-pattern='ruled'] {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    color-mix(in srgb, var(--ink-soft) 18%, transparent) 27px 28px
+  );
 }
 
 .outlineDrawer {
