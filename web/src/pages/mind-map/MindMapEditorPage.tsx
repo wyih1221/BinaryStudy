@@ -979,6 +979,18 @@ function MapEditor({
                 <button
                   type="button"
                   className={`${styles.sideRailBtn} ${styles.sideRailAdd}`}
+                  title="添加根节点"
+                  aria-label="添加根节点"
+                  onClick={() => canvasRef.current?.addFloatingRoot()}
+                >
+                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="8" height="6" rx="2" />
+                    <path d="M11 7h4a2 2 0 0 1 2 2v3M14 16h6M17 13v6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.sideRailBtn}
                   title="添加子节点 (Tab)"
                   aria-label="添加子节点"
                   disabled={!activeNodeId}
@@ -986,18 +998,6 @@ function MapEditor({
                 >
                   <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className={styles.sideRailBtn}
-                  title="添加根节点（独立自由主题）"
-                  aria-label="添加根节点"
-                  onClick={() => canvasRef.current?.addFloatingRoot()}
-                >
-                  <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="3" y="4" width="8" height="6" rx="2" />
-                    <path d="M11 7h4a2 2 0 0 1 2 2v3M14 16h6M17 13v6" />
                   </svg>
                 </button>
                 <button

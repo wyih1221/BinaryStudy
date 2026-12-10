@@ -821,11 +821,6 @@
   color: #ffffff;
 }
 
-.sideRailAdd:disabled {
-  background: transparent;
-  color: var(--ink-soft);
-}
-
 .sideRailSep {
   width: 20px;
   height: 1px;

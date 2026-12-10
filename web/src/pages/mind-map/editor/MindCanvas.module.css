@@ -198,7 +198,7 @@
   z-index: 5;
 }
 
-.node:hover .nodeHandle,
+.node:hover:not(:has(.nodeBadges:hover)) .nodeHandle,
 .node[data-connect-target='true'] .nodeHandle,
 .nodeHandle:hover,
 .nodeHandle[data-snap='true'] {
