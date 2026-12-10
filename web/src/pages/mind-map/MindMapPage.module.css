@@ -660,15 +660,7 @@
   box-shadow: inset 0 0 0 1px var(--grape-soft2);
 }
 
-.focusHeading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.focusHeading .backBtn {
+.floatLeft .backBtn {
   flex: none;
 }
 
@@ -693,10 +685,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: center;
   max-width: calc(100% - 96px);
   min-height: 32px;
-  margin-inline: auto;
   overflow: clip;
 }
 
@@ -705,9 +695,9 @@
   min-width: 48px;
 }
 
-.focusHeading:has(+ .focusTags[data-overfull='true']) {
+.focusTitle:has(+ .focusTags[data-overfull='true']) {
   flex-shrink: 0;
-  max-width: calc(100% - 56px);
+  max-width: min(250px, calc(100% - 136px));
 }
 
 .focusTagLine {

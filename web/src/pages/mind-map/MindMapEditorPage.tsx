@@ -846,15 +846,13 @@ function MapEditor({
     <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined} data-fullscreen={isFullscreen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
-          <div className={styles.focusHeading}>
-            <button type="button" className={styles.backBtn} onClick={onBack}>
-              <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-              <span>返回</span>
-            </button>
-            <h1 className={styles.focusTitle} title={displayTitle}>{displayTitle}</h1>
-          </div>
+          <button type="button" className={styles.backBtn} onClick={onBack}>
+            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>返回</span>
+          </button>
+          <h1 className={styles.focusTitle} title={displayTitle}>{displayTitle}</h1>
           <MindMapEditorTags tags={tags} />
         </div>
 
