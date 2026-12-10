@@ -869,7 +869,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           return (
             <LineToolbar
               line={selectedLine.node.line ?? {}}
-              left={clampBarLeft(centerX, 640)}
+              left={clampBarLeft(centerX, 240)}
               top={below ? view.y + mid.y * view.scale + 18 : barTop}
               below={below}
               readOnly={readOnly}
@@ -897,7 +897,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           return (
             <LineToolbar
               line={selectedLink.line ?? {}}
-              left={clampBarLeft(centerX, 680)}
+              left={clampBarLeft(centerX, 240)}
               top={below ? view.y + mid.y * view.scale + 18 : barTop}
               below={below}
               readOnly={readOnly}

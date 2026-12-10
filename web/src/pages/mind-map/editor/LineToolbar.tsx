@@ -1,6 +1,16 @@
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
 import { LINE_COLORS, LINE_WIDTHS, type LineArrow, type LineDash, type LineShape, type NodeLine } from './model'
 import s from './MindCanvas.module.css'
+
+type LinePopoverKey = 'color' | 'stroke' | 'shape' | 'arrow' | null
+
+const POPOVER_WIDTHS: Record<Exclude<LinePopoverKey, null>, number> = {
+  color: 220,
+  stroke: 220,
+  shape: 240,
+  arrow: 220,
+}
 
 const SHAPES: Array<{ value: LineShape; label: string }> = [
   { value: 'curve', label: '曲线' },
@@ -35,6 +45,11 @@ export interface LineToolbarProps {
 }
 
 export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemove }: LineToolbarProps) {
+  const [popover, setPopover] = useState<LinePopoverKey>(null)
+  const [popLeft, setPopLeft] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+
   const color = line.color ?? ''
   const width = line.width ?? 1.5
   const dash = line.dash ?? 'solid'
@@ -42,133 +57,111 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemo
   const arrow = line.arrow ?? 'none'
   const bend = line.bend ?? 'M'
 
+  useEffect(() => {
+    if (!popover) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Element) {
+        if (popoverRef.current?.contains(target)) return
+        if (target.closest('[data-popover-trigger="true"]')) return
+      }
+      setPopover(null)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setPopover(null)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [popover])
+
+  function toggle(next: Exclude<LinePopoverKey, null>, triggerEl: HTMLElement) {
+    if (popover === next) {
+      setPopover(null)
+      return
+    }
+    const bar = rootRef.current
+    if (bar) {
+      const barRect = bar.getBoundingClientRect()
+      const btnRect = triggerEl.getBoundingClientRect()
+      const popWidth = POPOVER_WIDTHS[next]
+      const rawLeft = btnRect.left - barRect.left
+      setPopLeft(Math.max(0, Math.min(rawLeft, Math.max(0, barRect.width - popWidth))))
+    }
+    setPopover(next)
+  }
+
+  const dashIcon = DASHES.find((item) => item.value === dash)?.icon ?? 'solid'
+  const arrowIcon = ARROWS.find((item) => item.value === arrow)?.icon ?? 'arrowNone'
+  const shapeIcon = `shape${shape[0].toUpperCase()}${shape.slice(1)}`
+
   return (
     <div
-      className={`${s.bar} ${s.barCompact}`}
+      ref={rootRef}
+      className={s.bar}
       data-below={below || undefined}
       style={{ left, top }}
       role="toolbar"
       aria-label="连线样式"
     >
-      {LINE_COLORS.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          className={s.barBtn}
-          aria-label={`连线颜色：${item.label}`}
-          data-tip={item.label}
-          aria-pressed={color === item.value}
-          disabled={readOnly}
-          onClick={() => onChange({ color: item.value })}
-        >
-          <span
-            className={s.swatch}
-            style={{ background: item.value || '#9ca3af', width: 14, height: 14 }}
-          />
-        </button>
-      ))}
-      <span className={s.tipAnchor} data-tip="自定义颜色">
-        <label className={`${s.barBtn} ${s.colorPick}`}>
-          <span className={`${s.swatch} ${s.swatchRainbow}`} style={{ width: 14, height: 14 }} />
-          <input
-            type="color"
-            aria-label="自定义连线颜色"
-            value={color || '#9ca3af'}
-            disabled={readOnly}
-            onChange={(event) => onChange({ color: event.target.value })}
-          />
-        </label>
-      </span>
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="连线颜色"
+        data-tip="颜色"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'color'}
+        disabled={readOnly}
+        onClick={(event) => toggle('color', event.currentTarget)}
+      >
+        <span className={s.swatch} style={{ background: color || '#9ca3af' }} />
+      </button>
 
-      <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="线型与粗细"
+        data-tip="线型与粗细"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'stroke'}
+        disabled={readOnly}
+        onClick={(event) => toggle('stroke', event.currentTarget)}
+      >
+        <Icon name={dashIcon} />
+      </button>
 
-      {LINE_WIDTHS.map((value) => (
-        <button
-          key={value}
-          type="button"
-          className={s.optionText}
-          aria-label={`线宽 ${value}`}
-          data-tip={`线宽 ${value}`}
-          aria-pressed={width === value}
-          disabled={readOnly}
-          onClick={() => onChange({ width: value })}
-        >
-          {value}
-        </button>
-      ))}
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="形状与曲率"
+        data-tip="形状与曲率"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'shape'}
+        disabled={readOnly}
+        onClick={(event) => toggle('shape', event.currentTarget)}
+      >
+        <Icon name={shapeIcon} />
+      </button>
 
-      <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
-
-      {DASHES.map((item) => (
-        <button
-          key={item.value}
-          type="button"
-          className={s.barBtn}
-          aria-label={item.label}
-          data-tip={item.label}
-          aria-pressed={dash === item.value}
-          disabled={readOnly}
-          onClick={() => onChange({ dash: item.value })}
-        >
-          <Icon name={item.icon} />
-        </button>
-      ))}
-
-      <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
-
-      {ARROWS.map((item) => (
-        <button
-          key={item.value}
-          type="button"
-          className={s.barBtn}
-          aria-label={item.label}
-          data-tip={item.label}
-          aria-pressed={arrow === item.value}
-          disabled={readOnly}
-          onClick={() => onChange({ arrow: item.value })}
-        >
-          <Icon name={item.icon} />
-        </button>
-      ))}
-
-      <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
-
-      {SHAPES.map((item) => (
-        <button
-          key={item.value}
-          type="button"
-          className={s.barBtn}
-          aria-label={item.label}
-          data-tip={item.label}
-          aria-pressed={shape === item.value}
-          disabled={readOnly}
-          onClick={() => onChange({ shape: item.value })}
-        >
-          <Icon name={`shape${item.value[0].toUpperCase()}${item.value.slice(1)}`} />
-        </button>
-      ))}
-
-      <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
-
-      <span className={s.curveLabel}>曲率</span>
-      {(['S', 'M', 'L'] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          className={s.optionText}
-          aria-label={`曲率 ${value}`}
-          data-tip={`曲率 ${value}`}
-          aria-pressed={bend === value}
-          disabled={readOnly || shape !== 'curve'}
-          onClick={() => onChange({ bend: value })}
-        >
-          {value}
-        </button>
-      ))}
+      <button
+        type="button"
+        className={s.barBtn}
+        aria-label="箭头方向"
+        data-tip="箭头"
+        data-popover-trigger="true"
+        aria-expanded={popover === 'arrow'}
+        disabled={readOnly}
+        onClick={(event) => toggle('arrow', event.currentTarget)}
+      >
+        <Icon name={arrowIcon} />
+      </button>
 
       {onRemove && (
         <>
-          <span className={`${s.barSep} ${s.barSepTight}`} aria-hidden="true" />
+          <span className={s.barSep} aria-hidden="true" />
           <button
             type="button"
             className={s.barBtn}
@@ -180,6 +173,132 @@ export function LineToolbar({ line, left, top, below, readOnly, onChange, onRemo
             <Icon name="trash" />
           </button>
         </>
+      )}
+
+      {popover === 'color' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>连线颜色</div>
+          <div className={s.popDots}>
+            {LINE_COLORS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className={s.popDot}
+                style={{ background: item.value || '#9ca3af' }}
+                aria-label={`连线颜色：${item.label}`}
+                data-tip={item.label}
+                aria-pressed={color === item.value}
+                onClick={() => onChange({ color: item.value })}
+              />
+            ))}
+            <span className={s.tipAnchor} data-tip="自定义颜色">
+              <label className={`${s.popDot} ${s.popDotCustom}`}>
+                <input
+                  type="color"
+                  aria-label="自定义连线颜色"
+                  value={color || '#9ca3af'}
+                  onChange={(event) => onChange({ color: event.target.value })}
+                />
+              </label>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {popover === 'stroke' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>线型</div>
+          <div className={s.popWidthRow}>
+            {DASHES.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className={`${s.popWidthBtn} ${dash === item.value ? s.popPressed : ''}`}
+                aria-label={item.label}
+                data-tip={item.label}
+                aria-pressed={dash === item.value}
+                onClick={() => onChange({ dash: item.value })}
+              >
+                <Icon name={item.icon} />
+              </button>
+            ))}
+          </div>
+          <div className={s.popDivider} />
+          <div className={s.popTitle}>线宽</div>
+          <div className={s.popWidthRow}>
+            {LINE_WIDTHS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`${s.popWidthBtn} ${width === value ? s.popPressed : ''}`}
+                aria-label={`线宽 ${value}`}
+                aria-pressed={width === value}
+                onClick={() => onChange({ width: value })}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {popover === 'shape' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popWide}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>连线形状</div>
+          <div className={s.popWidthRow}>
+            {SHAPES.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className={`${s.popWidthBtn} ${shape === item.value ? s.popPressed : ''}`}
+                aria-label={item.label}
+                data-tip={item.label}
+                aria-pressed={shape === item.value}
+                onClick={() => onChange({ shape: item.value })}
+              >
+                <Icon name={`shape${item.value[0].toUpperCase()}${item.value.slice(1)}`} />
+              </button>
+            ))}
+          </div>
+          <div className={s.popDivider} />
+          <div className={s.popTitle}>曲率（仅曲线生效）</div>
+          <div className={s.popWidthRow}>
+            {(['S', 'M', 'L'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`${s.popWidthBtn} ${bend === value ? s.popPressed : ''}`}
+                aria-label={`曲率 ${value}`}
+                aria-pressed={bend === value}
+                disabled={shape !== 'curve'}
+                onClick={() => onChange({ bend: value })}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {popover === 'arrow' && (
+        <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>
+          <div className={s.popTitle}>箭头方向</div>
+          <div className={s.popWidthRow}>
+            {ARROWS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className={`${s.popWidthBtn} ${arrow === item.value ? s.popPressed : ''}`}
+                aria-label={item.label}
+                data-tip={item.label}
+                aria-pressed={arrow === item.value}
+                onClick={() => onChange({ arrow: item.value })}
+              >
+                <Icon name={item.icon} />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )
