@@ -14,12 +14,8 @@ import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { MindMapThumbnail } from './MindMapThumbnail'
+import { chapterName, displayMindMapTitle } from './mindMapTitle'
 import styles from './MindMapPage.module.css'
-
-const legacySubjectPrefix: Partial<Record<string, string>> = {
-  计算机组成原理: '计组',
-  计算机网络: '计网',
-}
 
 type ScopeFilter = 'all' | 'official' | 'mine'
 
@@ -29,23 +25,6 @@ function subjectLabel(subject: string) {
 
 function subjectGroup(subject: string) {
   return MINDMAP_SUBJECTS.some((value) => value === subject) ? subject : '自定义'
-}
-
-function chapterName(chapter: string) {
-  return chapter.replace(/^第\s*[\d一二三四五六七八九十百]+\s*章[\s:：、.．]*/u, '').trim()
-}
-
-function cardTitle(item: MindMapSummary) {
-  const title = item.title.trim()
-  const prefix = [item.subject, legacySubjectPrefix[item.subject]].find((name) => name && title.startsWith(name))
-  if (!prefix) return item.isOfficial ? chapterName(title) || title : title
-  const suffix = title.slice(prefix.length)
-  const withoutSubject = suffix.replace(/^[\s:：·|｜/／—–-]+/u, '')
-  const chapter = chapterName(item.chapter)
-  if (!suffix) return chapter || title
-  return withoutSubject !== suffix || suffix === chapter || suffix === item.chapter
-    ? chapterName(withoutSubject) || title
-    : title
 }
 
 function cardTags(item: MindMapSummary, title: string) {
@@ -78,7 +57,7 @@ export function MindMapPage() {
 
   const listQuery = useQuery(mindMapListQuery(userId))
   const allItems = useMemo(() => (listQuery.data ?? []).map((item) => {
-    const title = cardTitle(item)
+    const title = displayMindMapTitle(item)
     return { item, title, tags: cardTags(item, title) }
   }), [listQuery.data])
 

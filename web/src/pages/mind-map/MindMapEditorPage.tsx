@@ -14,6 +14,7 @@ import {
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { preparePhoto } from '../diary/diaryStore'
+import { displayMindMapTitle } from './mindMapTitle'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { MindMapOutline } from './editor/MindMapOutline'
 import { buildEdge, buildFreeLink, handleAnchor, resolveLine } from './editor/edges'
@@ -409,7 +410,7 @@ export function MindMapEditorPage() {
           </>
         }
       >
-        <p className="bh-modal-text">确定要删除「{activeDetail?.title}」吗？删除后无法恢复。</p>
+        <p className="bh-modal-text">确定要删除「{activeDetail && displayMindMapTitle(activeDetail)}」吗？删除后无法恢复。</p>
       </Modal>
 
       <Modal
@@ -492,6 +493,7 @@ function MapEditor({
   const [dialogValue, setDialogValue] = useState('')
 
   const readOnly = detail.isOfficial
+  const displayTitle = displayMindMapTitle(detail)
   const doc = history.present
   const isDirty = !readOnly && doc !== savedDoc
   const { canvasBg, canvasPattern } = canvasBackground(doc.meta)
@@ -818,7 +820,7 @@ function MapEditor({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `${detail.title}.png`
+      link.download = `${displayTitle}.png`
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, 'image/png')
@@ -826,13 +828,13 @@ function MapEditor({
 
   function exportJson() {
     setMenuOpen(false)
-    downloadBlob(`${detail.title}.json`, JSON.stringify({ ...doc, version: 2 }, null, 2), 'application/json')
+    downloadBlob(`${displayTitle}.json`, JSON.stringify({ ...doc, version: 2 }, null, 2), 'application/json')
   }
 
   function exportMarkdown() {
     setMenuOpen(false)
     const md = [toMarkdown(doc.nodeData), ...(doc.extraRoots ?? []).map((r) => toMarkdown(r))].join('\n\n')
-    downloadBlob(`${detail.title}.md`, md, 'text/markdown;charset=utf-8')
+    downloadBlob(`${displayTitle}.md`, md, 'text/markdown;charset=utf-8')
   }
 
   const dialogTitle = '节点链接'
@@ -851,7 +853,7 @@ function MapEditor({
             </svg>
             <span>返回</span>
           </button>
-          <h1 className={styles.focusTitle}>{detail.title}</h1>
+          <h1 className={styles.focusTitle}>{displayTitle}</h1>
           <span className={readOnly ? styles.officialBadge : styles.mineBadge}>{readOnly ? '408' : '我的'}</span>
         </div>
 
