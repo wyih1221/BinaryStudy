@@ -1236,7 +1236,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           const shapePath = shape === 'cloud' || shape === 'blob' ? IRREGULAR_SHAPES[shape] : undefined
           const shapeId = `${shapeIdPrefix}-${index}`
           const isImageOnly = box.hasImage && !placed.node.topic.trim()
-          const { background, border } = nodeSurface(placed.node, box, placed.depth)
+          const { background, border, color } = nodeSurface(placed.node, box, placed.depth)
           const selectionColor = 'rgba(59, 130, 246, 0.55)'
           return (
             <div
@@ -1256,7 +1256,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
                 borderRadius: box.radius,
                 transform: box.transform || undefined,
                 background: shapePath ? undefined : background,
-                color: !placed.node.style?.color && !placed.node.style?.background && placed.depth > 0 ? 'var(--map-node-ink, #18181b)' : box.color,
+                color,
                 fontSize: box.fontSize,
                 lineHeight: box.lineHeight,
                 fontFamily: box.fontStack,

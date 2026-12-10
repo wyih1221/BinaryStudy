@@ -145,18 +145,20 @@
 }
 
 .hubThumb {
-  position: relative;
-  height: 92px;
+  height: 132px;
+  padding: 6px 8px;
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--line);
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 3px;
   place-items: center;
   overflow: hidden;
 }
 
 .thumbSvg {
-  width: calc(100% - 12px);
-  height: calc(100% - 12px);
+  width: 100%;
+  height: 100%;
 }
 
 .thumbStatus {
@@ -165,9 +167,8 @@
 }
 
 .hubThumb .nodeCount {
-  position: absolute;
-  right: 8px;
-  bottom: 7px;
+  grid-row: 2;
+  justify-self: end;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--paper);

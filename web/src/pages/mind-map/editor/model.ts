@@ -519,6 +519,7 @@ export function nodeSurface(node: MindNode, box: NodeBox, depth: number) {
   return {
     background: !isImageOnly && !node.style?.background && depth > 0 ? 'var(--map-node-bg, #ffffff)' : box.background,
     border: node.style?.borderColor ? box.borderColor : 'var(--map-node-border, #e4e4e7)',
+    color: !node.style?.color && !node.style?.background && depth > 0 ? 'var(--map-node-ink, #18181b)' : box.color,
   }
 }
 

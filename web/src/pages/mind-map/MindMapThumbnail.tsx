@@ -6,6 +6,10 @@ import { layoutTree } from './editor/layout'
 import { canvasBackground, IRREGULAR_SHAPES, nodeSurface, parseDoc, type MindDoc } from './editor/model'
 import styles from './MindMapPage.module.css'
 
+function previewStroke(width: number) {
+  return Math.max(0.85, Math.min(2.5, width * 0.55))
+}
+
 function MiniMap({ doc }: { doc: MindDoc }) {
   const idPrefix = useId()
   const layout = useMemo(() => layoutTree(doc.nodeData, null, doc.extraRoots), [doc])
@@ -19,27 +23,32 @@ function MiniMap({ doc }: { doc: MindDoc }) {
       {layout.edges.map((edge) => {
         const line = buildEdge(edge)
         const color = line.color || 'var(--map-edge, #0b0c0e)'
-        return <path key={edge.child.node.id} d={line.d} fill={line.tapered ? color : 'none'} fillOpacity=".16" stroke={color} strokeWidth={line.width} strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.55} strokeLinecap="round" />
+        return <path key={edge.child.node.id} d={line.d} fill={line.tapered ? color : 'none'} fillOpacity=".16" stroke={color} strokeWidth={previewStroke(line.width)} vectorEffect="non-scaling-stroke" strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.65} strokeLinecap="round" />
       })}
       {doc.links?.map((link) => {
         const from = layout.byId.get(link.fromId)
         const to = layout.byId.get(link.toId)
         if (!from || !to) return null
         const line = buildFreeLink(handleAnchor(from, link.fromSide), link.fromSide, handleAnchor(to, link.toSide), link.toSide, link.line)
-        return <path key={link.id} d={line.d} fill={line.tapered ? line.color : 'none'} fillOpacity=".16" stroke={line.color} strokeWidth={line.width} strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.85} strokeLinecap="round" />
+        return <path key={link.id} d={line.d} fill={line.tapered ? line.color : 'none'} fillOpacity=".16" stroke={line.color} strokeWidth={previewStroke(line.width)} vectorEffect="non-scaling-stroke" strokeDasharray={line.dash} strokeOpacity={line.tapered ? 0.9 : 0.85} strokeLinecap="round" />
       })}
       {layout.nodes.map(({ node, box, x, y, depth }, index) => {
         const clipId = `${idPrefix}-${index}`
         const shape = node.style?.shape
         const path = shape === 'cloud' || shape === 'blob' ? IRREGULAR_SHAPES[shape] : undefined
         const radius = Math.min(Number.parseFloat(box.radius), box.height / 2, box.width / 2)
-        const { background, border } = nodeSurface(node, box, depth)
+        const { background, border, color } = nodeSurface(node, box, depth)
+        const imageHeight = node.image?.url ? (box.lines.length ? node.image.height ?? 96 : box.height) : 0
+        const lineHeight = box.fontSize * box.lineHeight
+        const firstLineY = (box.height + imageHeight + (imageHeight ? 6 : 0) - (box.lines.length - 1) * lineHeight) / 2
+        const textX = box.align === 'center' ? box.width / 2 : box.align === 'right' ? box.width - box.padX : box.padX
+        const textAnchor = box.align === 'center' ? 'middle' : box.align === 'right' ? 'end' : 'start'
         const silhouette = path
           ? <path d={path} transform={`scale(${box.width} ${box.height})`} vectorEffect="non-scaling-stroke" />
-          : <rect width={box.width} height={box.height} rx={radius} />
+          : <rect width={box.width} height={box.height} rx={radius} vectorEffect="non-scaling-stroke" />
         return (
           <g key={node.id} transform={`translate(${x} ${y})${shape === 'tilt' ? ` rotate(-2 ${box.width / 2} ${box.height / 2})` : ''}`}>
-            <g fill={background} stroke={box.borderWidth ? border : 'none'} strokeWidth={box.borderWidth} strokeLinejoin="round" paintOrder="stroke fill">
+            <g fill={background} stroke={box.borderWidth ? border : 'none'} strokeWidth={previewStroke(box.borderWidth)} strokeLinejoin="round" paintOrder="stroke fill">
               {silhouette}
             </g>
             {node.image?.url && (
@@ -50,11 +59,18 @@ function MiniMap({ doc }: { doc: MindDoc }) {
                   x={box.padX}
                   y={box.padY}
                   width={box.width - 2 * box.padX}
-                  height={node.topic.trim() ? node.image.height ?? 96 : box.height}
+                  height={imageHeight}
                   preserveAspectRatio="xMidYMid slice"
                   clipPath={`url(#${clipId})`}
                 />
               </>
+            )}
+            {box.lines.length > 0 && (
+              <text x={textX} fill={color} fontFamily={box.fontStack} fontSize={box.fontSize} fontWeight={box.bold ? 700 : 500} fontStyle={box.italic ? 'italic' : 'normal'} textAnchor={textAnchor} dominantBaseline="central">
+                {box.lines.map((line, lineIndex) => (
+                  <tspan key={lineIndex} x={textX} y={firstLineY + lineIndex * lineHeight}>{line}</tspan>
+                ))}
+              </text>
             )}
           </g>
         )
