@@ -206,7 +206,7 @@ export function MindMapPage() {
             </div>
 
             <div className={styles.sideGroup} role="group" aria-label="科目筛选">
-              <span className={styles.sideLabel}>科目导航</span>
+              <span className={styles.sideLabel}>科目</span>
               <button
                 type="button"
                 className={styles.sideNavBtn}

@@ -252,7 +252,7 @@ export function MindMapEditorPage() {
         title: `${activeDetail.title}（我的笔记）`,
         subject: activeDetail.subject,
         chapter: activeDetail.chapter,
-        tags: activeDetail.tags ?? [],
+        tags: [...new Set([...(activeDetail.tags ?? []).filter((tag) => tag !== '408'), '我的'])],
         sourceId: activeDetail.id,
       })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
