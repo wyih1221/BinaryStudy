@@ -364,7 +364,7 @@ function handleMockFocus(method: string, path: string, body: unknown, userId: nu
 const MOCK_MINDMAP_KEY = 'bh.mock.mindmaps'
 const MOCK_OFFICIAL_MINDMAPS: MindMapDetail[] = [
   {
-    id: 1, isOfficial: true, subject: '数据结构', chapter: '第5章 树与二叉树', title: '数据结构 · 树与二叉树',
+    id: 1, isOfficial: true, subject: '数据结构', chapter: '第5章 树与二叉树', title: '树与二叉树', tags: ['408', '数据结构', '树与二叉树'],
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     data: JSON.stringify({
       direction: 2,
@@ -378,7 +378,7 @@ const MOCK_OFFICIAL_MINDMAPS: MindMapDetail[] = [
     }),
   },
   {
-    id: 2, isOfficial: true, subject: '计算机组成原理', chapter: '第3章 存储系统', title: '计组 · 存储系统',
+    id: 2, isOfficial: true, subject: '计算机组成原理', chapter: '第3章 存储系统', title: '存储系统', tags: ['408', '计算机组成原理', '存储系统'],
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     data: JSON.stringify({
       direction: 2,
@@ -391,7 +391,7 @@ const MOCK_OFFICIAL_MINDMAPS: MindMapDetail[] = [
     }),
   },
   {
-    id: 3, isOfficial: true, subject: '操作系统', chapter: '第2章 进程管理', Title: undefined, title: '操作系统 · 进程管理',
+    id: 3, isOfficial: true, subject: '操作系统', chapter: '第2章 进程管理', title: '进程管理', tags: ['408', '操作系统', '进程管理'],
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     data: JSON.stringify({
       direction: 2,
@@ -404,7 +404,7 @@ const MOCK_OFFICIAL_MINDMAPS: MindMapDetail[] = [
     }),
   } as MindMapDetail,
   {
-    id: 4, isOfficial: true, subject: '计算机网络', chapter: '第5章 传输层', title: '计网 · 传输层',
+    id: 4, isOfficial: true, subject: '计算机网络', chapter: '第5章 传输层', title: '传输层', tags: ['408', '计算机网络', '传输层'],
     createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
     data: JSON.stringify({
       direction: 2,
@@ -454,9 +454,17 @@ function handleMockMindMaps(method: string, path: string, body: unknown, userId:
   const url = new URL(path, 'http://localhost')
 
   if (method === 'GET' && url.pathname === '/api/mind-maps') {
-    const items: MindMapSummary[] = all.map(({ id, isOfficial, subject, chapter, title, data, updatedAt }) => ({
-      id, isOfficial, subject, chapter, title, nodeCount: countJsonNodes(data), updatedAt,
-    }))
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().replace(/^#+/, '').toLocaleLowerCase()
+    const items: MindMapSummary[] = all
+      .filter((item) => {
+        if (!keyword) return true
+        return [item.title, item.chapter, item.subject, ...(item.tags ?? [])].some((t) =>
+          t.toLocaleLowerCase().includes(keyword),
+        )
+      })
+      .map(({ id, isOfficial, subject, chapter, title, tags, data, updatedAt }) => ({
+        id, isOfficial, subject, chapter, title, tags: tags ?? [], nodeCount: countJsonNodes(data), updatedAt,
+      }))
     return { items }
   }
 
@@ -474,11 +482,15 @@ function handleMockMindMaps(method: string, path: string, body: unknown, userId:
     if (!title) throw new MockError(40001, '请填写导图标题')
     const subject = (input.subject ?? '').trim() || '自定义'
     const chapter = (input.chapter ?? '').trim()
+    let tags = Array.isArray(input.tags)
+      ? [...new Set(input.tags.map((t) => t.trim().replace(/^#+/, '')).filter(Boolean))]
+      : undefined
     let data = (input.data ?? '').trim()
     if (!data && input.sourceId) {
       const src = all.find((item) => item.id === input.sourceId)
       if (!src) throw new MockError(40401, '思维导图不存在')
       data = src.data
+      if (tags === undefined) tags = src.tags ?? []
     }
     if (!data) {
       data = JSON.stringify({
@@ -492,7 +504,7 @@ function handleMockMindMaps(method: string, path: string, body: unknown, userId:
     }
     const nextId = all.reduce((max, item) => Math.max(max, item.id), 100) + 1
     const now = new Date().toISOString()
-    const created: MindMapDetail = { id: nextId, isOfficial: false, subject, chapter, title, data, createdAt: now, updatedAt: now }
+    const created: MindMapDetail = { id: nextId, isOfficial: false, subject, chapter, title, tags: tags ?? [], data, createdAt: now, updatedAt: now }
     store[key] = [created, ...mine]
     writeMockMindMapStore(store)
     return { item: created }
@@ -511,6 +523,9 @@ function handleMockMindMaps(method: string, path: string, body: unknown, userId:
       title: (input.title ?? '').trim() || mine[idx].title,
       subject: (input.subject ?? '').trim() || mine[idx].subject,
       chapter: (input.chapter ?? '').trim(),
+      tags: Array.isArray(input.tags)
+        ? [...new Set(input.tags.map((t) => t.trim().replace(/^#+/, '')).filter(Boolean))]
+        : (mine[idx].tags ?? []),
       data: (input.data ?? '').trim() || mine[idx].data,
       updatedAt: new Date().toISOString(),
     }

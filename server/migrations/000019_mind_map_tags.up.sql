@@ -1,0 +1,9 @@
+ALTER TABLE mind_map
+    ADD COLUMN tags JSON NULL AFTER title;
+
+UPDATE mind_map
+SET tags = JSON_ARRAY()
+WHERE tags IS NULL;
+
+ALTER TABLE mind_map
+    MODIFY COLUMN tags JSON NOT NULL;

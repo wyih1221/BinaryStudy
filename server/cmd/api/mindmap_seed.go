@@ -19,6 +19,7 @@ type officialMindMapSeed struct {
 	Subject   string
 	Chapter   string
 	Title     string
+	Tags      []string
 	SortOrder int
 	Data      string
 }
@@ -71,7 +72,7 @@ func countMindMapNodes(raw string) int {
 var officialMindMaps = []officialMindMapSeed{
 	// ================= 数据结构 (1-8) =================
 	{
-		Key: "ds-01-intro", Subject: "数据结构", Chapter: "第1章 绪论", Title: "数据结构 · 绪论", SortOrder: 101,
+		Key: "ds-01-intro", Subject: "数据结构", Chapter: "第1章 绪论", Title: "绪论", Tags: []string{"408", "数据结构", "绪论"}, SortOrder: 101,
 		Data: mmBuild("ds1", "第1章 绪论",
 			mmBranch("ds1-b1", "基本概念",
 				mmLeaf("ds1-b1-1", "数据、数据元素、数据项、数据对象"),
@@ -90,7 +91,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-02-linear", Subject: "数据结构", Chapter: "第2章 线性表", Title: "数据结构 · 线性表", SortOrder: 102,
+		Key: "ds-02-linear", Subject: "数据结构", Chapter: "第2章 线性表", Title: "线性表", Tags: []string{"408", "数据结构", "线性表"}, SortOrder: 102,
 		Data: mmBuild("ds2", "第2章 线性表",
 			mmBranch("ds2-b1", "顺序表",
 				mmLeaf("ds2-b1-1", "随机存取 O(1)，存储密度高"),
@@ -110,7 +111,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-03-stack-queue", Subject: "数据结构", Chapter: "第3章 栈、队列和数组", Title: "数据结构 · 栈、队列和数组", SortOrder: 103,
+		Key: "ds-03-stack-queue", Subject: "数据结构", Chapter: "第3章 栈、队列和数组", Title: "栈、队列和数组", Tags: []string{"408", "数据结构", "栈、队列和数组"}, SortOrder: 103,
 		Data: mmBuild("ds3", "第3章 栈、队列和数组",
 			mmBranch("ds3-b1", "栈 (LIFO)",
 				mmLeaf("ds3-b1-1", "顺序栈、共享栈（栈满条件 top0+1==top1）"),
@@ -131,7 +132,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-04-string", Subject: "数据结构", Chapter: "第4章 串", Title: "数据结构 · 串", SortOrder: 104,
+		Key: "ds-04-string", Subject: "数据结构", Chapter: "第4章 串", Title: "串", Tags: []string{"408", "数据结构", "串"}, SortOrder: 104,
 		Data: mmBuild("ds4", "第4章 串",
 			mmBranch("ds4-b1", "串的存储结构",
 				mmLeaf("ds4-b1-1", "定长顺序存储与堆分配存储"),
@@ -148,7 +149,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-05-tree", Subject: "数据结构", Chapter: "第5章 树与二叉树", Title: "数据结构 · 树与二叉树", SortOrder: 105,
+		Key: "ds-05-tree", Subject: "数据结构", Chapter: "第5章 树与二叉树", Title: "树与二叉树", Tags: []string{"408", "数据结构", "树与二叉树"}, SortOrder: 105,
 		Data: mmBuild("ds5", "第5章 树与二叉树",
 			mmBranch("ds5-b1", "树与二叉树性质",
 				mmLeaf("ds5-b1-1", "n0 = n2 + 1；满/完全二叉树下标关系"),
@@ -170,7 +171,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-06-graph", Subject: "数据结构", Chapter: "第6章 图", Title: "数据结构 · 图", SortOrder: 106,
+		Key: "ds-06-graph", Subject: "数据结构", Chapter: "第6章 图", Title: "图", Tags: []string{"408", "数据结构", "图"}, SortOrder: 106,
 		Data: mmBuild("ds6", "第6章 图",
 			mmBranch("ds6-b1", "基本概念与存储",
 				mmLeaf("ds6-b1-1", "有向/无向图、连通分量、强连通分量"),
@@ -189,7 +190,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-07-search", Subject: "数据结构", Chapter: "第7章 查找", Title: "数据结构 · 查找", SortOrder: 107,
+		Key: "ds-07-search", Subject: "数据结构", Chapter: "第7章 查找", Title: "查找", Tags: []string{"408", "数据结构", "查找"}, SortOrder: 107,
 		Data: mmBuild("ds7", "第7章 查找",
 			mmBranch("ds7-b1", "线性查找",
 				mmLeaf("ds7-b1-1", "顺序查找与 ASL 成功/失败计算"),
@@ -209,7 +210,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "ds-08-sort", Subject: "数据结构", Chapter: "第8章 排序", Title: "数据结构 · 排序", SortOrder: 108,
+		Key: "ds-08-sort", Subject: "数据结构", Chapter: "第8章 排序", Title: "排序", Tags: []string{"408", "数据结构", "排序"}, SortOrder: 108,
 		Data: mmBuild("ds8", "第8章 排序",
 			mmBranch("ds8-b1", "插入与交换排序",
 				mmLeaf("ds8-b1-1", "直接插入、折半插入、希尔排序（增量序列）"),
@@ -230,7 +231,7 @@ var officialMindMaps = []officialMindMapSeed{
 
 	// ================= 计算机组成原理 (9-14) =================
 	{
-		Key: "co-01-overview", Subject: "计算机组成原理", Chapter: "第1章 计算机系统概述", Title: "计组 · 计算机系统概述", SortOrder: 201,
+		Key: "co-01-overview", Subject: "计算机组成原理", Chapter: "第1章 计算机系统概述", Title: "计算机系统概述", Tags: []string{"408", "计算机组成原理", "计算机系统概述"}, SortOrder: 201,
 		Data: mmBuild("co1", "第1章 计算机系统概述",
 			mmBranch("co1-b1", "硬件与软件层次",
 				mmLeaf("co1-b1-1", "冯·诺依曼结构五大部件与存储程序思想"),
@@ -245,7 +246,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "co-02-data", Subject: "计算机组成原理", Chapter: "第2章 数据的表示和运算", Title: "计组 · 数据的表示和运算", SortOrder: 202,
+		Key: "co-02-data", Subject: "计算机组成原理", Chapter: "第2章 数据的表示和运算", Title: "数据的表示和运算", Tags: []string{"408", "计算机组成原理", "数据的表示和运算"}, SortOrder: 202,
 		Data: mmBuild("co2", "第2章 数据的表示和运算",
 			mmBranch("co2-b1", "数制与编码",
 				mmLeaf("co2-b1-1", "进制转换、BCD 码（8421 / 余3码）与字符编码"),
@@ -264,7 +265,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "co-03-memory", Subject: "计算机组成原理", Chapter: "第3章 存储系统", Title: "计组 · 存储系统", SortOrder: 203,
+		Key: "co-03-memory", Subject: "计算机组成原理", Chapter: "第3章 存储系统", Title: "存储系统", Tags: []string{"408", "计算机组成原理", "存储系统"}, SortOrder: 203,
 		Data: mmBuild("co3", "第3章 存储系统",
 			mmBranch("co3-b1", "存储器层次与主存",
 				mmLeaf("co3-b1-1", "Cache - 主存 - 辅存三级层次（局部性原理）"),
@@ -284,7 +285,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "co-04-isa", Subject: "计算机组成原理", Chapter: "第4章 指令系统", Title: "计组 · 指令系统", SortOrder: 204,
+		Key: "co-04-isa", Subject: "计算机组成原理", Chapter: "第4章 指令系统", Title: "指令系统", Tags: []string{"408", "计算机组成原理", "指令系统"}, SortOrder: 204,
 		Data: mmBuild("co4", "第4章 指令系统",
 			mmBranch("co4-b1", "指令格式",
 				mmLeaf("co4-b1-1", "定长/变长操作码（扩展操作码编码范围计算）"),
@@ -302,7 +303,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "co-05-cpu", Subject: "计算机组成原理", Chapter: "第5章 中央处理器", Title: "计组 · 中央处理器", SortOrder: 205,
+		Key: "co-05-cpu", Subject: "计算机组成原理", Chapter: "第5章 中央处理器", Title: "中央处理器", Tags: []string{"408", "计算机组成原理", "中央处理器"}, SortOrder: 205,
 		Data: mmBuild("co5", "第5章 中央处理器",
 			mmBranch("co5-b1", "CPU 功能与数据通路",
 				mmLeaf("co5-b1-1", "可见/不可见寄存器：PC、IR、MAR、MDR、PSW"),
@@ -321,7 +322,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "co-06-io", Subject: "计算机组成原理", Chapter: "第6章 总线与 I/O 系统", Title: "计组 · 总线与 I/O 系统", SortOrder: 206,
+		Key: "co-06-io", Subject: "计算机组成原理", Chapter: "第6章 总线与 I/O 系统", Title: "总线与 I/O 系统", Tags: []string{"408", "计算机组成原理", "总线与 I/O 系统"}, SortOrder: 206,
 		Data: mmBuild("co6", "第6章 总线与 I/O 系统",
 			mmBranch("co6-b1", "总线",
 				mmLeaf("co6-b1-1", "系统总线分类：数据、地址、控制总线"),
@@ -338,7 +339,7 @@ var officialMindMaps = []officialMindMapSeed{
 
 	// ================= 操作系统 (15-19) =================
 	{
-		Key: "os-01-overview", Subject: "操作系统", Chapter: "第1章 计算机系统概述", Title: "操作系统 · 系统概述", SortOrder: 301,
+		Key: "os-01-overview", Subject: "操作系统", Chapter: "第1章 计算机系统概述", Title: "系统概述", Tags: []string{"408", "操作系统", "系统概述"}, SortOrder: 301,
 		Data: mmBuild("os1", "第1章 计算机系统概述",
 			mmBranch("os1-b1", "基本概念与特征",
 				mmLeaf("os1-b1-1", "四大特征：并发、共享、虚拟、异步（并发共享互为条件）"),
@@ -353,7 +354,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "os-02-process", Subject: "操作系统", Chapter: "第2章 进程管理", Title: "操作系统 · 进程管理", SortOrder: 302,
+		Key: "os-02-process", Subject: "操作系统", Chapter: "第2章 进程管理", Title: "进程管理", Tags: []string{"408", "操作系统", "进程管理"}, SortOrder: 302,
 		Data: mmBuild("os2", "第2章 进程管理",
 			mmBranch("os2-b1", "进程与线程",
 				mmLeaf("os2-b1-1", "PCB 组织、五状态转换（创建/就绪/运行/阻塞/终止）"),
@@ -372,7 +373,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "os-03-memory", Subject: "操作系统", Chapter: "第3章 内存管理", Title: "操作系统 · 内存管理", SortOrder: 303,
+		Key: "os-03-memory", Subject: "操作系统", Chapter: "第3章 内存管理", Title: "内存管理", Tags: []string{"408", "操作系统", "内存管理"}, SortOrder: 303,
 		Data: mmBuild("os3", "第3章 内存管理",
 			mmBranch("os3-b1", "内存管理基础",
 				mmLeaf("os3-b1-1", "装入方式（绝对/可重定位/动态运行）与链接方式"),
@@ -390,7 +391,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "os-04-file", Subject: "操作系统", Chapter: "第4章 文件管理", Title: "操作系统 · 文件管理", SortOrder: 304,
+		Key: "os-04-file", Subject: "操作系统", Chapter: "第4章 文件管理", Title: "文件管理", Tags: []string{"408", "操作系统", "文件管理"}, SortOrder: 304,
 		Data: mmBuild("os4", "第4章 文件管理",
 			mmBranch("os4-b1", "文件与目录",
 				mmLeaf("os4-b1-1", "文件逻辑结构（无结构/顺序/索引）与 FCB / i-node"),
@@ -404,7 +405,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "os-05-io", Subject: "操作系统", Chapter: "第5章 输入/输出管理", Title: "操作系统 · 输入/输出管理", SortOrder: 305,
+		Key: "os-05-io", Subject: "操作系统", Chapter: "第5章 输入/输出管理", Title: "输入/输出管理", Tags: []string{"408", "操作系统", "输入/输出管理"}, SortOrder: 305,
 		Data: mmBuild("os5", "第5章 输入/输出管理",
 			mmBranch("os5-b1", "I/O 软件层次",
 				mmLeaf("os5-b1-1", "用户层 -> 设备独立性软件 -> 设备驱动程序 -> 中断处理程序"),
@@ -420,7 +421,7 @@ var officialMindMaps = []officialMindMapSeed{
 
 	// ================= 计算机网络 (20-25) =================
 	{
-		Key: "cn-01-arch", Subject: "计算机网络", Chapter: "第1章 计算机网络体系结构", Title: "计网 · 网络体系结构", SortOrder: 401,
+		Key: "cn-01-arch", Subject: "计算机网络", Chapter: "第1章 计算机网络体系结构", Title: "网络体系结构", Tags: []string{"408", "计算机网络", "网络体系结构"}, SortOrder: 401,
 		Data: mmBuild("cn1", "第1章 计算机网络体系结构",
 			mmBranch("cn1-b1", "概念与性能指标",
 				mmLeaf("cn1-b1-1", "网络组成、分类与电路/报文/分组交换对比"),
@@ -435,7 +436,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "cn-02-phy", Subject: "计算机网络", Chapter: "第2章 物理层", Title: "计网 · 物理层", SortOrder: 402,
+		Key: "cn-02-phy", Subject: "计算机网络", Chapter: "第2章 物理层", Title: "物理层", Tags: []string{"408", "计算机网络", "物理层"}, SortOrder: 402,
 		Data: mmBuild("cn2", "第2章 物理层",
 			mmBranch("cn2-b1", "通信基础",
 				mmLeaf("cn2-b1-1", "码元、波特率与比特率换算"),
@@ -449,7 +450,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "cn-03-dll", Subject: "计算机网络", Chapter: "第3章 数据链路层", Title: "计网 · 数据链路层", SortOrder: 403,
+		Key: "cn-03-dll", Subject: "计算机网络", Chapter: "第3章 数据链路层", Title: "数据链路层", Tags: []string{"408", "计算机网络", "数据链路层"}, SortOrder: 403,
 		Data: mmBuild("cn3", "第3章 数据链路层",
 			mmBranch("cn3-b1", "组帧与差错控制",
 				mmLeaf("cn3-b1-1", "封装成帧：字符计数、字节填充、零比特填充 (HDLC/PPP)"),
@@ -468,7 +469,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "cn-04-net", Subject: "计算机网络", Chapter: "第4章 网络层", Title: "计网 · 网络层", SortOrder: 404,
+		Key: "cn-04-net", Subject: "计算机网络", Chapter: "第4章 网络层", Title: "网络层", Tags: []string{"408", "计算机网络", "网络层"}, SortOrder: 404,
 		Data: mmBuild("cn4", "第4章 网络层",
 			mmBranch("cn4-b1", "IP 协议与地址划分",
 				mmLeaf("cn4-b1-1", "IPv4 首部格式与分片（片偏移以 8B 为单位）"),
@@ -484,7 +485,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "cn-05-trans", Subject: "计算机网络", Chapter: "第5章 传输层", Title: "计网 · 传输层", SortOrder: 405,
+		Key: "cn-05-trans", Subject: "计算机网络", Chapter: "第5章 传输层", Title: "传输层", Tags: []string{"408", "计算机网络", "传输层"}, SortOrder: 405,
 		Data: mmBuild("cn5", "第5章 传输层",
 			mmBranch("cn5-b1", "UDP 与复用分用",
 				mmLeaf("cn5-b1-1", "端口号与复用/分用、套接字 (IP:Port)"),
@@ -502,7 +503,7 @@ var officialMindMaps = []officialMindMapSeed{
 		),
 	},
 	{
-		Key: "cn-06-app", Subject: "计算机网络", Chapter: "第6章 应用层", Title: "计网 · 应用层", SortOrder: 406,
+		Key: "cn-06-app", Subject: "计算机网络", Chapter: "第6章 应用层", Title: "应用层", Tags: []string{"408", "计算机网络", "应用层"}, SortOrder: 406,
 		Data: mmBuild("cn6", "第6章 应用层",
 			mmBranch("cn6-b1", "网络应用模型与 DNS",
 				mmLeaf("cn6-b1-1", "C/S 模型 vs P2P 模型"),

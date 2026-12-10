@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
+import { TagInput } from '../diary/TagInput'
 import {
   MINDMAP_SUBJECTS,
   mindMapApi,
@@ -162,6 +163,7 @@ export function MindMapEditorPage() {
   const [formTitle, setFormTitle] = useState('')
   const [formSubject, setFormSubject] = useState<string>('数据结构')
   const [formChapter, setFormChapter] = useState('')
+  const [formTags, setFormTags] = useState<string[]>([])
   const [submittingRename, setSubmittingRename] = useState(false)
 
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -192,6 +194,7 @@ export function MindMapEditorPage() {
     setFormTitle(activeDetail.title)
     setFormSubject(activeDetail.subject)
     setFormChapter(activeDetail.chapter)
+    setFormTags(activeDetail.tags ?? [])
     setRenameOpen(true)
   }
 
@@ -209,6 +212,7 @@ export function MindMapEditorPage() {
         title,
         subject: formSubject,
         chapter: formChapter.trim(),
+        tags: formTags,
         data: activeDetail.data,
       })
       queryClient.setQueryData(['mind-map', userId, item.id], item)
@@ -230,6 +234,7 @@ export function MindMapEditorPage() {
         title: `${activeDetail.title}（我的笔记）`,
         subject: activeDetail.subject,
         chapter: activeDetail.chapter,
+        tags: activeDetail.tags ?? [],
         sourceId: activeDetail.id,
       })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
@@ -364,6 +369,10 @@ export function MindMapEditorPage() {
               value={formChapter}
               onChange={(e) => setFormChapter(e.target.value)}
             />
+          </div>
+          <div className="bh-field">
+            <label>标签（选填）</label>
+            <TagInput value={formTags} onChange={setFormTags} suggestions={['408', ...MINDMAP_SUBJECTS]} />
           </div>
         </form>
       </Modal>

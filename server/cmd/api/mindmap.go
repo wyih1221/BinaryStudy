@@ -21,6 +21,7 @@ type mindMapSummary struct {
 	Subject    string    `json:"subject"`
 	Chapter    string    `json:"chapter"`
 	Title      string    `json:"title"`
+	Tags       []string  `json:"tags"`
 	NodeCount  int       `json:"nodeCount"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
@@ -31,17 +32,19 @@ type mindMapDetail struct {
 	Subject    string    `json:"subject"`
 	Chapter    string    `json:"chapter"`
 	Title      string    `json:"title"`
+	Tags       []string  `json:"tags"`
 	Data       string    `json:"data"`
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 type mindMapInput struct {
-	Title    string `json:"title"`
-	Subject  string `json:"subject"`
-	Chapter  string `json:"chapter"`
-	Data     string `json:"data"`
-	SourceID int64  `json:"sourceId"`
+	Title    string   `json:"title"`
+	Subject  string   `json:"subject"`
+	Chapter  string   `json:"chapter"`
+	Tags     []string `json:"tags"`
+	Data     string   `json:"data"`
+	SourceID int64    `json:"sourceId"`
 }
 
 type mindMapInputError string
@@ -118,12 +121,16 @@ func ensureOfficialMindMaps(ctx context.Context, db *sql.DB) error {
 		return nil
 	}
 
-	const stmt = `INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,sort_order,data,created_at,updated_at)
-VALUES (NULL,1,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
-ON DUPLICATE KEY UPDATE subject=VALUES(subject),chapter=VALUES(chapter),title=VALUES(title),sort_order=VALUES(sort_order),data=VALUES(data)`
+	const stmt = `INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,tags,sort_order,data,created_at,updated_at)
+VALUES (NULL,1,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+ON DUPLICATE KEY UPDATE subject=VALUES(subject),chapter=VALUES(chapter),title=VALUES(title),tags=VALUES(tags),sort_order=VALUES(sort_order),data=VALUES(data)`
 
 	for _, item := range officialMindMaps {
-		if _, err := db.ExecContext(ctx, stmt, item.Key, item.Subject, item.Chapter, item.Title, item.SortOrder, item.Data); err != nil {
+		tagsJSON, err := json.Marshal(item.Tags)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, stmt, item.Key, item.Subject, item.Chapter, item.Title, tagsJSON, item.SortOrder, item.Data); err != nil {
 			return err
 		}
 	}
@@ -168,6 +175,39 @@ func validateMindMapMeta(title, subject, chapter string) (string, string, string
 	return t, s, ch, nil
 }
 
+func validateMindMapTags(raw []string) ([]string, error) {
+	tags := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, tag := range raw {
+		tag = strings.TrimSpace(strings.TrimPrefix(tag, "#"))
+		if tag == "" {
+			continue
+		}
+		if utf8.RuneCountInString(tag) > 30 {
+			return nil, mindMapInputError("单个标签最多 30 个字")
+		}
+		if !seen[tag] {
+			seen[tag] = true
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) > 20 {
+		return nil, mindMapInputError("标签最多 20 个")
+	}
+	return tags, nil
+}
+
+func unmarshalMindMapTags(raw []byte) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	var tags []string
+	if err := json.Unmarshal(raw, &tags); err != nil || tags == nil {
+		return []string{}
+	}
+	return tags
+}
+
 func defaultMindMapData(title string) string {
 	return mmBuild("root", title,
 		mmBranch("branch-1", "核心概念", mmLeaf("leaf-1", "补充关键定义")),
@@ -186,13 +226,15 @@ func parseMindMapID(c *gin.Context) (int64, error) {
 
 func readMindMapDetail(ctx context.Context, db *sql.DB, owner, id int64) (mindMapDetail, error) {
 	var item mindMapDetail
+	var tagsRaw []byte
 	err := db.QueryRowContext(ctx,
-		"SELECT id,is_official,subject,chapter,title,data,created_at,updated_at FROM mind_map WHERE id=? AND (is_official=1 OR owner_id=?)",
+		"SELECT id,is_official,subject,chapter,title,tags,data,created_at,updated_at FROM mind_map WHERE id=? AND (is_official=1 OR owner_id=?)",
 		id, owner,
-	).Scan(&item.ID, &item.IsOfficial, &item.Subject, &item.Chapter, &item.Title, &item.Data, &item.CreatedAt, &item.UpdatedAt)
+	).Scan(&item.ID, &item.IsOfficial, &item.Subject, &item.Chapter, &item.Title, &tagsRaw, &item.Data, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		return mindMapDetail{}, err
 	}
+	item.Tags = unmarshalMindMapTags(tagsRaw)
 	item.CreatedAt = item.CreatedAt.UTC()
 	item.UpdatedAt = item.UpdatedAt.UTC()
 	return item, nil
@@ -222,13 +264,13 @@ func mindMapList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 		where += " AND subject=?"
 		args = append(args, subject)
 	}
-	if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
-		where += " AND (INSTR(title, ?)>0 OR INSTR(chapter, ?)>0 OR INSTR(subject, ?)>0)"
-		args = append(args, keyword, keyword, keyword)
+	if keyword := strings.TrimSpace(strings.TrimPrefix(c.Query("keyword"), "#")); keyword != "" {
+		where += " AND (INSTR(title, ?)>0 OR INSTR(chapter, ?)>0 OR INSTR(subject, ?)>0 OR INSTR(CAST(tags AS CHAR), ?)>0)"
+		args = append(args, keyword, keyword, keyword, keyword)
 	}
 
 	rows, err := db.QueryContext(ctx,
-		"SELECT id,is_official,subject,chapter,title,data,updated_at FROM mind_map"+where+" ORDER BY is_official ASC, sort_order ASC, updated_at DESC, id DESC LIMIT 200",
+		"SELECT id,is_official,subject,chapter,title,tags,data,updated_at FROM mind_map"+where+" ORDER BY is_official ASC, sort_order ASC, updated_at DESC, id DESC LIMIT 200",
 		args...,
 	)
 	if err != nil {
@@ -239,10 +281,12 @@ func mindMapList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	items := make([]mindMapSummary, 0, 32)
 	for rows.Next() {
 		var item mindMapSummary
+		var tagsRaw []byte
 		var rawData string
-		if err := rows.Scan(&item.ID, &item.IsOfficial, &item.Subject, &item.Chapter, &item.Title, &rawData, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.IsOfficial, &item.Subject, &item.Chapter, &item.Title, &tagsRaw, &rawData, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
+		item.Tags = unmarshalMindMapTags(tagsRaw)
 		item.NodeCount = countMindMapNodes(rawData)
 		item.UpdatedAt = item.UpdatedAt.UTC()
 		items = append(items, item)
@@ -281,6 +325,11 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 		return nil, err
 	}
 
+	tags, err := validateMindMapTags(input.Tags)
+	if err != nil {
+		return nil, err
+	}
+
 	data := strings.TrimSpace(input.Data)
 	if data == "" && input.SourceID > 0 {
 		src, err := readMindMapDetail(ctx, db, owner, input.SourceID)
@@ -288,6 +337,9 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 			return nil, err
 		}
 		data = src.Data
+		if input.Tags == nil {
+			tags = src.Tags
+		}
 	}
 	if data == "" {
 		data = defaultMindMapData(title)
@@ -298,9 +350,13 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 		}
 	}
 
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return nil, err
+	}
 	result, err := db.ExecContext(ctx,
-		"INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,sort_order,data,created_at,updated_at) VALUES (?,0,NULL,?,?,?,0,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
-		owner, subject, chapter, title, data,
+		"INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,tags,sort_order,data,created_at,updated_at) VALUES (?,0,NULL,?,?,?,?,0,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
+		owner, subject, chapter, title, tagsJSON, data,
 	)
 	if err != nil {
 		return nil, err
@@ -344,14 +400,22 @@ func mindMapUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 	if err != nil {
 		return nil, err
 	}
+	tags, err := validateMindMapTags(input.Tags)
+	if err != nil {
+		return nil, err
+	}
 	data, err := validateMindMapData(input.Data)
 	if err != nil {
 		return nil, err
 	}
 
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := db.ExecContext(ctx,
-		"UPDATE mind_map SET title=?,subject=?,chapter=?,data=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND is_official=0",
-		title, subject, chapter, data, id, owner,
+		"UPDATE mind_map SET title=?,subject=?,chapter=?,tags=?,data=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND is_official=0",
+		title, subject, chapter, tagsJSON, data, id, owner,
 	); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
+import { TagInput } from '../diary/TagInput'
 import {
   MINDMAP_SUBJECTS,
   mindMapApi,
@@ -45,10 +46,19 @@ export function MindMapPage() {
   const [formTitle, setFormTitle] = useState('')
   const [formSubject, setFormSubject] = useState<string>('数据结构')
   const [formChapter, setFormChapter] = useState('')
+  const [formTags, setFormTags] = useState<string[]>([])
   const [submittingCreate, setSubmittingCreate] = useState(false)
 
   const listQuery = useQuery(mindMapListQuery(userId))
   const allItems = listQuery.data ?? []
+
+  const tagSuggestions = useMemo(() => {
+    const set = new Set<string>(['408', ...MINDMAP_SUBJECTS])
+    for (const item of allItems) {
+      for (const tag of item.tags ?? []) set.add(tag)
+    }
+    return [...set]
+  }, [allItems])
 
   const officialCount = useMemo(() => allItems.filter((item) => item.isOfficial).length, [allItems])
   const mineCount = allItems.length - officialCount
@@ -68,13 +78,15 @@ export function MindMapPage() {
   }, [allItems, scope])
 
   const filteredItems = useMemo(() => {
-    const q = keyword.trim().toLocaleLowerCase()
+    const q = keyword.trim().replace(/^#+/, '').toLocaleLowerCase()
     return allItems.filter((item) => {
       if (scope === 'official' && !item.isOfficial) return false
       if (scope === 'mine' && item.isOfficial) return false
       if (subjectFilter && item.subject !== subjectFilter) return false
       if (!q) return true
-      return [item.title, item.chapter, item.subject].some((text) => text.toLocaleLowerCase().includes(q))
+      return [item.title, item.chapter, item.subject, ...(item.tags ?? [])].some((text) =>
+        text.toLocaleLowerCase().includes(q),
+      )
     })
   }, [allItems, keyword, scope, subjectFilter])
 
@@ -82,6 +94,7 @@ export function MindMapPage() {
     setFormTitle('')
     setFormSubject(subjectFilter || '自定义')
     setFormChapter('')
+    setFormTags([])
     setCreateOpen(true)
   }
 
@@ -99,6 +112,7 @@ export function MindMapPage() {
         title,
         subject: formSubject,
         chapter: formChapter.trim(),
+        tags: formTags,
       })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
       queryClient.setQueryData(['mind-map', userId, item.id], item)
@@ -128,8 +142,8 @@ export function MindMapPage() {
           <aside className={`v3-card ${styles.hubSide}`} aria-label="导图筛选">
             <input
               className={`bh-input ${styles.hubSearch}`}
-              aria-label="搜索导图标题或章节"
-              placeholder="搜索标题或章节"
+              aria-label="搜索导图名称或标签"
+              placeholder="搜索导图名称或标签"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
@@ -226,6 +240,15 @@ export function MindMapPage() {
                             {item.isOfficial ? '408' : '我的'}
                           </span>
                         </div>
+                        {(item.tags?.length ?? 0) > 0 && (
+                          <div className={styles.hubCardTags} aria-label="导图标签">
+                            {item.tags.slice(0, 4).map((tag) => (
+                              <span key={tag} className={styles.hubTagChip}>
+                                #{tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <div className={styles.hubCardMeta}>
                           <span>
                             {item.subject} · {item.chapter || (item.isOfficial ? '408 官方章节' : formatUpdated(item.updatedAt))}
@@ -292,6 +315,10 @@ export function MindMapPage() {
               value={formChapter}
               onChange={(e) => setFormChapter(e.target.value)}
             />
+          </div>
+          <div className="bh-field">
+            <label>标签（选填）</label>
+            <TagInput value={formTags} onChange={setFormTags} suggestions={tagSuggestions} />
           </div>
         </form>
       </Modal>

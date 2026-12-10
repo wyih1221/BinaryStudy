@@ -22,6 +22,12 @@ func TestOfficialMindMapsIntegrity(t *testing.T) {
 		if strings.TrimSpace(item.Title) == "" || strings.TrimSpace(item.Chapter) == "" {
 			t.Fatalf("official map %q missing title or chapter", item.Key)
 		}
+		if strings.Contains(item.Title, "·") {
+			t.Fatalf("official map %q title %q should not contain subject prefix", item.Key, item.Title)
+		}
+		if len(item.Tags) < 3 || item.Tags[0] != "408" || item.Tags[1] != item.Subject || item.Tags[2] != item.Title {
+			t.Fatalf("official map %q tags = %v, want [408 %s %s]", item.Key, item.Tags, item.Subject, item.Title)
+		}
 		if _, err := validateMindMapData(item.Data); err != nil {
 			t.Fatalf("official map %q has invalid data: %v", item.Key, err)
 		}
@@ -68,5 +74,16 @@ func TestValidateMindMapInput(t *testing.T) {
 	}
 	if got := countMindMapNodes(v2JSON); got != 2 {
 		t.Fatalf("expected v2 mind map node count 2, got %d", got)
+	}
+
+	tags, err := validateMindMapTags([]string{" 408 ", "#数据结构", "408", "", "绪论"})
+	if err != nil {
+		t.Fatalf("unexpected tag validation error: %v", err)
+	}
+	if len(tags) != 3 || tags[0] != "408" || tags[1] != "数据结构" || tags[2] != "绪论" {
+		t.Fatalf("unexpected normalized tags: %v", tags)
+	}
+	if _, err := validateMindMapTags([]string{strings.Repeat("字", 31)}); err == nil {
+		t.Fatalf("expected overlong tag to fail")
 	}
 }

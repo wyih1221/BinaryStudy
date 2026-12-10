@@ -68,6 +68,7 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
       return
     }
     if (event.key === 'Enter' || event.key === ',' || event.key === '，') {
+      if (event.key === 'Enter') event.preventDefault()
       if (!text) return
       event.preventDefault()
       add(open && picks[active] ? picks[active] : text)

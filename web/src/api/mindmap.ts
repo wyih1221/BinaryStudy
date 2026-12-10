@@ -9,6 +9,7 @@ export interface MindMapSummary {
   subject: string
   chapter: string
   title: string
+  tags: string[]
   nodeCount: number
   updatedAt: string
 }
@@ -19,6 +20,7 @@ export interface MindMapDetail {
   subject: string
   chapter: string
   title: string
+  tags: string[]
   data: string
   createdAt: string
   updatedAt: string
@@ -28,6 +30,7 @@ export interface MindMapInput {
   title: string
   subject: string
   chapter?: string
+  tags?: string[]
   data?: string
   sourceId?: number
 }
