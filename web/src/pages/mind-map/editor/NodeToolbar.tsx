@@ -515,7 +515,7 @@ export function NodeToolbar({
 
       {popover === 'radius' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popWide}`} style={{ left: popLeft }}>
-          <div className={s.popTitle}>圆角 · {radiusDisabled ? '仅矩形和轻微倾斜可用' : `0–${maxRadius} px`}</div>
+          <div className={s.popTitle}>圆角</div>
           <div className={s.popRadiusRow}>
             {RADIUS_STEPS.map((step) => (
               <button
@@ -587,7 +587,7 @@ export function NodeToolbar({
           </div>
 
           <div className={s.popDivider} />
-          <div className={s.popTitle}>边框粗细 · 0–{MAX_BORDER_WIDTH} px</div>
+          <div className={s.popTitle}>边框粗细</div>
           <div className={s.popWidthRow}>
             {BORDER_WIDTHS.map((value) => (
               <button

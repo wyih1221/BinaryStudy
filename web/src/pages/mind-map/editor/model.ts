@@ -126,8 +126,8 @@ export const SHAPE_OPTIONS: Array<{ key: ShapeKey; label: string }> = [
 ]
 
 export const IRREGULAR_SHAPES = {
-  cloud: 'M.15 .84 C.04 .84 .01 .72 .02 .59 C.03 .45 .09 .35 .18 .37 C.17 .20 .23 .10 .32 .10 C.39 .10 .43 .16 .46 .21 C.50 .08 .60 .04 .68 .10 C.77 .15 .81 .25 .80 .35 C.90 .32 .98 .44 .98 .59 C.98 .74 .92 .84 .84 .84 C.79 .96 .68 .97 .61 .88 C.54 .99 .43 .98 .37 .89 C.30 .97 .20 .95 .15 .84 Z',
-  blob: 'M.03 .64 C.03 .40 .16 .13 .38 .10 C.51 .08 .49 .30 .62 .31 C.72 .31 .75 .13 .85 .18 C.96 .24 .99 .46 .95 .62 C.90 .84 .70 .93 .48 .94 C.25 .95 .04 .86 .03 .64 Z',
+  cloud: 'M.20 .86 C.10 .87 .025 .76 .025 .59 C.025 .47 .075 .40 .13 .37 C.13 .26 .20 .18 .29 .19 C.34 .09 .44 .08 .51 .15 C.59 .08 .68 .11 .74 .20 C.84 .19 .91 .29 .92 .41 C.99 .47 .99 .63 .96 .72 C.92 .83 .83 .87 .75 .85 C.68 .94 .56 .95 .48 .89 C.38 .94 .29 .91 .20 .86 Z',
+  blob: 'M.035 .60 C.13 .35 .38 .22 .64 .22 C.79 .22 .90 .32 .975 .47 C.89 .68 .67 .80 .42 .82 C.24 .83 .09 .76 .035 .60 Z',
 }
 
 export const STYLE_PRESETS: Array<{ label: string; background: string; color: string }> = [
@@ -597,8 +597,6 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     }
   }
 
-  const padX = 20
-  const padY = 12
   const lineHeight = 1.4
   const background = style.background ?? (isRoot ? ROOT_DEFAULT_BG : '#ffffff')
   const filled = background !== 'transparent' && isDarkColor(background)
@@ -618,13 +616,23 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     ctx.font = font
     for (const line of decorated) textWidth = Math.max(textWidth, ctx.measureText(line).width)
   }
-  const innerWidth = Math.min(MAX_TEXT_WIDTH, Math.max(textWidth, MIN_TEXT_WIDTH))
-  const lines = decorated.flatMap((line) => wrapText(line, MAX_TEXT_WIDTH, font))
+  // 云朵中央的 x: 18–82%、y: 28–72% 区域可完整容纳内容。
+  const isCloud = shape === 'cloud'
+  const horizontalPadding = 20
+  const widthAllowance = 3 // 留出 DOM 子像素取整的余量。
+  const maxTextWidth = isCloud
+    ? Math.floor((MAX_TEXT_WIDTH + 2 * horizontalPadding) * 0.64) - widthAllowance
+    : MAX_TEXT_WIDTH
+  const innerWidth = Math.min(maxTextWidth, Math.max(textWidth, MIN_TEXT_WIDTH))
+  const lines = decorated.flatMap((line) => wrapText(line, maxTextWidth, font))
 
   const imageHeight = hasImage ? (node.image?.height ?? 96) + 8 : 0
-  const height = Math.max(MIN_HEIGHT, Math.round(lines.length * fontSize * lineHeight + padY * 2 + imageHeight))
-  // +3px 抵消 canvas 测量与 DOM 子像素取整的差异，避免末字被省略号吃掉
-  const width = Math.round(innerWidth + padX * 2 + 3)
+  const contentHeight = lines.length * fontSize * lineHeight + imageHeight
+  const contentWidth = innerWidth + widthAllowance
+  const padX = isCloud ? Math.max(horizontalPadding, Math.ceil(contentWidth * 0.18 / 0.64)) : horizontalPadding
+  const padY = isCloud ? Math.max(12, Math.ceil(contentHeight * 0.28 / 0.44)) : 12
+  const height = Math.max(MIN_HEIGHT, Math.round(contentHeight + padY * 2))
+  const width = Math.round(contentWidth + padX * 2)
 
   return {
     width,
