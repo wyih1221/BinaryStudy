@@ -997,8 +997,6 @@ span.photoFrame { display: inline-block; }
   pointer-events: auto;
 }
 
-.photoDelete { margin-inline-start: auto; }
-
 .photoMenuPanel {
   max-height: calc(100dvh - 120px);
   overflow: auto;

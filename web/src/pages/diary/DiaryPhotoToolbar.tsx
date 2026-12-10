@@ -29,8 +29,8 @@ export function DiaryPhotoToolbar({ rect, photoStyle, busy, onStyle, onCrop, onR
   const borderWidth = photoStyle?.borderWidth ?? 0
 
   const toggle = (next: 'border' | 'shape') => setPanel((current) => current === next ? null : next)
-  const action = (name: string, icon: string, run: () => void, end = false) => (
-    <button type="button" className={`${menu.barBtn} ${end ? styles.photoDelete : ''}`} title={name} aria-label={name} disabled={busy} onClick={() => {
+  const action = (name: string, icon: string, run: () => void) => (
+    <button type="button" className={menu.barBtn} title={name} aria-label={name} disabled={busy} onClick={() => {
       setPanel(null)
       run()
     }}>
@@ -43,14 +43,15 @@ export function DiaryPhotoToolbar({ rect, photoStyle, busy, onStyle, onCrop, onR
       <div className={menu.barRow}>
         <button type="button" className={menu.barBtn} title="圆角与边框" aria-label="圆角与边框" aria-expanded={panel === 'border'} disabled={busy} onClick={() => toggle('border')}><Icon name="corner" /></button>
         <button type="button" className={menu.barBtn} title="形状" aria-label="形状" aria-expanded={panel === 'shape'} disabled={busy} onClick={() => toggle('shape')}><Icon name="shape_cloud" /></button>
-        {action('删除图片', 'trash', onDelete, true)}
-      </div>
-      <div className={menu.barRow}>
+        <span aria-hidden="true" className={menu.barSep} />
         {action('裁剪', 'crop', onCrop)}
         {action('调整大小', 'scaling', onResize)}
-        <span aria-hidden="true" className={menu.barSep} />
+      </div>
+      <div className={menu.barRow}>
         {action('水平翻转', 'flipHorizontal', () => onFlip('horizontal'))}
         {action('垂直翻转', 'flipVertical', () => onFlip('vertical'))}
+        <span aria-hidden="true" className={menu.barSep} />
+        {action('删除图片', 'trash', onDelete)}
       </div>
       {panel && (
         <div className={`${menu.pop} ${menu.popWide} ${styles.photoMenuPanel}`} data-above={top + 320 > window.innerHeight || undefined} style={{ left: panelLeft }}>
