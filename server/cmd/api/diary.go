@@ -19,11 +19,19 @@ import (
 )
 
 type diaryPhoto struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
-	Width  int     `json:"width,omitempty"`
-	Ratio  float64 `json:"ratio,omitempty"`
-	Inline bool    `json:"inline,omitempty"`
+	ID     string           `json:"id"`
+	Name   string           `json:"name"`
+	Width  int              `json:"width,omitempty"`
+	Ratio  float64          `json:"ratio,omitempty"`
+	Inline bool             `json:"inline,omitempty"`
+	Style  *diaryPhotoStyle `json:"style,omitempty"`
+}
+
+type diaryPhotoStyle struct {
+	Shape       string  `json:"shape,omitempty"`
+	Radius      *int    `json:"radius,omitempty"`
+	BorderColor string  `json:"borderColor,omitempty"`
+	BorderWidth float64 `json:"borderWidth,omitempty"`
 }
 
 type diaryEntry struct {
@@ -465,6 +473,19 @@ func (input *diaryInput) normalize() error {
 		}
 		if photo.Ratio < 0 || photo.Ratio > 5 {
 			return diaryInputError("照片比例不对")
+		}
+		if style := photo.Style; style != nil {
+			switch style.Shape {
+			case "", "rect", "tilt", "cloud", "blob":
+			default:
+				return diaryInputError("照片形状不对")
+			}
+			if style.Radius != nil && (*style.Radius < 0 || *style.Radius > 999) {
+				return diaryInputError("照片圆角不对")
+			}
+			if style.BorderWidth < 0 || style.BorderWidth > 16 || (style.BorderColor != "" && !diaryColorPattern.MatchString(style.BorderColor)) {
+				return diaryInputError("照片边框不对")
+			}
 		}
 		if utf8.RuneCountInString(photo.Name) > 120 {
 			return diaryInputError("照片名太长")

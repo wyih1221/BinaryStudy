@@ -3,6 +3,7 @@ import { history, historyKeymap, temporarilySetTabFocusMode } from '@codemirror/
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view'
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { photoSrc } from './photoDb'
+import { diaryPhotoAppearance } from './diaryPhotoAppearance'
 import type { Photo } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
@@ -29,7 +30,8 @@ class PhotoWidget extends WidgetType {
 
   eq(other: WidgetType) {
     return other instanceof PhotoWidget && this.photo.id === other.photo.id && this.photo.width === other.photo.width &&
-      this.photo.ratio === other.photo.ratio && this.photo.name === other.photo.name && this.src === other.src
+      this.photo.ratio === other.photo.ratio && this.photo.name === other.photo.name &&
+      this.photo.style === other.photo.style && this.src === other.src
   }
 
   toDOM() {
@@ -40,7 +42,7 @@ class PhotoWidget extends WidgetType {
 
     const open = document.createElement('button')
     open.type = 'button'
-    open.className = styles.sourcePhotoOpen
+    open.className = `${styles.sourcePhotoOpen} ${styles.photoFrame}`
     open.setAttribute('aria-label', `调整图片 ${this.photo.name}`)
     const image = document.createElement('img')
     open.onclick = () => this.actions.current.onEditPhoto(this.photo, image)
@@ -61,6 +63,10 @@ class PhotoWidget extends WidgetType {
     wrap.style.setProperty('--source-photo-width', `${width}%`)
     const image = wrap.querySelector('img')
     if (image) {
+      const { imageCss, outline } = diaryPhotoAppearance(this.photo.style)
+      if (outline) image.parentElement?.style.setProperty('--diary-photo-outline', outline)
+      else image.parentElement?.style.removeProperty('--diary-photo-outline')
+      image.style.cssText = imageCss
       const ratio = this.photo.ratio && Number.isFinite(this.photo.ratio) ? Math.min(5, Math.max(0.05, this.photo.ratio)) : 0
       image.style.aspectRatio = ratio ? String((1 / ratio).toFixed(4)) : ''
       image.style.objectFit = ratio ? 'fill' : ''

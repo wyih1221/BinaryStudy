@@ -64,7 +64,7 @@ async function runImport(): Promise<number> {
       if (!src) continue
       const uploaded = await diaryApi.uploadPhoto(await toBlob(src), photo.id)
       if (uploaded.id !== photo.id) body = body.split(`photo:${photo.id}`).join(`photo:${uploaded.id}`)
-      photos.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: photo.inline })
+      photos.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: photo.inline, style: photo.style })
     }
     // 正文里没引用的照片补一行，不然保存后既不在正文也不在相册
     const inserted = new Set([...body.matchAll(/\(photo:([\w-]+)\)/g)].map((match) => match[1]))

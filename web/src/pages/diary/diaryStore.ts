@@ -1,6 +1,7 @@
 // 手账的数据与图片处理。交互模型参考 Mini Diary（samuelmeuli/mini-diary, MIT, 1090★）：
 // 左侧日历 + 搜索定位日期，右侧整页纸面写作，输入即自动保存草稿。
 import { format, startOfDay, subDays } from 'date-fns'
+import type { NodeStyle } from '../mind-map/editor/model'
 
 const ENTRIES_KEY = 'bh.diary'
 const DRAFT_KEY = 'bh.diary.draft'
@@ -26,6 +27,8 @@ export const presetTags = [
   '开心', '平静', '专注', '疲惫', '低落',
 ]
 
+export type PhotoStyle = Pick<NodeStyle, 'shape' | 'radius' | 'borderColor' | 'borderWidth'>
+
 export interface Photo {
   id: string
   name: string
@@ -39,6 +42,7 @@ export interface Photo {
   ratio?: number
   /** 新流程插入正文的照片；旧照片没有这个标记，仍按末尾相册展示 */
   inline?: boolean
+  style?: PhotoStyle
 }
 
 export interface DiaryEntry {

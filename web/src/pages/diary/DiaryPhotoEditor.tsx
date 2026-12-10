@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import ReactCrop, { type PercentCrop } from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
 import { toast } from '../../lib/toast'
-import type { Photo } from './diaryStore'
+import type { Photo, PhotoStyle } from './diaryStore'
+import { DiaryPhotoToolbar } from './DiaryPhotoToolbar'
 import styles from './DiaryPage.module.css'
 
 const handles = [
@@ -20,20 +21,23 @@ interface Props {
   zIndex?: number
   mode?: 'idle' | 'crop' | 'resize'
   flipRef?: Ref<(axis: 'horizontal' | 'vertical') => void>
+  photoStyle?: PhotoStyle
+  onPhotoStyle?: (style: PhotoStyle) => void
   onResizePixels?: (width: number, height: number) => void
   onClose: () => void
   onDelete: () => void
   onApply: (changes: Partial<Pick<Photo, 'width' | 'ratio'>>, source?: string, croppedBox?: { widthRatio: number; heightRatio: number }) => Promise<void>
 }
 
-export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flipRef, onResizePixels, onClose, onDelete, onApply }: Props) {
+export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flipRef, photoStyle, onPhotoStyle, onResizePixels, onClose, onDelete, onApply }: Props) {
   const overlay = useRef<HTMLDivElement>(null)
   const [rect, setRect] = useState(() => image.getBoundingClientRect())
   const [size, setSize] = useState<{ left: number; top: number; width: number; height: number }>()
   const sizeRef = useRef<typeof size>()
   const drag = useRef<{ x: number; y: number; left: number; top: number; width: number; height: number; max: number }>()
-  const [diaryCropping, setCropping] = useState(false)
-  const cropping = mode === undefined ? diaryCropping : mode === 'crop'
+  const [diaryMode, setDiaryMode] = useState<'idle' | 'crop' | 'resize'>('idle')
+  const activeMode = mode ?? diaryMode
+  const cropping = activeMode === 'crop'
   const [crop, setCrop] = useState<PercentCrop>()
   const [busy, setBusy] = useState(false)
 
@@ -58,6 +62,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.target instanceof Element && event.target.closest('input, textarea, select')) return
       if (event.key === 'Backspace' || event.key === 'Delete') {
         const target = event.target as HTMLElement
         if (!cropping && !busy && (target === document.body || target === image || target.contains(image) || overlay.current?.contains(target))) {
@@ -72,7 +77,10 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
         event.stopPropagation()
         setCrop(undefined)
         onClose()
-      } else if (cropping) { setCropping(false); setCrop(undefined) }
+      } else if (diaryMode !== 'idle') {
+        setDiaryMode('idle')
+        setCrop(undefined)
+      }
       else onClose()
     }
     document.addEventListener('pointerdown', outside)
@@ -81,7 +89,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [image, onClose, onDelete, cropping, busy, mode])
+  }, [image, onClose, onDelete, cropping, busy, mode, diaryMode])
 
   function containerWidth() {
     if (maxWidth && maxWidth > 0) return maxWidth
@@ -173,9 +181,9 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
       } else {
         await onApply({}, canvas.toDataURL('image/webp', .92))
       }
-      setCropping(false)
       setCrop(undefined)
       if (mode === 'crop') onClose()
+      else setDiaryMode('idle')
     } catch {
       toast('图片调整失败，请重试', 'error')
     } finally {
@@ -184,6 +192,12 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
   }
 
   useImperativeHandle(flipRef, () => (axis) => void transform(axis === 'horizontal', axis === 'vertical'))
+
+  function finishEditing() {
+    setCrop(undefined)
+    if (mode === undefined) setDiaryMode('idle')
+    else onClose()
+  }
 
   if (mode === 'idle' || !rect.width || !rect.height) return null
   const activeWidth = size?.width ?? rect.width
@@ -197,7 +211,7 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
         <ReactCrop className={styles.photoInlineCrop} crop={crop} onChange={(_, percent) => setCrop(percent)}>
           <img src={image.src} alt="裁剪预览" draggable={false} style={{ width: rect.width, height: rect.height, objectFit: 'cover' }} />
         </ReactCrop>
-      ) : handles.map(([position, x, y, label]) => (
+      ) : activeMode === 'resize' && handles.map(([position, x, y, label]) => (
         <button key={position} className={styles.photoHandle} data-position={position} type="button"
           aria-label={`拖动${label}调整图片`}
           onPointerDown={startResize} onPointerMove={(event) => moveResize(event, x, y)}
@@ -215,22 +229,29 @@ export function DiaryPhotoEditor({ image, maxWidth, trackKey, zIndex, mode, flip
             })
           }} />
       ))}
-      <div className={styles.photoToolbar} data-inside={toolbarInside} role="toolbar" aria-label="图片工具">
-        {cropping ? (
-          <>
-            <button type="button" title="应用裁剪" aria-label="应用裁剪" disabled={busy || !crop?.width || !crop.height} onClick={() => void transform()}>✓</button>
-            <button type="button" title="取消裁剪" aria-label="取消裁剪" disabled={busy} onClick={() => { setCropping(false); setCrop(undefined); if (mode) onClose() }}>×</button>
-          </>
-        ) : mode === 'resize' ? (
-          <button type="button" title="完成调整大小" aria-label="完成调整大小" onClick={onClose}>✓</button>
-        ) : (
-          <>
-            <button type="button" title="裁剪" aria-label="裁剪" disabled={busy} onClick={() => setCropping(true)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 2v16h16M2 6h16v16" /></svg></button>
-            <button type="button" title="水平翻转" aria-label="水平翻转" disabled={busy} onClick={() => void transform(true)}>↔</button>
-            <button type="button" title="垂直翻转" aria-label="垂直翻转" disabled={busy} onClick={() => void transform(false, true)}>↕</button>
-          </>
-        )}
-      </div>
+      {activeMode === 'idle' && onPhotoStyle ? (
+        <DiaryPhotoToolbar
+          rect={rect}
+          photoStyle={photoStyle}
+          busy={busy}
+          onStyle={onPhotoStyle}
+          onCrop={() => setDiaryMode('crop')}
+          onResize={() => setDiaryMode('resize')}
+          onFlip={(axis) => void transform(axis === 'horizontal', axis === 'vertical')}
+          onDelete={onDelete}
+        />
+      ) : (
+        <div className={styles.photoToolbar} data-inside={toolbarInside} role="toolbar" aria-label="图片工具">
+          {cropping ? (
+            <>
+              <button type="button" title="应用裁剪" aria-label="应用裁剪" disabled={busy || !crop?.width || !crop.height} onClick={() => void transform()}>✓</button>
+              <button type="button" title="取消裁剪" aria-label="取消裁剪" disabled={busy} onClick={finishEditing}>×</button>
+            </>
+          ) : (
+            <button type="button" title="完成调整大小" aria-label="完成调整大小" onClick={finishEditing}>✓</button>
+          )}
+        </div>
+      )}
     </div>, document.body,
   )
 }

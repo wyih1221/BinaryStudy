@@ -30,6 +30,7 @@ import {
   writeDraft,
   type Draft,
   type Photo,
+  type PhotoStyle,
 } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
@@ -352,7 +353,7 @@ function DiaryEditorForm() {
     if (source) {
       try {
         const uploaded = await diaryApi.uploadPhoto(await toBlob(source))
-        updated = { id: uploaded.id, name: photo.name, width: updated.width, ratio: updated.ratio, inline: photo.inline, url: uploaded.url }
+        updated = { ...updated, id: uploaded.id, src: undefined, url: uploaded.url }
       } catch {
         toast('图片上传失败，请稍后重试', 'error')
         return
@@ -365,6 +366,16 @@ function DiaryEditorForm() {
       body: source ? current.body.replaceAll(`](photo:${id})`, `](photo:${updated.id})`) : current.body,
     }))
     if (source) setSelectedPhoto((current) => current?.id === id ? { ...current, id: updated.id } : current)
+  }
+
+  function applyPhotoStyle(changes: PhotoStyle) {
+    if (!selectedPhoto) return
+    setTouched(true)
+    const id = selectedPhoto.id
+    setForm((current) => ({
+      ...current,
+      photos: current.photos.map((photo) => photo.id === id ? { ...photo, style: { ...photo.style, ...changes } } : photo),
+    }))
   }
 
   function removeSelectedPhoto() {
@@ -407,9 +418,9 @@ function DiaryEditorForm() {
         if (!photo.url && photo.src) {
           const uploaded = await diaryApi.uploadPhoto(await toBlob(photo.src), photo.id)
           if (uploaded.id !== photo.id) body = body.split(`photo:${photo.id}`).join(`photo:${uploaded.id}`)
-          photos.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true })
+          photos.push({ id: uploaded.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true, style: photo.style })
         } else {
-          photos.push({ id: photo.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true })
+          photos.push({ id: photo.id, name: photo.name, width: photo.width, ratio: photo.ratio, inline: true, style: photo.style })
         }
       }
       const input = {
@@ -616,7 +627,17 @@ function DiaryEditorForm() {
       >
         <p className="bh-modal-text">{isSavedEntry ? '离开后会保留这篇手账上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
       </Modal>
-      {selectedPhoto && selectedImage && <DiaryPhotoEditor image={selectedImage} onApply={applyPhotoChanges} onDelete={removeSelectedPhoto} onClose={() => setSelectedPhoto(null)} />}
+      {selectedPhoto && selectedImage && (
+        <DiaryPhotoEditor
+          key={selectedPhoto.id}
+          image={selectedImage}
+          photoStyle={form.photos.find((photo) => photo.id === selectedPhoto.id)?.style}
+          onPhotoStyle={applyPhotoStyle}
+          onApply={applyPhotoChanges}
+          onDelete={removeSelectedPhoto}
+          onClose={() => setSelectedPhoto(null)}
+        />
+      )}
     </main>
   )
 }

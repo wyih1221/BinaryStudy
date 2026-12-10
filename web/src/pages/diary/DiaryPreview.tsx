@@ -165,7 +165,10 @@ export function DiaryPreview({ body, photos, photoTick, onChange, onEditPhoto }:
           onBlur={() => setEditing(null)}
           onEditPhoto={(image) => {
             const photo = photos.find((item) => item.id === image.dataset.diaryPhoto)
-            if (photo) onEditPhoto(photo, image)
+            if (photo) {
+              setEditing(null)
+              onEditPhoto(photo, image)
+            }
           }}
           onChange={(value) => {
             const edit = active?.start === start ? active : { start, end, original: body }

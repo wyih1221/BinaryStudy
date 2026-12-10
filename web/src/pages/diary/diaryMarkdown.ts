@@ -4,6 +4,8 @@ import markedKatex from 'marked-katex-extension'
 import 'katex/dist/katex.min.css'
 import type { Photo } from './diaryStore'
 import { photoSrc } from './photoDb'
+import { diaryPhotoAppearance } from './diaryPhotoAppearance'
+import styles from './DiaryPage.module.css'
 
 function escapeHtml(value: string) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -58,7 +60,11 @@ function resolvePhotos(html: string, photos: Photo[]): string {
     const ratio = photo?.ratio && Number.isFinite(photo.ratio) ? Math.min(5, Math.max(0.05, photo.ratio)) : 0
     // 用宽高比而不是固定像素高度，卡片变宽变窄时都不会被拉伸
     const fixed = ratio ? `;aspect-ratio:${(1 / ratio).toFixed(4)};height:auto;object-fit:fill` : ''
-    return `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="width:${width}%${fixed}" loading="lazy" />`
+    const { imageCss, outline } = diaryPhotoAppearance(photo?.style)
+    const image = `<img src="${escapeHtml(src)}" alt="${alt}" ${metadata} style="${escapeHtml(`width:${outline ? 100 : width}%${fixed};${imageCss}`)}" loading="lazy" />`
+    return outline
+      ? `<span class="${styles.photoFrame}" style="${escapeHtml(`width:${width}%;--diary-photo-outline:${outline}`)}">${image}</span>`
+      : image
   })
 }
 

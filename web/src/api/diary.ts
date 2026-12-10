@@ -36,7 +36,7 @@ export interface DiaryInput {
   paperColor: string
   mood: string
   tags: string[]
-  photos: Array<Pick<Photo, 'id' | 'name' | 'width' | 'ratio' | 'inline'>>
+  photos: Array<Pick<Photo, 'id' | 'name' | 'width' | 'ratio' | 'inline' | 'style'>>
 }
 
 export function photoUrl(id: string) {

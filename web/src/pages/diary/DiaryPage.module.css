@@ -775,6 +775,22 @@
   height: auto;
   border-radius: 10px;
 }
+
+.photoFrame {
+  position: relative;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+span.photoFrame { display: inline-block; }
+
+.photoFrame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--diary-photo-outline, none) center / 100% 100% no-repeat;
+}
 .sourcePhoto[data-sized='true'] img { object-fit: fill; }
 
 .tools {
@@ -973,6 +989,31 @@
 .photoToolbar button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--color-bg); color: var(--ink); box-shadow: var(--sh-1); }
 .photoToolbar button:hover { color: var(--grape); border-color: var(--grape); }
 .photoToolbar button:disabled { opacity: .45; }
+
+.photoSelection .photoMenu {
+  position: fixed;
+  transform: none;
+  animation: none;
+  pointer-events: auto;
+}
+
+.photoDelete { margin-inline-start: auto; }
+
+.photoMenuPanel {
+  max-height: calc(100dvh - 120px);
+  overflow: auto;
+}
+
+.photoMenuPanel[data-above='true'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.photoMenu [aria-expanded='true'],
+.photoMenuPanel button[aria-pressed='true'] {
+  background-color: var(--grape-soft2, var(--grape-soft));
+  color: var(--grape);
+}
 
 .photoAdd {
   position: relative;
