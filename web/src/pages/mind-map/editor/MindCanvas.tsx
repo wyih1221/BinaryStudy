@@ -1386,7 +1386,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
         const imageActions = !selectedNode.node.topic.trim() && Boolean(selectedNode.node.image?.url) && selectedImageEl
-        const below = barTop < (imageActions ? 165 : 100)
+        const below = barTop < 100
         const belowTop = view.y + (selectedNode.y + selectedNode.box.height) * view.scale + 44
         function openImageMode(mode: 'crop' | 'resize') {
           if (!viewportRef.current || !selectedImageEl) return
@@ -1402,8 +1402,8 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
           <NodeToolbar
             node={selectedNode.node}
             depth={selectedNode.node.id === root.id ? 0 : Math.max(1, selectedNode.depth)}
-            left={clampBarLeft(centerX, 430)}
-            top={below ? (imageActions && viewportRef.current ? Math.min(belowTop, viewportRef.current.clientHeight - 165) : belowTop) : barTop}
+            left={clampBarLeft(centerX, imageActions ? 236 : 430)}
+            top={below ? (imageActions && viewportRef.current ? Math.min(belowTop, viewportRef.current.clientHeight - 96) : belowTop) : barTop}
             below={below}
             hidden={!barVisible}
             readOnly={readOnly}
@@ -1423,10 +1423,18 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
             onImage={() => onRequestImage(selectedNode.node)}
             imageActions={imageActions && (
               <>
-                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => openImageMode('crop')}>裁剪</button>
-                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => flipImage.current?.('horizontal')}>水平翻转</button>
-                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => flipImage.current?.('vertical')}>垂直翻转</button>
-                <button type="button" className={`${s.barBtn} ${s.barTextBtn}`} onClick={() => openImageMode('resize')}>调整大小</button>
+                <button type="button" className={s.barBtn} aria-label="裁剪" data-tip="裁剪" onClick={() => openImageMode('crop')}>
+                  <Icon name="crop" />
+                </button>
+                <button type="button" className={s.barBtn} aria-label="水平翻转" data-tip="水平翻转" onClick={() => flipImage.current?.('horizontal')}>
+                  <Icon name="flipHorizontal" />
+                </button>
+                <button type="button" className={s.barBtn} aria-label="垂直翻转" data-tip="垂直翻转" onClick={() => flipImage.current?.('vertical')}>
+                  <Icon name="flipVertical" />
+                </button>
+                <button type="button" className={s.barBtn} aria-label="调整大小" data-tip="调整大小" onClick={() => openImageMode('resize')}>
+                  <Icon name="scaling" />
+                </button>
               </>
             )}
           />

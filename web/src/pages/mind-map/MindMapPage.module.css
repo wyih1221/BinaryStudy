@@ -622,7 +622,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 0px;
   transition: grid-template-columns 0.2s ease;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .stageBody.withOutline {

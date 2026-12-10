@@ -105,6 +105,7 @@ export function NodeToolbar({
   onImage,
   imageActions,
 }: NodeToolbarProps) {
+  const isImageOnly = Boolean(node.image?.url) && !node.topic.trim()
   const [popover, setPopover] = useState<PopoverKey>(null)
   const [popLeft, setPopLeft] = useState(0)
   const [radiusInput, setRadiusInput] = useState('')
@@ -177,7 +178,7 @@ export function NodeToolbar({
   return (
     <div
       ref={rootRef}
-      className={`${s.bar} ${s.barMulti}`}
+      className={`${s.bar} ${isImageOnly ? s.barImage : s.barMulti}`}
       data-below={below || undefined}
       data-hidden={hidden || undefined}
       style={{ left, top }}
@@ -188,34 +189,38 @@ export function NodeToolbar({
       onPointerLeave={onPointerLeave}
     >
       <div className={s.barRow}>
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="背景"
-          data-tip="背景"
-          data-popover-trigger="true"
-          aria-pressed={popover === 'bg'}
-          disabled={readOnly}
-          onClick={(event) => toggle('bg', event.currentTarget)}
-        >
-          <span className={s.swatch} style={{ background: background === 'transparent' ? 'none' : background }} />
-        </button>
+        {!isImageOnly && (
+          <>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="背景"
+              data-tip="背景"
+              data-popover-trigger="true"
+              aria-pressed={popover === 'bg'}
+              disabled={readOnly}
+              onClick={(event) => toggle('bg', event.currentTarget)}
+            >
+              <span className={s.swatch} style={{ background: background === 'transparent' ? 'none' : background }} />
+            </button>
 
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="文字颜色"
-          data-tip="文字颜色"
-          data-popover-trigger="true"
-          aria-pressed={popover === 'fg'}
-          disabled={readOnly}
-          onClick={(event) => toggle('fg', event.currentTarget)}
-        >
-          <span className={s.letterSwatch}>
-            A
-            <i style={{ background: style.color ?? (isRoot ? '#ffffff' : '#18181b') }} />
-          </span>
-        </button>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="文字颜色"
+              data-tip="文字颜色"
+              data-popover-trigger="true"
+              aria-pressed={popover === 'fg'}
+              disabled={readOnly}
+              onClick={(event) => toggle('fg', event.currentTarget)}
+            >
+              <span className={s.letterSwatch}>
+                A
+                <i style={{ background: style.color ?? (isRoot ? '#ffffff' : '#18181b') }} />
+              </span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
@@ -243,126 +248,135 @@ export function NodeToolbar({
           <Icon name="shape_cloud" />
         </button>
 
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="样式"
-          data-tip="样式"
-          data-popover-trigger="true"
-          aria-pressed={popover === 'preset'}
-          disabled={readOnly}
-          onClick={(event) => toggle('preset', event.currentTarget)}
-        >
-          <Icon name="shapes" />
-        </button>
+        {!isImageOnly && (
+          <>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="样式"
+              data-tip="样式"
+              data-popover-trigger="true"
+              aria-pressed={popover === 'preset'}
+              disabled={readOnly}
+              onClick={(event) => toggle('preset', event.currentTarget)}
+            >
+              <Icon name="shapes" />
+            </button>
 
-        <span className={s.barSep} aria-hidden="true" />
+            <span className={s.barSep} aria-hidden="true" />
 
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="加粗"
-          data-tip="加粗"
-          aria-pressed={Boolean(style.bold)}
-          disabled={readOnly}
-          onClick={() => onStyle({ bold: !style.bold })}
-        >
-          <Icon name="bold" />
-        </button>
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="斜体"
-          data-tip="斜体"
-          aria-pressed={Boolean(style.italic)}
-          disabled={readOnly}
-          onClick={() => onStyle({ italic: !style.italic })}
-        >
-          <Icon name="italic" />
-        </button>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="加粗"
+              data-tip="加粗"
+              aria-pressed={Boolean(style.bold)}
+              disabled={readOnly}
+              onClick={() => onStyle({ bold: !style.bold })}
+            >
+              <Icon name="bold" />
+            </button>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="斜体"
+              data-tip="斜体"
+              aria-pressed={Boolean(style.italic)}
+              disabled={readOnly}
+              onClick={() => onStyle({ italic: !style.italic })}
+            >
+              <Icon name="italic" />
+            </button>
 
-        <div className={s.stepper}>
-          <button
-            type="button"
-            className={s.stepperBtn}
-            aria-label="减小字号"
-            data-tip="减小字号"
-            disabled={readOnly || fontSize <= 8}
-            onClick={() => onStyle({ fontSize: Math.max(8, fontSize - 1) })}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className={s.stepperValue}
-            aria-label="字号与字体"
-            data-tip="字号与字体"
-            data-popover-trigger="true"
-            aria-pressed={popover === 'font'}
-            disabled={readOnly}
-            onClick={(event) => toggle('font', event.currentTarget)}
-          >
-            {fontSize}
-          </button>
-          <button
-            type="button"
-            className={s.stepperBtn}
-            aria-label="增大字号"
-            data-tip="增大字号"
-            disabled={readOnly || fontSize >= 48}
-            onClick={() => onStyle({ fontSize: Math.min(48, fontSize + 1) })}
-          >
-            +
-          </button>
-        </div>
+            <div className={s.stepper}>
+              <button
+                type="button"
+                className={s.stepperBtn}
+                aria-label="减小字号"
+                data-tip="减小字号"
+                disabled={readOnly || fontSize <= 8}
+                onClick={() => onStyle({ fontSize: Math.max(8, fontSize - 1) })}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={s.stepperValue}
+                aria-label="字号与字体"
+                data-tip="字号与字体"
+                data-popover-trigger="true"
+                aria-pressed={popover === 'font'}
+                disabled={readOnly}
+                onClick={(event) => toggle('font', event.currentTarget)}
+              >
+                {fontSize}
+              </button>
+              <button
+                type="button"
+                className={s.stepperBtn}
+                aria-label="增大字号"
+                data-tip="增大字号"
+                disabled={readOnly || fontSize >= 48}
+                onClick={() => onStyle({ fontSize: Math.min(48, fontSize + 1) })}
+              >
+                +
+              </button>
+            </div>
 
-        <span className={s.barSep} aria-hidden="true" />
+            <span className={s.barSep} aria-hidden="true" />
 
-        {([
-          ['left', 'alignLeft', '左对齐'],
-          ['center', 'alignCenter', '居中'],
-          ['right', 'alignRight', '右对齐'],
-        ] as const).map(([value, icon, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={s.barBtn}
-            aria-label={label}
-            data-tip={label}
-            aria-pressed={align === value}
-            disabled={readOnly}
-            onClick={() => onStyle({ align: value })}
-          >
-            <Icon name={icon} />
-          </button>
-        ))}
+            {([
+              ['left', 'alignLeft', '左对齐'],
+              ['center', 'alignCenter', '居中'],
+              ['right', 'alignRight', '右对齐'],
+            ] as const).map(([value, icon, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={s.barBtn}
+                aria-label={label}
+                data-tip={label}
+                aria-pressed={align === value}
+                disabled={readOnly}
+                onClick={() => onStyle({ align: value })}
+              >
+                <Icon name={icon} />
+              </button>
+            ))}
+          </>
+        )}
+
       </div>
 
       <div className={s.barRow}>
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="项目符号"
-          data-tip="项目符号"
-          aria-pressed={bullet === 'disc'}
-          disabled={readOnly}
-          onClick={() => onStyle({ bullet: bullet === 'disc' ? 'none' : 'disc' })}
-        >
-          <Icon name="list" />
-        </button>
-        <button
-          type="button"
-          className={s.barBtn}
-          aria-label="编号列表"
-          data-tip="编号列表"
-          aria-pressed={bullet === 'decimal'}
-          disabled={readOnly}
-          onClick={() => onStyle({ bullet: bullet === 'decimal' ? 'none' : 'decimal' })}
-        >
-          <Icon name="listOrdered" />
-        </button>
+        {!isImageOnly && (
+          <>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="项目符号"
+              data-tip="项目符号"
+              aria-pressed={bullet === 'disc'}
+              disabled={readOnly}
+              onClick={() => onStyle({ bullet: bullet === 'disc' ? 'none' : 'disc' })}
+            >
+              <Icon name="list" />
+            </button>
+            <button
+              type="button"
+              className={s.barBtn}
+              aria-label="编号列表"
+              data-tip="编号列表"
+              aria-pressed={bullet === 'decimal'}
+              disabled={readOnly}
+              onClick={() => onStyle({ bullet: bullet === 'decimal' ? 'none' : 'decimal' })}
+            >
+              <Icon name="listOrdered" />
+            </button>
 
-        <span className={s.barSep} aria-hidden="true" />
+            <span className={s.barSep} aria-hidden="true" />
+          </>
+        )}
 
         <button
           type="button"
@@ -419,7 +433,7 @@ export function NodeToolbar({
         </button>
       </div>
 
-      {imageActions && <div className={s.barRow}>{imageActions}</div>}
+      {imageActions && <div className={`${s.barRow} ${s.barImageActions}`}>{imageActions}</div>}
 
       {popover === 'bg' && (
         <div ref={popoverRef} className={`${s.pop} ${s.popNarrow}`} style={{ left: popLeft }}>

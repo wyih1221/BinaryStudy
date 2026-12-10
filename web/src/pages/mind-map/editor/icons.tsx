@@ -150,6 +150,10 @@ const PATHS: Record<string, ReactNode> = {
   shapeStep: <path d="M2 18h5v-6h5V6h10" />,
   shapeStraight: <path d="M2 18 22 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  crop: <path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" />,
+  flipHorizontal: <path d="M12 3v18M9 5 3 17h6ZM15 5l6 12h-6Z" />,
+  flipVertical: <path d="M3 12h18M5 9l12-6v6ZM5 15l12 6v-6Z" />,
+  scaling: <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M14 15H9v-5M16 3h5v5M21 3 9 15" />,
   plus: (
     <>
       <path d="M5 12h14" />

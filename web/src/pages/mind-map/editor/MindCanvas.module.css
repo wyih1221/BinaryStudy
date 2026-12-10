@@ -289,6 +289,12 @@
   gap: 4px;
 }
 
+.barImage {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 2px;
+}
+
 .bar[data-below='true'] {
   transform: translate(-50%, 0);
   animation-name: barInBelow;
@@ -337,6 +343,15 @@
   padding-top: 5px;
 }
 
+.barImage > .barRow:nth-child(2) {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.barImageActions {
+  grid-column: 1 / -1;
+}
+
 .barBtn {
   flex: none;
   width: 30px;
@@ -351,12 +366,6 @@
 .barBtn:hover {
   background: var(--cream);
   color: var(--ink);
-}
-
-.barBtn.barTextBtn {
-  width: auto;
-  padding-inline: 6px;
-  white-space: nowrap;
 }
 
 .barBtn[aria-pressed='true'] {
