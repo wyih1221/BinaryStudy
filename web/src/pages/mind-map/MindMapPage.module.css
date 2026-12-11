@@ -776,6 +776,7 @@
 
 .exportMenu .menuSwatch[data-transparent='true'] {
   position: relative;
+  box-shadow: none;
 }
 
 .exportMenu .menuSwatch[data-transparent='true']::before {
@@ -783,10 +784,10 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(45deg, #8c8c8c 36%, #fff 37% 41%, #f04545 42% 58%, #fff 59% 63%, #8c8c8c 64%);
+  background: url('./no-background.png') center / contain no-repeat;
 }
 
-.exportMenu .menuSwatch[aria-pressed='true'],
+.exportMenu .menuSwatch[aria-pressed='true']:not([data-transparent='true']),
 .exportMenu .menuSwatchCustom[data-active='true'] {
   box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.14), 0 0 0 2px var(--grape);
 }
