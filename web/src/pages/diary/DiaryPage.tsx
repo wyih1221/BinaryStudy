@@ -34,6 +34,7 @@ import styles from './DiaryPage.module.css'
 
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
 const entryTagLimit = 3
+const outlineGlyphs = ['●', '○', '–', '·', '↳'] as const
 
 function recordDate(record: DiaryEntry | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
@@ -88,7 +89,7 @@ export function DiaryPage() {
   const [preview, setPreview] = useState<Photo | null>(null)
   const [viewMode, setViewMode] = useState<'grid' | 'read'>(() => (at ? 'read' : 'grid'))
   const readingRef = useRef<HTMLDivElement>(null)
-  const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3; text: string }>>([])
+  const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3 | 4 | 5; text: string }>>([])
   const [activeHeadingId, setActiveHeadingId] = useState('')
 
   const today = new Date()
@@ -138,12 +139,12 @@ export function DiaryPage() {
       setActiveHeadingId('')
       return
     }
-    const headings = Array.from(node.querySelectorAll('h1, h2, h3'))
+    const headings = Array.from(node.querySelectorAll('h1, h2, h3, h4, h5'))
     const items = headings.map((heading, index) => {
       const id = `diary-sec-${index}`
       heading.id = id
       const tagNum = Number(heading.tagName.slice(1))
-      const level = (tagNum === 1 || tagNum === 2 ? tagNum : 3) as 1 | 2 | 3
+      const level = Math.min(5, Math.max(1, tagNum)) as 1 | 2 | 3 | 4 | 5
       return { id, level, text: (heading.textContent ?? '').trim() || `第 ${index + 1} 节` }
     })
     setOutline(items)
@@ -386,15 +387,16 @@ export function DiaryPage() {
                       <button
                         key={item.id}
                         type="button"
-                        className={`${styles.outlineItem} ${item.level === 3 ? styles.outlineItemSub : ''}`}
+                        className={styles.outlineItem}
+                        data-level={item.level}
                         aria-current={activeHeadingId === item.id ? 'true' : undefined}
                         onClick={() => {
                           setActiveHeadingId(item.id)
                           document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                         }}
                       >
-                        <i aria-hidden="true" />
-                        <span>{item.text}</span>
+                        <span className={styles.outlineGlyph} aria-hidden="true">{outlineGlyphs[item.level - 1]}</span>
+                        <span className={styles.outlineText}>{item.text}</span>
                       </button>
                     ))
                   ) : (

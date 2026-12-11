@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>手账本文大纲 · 五级标题样式候选（PLANM 6 套）</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: 'var(--bg)',
+            paper: 'var(--paper)',
+            'paper-2': 'var(--paper-2)',
+            cream: 'var(--cream)',
+            ink: 'var(--ink)',
+            'ink-soft': 'var(--ink-soft)',
+            'ink-faint': 'var(--ink-faint)',
+            grape: 'var(--grape)',
+            'grape-deep': 'var(--grape-deep)',
+            'grape-soft': 'var(--grape-soft)',
+            line: 'var(--line)',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef2ff;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --cream: #f3f4f6;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #3730a3;
+      --grape-soft: #eef2ff;
+      --line: #e5e7eb;
+      --sh-card: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 10px 24px -12px rgba(79, 70, 229, 0.16);
+    }
+    html.dark {
+      --bg: #141526;
+      --paper: #1f2136;
+      --paper-2: #262840;
+      --cream: #2b2d47;
+      --ink: #eceef8;
+      --ink-soft: #a5b4fc;
+      --ink-faint: #9499b8;
+      --grape: #818cf8;
+      --grape-deep: #c7d2fe;
+      --grape-soft: rgba(129, 140, 248, 0.16);
+      --line: #343754;
+      --sh-card: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .fz-18 { font-size: 18px; line-height: 1.35; }
+    .fz-13 { font-size: 13px; line-height: 1.45; }
+    .fz-12 { font-size: 12px; line-height: 1.4; }
+    .card-surface {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: var(--sh-card);
+    }
+    .thin-scroll { scrollbar-width: thin; }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <header class="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="fz-18 m-0 font-extrabold text-ink">本文大纲 · 五级标题前缀与层级候选（PLANM）</h1>
+          <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">6 套方案</span>
+        </div>
+        <p class="fz-12 m-0 mt-0.5 text-ink-faint">支持 H1 ~ H5 五级标题，去掉千篇一律的小圆点；每张卡片宽度与正式网站左栏（285px）一致，可直接点击切换选中项。</p>
+      </div>
+      <button type="button" id="btn-theme" class="fz-12 rounded-full border border-line bg-paper px-3.5 py-1.5 font-semibold text-ink hover:bg-cream">
+        切换深色
+      </button>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1440px] px-6 pt-6">
+    <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3" id="grid"></div>
+  </main>
+
+  <script>
+    const headings = [
+      { id: '1', level: 1, text: '408 数据结构总复盘' },
+      { id: '2', level: 2, text: '一、树与二叉树' },
+      { id: '3', level: 3, text: '1.1 层序遍历边界条件' },
+      { id: '4', level: 4, text: '队列长度锁死细节' },
+      { id: '5', level: 5, text: '空节点入队前的判空' },
+      { id: '6', level: 3, text: '1.2 锯齿形与剪枝变体' },
+      { id: '7', level: 4, text: '双端队列反转策略' },
+      { id: '8', level: 2, text: '二、图论与最短路' },
+      { id: '9', level: 3, text: '2.1 Dijkstra 堆优化' },
+    ]
+
+    const plans = [
+      {
+        key: 'p1',
+        badge: '版 1',
+        title: '阶梯竖线轨道（VitePress 风）',
+        desc: '无圆点，左侧一条细轨，选中项亮起主题紫竖条，5 级按阶梯缩进。',
+      },
+      {
+        key: 'p2',
+        badge: '版 2',
+        title: '极简等级微标（H1~H5）',
+        desc: '标题前用极小等宽 H1~H5 标签替代圆点，一眼识别层级。',
+      },
+      {
+        key: 'p3',
+        badge: '版 3',
+        title: '几何符号递进（实心→空心→短横→角标）',
+        desc: '不同级别用不同轻符号区分（● / ○ / – / · / ↳），层次直观。',
+      },
+      {
+        key: 'p4',
+        badge: '版 4',
+        title: '树形垂直导引线（IDE 大纲风）',
+        desc: '每深一级增加一条 1px 垂直导引线，无需前置符号也清楚父子关系。',
+      },
+      {
+        key: 'p5',
+        badge: '版 5',
+        title: '结构化数字大纲（1. / 1.1 / …）',
+        desc: '自动按层级生成轻量序号前缀，适合长篇笔记与复盘。',
+      },
+      {
+        key: 'p6',
+        badge: '版 6',
+        title: '纯字重+缩进阶梯（Linear 极简风）',
+        desc: '完全去掉前置图标，仅靠 5 档缩进、字重和明暗区分层级，选中整行紫底。',
+      },
+    ]
+
+    const selected = { p1: '3', p2: '3', p3: '3', p4: '3', p5: '3', p6: '3' }
+
+    function computeNumbers(list) {
+      const counters = [0, 0, 0, 0, 0]
+      return list.map(h => {
+        const idx = h.level - 1
+        counters[idx]++
+        for (let i = idx + 1; i < 5; i++) counters[i] = 0
+        if (h.level === 1) return `${counters[0]}.`
+        if (h.level === 2) return `${counters[0]}.${counters[1]}`
+        if (h.level === 3) return `${counters[0]}.${counters[1]}.${counters[2]}`
+        return '└'
+      })
+    }
+    const nums = computeNumbers(headings)
+
+    function renderItem(planKey, h, idx, isActive) {
+      const pad = [8, 16, 26, 36, 46][h.level - 1]
+
+      if (planKey === 'p1') {
+        return `
+          <button type="button" data-plan="${planKey}" data-id="${h.id}"
+            style="padding-left:${pad + 6}px"
+            class="relative flex w-full items-center rounded-r-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            <span class="absolute bottom-1 left-0 top-1 w-[2.5px] rounded-full ${isActive ? 'bg-grape' : 'bg-transparent'}"></span>
+            <span class="${h.level <= 2 ? 'fz-13 font-semibold' : 'fz-12'} truncate">${h.text}</span>
+          </button>
+        `
+      }
+
+      if (planKey === 'p2') {
+        return `
+          <button type="button" data-plan="${planKey}" data-id="${h.id}"
+            style="padding-left:${pad}px"
+            class="flex w-full items-center gap-2 rounded-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            <span class="shrink-0 rounded px-1 py-0 font-mono text-[10px] font-bold ${isActive ? 'bg-grape text-white' : 'bg-cream text-ink-faint'}">H${h.level}</span>
+            <span class="${h.level <= 2 ? 'fz-13 font-semibold' : 'fz-12'} truncate">${h.text}</span>
+          </button>
+        `
+      }
+
+      if (planKey === 'p3') {
+        const glyphs = ['●', '○', '–', '·', '↳']
+        const glyphCls = [
+          'text-[9px]',
+          'text-[10px]',
+          'text-[12px] font-bold',
+          'text-[14px] font-black',
+          'text-[11px] opacity-75',
+        ][h.level - 1]
+        return `
+          <button type="button" data-plan="${planKey}" data-id="${h.id}"
+            style="padding-left:${pad}px"
+            class="flex w-full items-center gap-2 rounded-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            <span class="w-3 shrink-0 text-center ${glyphCls} ${isActive ? 'text-grape' : 'opacity-65'}">${glyphs[h.level - 1]}</span>
+            <span class="${h.level <= 2 ? 'fz-13 font-semibold' : 'fz-12'} truncate">${h.text}</span>
+          </button>
+        `
+      }
+
+      if (planKey === 'p4') {
+        const bars = Array.from({ length: h.level - 1 }, (_, i) =>
+          `<span class="absolute bottom-0 top-0 w-px ${isActive && i === h.level - 2 ? 'bg-grape' : 'bg-line'}" style="left:${8 + i * 10}px"></span>`
+        ).join('')
+        return `
+          <button type="button" data-plan="${planKey}" data-id="${h.id}"
+            style="padding-left:${8 + (h.level - 1) * 10 + 6}px"
+            class="relative flex w-full items-center rounded-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            ${bars}
+            <span class="${h.level <= 2 ? 'fz-13 font-semibold' : 'fz-12'} truncate">${h.text}</span>
+          </button>
+        `
+      }
+
+      if (planKey === 'p5') {
+        return `
+          <button type="button" data-plan="${planKey}" data-id="${h.id}"
+            style="padding-left:${pad}px"
+            class="flex w-full items-center gap-1.5 rounded-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            <span class="shrink-0 font-mono text-[11px] ${isActive ? 'text-grape' : 'opacity-65'}">${nums[idx]}</span>
+            <span class="${h.level <= 2 ? 'fz-13 font-semibold' : 'fz-12'} truncate">${h.text}</span>
+          </button>
+        `
+      }
+
+      // p6
+      const weightCls = [
+        'fz-13 font-extrabold text-ink',
+        'fz-13 font-bold text-ink',
+        'fz-12 font-semibold',
+        'fz-12 font-medium',
+        'fz-12 font-normal opacity-80',
+      ][h.level - 1]
+      return `
+        <button type="button" data-plan="${planKey}" data-id="${h.id}"
+          style="padding-left:${pad}px"
+          class="flex w-full items-center rounded-lg py-1.5 pr-2.5 text-left transition ${isActive ? 'bg-grape text-white font-bold shadow-sm' : `${weightCls} text-ink-faint hover:bg-cream hover:text-ink`}">
+          <span class="truncate">${h.text}</span>
+        </button>
+      `
+    }
+
+    function renderAll() {
+      const grid = document.getElementById('grid')
+      grid.innerHTML = plans.map(p => `
+        <section class="card-surface flex flex-col overflow-hidden rounded-[22px]">
+          <header class="border-b border-line bg-paper-2 px-4 py-3">
+            <div class="flex items-center gap-2">
+              <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">${p.badge}</span>
+              <h2 class="fz-13 m-0 font-extrabold text-ink">${p.title}</h2>
+            </div>
+            <p class="fz-12 m-0 mt-1 text-ink-faint">${p.desc}</p>
+          </header>
+
+          <div class="flex justify-center bg-bg/60 p-5">
+            <!-- 模拟正式站 285px 左栏大纲卡 -->
+            <aside class="card-surface flex h-[410px] w-[285px] flex-col rounded-[24px] p-4">
+              <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink">← 返回</button>
+                <span class="fz-12 font-bold text-grape">本文大纲</span>
+              </div>
+              <div class="fz-13 mb-2 truncate px-1 font-extrabold text-ink">408 数据结构与图论复盘</div>
+              <div class="thin-scroll flex-1 space-y-0.5 overflow-y-auto ${p.key === 'p1' ? 'border-l border-line pl-0.5' : ''}">
+                ${headings.map((h, idx) => renderItem(p.key, h, idx, selected[p.key] === h.id)).join('')}
+              </div>
+              <div class="mt-2.5 grid grid-cols-2 gap-2 border-t border-line pt-2.5">
+                <button type="button" class="fz-12 rounded-xl border border-line py-1.5 font-semibold text-ink-faint">← 上一篇</button>
+                <button type="button" class="fz-12 rounded-xl border border-line py-1.5 font-semibold text-ink-faint">下一篇 →</button>
+              </div>
+            </aside>
+          </div>
+        </section>
+      `).join('')
+    }
+
+    renderAll()
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-plan]')
+      if (!btn) return
+      selected[btn.dataset.plan] = btn.dataset.id
+      renderAll()
+    })
+
+    const themeBtn = document.getElementById('btn-theme')
+    themeBtn.addEventListener('click', () => {
+      const html = document.documentElement
+      const isDark = html.classList.toggle('dark')
+      html.classList.toggle('light', !isDark)
+      themeBtn.textContent = isDark ? '切换浅色' : '切换深色'
+    })
+  </script>
+</body>
+</html>

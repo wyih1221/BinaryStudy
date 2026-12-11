@@ -518,22 +518,35 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 10px 6px 8px;
   border-radius: 10px;
   color: var(--j-muted);
-  font-size: var(--j-text-ui);
+  font-size: var(--j-text-small);
   text-align: left;
   transition: background-color .15s ease, color .15s ease;
 }
-.outlineItemSub { padding-left: 22px; }
-.outlineItem i {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--j-line);
+.outlineItem[data-level='1'],
+.outlineItem[data-level='2'] {
+  font-size: var(--j-text-ui);
+  font-weight: 600;
 }
-.outlineItem span {
+.outlineItem[data-level='2'] { padding-left: 16px; }
+.outlineItem[data-level='3'] { padding-left: 26px; }
+.outlineItem[data-level='4'] { padding-left: 36px; }
+.outlineItem[data-level='5'] { padding-left: 46px; }
+.outlineGlyph {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  line-height: 1;
+  opacity: .65;
+}
+.outlineItem[data-level='1'] .outlineGlyph { font-size: 9px; }
+.outlineItem[data-level='2'] .outlineGlyph { font-size: 10px; }
+.outlineItem[data-level='3'] .outlineGlyph { font-size: 12px; font-weight: 700; }
+.outlineItem[data-level='4'] .outlineGlyph { font-size: 14px; font-weight: 900; }
+.outlineItem[data-level='5'] .outlineGlyph { font-size: 11px; opacity: .75; }
+.outlineText {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -545,7 +558,10 @@
   color: var(--grape);
   font-weight: 700;
 }
-.outlineItem[aria-current='true'] i { background: var(--grape); }
+.outlineItem[aria-current='true'] .outlineGlyph {
+  color: var(--grape);
+  opacity: 1;
+}
 .outlineEmpty {
   margin: 8px 4px;
   color: var(--j-muted);
