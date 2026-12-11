@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -360,22 +361,17 @@ export function DiaryPage() {
             </dl>
           </div>
           <div className={styles.toolbarBottom}>
-            <label className={styles.search}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.3-4.3" />
-              </svg>
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value)
-                  if (event.target.value.trim() && day) setView({ day: null })
-                }}
-                placeholder="搜索标题、正文、标签或心情"
-                aria-label="搜索手账"
-              />
-            </label>
+            <SearchInput
+              className={styles.search}
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value)
+                if (event.target.value.trim() && day) setView({ day: null })
+              }}
+              placeholder="搜索标题、正文、标签或心情"
+              aria-label="搜索手账"
+            />
             <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
           </div>
         </section>

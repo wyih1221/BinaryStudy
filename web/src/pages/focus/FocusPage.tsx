@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -523,8 +524,8 @@ export function FocusPage() {
             </div>
 
             <form className={styles.searchForm} onSubmit={applyKeyword}>
-              <input
-                className={`bh-input ${styles.searchInput}`}
+              <SearchInput
+                className={styles.searchInput}
                 aria-label="搜索专注事项关键词"
                 placeholder="搜索专注事项关键词"
                 value={keywordDraft}

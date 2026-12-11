@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { customQuestionApi, customSubjects } from '../../api/customQuestions'
@@ -119,7 +120,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
       </> : <div className={styles.stack}>
         <div className={styles.grid}>
           <label className={styles.field}>题目来源<select className="bh-input" value={source} onChange={e => { setSource(e.target.value === 'custom' ? 'custom' : 'official'); setPage(1) }}><option value="official">官方真题</option><option value="custom">我的题库</option></select></label>
-          <label className={styles.field}>搜题<input className="bh-input" maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
+          <label className={styles.field}>搜题<SearchInput maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
         </div>
         <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setSearch(keyword.trim()); setPage(1) }}>搜索题目</button>
         {available.isError && <p role="alert">{available.error.message}</p>}

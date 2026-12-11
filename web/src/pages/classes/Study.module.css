@@ -281,9 +281,8 @@
   gap: 8px;
 }
 
-.classSearch input {
-  flex: 1;
-  min-width: 0;
+.classSearchField {
+  flex: 1 1 160px;
 }
 
 .classSearch button {
@@ -713,6 +712,7 @@
   .classSearch {
     flex: 1 1 100%;
     max-width: none;
+    flex-wrap: wrap;
   }
 
   .row,

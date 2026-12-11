@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
@@ -279,8 +280,8 @@ export function FortunePage() {
               </div>
 
               <form className={styles.searchForm} onSubmit={applyKeyword}>
-                <input
-                  className={`bh-input ${styles.searchInput}`}
+                <SearchInput
+                  className={styles.searchInput}
                   aria-label="搜索所求关键词或签名"
                   placeholder="搜索所求关键词或签名"
                   value={keywordDraft}

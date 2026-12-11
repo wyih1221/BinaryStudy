@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -1025,9 +1026,9 @@ function MapEditor({
 
           {searchOpen && (
             <div className={styles.searchFloat} role="search" aria-label="搜索导图节点">
-              <input
+              <SearchInput
                 ref={searchInputRef}
-                className={styles.searchFloatInput}
+                className={styles.searchFloatField}
                 placeholder="搜索节点内容..."
                 value={searchQuery}
                 onChange={(event) => {

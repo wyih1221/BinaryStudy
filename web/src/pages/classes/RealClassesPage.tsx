@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
@@ -166,8 +167,7 @@ function ClassContent({ userId }: { userId?: number }) {
                   className={styles.classSearch}
                   onSubmit={e => { e.preventDefault(); setSearch(keyword.trim()); setPage(1) }}
                 >
-                  <input
-                    className="bh-input"
+                  <SearchInput className={styles.classSearchField}
                     aria-label="搜索班级"
                     placeholder="搜索班级名称…"
                     maxLength={100}

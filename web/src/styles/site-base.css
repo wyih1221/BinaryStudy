@@ -2559,38 +2559,6 @@ html {
     font-weight: 700
   }
 
-  .mis-filter-search {
-    position: relative;
-    display: flex;
-    align-items: center
-  }
-
-  .mis-filter-search svg {
-    position: absolute;
-    left: 4px;
-    color: var(--ink-faint);
-    pointer-events: none
-  }
-
-  .mis-filter-search input {
-    width: 100%;
-    padding: 8px 10px 8px 30px;
-    border: none;
-    border-radius: 12px;
-    background: #f1f3f9;
-    font-size: 14px;
-    outline: none;
-    color: var(--ink)
-  }
-
-  .mis-filter-search input::placeholder {
-    color: var(--ink-faint)
-  }
-
-  .mis-filter-search input:focus {
-    background: #e8eaf3
-  }
-
   .mis-filter-select {
     display: inline-flex;
     align-items: center;
@@ -4666,15 +4634,6 @@ html {
   background: #2a3a33
 }
 
-.sprint .v3-theme .mis-filter-search input {
-  background: #1f2a26;
-  color: var(--ink)
-}
-
-.sprint .v3-theme .mis-filter-search input:focus {
-  background: #2a3a33
-}
-
 .sprint .v3-theme .mis-filter-select {
   border-color: rgba(16, 185, 129, .25);
   background: rgba(16, 185, 129, .07)
@@ -5735,15 +5694,25 @@ button,
   height: 38px;
   padding: 0 12px 0 14px;
   min-width: 0;
-  width: 38vw;
-  max-width: 360px;
+  width: 100%;
   border-radius: 999px;
-  border: 2px solid var(--line);
+  border: 1px solid var(--line);
   background: var(--paper-2);
   color: var(--ink-faint);
   font-size: 13px;
   text-decoration: none;
-  transition: border-color .15s ease, color .15s ease
+  transition: border-color .15s ease, color .15s ease, background-color .15s ease, box-shadow .15s ease
+}
+
+.v41-tb-right > .v41-tb-search {
+  width: 38vw;
+  max-width: 360px;
+}
+
+@media (min-width: 768px) {
+  .mis-filter-search {
+    flex: 1;
+  }
 }
 
 .v41-tb-search:hover {
@@ -5840,7 +5809,7 @@ button,
     gap: 8px
   }
 
-  .v41-tb-search {
+  .v41-tb-right > .v41-tb-search {
     flex: 1;
     width: auto;
     max-width: none
@@ -6456,17 +6425,6 @@ button,
 }
 
 /* ============ 题库列表 ============ */
-.bh-lib-search {
-  flex: 1;
-  min-width: 180px;
-  max-width: 320px
-}
-
-.bh-lib-search .bh-input {
-  height: 38px;
-  border-radius: 999px
-}
-
 .bh-lib-list {
   display: flex;
   flex-direction: column;
@@ -6698,6 +6656,7 @@ button,
 
 .v41-tb-input {
   flex: 1;
+  width: 100%;
   min-width: 0;
   border: 0;
   background: transparent;
@@ -6720,8 +6679,37 @@ button,
   color: var(--ink-faint)
 }
 
-.v41-tb-input::-webkit-search-cancel-button {
+.v41-tb-search:not([data-native-clear]) > .v41-tb-input::-webkit-search-cancel-button {
   -webkit-appearance: none
+}
+
+html.dark .v41-tb-search {
+  color: var(--ink-soft);
+}
+
+html.dark .v41-tb-search:hover:not(:focus-within) {
+  border-color: var(--grape);
+}
+
+html.dark .v41-tb-input::placeholder {
+  color: var(--ink-soft);
+}
+
+.v41-tb-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.v41-tb-clear:hover {
+  background: var(--cream-deep);
+  color: var(--ink);
 }
 
 .v41-tb-search:focus-within {
@@ -6932,9 +6920,8 @@ html.dark .overflow-y-auto > [style*="var(--card)"],
 html.dark .overflow-y-auto > [style*="var(--paper)"]{
   box-shadow:0 2px 8px -4px rgba(0,0,0,.5) !important;
 }
-/* 顶部搜索 / 打卡 / 通知、题库搜索、筛选条：去描边，改柔和投影 */
+/* 搜索、打卡、通知与筛选条的柔和投影 */
 .v41-tb-search{
-  border:0 !important;
   box-shadow:0 2px 10px -4px rgba(16,24,40,.14) !important;
 }
 .v41-tb-streak,
@@ -6947,10 +6934,6 @@ html.dark .overflow-y-auto > [style*="var(--paper)"]{
 .v41-tb-bell:hover{
   box-shadow:0 4px 14px -5px rgba(16,24,40,.18) !important;
 }
-.bh-lib-search .bh-input{
-  border:0 !important;
-  box-shadow:0 2px 10px -4px rgba(16,24,40,.14) !important;
-}
 .bh-softcard{
   border:0 !important;
   box-shadow:0 2px 10px -4px rgba(16,24,40,.12) !important;
@@ -6958,7 +6941,6 @@ html.dark .overflow-y-auto > [style*="var(--paper)"]{
 html.dark .v41-tb-search,
 html.dark .v41-tb-streak,
 html.dark .v41-tb-bell,
-html.dark .bh-lib-search .bh-input,
 html.dark .bh-softcard{
   box-shadow:0 2px 10px -4px rgba(0,0,0,.55) !important;
 }
@@ -7359,66 +7341,9 @@ html.dark .bh-prac-bar .bh-chip.is-on {
   color: #16162c;
 }
 
-.bh-lib-search {
-  position: relative;
-  display: flex;
-  align-items: center;
+.bh-lib-tools .bh-lib-search {
   flex: 0 1 260px;
-  min-width: 180px;
-}
-
-.bh-lib-search-ic {
-  position: absolute;
-  left: 11px;
-  color: var(--ink-faint);
-  pointer-events: none;
-}
-
-.bh-lib-search input {
-  width: 100%;
-  height: 34px;
-  padding: 0 30px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--paper-2);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  outline: none;
-  transition: border-color .15s ease, background-color .15s ease;
-}
-
-.bh-lib-search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.bh-lib-search input::placeholder {
-  color: var(--ink-faint);
-}
-
-.bh-lib-search input:focus {
-  border-color: var(--grape);
-  background: var(--paper);
-  outline: none;
-}
-
-.bh-lib-search-clear {
-  position: absolute;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--cream-deep);
-  color: var(--ink-faint);
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.bh-lib-search-clear:hover {
-  color: var(--ink);
+  max-width: 320px;
 }
 
 .bh-lib-select {
@@ -8115,8 +8040,9 @@ html.dark .bh-lib-item:hover {
     display: none;
   }
 
-  .bh-lib-search {
+  .bh-lib-tools .bh-lib-search {
     flex: 1 1 100%;
+    max-width: none;
   }
 
   .bh-lib-subjects,

@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { levelLabel } from '../../components/LevelTag'
@@ -213,30 +214,13 @@ export function MistakesPage() {
 
             <div className="hidden h-6 w-px bg-[var(--line)] md:block" />
 
-            <div className="mis-filter-search min-w-0 flex-1">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-search size-4"
-                aria-hidden="true"
-              >
-                <path d="m21 21-4.34-4.34" />
-                <circle cx="11" cy="11" r="8" />
-              </svg>
-              <input
-                aria-label="搜索错题"
-                placeholder="搜索错题…"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-              />
-            </div>
+            <SearchInput
+              className="mis-filter-search"
+              aria-label="搜索错题"
+              placeholder="搜索错题…"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
 
             <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg)] p-0.5 bh-softcard">
               {SORTS.map((s) => {

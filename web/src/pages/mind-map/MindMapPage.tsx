@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -209,32 +210,13 @@ export function MindMapPage() {
               </span>
             </div>
 
-            <div className={styles.sideSearchWrap}>
-              <svg className={styles.sideSearchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                className={styles.hubSearch}
-                aria-label="搜索导图名称或标签"
-                placeholder="搜索导图或标签…"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-              />
-              {keyword && (
-                <button
-                  type="button"
-                  className={styles.sideSearchClear}
-                  aria-label="清空搜索"
-                  onClick={() => setKeyword('')}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                </button>
-              )}
-            </div>
+            <SearchInput
+              aria-label="搜索导图名称或标签"
+              placeholder="搜索导图或标签…"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onClear={() => setKeyword('')}
+            />
 
             <SegmentedSlider variant="gray" className={styles.scopeDock} role="group" aria-label="导图来源筛选">
               {([

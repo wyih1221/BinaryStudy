@@ -1,3 +1,4 @@
+import { SearchInput } from '../../components/SearchInput'
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -122,7 +123,7 @@ export function CustomQuestionLibrary() {
 
       <form className={styles.filters} onSubmit={(event) => { event.preventDefault(); applyFilters(filters) }}>
         <label className={styles.search}>关键词
-          <input className="bh-input" maxLength={100} placeholder="搜题干或解析" value={filters.keyword}
+          <SearchInput maxLength={100} placeholder="搜题干或解析" value={filters.keyword}
             onChange={(e) => setFilters({ ...filters, keyword: e.target.value })} />
         </label>
         <label>科目
