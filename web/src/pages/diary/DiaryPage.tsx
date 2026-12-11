@@ -94,6 +94,7 @@ export function DiaryPage() {
   const readingRef = useRef<HTMLDivElement>(null)
   const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3 | 4 | 5; text: string }>>([])
   const [activeHeadingId, setActiveHeadingId] = useState('')
+  const [outlineOpen, setOutlineOpen] = useState(false)
 
   const today = new Date()
   const todayKey = format(today, 'yyyy-MM-dd')
@@ -155,6 +156,24 @@ export function DiaryPage() {
     setOutline(items)
     setActiveHeadingId(items[0]?.id ?? '')
   }, [html, viewMode, current?.at])
+
+  useEffect(() => setOutlineOpen(false), [at])
+
+  function goToHeading(id: string) {
+    const heading = document.getElementById(id)
+    if (!heading) return
+    setActiveHeadingId(id)
+    if (outlineOpen) {
+      setOutlineOpen(false)
+      requestAnimationFrame(() => {
+        heading.tabIndex = -1
+        heading.focus({ preventScroll: true })
+        heading.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+      return
+    }
+    heading.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   function goAdjacent(offset: -1 | 1) {
     const next = visible[currentIndex + offset]
@@ -386,7 +405,7 @@ export function DiaryPage() {
           </div>
         </section>
 
-        <div className={styles.workspace} data-reveal="split">
+        <div className={styles.workspace} data-mode={current ? viewMode : undefined} data-reveal="split">
           <aside className={styles.rail}>
             {viewMode === 'read' && current && currentDate ? (
               <section className={`v3-card ${styles.outlineCard}`} aria-label="本文大纲目录">
@@ -399,29 +418,38 @@ export function DiaryPage() {
                     ← 返回
                   </button>
                   <span className={styles.outlineLabel}>本文大纲</span>
+                  <button
+                    type="button"
+                    className={styles.outlineToggle}
+                    aria-expanded={outlineOpen}
+                    aria-controls="note-outline-content"
+                    onClick={() => setOutlineOpen((open) => !open)}
+                  >
+                    本文大纲
+                  </button>
                 </header>
-                <div className={styles.outlineTitle} title={current.title || '无标题'}>{current.title || '无标题'}</div>
-                <div className={styles.outlineList}>
-                  {outline.length > 0 ? (
-                    outline.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={styles.outlineItem}
-                        data-level={item.level}
-                        aria-current={activeHeadingId === item.id ? 'true' : undefined}
-                        onClick={() => {
-                          setActiveHeadingId(item.id)
-                          document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }}
-                      >
-                        <span className={styles.outlineGlyph} aria-hidden="true">{outlineGlyphs[item.level - 1]}</span>
-                        <span className={styles.outlineText}>{item.text}</span>
-                      </button>
-                    ))
-                  ) : (
-                    <p className={styles.outlineEmpty}>本篇暂无小标题</p>
-                  )}
+                <div id="note-outline-content" className={styles.outlineContent} data-open={outlineOpen}>
+                  <div className={styles.outlineTitle} title={current.title || '无标题'}>{current.title || '无标题'}</div>
+                  <div className={styles.outlineList}>
+                    {outline.length > 0 ? (
+                      outline.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={styles.outlineItem}
+                          data-level={item.level}
+                          title={item.text}
+                          aria-current={activeHeadingId === item.id ? 'true' : undefined}
+                          onClick={() => goToHeading(item.id)}
+                        >
+                          <span className={styles.outlineGlyph} aria-hidden="true">{outlineGlyphs[item.level - 1]}</span>
+                          <span className={styles.outlineText}>{item.text}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className={styles.outlineEmpty}>本篇暂无小标题</p>
+                    )}
+                  </div>
                 </div>
                 <footer className={styles.outlineFoot}>
                   <button type="button" disabled={!canPrevEntry} onClick={() => goAdjacent(-1)}>← 上一篇</button>

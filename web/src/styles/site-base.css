@@ -5401,7 +5401,7 @@ html.sprint {
   }
 
   html.rail-open aside.v41-rail {
-    width: 240px;
+    width: 212px;
     box-shadow: 32px 0 64px -40px rgba(30, 27, 75, .55);
   }
 
@@ -5415,16 +5415,10 @@ html.sprint {
   }
 
   main.v41-main>div {
-    width: min(calc(100% - 48px), max(980px, 72vw));
+    width: min(100%, 1640px);
     max-width: none;
     margin-left: auto;
     margin-right: auto;
-  }
-
-  @media (min-width:1200px) {
-    main.v41-main>div {
-      transform: translateX(-36px)
-    }
   }
 
   .v41-rail .v41-side-brand {
@@ -5862,7 +5856,7 @@ button,
 
 @media (min-width: 768px) {
   .v41-main > .app-page-content {
-    padding-inline: 40px;
+    padding-inline: clamp(24px, 3vw, 40px);
   }
 }
 
