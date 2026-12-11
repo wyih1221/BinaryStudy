@@ -5401,7 +5401,7 @@ html.sprint {
   }
 
   html.rail-open aside.v41-rail {
-    width: 212px;
+    width: 216px;
     box-shadow: 32px 0 64px -40px rgba(30, 27, 75, .55);
   }
 
@@ -5415,9 +5415,12 @@ html.sprint {
   }
 
   main.v41-main>div {
-    width: min(100%, 1640px);
+    --app-content-width: min(100%, 90vw, 1410px);
+    /* 大屏逐步按视口居中，窄屏仍在侧栏右侧分配空间。 */
+    --app-content-offset: clamp(0px, (100vw - 1440px) / 8, 36px);
+    width: var(--app-content-width);
     max-width: none;
-    margin-left: auto;
+    margin-left: max(0px, calc((100% - var(--app-content-width)) / 2 - var(--app-content-offset)));
     margin-right: auto;
   }
 
@@ -5856,7 +5859,7 @@ button,
 
 @media (min-width: 768px) {
   .v41-main > .app-page-content {
-    padding-inline: clamp(24px, 3vw, 40px);
+    padding-inline: calc(clamp(24px, 3vw, 40px) + clamp(0px, (100vw - 1440px) / 16, 24px));
   }
 }
 
