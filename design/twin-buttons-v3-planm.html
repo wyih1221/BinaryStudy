@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双子星按钮 · 版 3 细化 PLANM</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#1e1b4b',
+            'ink-sub': '#374151',
+            'ink-muted': '#6b7280',
+            grape: '#4f46e5',
+            'grape-soft': '#eef2ff',
+            line: '#e5e7eb',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5fc;
+      color: #1e1b4b;
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .fz-title { font-size: 24px; line-height: 1.25; }
+    .fz-h2 { font-size: 16px; line-height: 1.3; }
+    .fz-sub { font-size: 13px; line-height: 1.4; }
+    .fz-meta { font-size: 12px; line-height: 1.35; }
+
+    .btn-base {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 40px;
+      padding: 0 20px;
+      border-radius: 9999px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      border: 0;
+      outline: none;
+      position: relative;
+    }
+
+    /* 3A：细腻柔光环（轻量 1.02x） */
+    .v3a-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 2px 6px rgba(30, 27, 75, 0.06), inset 0 0 0 1px #e2e8f0;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background-color 0.2s ease, color 0.18s ease;
+    }
+    .v3a-ghost:hover {
+      transform: scale(1.02);
+      background: #f8faff;
+      color: #312e81;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12), 0 4px 12px rgba(30, 27, 75, 0.08), inset 0 0 0 1px #c7d2fe;
+    }
+    .v3a-ghost:active { transform: scale(0.97); }
+
+    .v3a-grape {
+      background: linear-gradient(140deg, #3d5bd8 0%, #5f80f0 100%);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(61, 91, 216, 0.28);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .v3a-grape:hover {
+      transform: scale(1.02);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.20), 0 6px 18px rgba(61, 91, 216, 0.38);
+    }
+    .v3a-grape:active { transform: scale(0.97); }
+
+    /* 3B：弹簧过冲 + 内高光 */
+    .v3b-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 2px 8px rgba(30, 27, 75, 0.07), inset 0 0 0 1px #e5e7eb;
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, color 0.18s ease;
+    }
+    .v3b-ghost:hover {
+      transform: scale(1.035);
+      color: #3730a3;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14), 0 6px 16px rgba(30, 27, 75, 0.10), inset 0 0 0 1.5px #a5b4fc;
+    }
+    .v3b-ghost:active { transform: scale(0.96); transition-duration: 0.1s; }
+
+    .v3b-grape {
+      background: linear-gradient(140deg, #3d5bd8 0%, #5f80f0 100%);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 3px 10px rgba(61, 91, 216, 0.30);
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+    }
+    .v3b-grape:hover {
+      transform: scale(1.035);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 0 0 3.5px rgba(99, 102, 241, 0.24), 0 8px 22px rgba(61, 91, 216, 0.42);
+    }
+    .v3b-grape:active { transform: scale(0.96); transition-duration: 0.1s; }
+
+    /* 3C：双环扩散（Base UI） */
+    .v3c-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), inset 0 0 0 1px #dce2f4;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+    }
+    .v3c-ghost:hover {
+      transform: scale(1.025);
+      box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.11), 0 8px 18px -4px rgba(30, 27, 75, 0.12), inset 0 0 0 1px #818cf8;
+    }
+    .v3c-ghost:active { transform: scale(0.97); }
+
+    .v3c-grape {
+      background: linear-gradient(140deg, #435fd9 0%, #617cf2 100%);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(61, 91, 216, 0.28);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+    }
+    .v3c-grape:hover {
+      transform: scale(1.025);
+      box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.20), 0 10px 24px -4px rgba(61, 91, 216, 0.45);
+    }
+    .v3c-grape:active { transform: scale(0.97); }
+
+    /* 3D：微抬 + 轻弹组合 */
+    .v3d-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 2px 6px rgba(30, 27, 75, 0.07), inset 0 0 0 1px #e5e7eb;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .v3d-ghost:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12), 0 8px 18px rgba(30, 27, 75, 0.10), inset 0 0 0 1px #c7d2fe;
+    }
+    .v3d-ghost:active { transform: translateY(1px) scale(0.97); }
+
+    .v3d-grape {
+      background: linear-gradient(140deg, #3d5bd8 0%, #5f80f0 100%);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(61, 91, 216, 0.30);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .v3d-grape:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22), 0 10px 22px rgba(61, 91, 216, 0.42);
+    }
+    .v3d-grape:active { transform: translateY(1px) scale(0.97); }
+
+    /* 3E：版 1 扫光 × 版 3 磁性微弹 */
+    .v3e-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 2px 8px rgba(30, 27, 75, 0.07), inset 0 0 0 1px #e2e8f0;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, color 0.18s ease;
+    }
+    .v3e-ghost:hover {
+      transform: scale(1.03);
+      color: #312e81;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14), 0 6px 16px rgba(30, 27, 75, 0.10), inset 0 0 0 1px #a5b4fc;
+    }
+    .v3e-ghost:active { transform: scale(0.97); }
+
+    .v3e-grape {
+      overflow: hidden;
+      background: linear-gradient(140deg, #3d5bd8 0%, #5f80f0 100%);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(61, 91, 216, 0.32);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+    }
+    .v3e-grape::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 28%, rgba(255, 255, 255, 0.22) 50%, transparent 72%);
+      transform: translateX(-120%);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .v3e-grape:hover {
+      transform: scale(1.03);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22), 0 8px 20px rgba(61, 91, 216, 0.42);
+    }
+    .v3e-grape:hover::after { transform: translateX(120%); }
+    .v3e-grape:active { transform: scale(0.97); }
+
+    /* 3F：极简轻影淡靛弹（Linear） */
+    .v3f-ghost {
+      background: #ffffff;
+      color: #4338ca;
+      box-shadow: inset 0 0 0 1px #e2e8f0, 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, box-shadow 0.2s ease;
+    }
+    .v3f-ghost:hover {
+      transform: scale(1.025);
+      background: #eef2ff;
+      box-shadow: 0 0 0 2.5px rgba(99, 102, 241, 0.15), inset 0 0 0 1px #818cf8;
+    }
+    .v3f-ghost:active { transform: scale(0.97); }
+
+    .v3f-grape {
+      background: linear-gradient(180deg, #526ef0 0%, #3d5bd8 100%);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(61, 91, 216, 0.26);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.18s ease;
+    }
+    .v3f-grape:hover {
+      transform: scale(1.025);
+      background: linear-gradient(180deg, #4b67eb 0%, #3552cc 100%);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22), 0 6px 16px rgba(61, 91, 216, 0.36);
+    }
+    .v3f-grape:active { transform: scale(0.97); }
+  </style>
+</head>
+<body class="antialiased">
+  <main class="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-white px-6 py-5 shadow-sm">
+      <div>
+        <div class="mb-1 flex items-center gap-2">
+          <span class="fz-meta inline-flex items-center rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">PLANM · 版 3 二轮细化</span>
+          <span class="fz-meta text-ink-muted">聚焦「磁性微弹 + 光环」的缩放幅度、回弹曲线、光环扩散与扫光组合</span>
+        </div>
+        <h1 class="fz-title m-0 font-bold tracking-tight text-ink">版 3 细化 · 6 组手感微调</h1>
+      </div>
+      <div class="fz-meta flex items-center gap-2 rounded-xl border border-line bg-[#f8fafc] px-3 py-2 text-ink-sub">
+        <span class="inline-block h-2 w-2 rounded-full bg-grape"></span>
+        <span>挑定 3A ~ 3F 中一版后落入 site-base.css</span>
+      </div>
+    </header>
+
+    <div id="grid" class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"></div>
+  </main>
+
+  <script>
+    const VARIANTS = [
+      ['v3a', '3A · 细腻柔光环（1.02x 克制版）', '缩放收至 1.02x，外圈 3px 极柔光环，次按钮悬停底色微染淡蓝，稳重耐看。'],
+      ['v3b', '3B · 弹簧过冲 + 内高光（Apple 曲线）', '使用轻微过冲弹簧曲线（1.035x），主按钮顶边高光亮起，次按钮内框加粗至 1.5px。'],
+      ['v3c', '3C · 双环扩散（Base UI）', '悬停展开 4px 柔雾外环 + 冷调投影，次按钮底色保持纯白，轮廓清晰。'],
+      ['v3d', '3D · 微抬 + 轻弹组合（-1px + 1.02x）', '兼顾 1px 悬浮感与 1.02x 弹性放大，按压向下回落 1px 并缩至 0.97x。'],
+      ['v3e', '3E · 扫光 × 磁性微弹（版 1 + 版 3）', '在版 3（1.03x + 3px 光环）基础上，主按钮叠加一道轻柔斜向高光扫过。'],
+      ['v3f', '3F · 极简轻影淡靛弹（Linear）', '去掉厚重立体影，1.025x + 清晰同色光环，次按钮悬停直接切换淡靛底色。'],
+    ]
+
+    document.getElementById('grid').innerHTML = VARIANTS.map(([id, name, desc]) => `
+      <section class="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <header class="mb-4 border-b border-line pb-3">
+          <h2 class="fz-h2 m-0 font-bold text-ink">${name}</h2>
+          <p class="fz-sub mt-1 mb-0 text-ink-muted">${desc}</p>
+        </header>
+        <div class="space-y-4 rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] p-5">
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" class="btn-base ${id}-ghost">重做全部</button>
+            <button type="button" class="btn-base ${id}-grape">智能组卷</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" class="btn-base ${id}-ghost">取消</button>
+            <button type="button" class="btn-base ${id}-grape">＋ 新建导图</button>
+          </div>
+        </div>
+      </section>
+    `).join('')
+  </script>
+</body>
+</html>

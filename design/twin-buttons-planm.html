@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双子星按钮 Hover 重构 · PLANM</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#1e1b4b',
+            'ink-sub': '#374151',
+            'ink-muted': '#6b7280',
+            grape: '#4f46e5',
+            'grape-deep': '#4338ca',
+            'grape-soft': '#eef2ff',
+            line: '#e5e7eb',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5fc;
+      color: #1e1b4b;
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .fz-title { font-size: 24px; line-height: 1.25; }
+    .fz-h2 { font-size: 16px; line-height: 1.3; }
+    .fz-body { font-size: 14px; line-height: 1.4; }
+    .fz-sub { font-size: 13px; line-height: 1.4; }
+    .fz-meta { font-size: 12px; line-height: 1.35; }
+
+    .btn-base {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 40px;
+      padding: 0 20px;
+      border-radius: 9999px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      border: 0;
+      outline: none;
+      position: relative;
+    }
+
+    /* 版 1：丝滑光晕扫过 */
+    .v1-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: inset 0 0 0 1px #dce2f4, 0 2px 6px rgba(30, 27, 75, 0.06);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, transform 0.14s ease;
+    }
+    .v1-ghost:hover {
+      background: #f8faff;
+      color: #33449e;
+      box-shadow: inset 0 0 0 1.5px #a5b4fc, 0 0 0 4px rgba(79, 70, 229, 0.10), 0 4px 12px rgba(61, 91, 216, 0.12);
+    }
+    .v1-ghost:active { transform: scale(0.97); }
+
+    .v1-grape {
+      overflow: hidden;
+      background: linear-gradient(135deg, #3d5bd8 0%, #5b78f0 100%);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(61, 91, 216, 0.28);
+      transition: box-shadow 0.22s ease, transform 0.14s ease, filter 0.22s ease;
+    }
+    .v1-grape::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+      transform: translateX(-120%);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .v1-grape:hover {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 4px rgba(79, 70, 229, 0.14), 0 6px 18px rgba(61, 91, 216, 0.38);
+    }
+    .v1-grape:hover::after { transform: translateX(120%); }
+    .v1-grape:active { transform: scale(0.97); }
+
+    /* 版 2：细腻描边 + 色彩深潜 */
+    .v2-ghost {
+      background: #ffffff;
+      color: #4338ca;
+      box-shadow: inset 0 0 0 1px #e2e8f0, 0 1px 2px rgba(15, 23, 42, 0.05);
+      transition: background-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease, transform 0.12s ease;
+    }
+    .v2-ghost:hover {
+      background: #eef2ff;
+      color: #3730a3;
+      box-shadow: inset 0 0 0 1px #818cf8, 0 2px 8px rgba(79, 70, 229, 0.12);
+    }
+    .v2-ghost:active { transform: scale(0.98); background: #e0e7ff; }
+
+    .v2-grape {
+      background: linear-gradient(180deg, #526ef0 0%, #3d5bd8 100%);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px rgba(61, 91, 216, 0.28);
+      transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+    }
+    .v2-grape:hover {
+      background: linear-gradient(180deg, #435ee8 0%, #314cc4 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px -4px rgba(61, 91, 216, 0.50);
+    }
+    .v2-grape:active { transform: scale(0.98); }
+
+    /* 版 3：磁性微弹 + 焦点光环 */
+    .v3-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: 0 2px 8px rgba(30, 27, 75, 0.08), inset 0 0 0 1px #e5e7eb;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, color 0.18s ease;
+    }
+    .v3-ghost:hover {
+      transform: scale(1.03);
+      color: #312e81;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14), 0 6px 16px rgba(30, 27, 75, 0.10), inset 0 0 0 1px #c7d2fe;
+    }
+    .v3-ghost:active { transform: scale(0.97); }
+
+    .v3-grape {
+      background: linear-gradient(140deg, #3d5bd8 0%, #5f80f0 100%);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(61, 91, 216, 0.32);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+    }
+    .v3-grape:hover {
+      transform: scale(1.03);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22), 0 8px 20px rgba(61, 91, 216, 0.42);
+    }
+    .v3-grape:active { transform: scale(0.97); }
+
+    /* 版 4：3D 实体键帽按压感 */
+    .v4-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: inset 0 0 0 1px #d5dcf0, 0 2px 0 #d5dcf0, 0 4px 10px rgba(30, 27, 75, 0.06);
+      transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .v4-ghost:hover {
+      background: #f8faff;
+      box-shadow: inset 0 0 0 1px #a5b4fc, 0 2px 0 #a5b4fc, 0 6px 14px rgba(79, 70, 229, 0.14);
+    }
+    .v4-ghost:active {
+      transform: translateY(2px);
+      box-shadow: inset 0 0 0 1px #a5b4fc, 0 0 0 #a5b4fc;
+    }
+
+    .v4-grape {
+      background: linear-gradient(180deg, #5776ee 0%, #435fd9 100%);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 0 #2b42ad, 0 5px 12px rgba(61, 91, 216, 0.30);
+      transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .v4-grape:hover {
+      filter: brightness(1.06);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 2px 0 #2b42ad, 0 8px 18px rgba(61, 91, 216, 0.40);
+    }
+    .v4-grape:active {
+      transform: translateY(2px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 0 #2b42ad;
+    }
+
+    /* 版 5：玻璃流光渐变 */
+    .v5-ghost {
+      background: rgba(255, 255, 255, 0.9);
+      color: #3f50bb;
+      box-shadow: inset 0 0 0 1px #e2e8f0, 0 2px 6px rgba(15, 23, 42, 0.04);
+      transition: all 0.22s ease;
+    }
+    .v5-ghost:hover {
+      background: #ffffff;
+      color: #4f46e5;
+      box-shadow: inset 0 0 0 1.5px #6366f1, 0 4px 14px rgba(99, 102, 241, 0.16);
+    }
+    .v5-ghost:active { transform: scale(0.97); }
+
+    .v5-grape {
+      background: linear-gradient(120deg, #3d5bd8 0%, #6366f1 50%, #4f46e5 100%);
+      background-size: 200% 100%;
+      background-position: 0% 50%;
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(79, 70, 229, 0.30);
+      transition: background-position 0.38s ease, box-shadow 0.22s ease, transform 0.14s ease;
+    }
+    .v5-grape:hover {
+      background-position: 100% 50%;
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.45);
+    }
+    .v5-grape:active { transform: scale(0.97); }
+
+    /* 版 6：静谧微抬 + 双倍柔光 */
+    .v6-ghost {
+      background: #ffffff;
+      color: #3f50bb;
+      box-shadow: inset 0 0 0 1px #e5e7eb, 0 2px 6px rgba(30, 27, 75, 0.06);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+    }
+    .v6-ghost:hover {
+      transform: translateY(-1px);
+      background: #fafbff;
+      color: #312e81;
+      box-shadow: inset 0 0 0 1px #c7d2fe, 0 6px 16px rgba(61, 91, 216, 0.14);
+    }
+    .v6-ghost:active { transform: translateY(0) scale(0.98); }
+
+    .v6-grape {
+      background: linear-gradient(140deg, #435fd9 0%, #617cf2 100%);
+      color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 10px rgba(61, 91, 216, 0.28);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .v6-grape:hover {
+      transform: translateY(-1px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 10px 24px -4px rgba(61, 91, 216, 0.48);
+    }
+    .v6-grape:active { transform: translateY(0) scale(0.98); }
+  </style>
+</head>
+<body class="antialiased">
+  <main class="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-white px-6 py-5 shadow-sm">
+      <div>
+        <div class="mb-1 flex items-center gap-2">
+          <span class="fz-meta inline-flex items-center rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">PLANM 按钮重构</span>
+          <span class="fz-meta text-ink-muted">针对 .bh-btn-ghost 与 .bh-btn-grape 的 Hover / Active 动效重设计</span>
+        </div>
+        <h1 class="fz-title m-0 font-bold tracking-tight text-ink">双子星按钮 Hover 效果 · 6 版候选</h1>
+        <p class="fz-sub mt-1 mb-0 text-ink-muted">请直接把鼠标悬停、点击每组按钮体验手感；每版同时展示「重做全部 / 智能组卷」与「取消 / 新建导图」两对场景。</p>
+      </div>
+      <div class="fz-meta flex items-center gap-2 rounded-xl border border-line bg-[#f8fafc] px-3 py-2 text-ink-sub">
+        <span class="inline-block h-2 w-2 rounded-full bg-grape"></span>
+        <span>挑定一版编号后落入 site-base.css</span>
+      </div>
+    </header>
+
+    <div id="grid" class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"></div>
+  </main>
+
+  <script>
+    const VARIANTS = [
+      ['v1', '版 1 · 丝滑光晕扫过（Transitions.dev）', '取消上下跳动：主按钮内部一道斜向高光轻扫，次按钮边框变亮并展开柔和外光环。'],
+      ['v2', '版 2 · 细腻描边 + 色彩深潜（shadcn / Linear）', '原地不动最稳重：次按钮染上淡靛雾，主按钮色调沉稳加深并扩展弥散投影。'],
+      ['v3', '版 3 · 磁性微弹 + 焦点光环（Base UI / Apple）', '悬停时 1.03x 弹性轻放大，同时亮起 3px 同色半透明光环，按压 0.97x 回弹。'],
+      ['v4', '版 4 · 3D 实体键帽按压感（Tactile Clay）', '底部带 2px 实体暗边，悬停泛光、按下真实下沉 2px 并压平底边，手感清脆。'],
+      ['v5', '版 5 · 玻璃流光渐变（Vercel / Raycast）', '主按钮渐变色平滑流动，次按钮浮现清晰靛蓝细描边，科技感与轻盈感兼顾。'],
+      ['v6', '版 6 · 静谧微抬 + 双倍柔光（Beautiful UI）', '保留极克制的 1px 微抬，优化高光与弥散冷影，消除原本硬朗突兀的生硬跳动。'],
+    ]
+
+    document.getElementById('grid').innerHTML = VARIANTS.map(([id, name, desc]) => `
+      <section class="flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <header class="mb-4 border-b border-line pb-3">
+          <h2 class="fz-h2 m-0 font-bold text-ink">${name}</h2>
+          <p class="fz-sub mt-1 mb-0 text-ink-muted">${desc}</p>
+        </header>
+        <div class="space-y-4 rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] p-5">
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" class="btn-base ${id}-ghost">重做全部</button>
+            <button type="button" class="btn-base ${id}-grape">智能组卷</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button type="button" class="btn-base ${id}-ghost">取消</button>
+            <button type="button" class="btn-base ${id}-grape">＋ 新建导图</button>
+          </div>
+        </div>
+      </section>
+    `).join('')
+  </script>
+</body>
+</html>
