@@ -1362,11 +1362,16 @@
 
 @media (max-width: 720px) {
   .focusTop {
-    position: static;
+    position: relative;
+    inset: auto;
     flex-direction: column;
     align-items: stretch;
     padding: 10px;
     pointer-events: auto;
+  }
+
+  .focusTop:has(.exportMenu) {
+    z-index: 21;
   }
 
   .focusWrap[data-outline='true'] .focusTop {

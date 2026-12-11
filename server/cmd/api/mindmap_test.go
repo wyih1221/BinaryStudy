@@ -50,6 +50,9 @@ func TestOfficialMindMapsIntegrity(t *testing.T) {
 		if err := json.Unmarshal([]byte(item.Data), &doc); err != nil {
 			t.Fatalf("official map %q unmarshal failed: %v", item.Key, err)
 		}
+		if doc.NodeData.Topic != item.Title {
+			t.Fatalf("official map %q root topic = %q, want %q", item.Key, doc.NodeData.Topic, item.Title)
+		}
 		checkUniqueMindMapNodeIDs(t, item.Key, doc.NodeData, make(map[string]bool))
 		if countMindMapNodes(item.Data) < 15 {
 			t.Fatalf("official map %q has too few nodes (%d)", item.Key, countMindMapNodes(item.Data))

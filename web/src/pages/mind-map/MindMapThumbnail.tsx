@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { mindMapDetailQuery, type MindMapSummary } from '../../api/mindmap'
 import { buildEdge, buildFreeLink, handleAnchor } from './editor/edges'
 import { layoutTree } from './editor/layout'
-import { canvasBackground, IRREGULAR_SHAPES, nodeSurface, parseDoc, type MindDoc } from './editor/model'
+import { canvasBackground, IRREGULAR_SHAPES, nodeSurface, type MindDoc } from './editor/model'
+import { readMindMapDocument } from './mindMapAppearance'
 import styles from './MindMapPage.module.css'
 
 function previewStroke(width: number) {
@@ -83,8 +84,8 @@ export function MindMapThumbnail({ item, userId }: { item: MindMapSummary; userI
   const thumbRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const detail = useQuery({ ...mindMapDetailQuery(userId, item.id), enabled: visible && userId !== undefined })
-  const data = detail.data?.data
-  const doc = useMemo(() => data ? parseDoc(data) : undefined, [data])
+  const map = detail.data
+  const doc = useMemo(() => map ? readMindMapDocument(map, userId) : undefined, [map, userId])
   const { canvasBg, canvasPattern } = canvasBackground(doc?.meta)
 
   useEffect(() => {

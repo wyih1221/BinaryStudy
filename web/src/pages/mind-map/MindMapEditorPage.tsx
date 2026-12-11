@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { preparePhoto } from '../diary/diaryStore'
 import { displayMindMapTitle, shortenMindMapTitle } from './mindMapTitle'
+import { readMindMapDocument, saveOfficialAppearance } from './mindMapAppearance'
 import { mindMapTags } from './mindMapTags'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { MindMapOutline } from './editor/MindMapOutline'
@@ -27,7 +28,6 @@ import {
   findNode,
   insertChild,
   makeId,
-  parseDoc,
   pruneLinks,
   toggleCollapse,
   toMarkdown,
@@ -202,13 +202,13 @@ export function MindMapEditorPage() {
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (bypassGuardRef.current) return false
-    if (!dirtyRef.current || !activeDetail || activeDetail.isOfficial) return false
+    if (!dirtyRef.current || !activeDetail) return false
     return currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search
   })
 
   useBeforeUnload((event) => {
     if (bypassGuardRef.current) return
-    if (!dirtyRef.current || !activeDetail || activeDetail.isOfficial) return
+    if (!dirtyRef.current || !activeDetail) return
     event.preventDefault()
     event.returnValue = true
   })
@@ -446,7 +446,7 @@ function MapEditor({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const imageTargetRef = useRef<string | null>(null)
 
-  const [initialDoc] = useState<MindDoc>(() => parseDoc(detail.data))
+  const [initialDoc] = useState<MindDoc>(() => readMindMapDocument(detail, userId))
   const [history, setHistory] = useState<{ past: MindDoc[]; present: MindDoc; future: MindDoc[] }>(() => ({
     past: [],
     present: initialDoc,
@@ -472,8 +472,11 @@ function MapEditor({
   const displayTitle = displayMindMapTitle(detail)
   const tags = useMemo(() => mindMapTags(detail, displayTitle), [detail, displayTitle])
   const doc = history.present
-  const isDirty = !readOnly && doc !== savedDoc
   const { canvasBg, canvasPattern } = canvasBackground(doc.meta)
+  const savedAppearance = canvasBackground(savedDoc.meta)
+  const isDirty = readOnly
+    ? canvasBg !== savedAppearance.canvasBg || canvasPattern !== savedAppearance.canvasPattern
+    : doc !== savedDoc
   const isCustomBg = Boolean(canvasBg && !CANVAS_BG_PRESETS.some((preset) => preset.color === canvasBg))
 
   useEffect(() => {
@@ -630,8 +633,21 @@ function MapEditor({
     else commitDoc(updater)
   }
 
-  const saveToServer = useCallback(async () => {
-    if (readOnly || saving) return
+  const saveMap = useCallback(async () => {
+    if (saving) return
+    if (readOnly) {
+      if (userId === undefined) return
+      try {
+        saveOfficialAppearance(userId, detail.id, doc.meta)
+        setSavedDoc(doc)
+        setSaveStatus('saved')
+        toast('背景已保存', 'ok')
+      } catch {
+        setSaveStatus('error')
+        toast('无法保存背景，请检查浏览器存储设置', 'error')
+      }
+      return
+    }
     setSaving(true)
     try {
       const { item } = await mindMapApi.update(detail.id, {
@@ -668,7 +684,7 @@ function MapEditor({
       const key = event.key.toLowerCase()
       if (key === 's') {
         event.preventDefault()
-        void saveToServer()
+        void saveMap()
         return
       }
       if (key === 'f') {
@@ -701,7 +717,7 @@ function MapEditor({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [dialog, isFullscreen, readOnly, redo, saveToServer, searchOpen, shortcutsOpen, undo])
+  }, [dialog, isFullscreen, readOnly, redo, saveMap, searchOpen, shortcutsOpen, undo])
 
   function jumpSearch(step: number) {
     if (!searchMatches.length) return
@@ -850,17 +866,15 @@ function MapEditor({
             <span>大纲</span>
           </button>
 
-          {!readOnly && (
-            <button
-              type="button"
-              className="bh-btn bh-btn-grape"
-              disabled={saving}
-              title={saveStatus === 'error' ? '上次保存失败，点击重试' : isDirty ? '有未保存修改 (Ctrl/Cmd + S)' : '已保存'}
-              onClick={() => void saveToServer()}
-            >
-              {saving ? '保存中…' : isDirty ? '保存*' : '保存'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="bh-btn bh-btn-grape"
+            disabled={saving}
+            title={saveStatus === 'error' ? '上次保存失败，点击重试' : isDirty ? '有未保存修改 (Ctrl/Cmd + S)' : '已保存'}
+            onClick={() => void saveMap()}
+          >
+            {saving ? '保存中…' : isDirty ? '保存*' : '保存'}
+          </button>
 
           <div className={styles.exportWrap} ref={moreMenuRef}>
             <button
