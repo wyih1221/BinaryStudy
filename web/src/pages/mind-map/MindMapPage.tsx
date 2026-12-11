@@ -1,6 +1,6 @@
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
-import { useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -103,6 +103,51 @@ export function MindMapPage() {
     }
     return { total: scoped.length, bySubject: counts }
   }, [allItems, scope])
+
+  const subjectGroupRef = useRef<HTMLDivElement>(null)
+  const subjectPillRef = useRef<HTMLSpanElement>(null)
+
+  const syncSubjectPill = useCallback((instant = false) => {
+    const group = subjectGroupRef.current
+    const pill = subjectPillRef.current
+    const active = group?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    if (!pill || !active) return
+
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = active
+    const transform = `translate3d(${offsetLeft}px, ${offsetTop}px, 0px)`
+    const width = `${offsetWidth}px`
+    const height = `${offsetHeight}px`
+    if (pill.style.transform === transform && pill.style.width === width && pill.style.height === height) return
+
+    const snap = instant || !pill.style.width
+    if (snap) pill.style.transition = 'none'
+    pill.style.transform = transform
+    pill.style.width = width
+    pill.style.height = height
+    if (snap) {
+      void pill.offsetHeight
+      pill.style.transition = ''
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    syncSubjectPill()
+  }, [subjectFilter, scope, subjectCounts, syncSubjectPill])
+
+  useLayoutEffect(() => {
+    const group = subjectGroupRef.current
+    if (!group) return
+
+    const syncLayout = () => syncSubjectPill(true)
+    const observer = new ResizeObserver(syncLayout)
+    observer.observe(group)
+    group.querySelectorAll('button').forEach((button) => observer.observe(button))
+    window.addEventListener('resize', syncLayout)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', syncLayout)
+    }
+  }, [syncSubjectPill])
 
   const filteredItems = useMemo(() => {
     const q = keyword.trim().replace(/^#+/, '').toLocaleLowerCase()
@@ -240,7 +285,8 @@ export function MindMapPage() {
               ))}
             </SegmentedSlider>
 
-            <div className={styles.sideGroup} role="group" aria-label="科目筛选">
+            <div ref={subjectGroupRef} className={styles.sideGroup} role="group" aria-label="科目筛选">
+              <span ref={subjectPillRef} className={styles.sideNavPill} aria-hidden="true" />
               <span className={styles.sideLabel}>科目</span>
               <button
                 type="button"

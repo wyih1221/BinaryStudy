@@ -62,8 +62,29 @@
 }
 
 .sideGroup {
+  position: relative;
   display: grid;
   gap: 4px;
+}
+
+.sideNavPill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 11px;
+  background: var(--grape-soft);
+  transition:
+    transform .34s cubic-bezier(.4, 0, .2, 1),
+    width .34s cubic-bezier(.4, 0, .2, 1),
+    height .34s cubic-bezier(.4, 0, .2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sideNavPill {
+    transition: none;
+  }
 }
 
 .sideLabel {
@@ -74,6 +95,8 @@
 }
 
 .sideNavBtn {
+  position: relative;
+  z-index: 1;
   width: 100%;
   min-height: 34px;
   padding: 6px 10px;
@@ -134,7 +157,7 @@
 }
 
 .sideNavBtn[aria-pressed='true'] {
-  background: var(--grape-soft);
+  background: transparent;
   color: var(--grape-deep);
   font-weight: 600;
 }
@@ -170,8 +193,12 @@
   color: rgba(199, 210, 254, 0.75);
 }
 
-:global(html.dark) .sideNavBtn[aria-pressed='true'] {
+:global(html.dark) .sideNavPill {
   background: #fff;
+}
+
+:global(html.dark) .sideNavBtn[aria-pressed='true'] {
+  background: transparent;
   color: #1e1b4b;
 }
 
