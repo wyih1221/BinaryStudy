@@ -48,9 +48,16 @@ marked.use({
   renderer: {
     code(token) {
       const language = token.lang?.trim().split(/\s+/, 1)[0]
-      if (!language || !hljs.getLanguage(language)) return false
-      const code = hljs.highlight(token.text.replace(/\n$/, ''), { language, ignoreIllegals: true }).value
-      return `<pre><code class="language-${escapeHtml(language)}">${code}\n</code></pre>\n`
+      const text = token.text.replace(/\n$/, '')
+      const code = language && hljs.getLanguage(language)
+        ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+        : escapeHtml(text)
+      // Keep line breaks and text intact for selection, clipboard and Turndown.
+      const marker = `<span class="${styles.codeLine}" aria-hidden="true"></span>`
+      const lines = code.split('\n')
+      const label = language ? escapeHtml(language) : '纯文本'
+      const languageClass = language ? ` class="language-${label}"` : ''
+      return `<pre class="${styles.codeBlock}" data-language="${label}" style="--diary-line-digits:${String(lines.length).length}"><code${languageClass}>${marker}${lines.join(`\n${marker}`)}\n</code></pre>\n`
     },
     // 不执行正文里的原始 HTML，避免自己贴进来的片段把页面搞坏
     html(token) {

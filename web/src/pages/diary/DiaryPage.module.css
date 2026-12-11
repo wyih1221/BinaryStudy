@@ -825,27 +825,23 @@
 .chips .moodChip,
 .chips button:hover { background: color-mix(in srgb, var(--grape) 13%, var(--j-tint)); }
 
-:is(.md, .sourceEditor) {
+.sourceEditor {
   --diary-syntax-keyword: #9c2841;
   --diary-syntax-name: #6140a0;
   --diary-syntax-string: #176649;
-  --diary-syntax-number: #165d9a;
   --diary-syntax-comment: #545e70;
 }
 
-:global(html.dark) :is(.md, .sourceEditor) {
+:global(html.dark) .sourceEditor {
   --diary-syntax-keyword: #ffa0ae;
   --diary-syntax-name: #d6b6ff;
   --diary-syntax-string: #a4e4b3;
-  --diary-syntax-number: #98cbff;
   --diary-syntax-comment: #b0b8c6;
 }
 
 .md {
   --diary-md-line: color-mix(in srgb, currentColor 20%, transparent);
   --diary-md-tint: color-mix(in srgb, currentColor 6%, transparent);
-  --diary-code-bg: #f2f4f8;
-  --diary-code-ink: #232935;
   --diary-mark-bg: #ffe48e;
   --diary-mark-ink: #382700;
   max-width: 42em;
@@ -856,8 +852,6 @@
   overflow-wrap: anywhere;
 }
 :global(html.dark) .md {
-  --diary-code-bg: #1b2029;
-  --diary-code-ink: #e2e8f3;
   --diary-mark-bg: #6a4c17;
   --diary-mark-ink: #fff2c4;
 }
@@ -897,21 +891,92 @@
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: var(--j-text-ui);
 }
-.md pre { overflow-x: auto; margin: 0 0 1em; padding: 12px 14px; border-radius: 10px; background: var(--diary-code-bg); color: var(--diary-code-ink); line-height: 1.6; tab-size: 4; }
-.md pre code { padding: 0; background: none; overflow-wrap: normal; }
-.md pre :global(.hljs-keyword),
-.md pre :global(.hljs-selector-tag),
-.md pre :global(.hljs-tag) { color: var(--diary-syntax-keyword); }
-.md pre :global(.hljs-title),
-.md pre :global(.hljs-built_in),
-.md pre :global(.hljs-type) { color: var(--diary-syntax-name); }
-.md pre :global(.hljs-string),
-.md pre :global(.hljs-regexp) { color: var(--diary-syntax-string); }
-.md pre :global(.hljs-number),
-.md pre :global(.hljs-literal),
-.md pre :global(.hljs-attr) { color: var(--diary-syntax-number); }
-.md pre :global(.hljs-comment),
-.md pre :global(.hljs-meta) { color: var(--diary-syntax-comment); }
+.codeBlock {
+  overflow-x: auto;
+  margin: 0 0 1em;
+  border: 1px solid #343437;
+  border-radius: 10px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  line-height: 1.65;
+  tab-size: 4;
+}
+
+.codeBlock::before {
+  content: attr(data-language);
+  position: sticky;
+  left: 0;
+  display: block;
+  overflow: hidden;
+  padding: 7px 12px 7px 62px;
+  border-bottom: 1px solid #37373b;
+  background:
+    radial-gradient(circle at 16px 50%, #ff605c 4px, transparent 4.5px),
+    radial-gradient(circle at 30px 50%, #ffbd44 4px, transparent 4.5px),
+    radial-gradient(circle at 44px 50%, #00ca4e 4px, transparent 4.5px),
+    #29292c;
+  color: #bebec5;
+  font-size: var(--j-text-small);
+  text-align: right;
+  text-overflow: ellipsis;
+  user-select: none;
+  pointer-events: none;
+}
+
+.codeBlock > code {
+  --diary-code-gutter: calc(max(2, var(--diary-line-digits)) * 1ch + 24px);
+  counter-reset: diary-code-line;
+  display: block;
+  min-width: max-content;
+  padding: 10px 14px 10px var(--diary-code-gutter);
+  background: none;
+  caret-color: currentColor;
+  overflow-wrap: normal;
+}
+
+.codeLine {
+  counter-increment: diary-code-line;
+  display: inline-block;
+  position: relative;
+  width: 0;
+  user-select: none;
+  pointer-events: none;
+}
+
+.codeLine::before {
+  content: counter(diary-code-line);
+  position: absolute;
+  bottom: -.5em;
+  right: 12px;
+  width: calc(var(--diary-code-gutter) - 12px);
+  color: #969696;
+  font-weight: 400;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.codeBlock :global(.hljs-keyword),
+.codeBlock :global(.hljs-literal),
+.codeBlock :global(.hljs-doctag) { color: #c586c0; }
+.codeBlock :global(.hljs-title) { color: #dcdcaa; }
+.codeBlock :global(.hljs-type),
+.codeBlock :global(.hljs-namespace),
+.codeBlock :global(.hljs-built_in),
+.codeBlock :global(.hljs-title.class_),
+.codeBlock :global(.hljs-selector-tag) { color: #4ec9b0; }
+.codeBlock :global(.hljs-string),
+.codeBlock :global(.hljs-regexp),
+.codeBlock :global(.hljs-meta-string) { color: #ce9178; }
+.codeBlock :global(.hljs-number),
+.codeBlock :global(.hljs-symbol) { color: #b5cea8; }
+.codeBlock :global(.hljs-comment),
+.codeBlock :global(.hljs-quote) { color: #91a77d; }
+.codeBlock :global(.hljs-attr),
+.codeBlock :global(.hljs-attribute),
+.codeBlock :global(.hljs-variable) { color: #9cdcfe; }
+.codeBlock :global(.hljs-name),
+.codeBlock :global(.hljs-meta) { color: #569cd6; }
 .md a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 65%, var(--grape)); text-underline-offset: 3px; }
 .md img { display: block; max-width: 100%; height: auto; margin: .5em 0; border-radius: 12px; }
 .md img[data-diary-photo] { display: inline-block; vertical-align: top; }
