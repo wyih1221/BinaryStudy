@@ -30,12 +30,12 @@ const SUBJECT_PARAM: Record<SubjectFilter, string> = {
 }
 
 const SUBJECT_DOT_COLOR: Record<string, string> = {
-  '': '#4f46e5',
-  数据结构: '#6366f1',
-  计算机组成原理: '#0ea5e9',
-  操作系统: '#10b981',
-  计算机网络: '#f97316',
-  自定义: '#9ca3af',
+  '': '#6366f1',
+  数据结构: '#f43f5e',
+  计算机组成原理: '#14b8a6',
+  操作系统: '#eab308',
+  计算机网络: '#8b5cf6',
+  自定义: '#94a3b8',
 }
 
 function subjectGroup(subject: string) {

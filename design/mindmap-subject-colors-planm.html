@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>科目配色候选 · PLANM</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#1e1b4b',
+            'ink-sub': '#374151',
+            'ink-muted': '#6b7280',
+            grape: '#4f46e5',
+            'grape-soft': '#eef2ff',
+            line: '#e5e7eb',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5fc;
+      color: #1e1b4b;
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .fz-title { font-size: 24px; line-height: 1.25; }
+    .fz-h2 { font-size: 16px; line-height: 1.3; }
+    .fz-body { font-size: 14px; line-height: 1.45; }
+    .fz-sub { font-size: 13px; line-height: 1.4; }
+    .fz-meta { font-size: 12px; line-height: 1.35; }
+  </style>
+</head>
+<body class="antialiased">
+  <main class="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-white px-6 py-5 shadow-sm">
+      <div>
+        <div class="mb-1 flex items-center gap-2">
+          <span class="fz-meta inline-flex items-center rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">PLANM 配色候选</span>
+          <span class="fz-meta text-ink-muted">解决前 3 项（全部科目 / 数据结构 / 计组）同为蓝色系的问题</span>
+        </div>
+        <h1 class="fz-title m-0 font-bold tracking-tight text-ink">科目圆点与色带配色 · 6 套方案</h1>
+      </div>
+      <div class="fz-meta flex items-center gap-2 rounded-xl border border-line bg-[#f8fafc] px-3 py-2 text-ink-sub">
+        <span class="inline-block h-2 w-2 rounded-full bg-grape"></span>
+        <span>挑定方案编号后落入正式代码</span>
+      </div>
+    </header>
+
+    <div id="schemes" class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"></div>
+  </main>
+
+  <script>
+    const SCHEMES = [
+      {
+        name: '方案 1 · 鲜明光谱（高区分度）',
+        desc: '全部科目保留品牌靛紫，数据结构改玫瑰红，计组用晴空蓝，六项色相完全错开。',
+        items: [
+          ['全部科目', '#4f46e5', '靛紫'],
+          ['数据结构', '#e11d48', '玫瑰红'],
+          ['计算机组成原理', '#0284c7', '晴空蓝'],
+          ['操作系统', '#10b981', '翡翠绿'],
+          ['计算机网络', '#f97316', '活力橙'],
+          ['其他', '#64748b', '石板灰'],
+        ],
+      },
+      {
+        name: '方案 2 · 宝石学院风（Linear / Notion）',
+        desc: '全部科目用深岩墨彻底脱蓝，数据结构留靛蓝，计组用松石青，沉稳耐看。',
+        items: [
+          ['全部科目', '#1e293b', '深岩墨'],
+          ['数据结构', '#4f46e5', '靛蓝'],
+          ['计算机组成原理', '#0d9488', '松石青'],
+          ['操作系统', '#d97706', '琥珀金'],
+          ['计算机网络', '#db2777', '洋红'],
+          ['其他', '#9ca3af', '中性灰'],
+        ],
+      },
+      {
+        name: '方案 3 · 柔和莫兰迪（护眼撞色）',
+        desc: '全部科目留矢车菊蓝，数据结构改珊瑚红，计组用薄荷青，操作系统用芥末黄。',
+        items: [
+          ['全部科目', '#6366f1', '矢车菊蓝'],
+          ['数据结构', '#f43f5e', '珊瑚红'],
+          ['计算机组成原理', '#14b8a6', '薄荷青'],
+          ['操作系统', '#eab308', '芥末黄'],
+          ['计算机网络', '#8b5cf6', '丁香紫'],
+          ['其他', '#94a3b8', '冷灰'],
+        ],
+      },
+      {
+        name: '方案 4 · 科技撞色（Vercel / Raycast）',
+        desc: '全部科目品牌靛，数据结构翠绿，计组琥珀黄，操作系统品红，网络赛博青。',
+        items: [
+          ['全部科目', '#4f46e5', '品牌靛'],
+          ['数据结构', '#10b981', '翠绿'],
+          ['计算机组成原理', '#f59e0b', '琥珀黄'],
+          ['操作系统', '#ec4899', '品红'],
+          ['计算机网络', '#06b6d4', '赛博青'],
+          ['其他', '#71717a', '锌灰'],
+        ],
+      },
+      {
+        name: '方案 5 · 温润自然（Apple / Craft）',
+        desc: '全部科目曜石灰，数据结构经典蓝，计组森林绿，操作系统日落橙，网络葡萄紫。',
+        items: [
+          ['全部科目', '#334155', '曜石灰'],
+          ['数据结构', '#2563eb', '经典蓝'],
+          ['计算机组成原理', '#16a34a', '森林绿'],
+          ['操作系统', '#ea580c', '日落橙'],
+          ['计算机网络', '#9333ea', '葡萄紫'],
+          ['其他', '#9ca3af', '浅灰'],
+        ],
+      },
+      {
+        name: '方案 6 · 四季语义（强对比）',
+        desc: '全部科目靛蓝，数据结构深翠绿，计组朱砂红，操作系统天青蓝，网络姜黄橙。',
+        items: [
+          ['全部科目', '#4f46e5', '靛蓝'],
+          ['数据结构', '#059669', '深翠绿'],
+          ['计算机组成原理', '#dc2626', '朱砂红'],
+          ['操作系统', '#0284c7', '天青蓝'],
+          ['计算机网络', '#d97706', '姜黄橙'],
+          ['其他', '#6b7280', '中性灰'],
+        ],
+      },
+    ]
+
+    document.getElementById('schemes').innerHTML = SCHEMES.map((s) => `
+      <section class="rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <header class="mb-3 border-b border-line pb-3">
+          <h2 class="fz-h2 m-0 font-bold text-ink">${s.name}</h2>
+          <p class="fz-sub mt-1 mb-0 text-ink-muted">${s.desc}</p>
+        </header>
+        <ul class="m-0 list-none space-y-2 p-0">
+          ${s.items.map(([label, hex, colorName]) => `
+            <li class="flex items-center justify-between gap-3 rounded-xl bg-[#f8fafc] px-3 py-2">
+              <div class="flex items-center gap-2.5">
+                <span class="h-3 w-3 shrink-0 rounded-full" style="background:${hex}"></span>
+                <span class="fz-body font-medium text-ink-sub">${label}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="fz-meta text-ink-muted">${colorName}</span>
+                <code class="fz-meta rounded bg-white px-1.5 py-0.5 font-mono text-ink-sub ring-1 ring-line">${hex}</code>
+              </div>
+            </li>
+          `).join('')}
+        </ul>
+      </section>
+    `).join('')
+  </script>
+</body>
+</html>
