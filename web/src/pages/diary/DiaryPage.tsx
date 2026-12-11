@@ -35,57 +35,6 @@ import styles from './DiaryPage.module.css'
 const prompts = ['今天最有成就感的一件小事', '卡了我最久的一个问题', '明天想先做的事']
 const entryTagLimit = 3
 
-function EntryMeta({ entry }: { entry: DiaryEntry | Draft }) {
-  const row = useRef<HTMLSpanElement>(null)
-  const [visibleTags, setVisibleTags] = useState(0)
-  const tags = entry.tags ?? []
-  const shownTags = tags.slice(0, entryTagLimit)
-  const shownCount = shownTags.filter((_, index) => visibleTags & (1 << index)).length
-  const date = recordDate(entry)
-
-  useLayoutEffect(() => {
-    const element = row.current
-    if (!element || !tags.length) return
-    const more = element.lastElementChild!
-    const chips = Array.from(element.querySelectorAll('[data-entry-tag]'))
-    const fixed = Array.from(element.children).filter((child) => child !== more && !chips.includes(child))
-    const measure = () => {
-      const gap = Number.parseFloat(getComputedStyle(element).columnGap)
-      const width = (chip: Element) => chip.getBoundingClientRect().width + gap
-      let available = element.clientWidth - fixed.reduce((total, chip) => total + width(chip), -gap)
-      if (tags.length === chips.length && chips.reduce((total, chip) => total + width(chip), 0) <= available) {
-        setVisibleTags((1 << chips.length) - 1)
-        return
-      }
-      available -= width(more)
-      let mask = 0
-      chips.forEach((chip, index) => {
-        const needed = width(chip)
-        if (needed > available) return
-        available -= needed
-        mask |= 1 << index
-      })
-      setVisibleTags(mask)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    for (const child of element.children) observer.observe(child)
-    return () => observer.disconnect()
-  }, [tags.length, entry.tags, date, entry.mood])
-
-  return (
-    <span ref={row} className={styles.entryMeta}>
-      <time dateTime={date}>{format(parseISO(date), 'M/d')}</time>
-      {entry.mood && <span className={styles.entryMood}>{moodIcons[entry.mood] ?? ''} {entry.mood}</span>}
-      {shownTags.map((tag, index) => (
-        <span key={tag} data-entry-tag aria-hidden={!(visibleTags & (1 << index))}>#{tag}</span>
-      ))}
-      {!!tags.length && <span aria-hidden={shownCount === tags.length} aria-label="更多标签">…</span>}
-    </span>
-  )
-}
-
 function recordDate(record: DiaryEntry | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
   return entryDate(record)
@@ -137,6 +86,10 @@ export function DiaryPage() {
   const [pendingDraftDelete, setPendingDraftDelete] = useState<Draft | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
+  const [viewMode, setViewMode] = useState<'grid' | 'read'>(() => (at ? 'read' : 'grid'))
+  const readingRef = useRef<HTMLDivElement>(null)
+  const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3; text: string }>>([])
+  const [activeHeadingId, setActiveHeadingId] = useState('')
 
   const today = new Date()
   const todayKey = format(today, 'yyyy-MM-dd')
@@ -174,6 +127,37 @@ export function DiaryPage() {
     [current?.body, currentPhotos],
   )
 
+  const currentIndex = current ? visible.findIndex((entry) => entry === current) : -1
+  const canPrevEntry = currentIndex > 0
+  const canNextEntry = currentIndex >= 0 && currentIndex < visible.length - 1
+
+  useLayoutEffect(() => {
+    const node = readingRef.current
+    if (viewMode !== 'read' || !node || !html) {
+      setOutline([])
+      setActiveHeadingId('')
+      return
+    }
+    const headings = Array.from(node.querySelectorAll('h1, h2, h3'))
+    const items = headings.map((heading, index) => {
+      const id = `diary-sec-${index}`
+      heading.id = id
+      const tagNum = Number(heading.tagName.slice(1))
+      const level = (tagNum === 1 || tagNum === 2 ? tagNum : 3) as 1 | 2 | 3
+      return { id, level, text: (heading.textContent ?? '').trim() || `第 ${index + 1} 节` }
+    })
+    setOutline(items)
+    setActiveHeadingId(items[0]?.id ?? '')
+  }, [html, viewMode, current?.at])
+
+  function goAdjacent(offset: -1 | 1) {
+    const next = visible[currentIndex + offset]
+    if (!next) return
+    const nextDate = recordDate(next)
+    setMonth(startOfMonth(parseISO(nextDate)))
+    setView({ at: recordId(next) })
+    setViewMode('read')
+  }
   const lastQueryError = useRef<unknown>(null)
   useEffect(() => {
     if (!diaryQuery.isError) {
@@ -212,6 +196,10 @@ export function DiaryPage() {
     observer.observe(node)
     return () => observer.disconnect()
   }, [tagKey, tagsOpen, showDrafts])
+
+  useEffect(() => {
+    if (at) setViewMode('read')
+  }, [at])
 
   useEffect(() => {
     if (view === scope) return
@@ -318,6 +306,7 @@ export function DiaryPage() {
     if (scope === nextScope) return
     setTagFilter('')
     setSearch('')
+    setViewMode('grid')
     const params = new URLSearchParams(searchParams)
     params.delete('day')
     params.delete('at')
@@ -348,215 +337,291 @@ export function DiaryPage() {
         </header>
 
         <section className={`v3-card ${styles.toolbar}`} aria-label="手账筛选与操作">
-          <div className={styles.toolbarTop}>
-            <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="手账列表范围">
-              <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
-              <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
-              <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
-            </SegmentedSlider>
-            <dl className={styles.statChips}>
-              <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
-              <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
-              <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
-            </dl>
-          </div>
-          <div className={styles.toolbarBottom}>
-            <SearchInput
-              className={styles.search}
-              type="search"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value)
-                if (event.target.value.trim() && day) setView({ day: null })
-              }}
-              placeholder="搜索标题、正文、标签或心情"
-              aria-label="搜索手账"
-            />
-            <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
+          <div className={styles.toolbarRow}>
+            <div className={styles.toolbarLeft}>
+              <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="手账列表范围">
+                <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
+                <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
+                <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
+              </SegmentedSlider>
+            </div>
+            <div className={styles.toolbarRight}>
+              <SearchInput
+                className={styles.search}
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  if (event.target.value.trim() && day) setView({ day: null })
+                }}
+                placeholder="搜索标题、正文、标签或心情"
+                aria-label="搜索手账"
+              />
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
+            </div>
           </div>
         </section>
 
         <div className={styles.workspace} data-reveal="split">
           <aside className={styles.rail}>
-            <DiaryCalendar
-              month={month}
-              today={todayKey}
-              selectedDay={day}
-              daysWithEntries={daysWithEntries}
-              onShift={shiftMonth}
-              onJumpMonth={jumpMonth}
-              onToday={jumpToday}
-              onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
-            />
-            <section className={`v3-card ${styles.list}`} aria-label={showDrafts ? '手账草稿' : '手账列表'}>
-              <header className={styles.listHead}>
-                <h2>{query ? '搜索结果' : day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部记录'}</h2>
-                <div className={styles.listHeadActions}>
-                  {(day || tag || query) && (
+            {viewMode === 'read' && current && currentDate ? (
+              <section className={`v3-card ${styles.outlineCard}`} aria-label="本文大纲目录">
+                <header className={styles.outlineHead}>
+                  <button
+                    type="button"
+                    className={styles.backToWall}
+                    onClick={() => {
+                      setViewMode('grid')
+                      if (at) setView({ at: null })
+                    }}
+                  >
+                    ← 返回
+                  </button>
+                  <span className={styles.outlineLabel}>本文大纲</span>
+                </header>
+                <div className={styles.outlineTitle} title={current.title || '无标题'}>{current.title || '无标题'}</div>
+                <div className={styles.outlineList}>
+                  {outline.length > 0 ? (
+                    outline.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`${styles.outlineItem} ${item.level === 3 ? styles.outlineItemSub : ''}`}
+                        aria-current={activeHeadingId === item.id ? 'true' : undefined}
+                        onClick={() => {
+                          setActiveHeadingId(item.id)
+                          document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }}
+                      >
+                        <i aria-hidden="true" />
+                        <span>{item.text}</span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className={styles.outlineEmpty}>本篇暂无小标题</p>
+                  )}
+                </div>
+                <footer className={styles.outlineFoot}>
+                  <button type="button" disabled={!canPrevEntry} onClick={() => goAdjacent(-1)}>← 上一篇</button>
+                  <button type="button" disabled={!canNextEntry} onClick={() => goAdjacent(1)}>下一篇 →</button>
+                </footer>
+              </section>
+            ) : (
+              <>
+                <DiaryCalendar
+                  month={month}
+                  today={todayKey}
+                  selectedDay={day}
+                  daysWithEntries={daysWithEntries}
+                  onShift={shiftMonth}
+                  onJumpMonth={jumpMonth}
+                  onToday={jumpToday}
+                  onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
+                />
+                <dl className={`v3-card ${styles.statGrid}`} aria-label="手账统计">
+                  <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
+                  <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
+                  <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
+                </dl>
+                <section className={`v3-card ${styles.filterCard}`} aria-label="手账筛选">
+                  <header className={styles.listHead}>
+                    <h2>{query ? '搜索结果' : day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部标签'}</h2>
+                    <div className={styles.listHeadActions}>
+                      {(day || tag || query) && (
+                        <button
+                          type="button"
+                          className={styles.clearFilter}
+                          onClick={() => {
+                            setView({ day: null })
+                            setTagFilter('')
+                            setSearch('')
+                          }}
+                        >
+                          清除筛选
+                        </button>
+                      )}
+                      <span>{day || tag || query ? `${visible.length} 篇` : `本月 ${monthCount} 篇`}</span>
+                    </div>
+                  </header>
+
+                  {tags.length > 0 ? (
+                    <div className={`${styles.tagBar} ${tagsOpen ? styles.tagBarOpen : ''}`}>
+                      <div className={`${styles.tagRow} ${tagsOverflow && !tagsOpen ? styles.tagFade : ''}`} role="group" aria-label="按标签筛选" ref={tagRowRef}>
+                        <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
+                        {tags.map((item) => (
+                          <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
+                            #{item}
+                          </button>
+                        ))}
+                      </div>
+                      {tagsOverflow && (
+                        <button
+                          type="button"
+                          className={styles.tagToggle}
+                          aria-expanded={tagsOpen}
+                          aria-label={tagsOpen ? '收起标签' : '展开全部标签'}
+                          onClick={() => setTagsOpen((open) => !open)}
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className={styles.emptyTags}>暂无标签</p>
+                  )}
+                </section>
+              </>
+            )}
+          </aside>
+
+          <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '手账阅读' : '手账预览'}>
+            {viewMode === 'grid' && visible.length > 0 ? (
+              <div className={styles.wall} aria-label={showDrafts ? '手账草稿卡片墙' : '手账卡片墙'}>
+                {visible.map((entry, index) => {
+                  const date = recordDate(entry)
+                  const isFeatured = index === 0
+                  const entryTags = entry.tags ?? []
+                  const shownTags = entryTags.slice(0, entryTagLimit)
+                  const excerpt = plainText(entry.body)
+                  return (
                     <button
+                      key={recordId(entry)}
                       type="button"
-                      className={styles.clearFilter}
+                      className={`${styles.wallCard} ${isFeatured ? styles.wallCardFeatured : ''}`}
+                      data-paper={entry.paper ?? 'cream'}
+                      style={paperColorStyle(entry.paperColor)}
                       onClick={() => {
-                        setView({ day: null })
-                        setTagFilter('')
-                        setSearch('')
+                        setMonth(startOfMonth(parseISO(date)))
+                        setView({ at: recordId(entry) })
+                        setViewMode('read')
                       }}
                     >
-                      清除筛选
+                      <div className={styles.wallCardTop}>
+                        <div className={styles.wallCardDate}>
+                          {isFeatured && <span className={styles.latestBadge}>最新</span>}
+                          <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
+                        </div>
+                        {entry.mood && (
+                          <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
+                        )}
+                      </div>
+                      <h3 className={styles.wallCardTitle}>{entry.title || '无标题'}</h3>
+                      {excerpt && (
+                        <p className={`${styles.wallCardExcerpt} ${isFeatured ? styles.wallCardExcerptFeatured : ''}`}>{excerpt}</p>
+                      )}
+                      <div className={styles.wallCardFoot}>
+                        <div className={styles.wallTags}>
+                          {shownTags.map((item) => (
+                            <span key={item} className={styles.wallTagPill}>#{item}</span>
+                          ))}
+                          {entryTags.length > entryTagLimit && (
+                            <span className={styles.wallTagPill}>+{entryTags.length - entryTagLimit}</span>
+                          )}
+                        </div>
+                        <span className={styles.wallCardAction}>{isFeatured ? '点击阅读 →' : '阅读 →'}</span>
+                      </div>
                     </button>
-                  )}
-                  <span>{day || tag || query ? `${visible.length} 篇` : `本月 ${monthCount} 篇`}</span>
-                </div>
-              </header>
+                  )
+                })}
+              </div>
+            ) : current && currentDate ? (
+              <article className={styles.paperInline}>
+                <header className={styles.paperHead}>
+                  <time dateTime={currentDate}>
+                    {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
+                  </time>
+                  <div className={styles.paperActions}>
+                    {'savedAt' in current ? (
+                      <>
+                        <button type="button" onClick={() => {
+                          const path = current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}?day=${currentDate}`
+                          openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
+                        }}>继续编辑</button>
+                        <button type="button" onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
+                      </>
+                    ) : showDeleted ? (
+                      <>
+                        <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
+                        <button type="button" onClick={() => requestDelete(current)}>永久删除</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => openEditor(`/diary/write/${current.at}`)}>编辑</button>
+                        <button type="button" onClick={() => requestDelete(current)}>删除</button>
+                      </>
+                    )}
+                  </div>
+                </header>
 
-              {tags.length > 0 && (
-                <div className={`${styles.tagBar} ${tagsOpen ? styles.tagBarOpen : ''}`}>
-                  <div className={`${styles.tagRow} ${tagsOverflow && !tagsOpen ? styles.tagFade : ''}`} role="group" aria-label="按标签筛选" ref={tagRowRef}>
-                    <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
-                    {tags.map((item) => (
-                      <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
-                        #{item}
+                <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
+
+                {(current.mood || Boolean(current.tags?.length)) && (
+                  <div className={styles.chips}>
+                    {current.mood && (
+                      <span className={styles.moodChip}>
+                        {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
+                      </span>
+                    )}
+                    {current.tags?.map((item) => <button key={item} type="button" onClick={() => { setTagFilter(item); setViewMode('grid'); setView({ at: null }) }}>#{item}</button>)}
+                  </div>
+                )}
+
+                {html
+                  ? <div ref={readingRef} className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
+                  : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
+
+                {legacyPhotos.length > 0 && (
+                  <div className={styles.gallery}>
+                    {legacyPhotos.map((photo) => (
+                      <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
+                        <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
                       </button>
                     ))}
                   </div>
-                  {tagsOverflow && (
-                    <button
-                      type="button"
-                      className={styles.tagToggle}
-                      aria-expanded={tagsOpen}
-                      aria-label={tagsOpen ? '收起标签' : '展开全部标签'}
-                      onClick={() => setTagsOpen((open) => !open)}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className={styles.entries}>
-                {visible.map((entry) => (
-                  <button
-                    key={recordId(entry)}
-                    type="button"
-                    className={styles.entryButton}
-                    aria-pressed={entry === current}
-                    data-paper={entry.paper ?? 'cream'}
-                    style={paperColorStyle(entry.paperColor)}
-                    onClick={() => {
-                      setMonth(startOfMonth(parseISO(recordDate(entry))))
-                      setView({ at: recordId(entry) })
-                    }}
-                  >
-                    <EntryMeta entry={entry} />
-                    <strong>{entry.title || '无标题'}</strong>
-                    {entry.body && <span className={styles.excerpt}>{plainText(entry.body)}</span>}
-                  </button>
-                ))}
-                {!visible.length && (!loading || showDrafts) && (
-                  <p className={styles.emptyList}>
-                    {loadError && !showDrafts ? '读取失败，稍后再试' : query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : '这段时间还没有记录'}
-                  </p>
+                )}
+
+                {!showDeleted && (
+                  <footer className={styles.paperFoot}>
+                    {'savedAt' in current ? (
+                      <span>{format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿</span>
+                    ) : current.createdAt ? (
+                      <span>{format(parseISO(current.createdAt), 'yyyy-MM-dd HH:mm')} 记录</span>
+                    ) : null}
+                    {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
+                  </footer>
+                )}
+              </article>
+            ) : (
+              loading && !showDrafts ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts ? (
+              <div className={styles.empty}>
+                <h2>暂时读不到手账</h2>
+                <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
+              </div>
+              ) : (
+              <div className={styles.empty}>
+                <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
+                {!query && !tag && scope === 'all' && (
+                  <div className={styles.prompts}>
+                    {prompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => openEditor(`${writeHref()}&prompt=${encodeURIComponent(prompt)}`)}
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {scope === 'all' && (
+                  <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
                 )}
               </div>
-            </section>
-          </aside>
-
-          {current && currentDate ? (
-            <article className={`v3-card ${styles.paper}`}>
-              <header className={styles.paperHead}>
-                <time dateTime={currentDate}>
-                  {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
-                </time>
-                <div className={styles.paperActions}>
-                  {'savedAt' in current ? (
-                    <>
-                      <button type="button" onClick={() => {
-                        const path = current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}?day=${currentDate}`
-                        openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
-                      }}>继续编辑</button>
-                      <button type="button" onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
-                    </>
-                  ) : showDeleted ? (
-                    <>
-                      <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
-                      <button type="button" onClick={() => requestDelete(current)}>永久删除</button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => openEditor(`/diary/write/${current.at}`)}>编辑</button>
-                      <button type="button" onClick={() => requestDelete(current)}>删除</button>
-                    </>
-                  )}
-                </div>
-              </header>
-
-              <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
-
-              {(current.mood || Boolean(current.tags?.length)) && (
-                <div className={styles.chips}>
-                  {current.mood && (
-                    <span className={styles.moodChip}>
-                      {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
-                    </span>
-                  )}
-                  {current.tags?.map((item) => <button key={item} type="button" onClick={() => setTagFilter(item)}>#{item}</button>)}
-                </div>
-              )}
-
-              {html
-                ? <div className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
-                : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
-
-              {legacyPhotos.length > 0 && (
-                <div className={styles.gallery}>
-                  {legacyPhotos.map((photo) => (
-                    <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
-                      <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {!showDeleted && (
-                <footer className={styles.paperFoot}>
-                  {'savedAt' in current ? (
-                    <span>{format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿</span>
-                  ) : current.createdAt ? (
-                    <span>{format(parseISO(current.createdAt), 'yyyy-MM-dd HH:mm')} 记录</span>
-                  ) : null}
-                  {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
-                </footer>
-              )}
-            </article>
-          ) : (
-            loading && !showDrafts ? <section className={`v3-card ${styles.empty}`} aria-busy="true" /> : loadError && !showDrafts ? (
-            <section className={`v3-card ${styles.empty}`}>
-              <h2>暂时读不到手账</h2>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
-            </section>
-            ) : (
-            <section className={`v3-card ${styles.empty}`}>
-              <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
-              {!query && !tag && scope === 'all' && (
-                <div className={styles.prompts}>
-                  {prompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => openEditor(`${writeHref()}&prompt=${encodeURIComponent(prompt)}`)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {scope === 'all' && (
-                <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
-              )}
-            </section>
-            )
-          )}
+              )
+            )}
+          </section>
         </div>
       </div>
 

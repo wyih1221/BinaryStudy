@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>手账显示页面重构 · PLANM（6 套候选方案）</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: 'var(--bg)',
+            paper: 'var(--paper)',
+            'paper-2': 'var(--paper-2)',
+            cream: 'var(--cream)',
+            ink: 'var(--ink)',
+            'ink-soft': 'var(--ink-soft)',
+            'ink-faint': 'var(--ink-faint)',
+            grape: 'var(--grape)',
+            'grape-deep': 'var(--grape-deep)',
+            'grape-soft': 'var(--grape-soft)',
+            peach: 'var(--peach)',
+            line: 'var(--line)',
+          },
+          fontFamily: {
+            cn: ['"PingFang SC"', '"HarmonyOS Sans SC"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
+            num: ['"Palatino Linotype"', '"Iowan Old Style"', 'Georgia', 'serif'],
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef2ff;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --cream: #f3f4f6;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #3730a3;
+      --grape-soft: #eef2ff;
+      --peach: #f97316;
+      --line: #e5e7eb;
+      --j-paper-cream: #fffdf6;
+      --j-paper-sage: #f3f8f2;
+      --j-paper-sky: #f2f7fd;
+      --j-paper-rose: #fdf4f6;
+      --j-ink: #23241c;
+      --j-muted: #75776b;
+      --j-line: #e6e3d4;
+      --sh-card: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 10px 24px -12px rgba(79, 70, 229, 0.16);
+    }
+    html.dark {
+      --bg: #141526;
+      --paper: #1f2136;
+      --paper-2: #262840;
+      --cream: #2b2d47;
+      --ink: #eceef8;
+      --ink-soft: #a5b4fc;
+      --ink-faint: #9499b8;
+      --grape: #818cf8;
+      --grape-deep: #c7d2fe;
+      --grape-soft: rgba(129, 140, 248, 0.16);
+      --peach: #fb923c;
+      --line: #343754;
+      --j-paper-cream: #252736;
+      --j-paper-sage: #212b2a;
+      --j-paper-sky: #202838;
+      --j-paper-rose: #2e232c;
+      --j-ink: #ece9dd;
+      --j-muted: #a3a598;
+      --j-line: #3a3d4d;
+      --sh-card: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* 全站 5 种字号标尺 */
+    .fz-24 { font-size: 24px; line-height: 1.25; }
+    .fz-18 { font-size: 18px; line-height: 1.35; }
+    .fz-14 { font-size: 14px; line-height: 1.65; }
+    .fz-13 { font-size: 13px; line-height: 1.45; }
+    .fz-12 { font-size: 12px; line-height: 1.4; }
+
+    .card-surface {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: var(--sh-card);
+    }
+    .grid-compare {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+    .grid-compare.single-col {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 1120px;
+      margin-inline: auto;
+    }
+    @media (max-width: 1200px) {
+      .grid-compare { grid-template-columns: minmax(0, 1fr); }
+    }
+    .cal-day {
+      position: relative;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      transition: background-color .15s ease, color .15s ease;
+    }
+    .cal-day:hover { background: var(--cream); }
+    .cal-day.is-today {
+      background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+      box-shadow: inset 0 2.5px 0 var(--grape);
+      color: var(--grape);
+      font-weight: 800;
+      border-radius: 6px;
+    }
+    .cal-day.is-selected {
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-weight: 800;
+    }
+    .cal-day.has-entry::after {
+      content: '';
+      position: absolute;
+      bottom: 3px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 2px;
+      border-radius: 99px;
+      background: var(--peach);
+    }
+    .paper-cream { background: var(--j-paper-cream); color: var(--j-ink); }
+    .paper-sage { background: var(--j-paper-sage); color: var(--j-ink); }
+    .paper-sky { background: var(--j-paper-sky); color: var(--j-ink); }
+    .paper-rose { background: var(--j-paper-rose); color: var(--j-ink); }
+    .thin-scroll { scrollbar-width: thin; }
+    .notebook-margin {
+      background-image: linear-gradient(to right, transparent 36px, color-mix(in srgb, #e2705c 28%, transparent) 36px, color-mix(in srgb, #e2705c 28%, transparent) 37px, transparent 37px);
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <!-- 顶部控制条 -->
+  <header class="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="fz-18 m-0 font-extrabold tracking-tight text-ink">手账显示页面重构 · PLANM</h1>
+          <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">6 套候选方案</span>
+        </div>
+        <p class="fz-12 m-0 mt-0.5 text-ink-faint">保留你满意的「日期日历卡片」（仅做细节协调），重构工具栏、列表索引与右侧阅读纸面的结构与视觉层次。</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <nav class="hidden items-center gap-1 rounded-full border border-line bg-paper p-1 lg:flex" aria-label="快速跳转">
+          <a href="#plan-a" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">A 三栏分屏</a>
+          <a href="#plan-b" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">B 整卡信笺</a>
+          <a href="#plan-c" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">C 时间轴索引</a>
+          <a href="#plan-d" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">D 单行极简顶栏</a>
+          <a href="#plan-e" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">E 实体手账本</a>
+          <a href="#plan-f" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">F 卡片墙+阅读</a>
+        </nav>
+
+        <div class="inline-flex rounded-full border border-line bg-paper p-1" role="group" aria-label="布局模式">
+          <button type="button" id="btn-grid-2" class="fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white">并排对比</button>
+          <button type="button" id="btn-grid-1" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink">单列大图</button>
+        </div>
+
+        <button type="button" id="btn-theme" class="fz-12 rounded-full border border-line bg-paper px-3.5 py-1.5 font-semibold text-ink hover:bg-cream">
+          切换深色
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1640px] px-6 pt-6">
+    <div id="candidates" class="grid-compare">
+
+      <!-- =========================================================
+           版 A · shadcn Mail 三栏分屏（Master-Detail Split）
+           ========================================================= -->
+      <section id="plan-a" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 A</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">shadcn Mail 三栏分屏</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 shadcn/ui Mail 示例 · 日历与列表彻底解耦，列表拥有独立全高滚动区</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <!-- 顶部单行微工具栏 -->
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="fz-18 font-extrabold text-ink">手账</span>
+              <div class="inline-flex rounded-lg border border-line bg-paper p-0.5" data-seg>
+                <button type="button" class="fz-12 rounded-md bg-grape-soft px-2.5 py-1 font-bold text-grape">我的手账</button>
+                <button type="button" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint hover:text-ink">最近删除</button>
+                <button type="button" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint hover:text-ink">草稿</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="fz-12 rounded-full bg-paper px-2.5 py-1 font-semibold text-ink-faint border border-line">连续 <b class="text-ink">7</b> 天 · 本月 <b class="text-ink">12</b> 篇</span>
+              <button type="button" class="fz-13 rounded-xl bg-grape px-3.5 py-1.5 font-bold text-white shadow-sm hover:bg-grape-deep">写手账</button>
+            </div>
+          </div>
+
+          <!-- 三栏主体 -->
+          <div class="grid gap-3 lg:grid-cols-[210px_220px_minmax(0,1fr)]">
+            <!-- 栏1：保留的日期卡片 + 标签筛选 -->
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="fz-12 mb-2 font-bold text-ink-faint">按标签筛选</div>
+                <div class="flex flex-wrap gap-1.5" data-tags>
+                  <button type="button" class="fz-12 rounded-full bg-ink px-2.5 py-0.5 font-semibold text-paper">全部</button>
+                  <button type="button" class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint hover:text-ink">#数据结构</button>
+                  <button type="button" class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint hover:text-ink">#复盘</button>
+                  <button type="button" class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint hover:text-ink">#408</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 栏2：独立搜索 + 全高篇目列表 -->
+            <div class="card-surface flex h-[430px] flex-col overflow-hidden rounded-2xl">
+              <div class="border-b border-line p-2.5">
+                <div class="flex items-center gap-1.5 rounded-lg border border-line bg-cream/70 px-2.5 py-1.5">
+                  <svg class="h-3.5 w-3.5 shrink-0 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="text" placeholder="搜索标题、正文…" class="fz-12 w-full bg-transparent text-ink outline-none placeholder:text-ink-faint" />
+                </div>
+              </div>
+              <div class="thin-scroll flex-1 space-y-1 overflow-y-auto p-2" data-entry-list></div>
+            </div>
+
+            <!-- 栏3：阅读详情 -->
+            <article class="card-surface flex h-[430px] flex-col overflow-hidden rounded-2xl">
+              <div class="flex items-center justify-between border-b border-line px-5 py-3">
+                <span class="fz-12 font-medium text-ink-faint">2026 年 12 月 11 日 · 星期五</span>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-red-500">删除</button>
+                </div>
+              </div>
+              <div class="thin-scroll flex-1 overflow-y-auto p-5">
+                <h3 class="fz-24 m-0 font-extrabold tracking-tight text-ink">二叉树层序遍历与剪枝复盘</h3>
+                <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">✨ 充实</span>
+                  <span class="fz-12 rounded-full bg-cream px-2.5 py-0.5 text-ink-faint">#数据结构</span>
+                  <span class="fz-12 rounded-full bg-cream px-2.5 py-0.5 text-ink-faint">#408</span>
+                </div>
+                <div class="paper-cream mt-4 rounded-xl border border-[var(--j-line)] p-4">
+                  <p class="fz-14 m-0">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                  <p class="fz-14 m-0 mt-3">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+                </div>
+              </div>
+              <div class="flex items-center justify-between border-t border-line px-5 py-2.5">
+                <span class="fz-12 text-ink-faint">2026-12-11 16:40 记录</span>
+                <button type="button" class="fz-12 font-semibold text-grape hover:underline">继续写这天 →</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 B · 整卡信笺沉浸式（Bear / Notion 风格）
+           ========================================================= -->
+      <section id="plan-b" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 B</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">整卡信笺沉浸式</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 Bear / Notion · 取消“框中框”滚动，整张右侧卡片即纸张</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <!-- 精简双排融合工具条 -->
+          <div class="card-surface mb-3 flex flex-wrap items-center gap-2.5 rounded-2xl px-3.5 py-2.5">
+            <div class="inline-flex rounded-full bg-cream p-0.5" data-seg>
+              <button type="button" class="fz-12 rounded-full bg-paper px-3 py-1 font-bold text-ink shadow-sm">我的手账</button>
+              <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">最近删除</button>
+              <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">草稿</button>
+            </div>
+            <div class="flex min-w-[160px] flex-1 items-center gap-1.5 rounded-full border border-line bg-paper-2 px-3 py-1">
+              <svg class="h-3.5 w-3.5 shrink-0 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" placeholder="搜索标题、正文、标签或心情" class="fz-12 w-full bg-transparent text-ink outline-none placeholder:text-ink-faint" />
+            </div>
+            <button type="button" class="fz-13 rounded-full bg-grape px-4 py-1.5 font-bold text-white hover:bg-grape-deep">写手账</button>
+          </div>
+
+          <div class="grid gap-3.5 lg:grid-cols-[235px_minmax(0,1fr)]">
+            <!-- 左侧栏 -->
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="mb-2 flex items-center justify-between">
+                  <span class="fz-13 font-extrabold text-ink">全部记录</span>
+                  <span class="fz-12 text-ink-faint">本月 12 篇</span>
+                </div>
+                <div class="thin-scroll max-h-[155px] space-y-1 overflow-y-auto pr-0.5" data-entry-list-compact></div>
+              </div>
+            </div>
+
+            <!-- 右侧：整张卡片就是纸张（不再嵌套小框） -->
+            <article class="paper-cream relative flex min-h-[430px] flex-col rounded-2xl border border-[var(--j-line)] p-6 shadow-sm">
+              <!-- 顶部纸张色带 -->
+              <div class="absolute inset-x-0 top-0 h-1.5 rounded-t-2xl bg-peach/70"></div>
+
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="fz-12 rounded-md bg-black/5 px-2 py-0.5 font-semibold text-[var(--j-muted)]">2026 · 12 · 11</span>
+                  <span class="fz-12 text-[var(--j-muted)]">星期五</span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="fz-12 rounded-lg border border-[var(--j-line)] bg-white/60 px-2.5 py-1 font-semibold hover:bg-white dark:bg-white/5">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 text-[var(--j-muted)] hover:bg-black/5">删除</button>
+                </div>
+              </div>
+
+              <h3 class="fz-24 m-0 mt-5 font-extrabold tracking-tight">二叉树层序遍历与剪枝复盘</h3>
+
+              <div class="mt-3 flex flex-wrap items-center gap-1.5">
+                <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">✨ 充实</span>
+                <span class="fz-12 rounded-full border border-[var(--j-line)] px-2.5 py-0.5 text-[var(--j-muted)]">#数据结构</span>
+                <span class="fz-12 rounded-full border border-[var(--j-line)] px-2.5 py-0.5 text-[var(--j-muted)]">#408</span>
+              </div>
+
+              <div class="my-4 border-t border-dashed border-[var(--j-line)]"></div>
+
+              <div class="fz-14 flex-1 space-y-3 leading-[1.85]">
+                <p class="m-0">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                <blockquote class="m-0 border-l-[3px] border-peach pl-3 text-[var(--j-muted)]">先写对暴力思路，再考虑空间优化。</blockquote>
+                <p class="m-0">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+              </div>
+
+              <footer class="mt-6 flex items-center justify-between border-t border-[var(--j-line)] pt-3">
+                <span class="fz-12 text-[var(--j-muted)]">连续记录 7 天 · 16:40 保存</span>
+                <button type="button" class="fz-12 font-bold text-grape hover:underline">继续写这天</button>
+              </footer>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 C · 左侧时间轴索引 + 阅读器上下篇切换
+           ========================================================= -->
+      <section id="plan-c" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 C</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">时间轴索引 + 上下篇阅读</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 Day One · 列表按日期时间轴串联，阅读区支持一键翻阅上下篇</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <!-- 顶部统计与操作栏 -->
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="inline-flex rounded-xl border border-line bg-paper p-0.5" data-seg>
+                <button type="button" class="fz-12 rounded-lg bg-grape px-3 py-1 font-bold text-white">我的手账</button>
+                <button type="button" class="fz-12 rounded-lg px-3 py-1 font-semibold text-ink-faint">草稿</button>
+                <button type="button" class="fz-12 rounded-lg px-3 py-1 font-semibold text-ink-faint">最近删除</button>
+              </div>
+              <div class="hidden items-center gap-1.5 sm:flex">
+                <span class="fz-12 rounded-lg border border-line bg-paper px-2.5 py-1 text-ink-faint">🔥 连续 <b class="text-ink">7</b> 天</span>
+                <span class="fz-12 rounded-lg border border-line bg-paper px-2.5 py-1 text-ink-faint">累计 <b class="text-ink">48</b> 篇</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" placeholder="搜索…" class="fz-12 w-36 rounded-xl border border-line bg-paper px-3 py-1.5 text-ink outline-none focus:border-grape" />
+              <button type="button" class="fz-13 rounded-xl bg-grape px-3.5 py-1.5 font-bold text-white hover:bg-grape-deep">+ 写手账</button>
+            </div>
+          </div>
+
+          <div class="grid gap-3.5 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="mb-2 flex items-center justify-between">
+                  <span class="fz-12 font-bold text-ink-faint">12 月时间轴</span>
+                  <span class="fz-12 font-semibold text-grape">全部标签 ▾</span>
+                </div>
+                <!-- 时间轴列表 -->
+                <div class="relative space-y-2.5 pl-4 before:absolute before:bottom-2 before:left-1.5 before:top-2 before:w-px before:bg-line">
+                  <button type="button" class="relative block w-full rounded-xl bg-grape-soft/70 p-2 text-left ring-1 ring-grape/30">
+                    <span class="absolute -left-[14px] top-3 h-2 w-2 rounded-full bg-grape ring-4 ring-paper"></span>
+                    <div class="fz-12 flex items-center justify-between text-ink-faint"><span>12/11</span><span>✨ 充实</span></div>
+                    <div class="fz-13 mt-0.5 truncate font-bold text-ink">二叉树层序遍历与剪枝复盘</div>
+                  </button>
+                  <button type="button" class="relative block w-full rounded-xl p-2 text-left hover:bg-cream">
+                    <span class="absolute -left-[14px] top-3 h-2 w-2 rounded-full bg-line ring-4 ring-paper"></span>
+                    <div class="fz-12 flex items-center justify-between text-ink-faint"><span>12/09</span><span>☕ 平静</span></div>
+                    <div class="fz-13 mt-0.5 truncate font-semibold text-ink">操作系统 PV 原语错题整理</div>
+                  </button>
+                  <button type="button" class="relative block w-full rounded-xl p-2 text-left hover:bg-cream">
+                    <span class="absolute -left-[14px] top-3 h-2 w-2 rounded-full bg-line ring-4 ring-paper"></span>
+                    <div class="fz-12 flex items-center justify-between text-ink-faint"><span>12/06</span><span>🌧️ 疲惫</span></div>
+                    <div class="fz-13 mt-0.5 truncate font-semibold text-ink">计网 TCP 拥塞控制曲线</div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧阅读卡 -->
+            <article class="card-surface flex min-h-[430px] flex-col rounded-2xl p-5">
+              <div class="flex items-center justify-between border-b border-line pb-3">
+                <div class="flex items-center gap-2">
+                  <button type="button" class="fz-12 rounded-lg border border-line px-2 py-1 text-ink-faint hover:bg-cream hover:text-ink" title="上一篇">← 上一篇</button>
+                  <button type="button" class="fz-12 rounded-lg border border-line px-2 py-1 text-ink-faint hover:bg-cream hover:text-ink" title="下一篇">下一篇 →</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 text-ink-faint hover:bg-cream hover:text-red-500">删除</button>
+                </div>
+              </div>
+
+              <div class="mt-4 flex items-baseline gap-3">
+                <div class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-grape-soft text-grape">
+                  <span class="font-num fz-18 leading-none font-bold">11</span>
+                  <span class="fz-12 leading-none mt-0.5">12月</span>
+                </div>
+                <div>
+                  <h3 class="fz-24 m-0 font-extrabold text-ink">二叉树层序遍历与剪枝复盘</h3>
+                  <div class="fz-12 mt-1 flex flex-wrap items-center gap-2 text-ink-faint">
+                    <span>星期五 · 16:40</span>
+                    <span>·</span>
+                    <span class="text-grape font-semibold">✨ 充实</span>
+                    <span>#数据结构 #408</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="paper-sage mt-4 flex-1 rounded-xl border border-[var(--j-line)] p-4">
+                <p class="fz-14 m-0">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                <p class="fz-14 m-0 mt-3">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+              </div>
+
+              <div class="mt-3 flex items-center justify-between">
+                <span class="fz-12 text-ink-faint">共 128 字 · 浅草绿纸面</span>
+                <button type="button" class="fz-12 font-semibold text-grape hover:underline">继续写这天</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 D · 单行极简顶栏 + shadcn 结构化阅读卡
+           ========================================================= -->
+      <section id="plan-d" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 D</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">单行极简顶栏 + 结构化卡片</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 Linear / shadcn Card · 去掉笨重双层工具栏，首屏阅读面积最大化</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <!-- 单行页头+工具栏合并 -->
+          <div class="mb-3.5 flex flex-wrap items-center gap-2.5">
+            <h3 class="fz-24 m-0 mr-1 font-extrabold text-ink">手账</h3>
+            <div class="inline-flex rounded-lg border border-line bg-paper p-0.5" data-seg>
+              <button type="button" class="fz-12 rounded-md bg-cream px-2.5 py-1 font-bold text-ink">全部 (48)</button>
+              <button type="button" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint">草稿 (2)</button>
+              <button type="button" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint">回收站</button>
+            </div>
+            <div class="flex min-w-[140px] flex-1 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1.5">
+              <svg class="h-3.5 w-3.5 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" placeholder="搜索手账…" class="fz-12 w-full bg-transparent text-ink outline-none" />
+            </div>
+            <button type="button" class="fz-13 rounded-lg bg-grape px-3.5 py-1.5 font-bold text-white hover:bg-grape-deep">写手账</button>
+          </div>
+
+          <div class="grid gap-3.5 lg:grid-cols-[235px_minmax(0,1fr)]">
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="mb-2 flex items-center justify-between">
+                  <span class="fz-13 font-bold text-ink">本月记录</span>
+                  <span class="fz-12 rounded-full bg-cream px-2 py-0.5 text-ink-faint">连续 7 天</span>
+                </div>
+                <div class="thin-scroll max-h-[165px] space-y-1 overflow-y-auto" data-entry-list-compact></div>
+              </div>
+            </div>
+
+            <!-- 右侧结构化 Card -->
+            <article class="card-surface flex min-h-[430px] flex-col overflow-hidden rounded-2xl">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3">
+                <div class="flex items-center gap-2">
+                  <span class="h-2.5 w-2.5 rounded-full bg-peach"></span>
+                  <span class="fz-13 font-bold text-ink">2026 年 12 月 11 日</span>
+                  <span class="fz-12 text-ink-faint">星期五 · 16:40</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="fz-12 rounded-lg border border-line bg-paper px-2.5 py-1 font-semibold text-ink hover:bg-cream">继续写这天</button>
+                  <button type="button" class="fz-12 rounded-lg border border-line bg-paper px-2.5 py-1 font-semibold text-ink hover:bg-cream">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2 py-1 text-ink-faint hover:text-red-500">删除</button>
+                </div>
+              </div>
+
+              <div class="flex-1 p-5">
+                <h3 class="fz-24 m-0 font-extrabold text-ink">二叉树层序遍历与剪枝复盘</h3>
+                <div class="paper-sky mt-4 rounded-xl border border-[var(--j-line)] p-4">
+                  <p class="fz-14 m-0">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                  <p class="fz-14 m-0 mt-3">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-2.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">✨ 充实</span>
+                  <button type="button" class="fz-12 rounded-full bg-cream px-2.5 py-0.5 text-ink-faint hover:text-ink">#数据结构</button>
+                  <button type="button" class="fz-12 rounded-full bg-cream px-2.5 py-0.5 text-ink-faint">#408</button>
+                </div>
+                <span class="fz-12 text-ink-faint">晴空蓝纸面</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 E · 实体手账本双页对开（Hobonichi / Moleskine 风格）
+           ========================================================= -->
+      <section id="plan-e" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 E</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">实体手账本对开风</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">贴合“手账”心智 · 红边线 + 日期印章 + 纸面质感，保留文具温度</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <!-- 顶部轻量胶囊栏 -->
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="inline-flex rounded-full border border-line bg-paper p-0.5" data-seg>
+                <button type="button" class="fz-12 rounded-full bg-ink px-3 py-1 font-bold text-paper">手账本</button>
+                <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">草稿</button>
+                <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">最近删除</button>
+              </div>
+              <span class="fz-12 text-ink-faint">连续打卡 <b class="text-peach">7</b> 天</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" placeholder="翻找手账…" class="fz-12 w-36 rounded-full border border-line bg-paper px-3 py-1 text-ink outline-none" />
+              <button type="button" class="fz-13 rounded-full bg-grape px-4 py-1 font-bold text-white hover:bg-grape-deep">写一篇</button>
+            </div>
+          </div>
+
+          <div class="grid gap-3.5 lg:grid-cols-[235px_minmax(0,1fr)]">
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="fz-12 mb-2 font-bold text-ink-faint">目录索引 · 12 月</div>
+                <div class="thin-scroll max-h-[165px] space-y-1 overflow-y-auto" data-entry-list-compact></div>
+              </div>
+            </div>
+
+            <!-- 右侧：带装订红线与日期邮戳的手账纸页 -->
+            <article class="paper-cream notebook-margin relative flex min-h-[430px] flex-col rounded-2xl border border-[var(--j-line)] py-5 pl-12 pr-6 shadow-sm">
+              <div class="flex items-start justify-between gap-3">
+                <div class="inline-flex items-center gap-2.5 rounded-xl border border-dashed border-peach/60 bg-peach/10 px-3 py-1.5">
+                  <span class="font-num fz-18 font-bold text-peach">12.11</span>
+                  <div class="fz-12 leading-tight text-[var(--j-muted)]">
+                    <div>2026 年</div>
+                    <div>星期五 · ✨ 充实</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-[var(--j-muted)] hover:bg-black/5 hover:text-[var(--j-ink)]">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 text-[var(--j-muted)] hover:bg-black/5 hover:text-red-500">删除</button>
+                </div>
+              </div>
+
+              <h3 class="fz-24 m-0 mt-5 font-extrabold">二叉树层序遍历与剪枝复盘</h3>
+
+              <div class="mt-2.5 flex flex-wrap gap-1.5">
+                <span class="fz-12 rounded-md bg-black/5 px-2 py-0.5 text-[var(--j-muted)]">#数据结构</span>
+                <span class="fz-12 rounded-md bg-black/5 px-2 py-0.5 text-[var(--j-muted)]">#408</span>
+              </div>
+
+              <div class="fz-14 mt-4 flex-1 space-y-3 leading-[1.95]">
+                <p class="m-0 border-b border-dashed border-[var(--j-line)] pb-2">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                <p class="m-0 border-b border-dashed border-[var(--j-line)] pb-2">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+              </div>
+
+              <footer class="mt-4 flex items-center justify-between pt-2">
+                <span class="fz-12 text-[var(--j-muted)]">16:40 落笔</span>
+                <button type="button" class="fz-12 font-bold text-grape hover:underline">续写今天 →</button>
+              </footer>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 F · 卡片墙总览 + 点击切换阅读（Bear / Obsidian 风格）
+           ========================================================= -->
+      <section id="plan-f" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 F</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">卡片墙浏览 + 聚焦阅读切换</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">适合篇目多时快速扫览 · 支持“卡片墙 / 阅读”双视图切换</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="card-surface mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5">
+            <div class="flex items-center gap-2">
+              <div class="inline-flex rounded-full bg-cream p-0.5" data-seg>
+                <button type="button" class="fz-12 rounded-full bg-paper px-3 py-1 font-bold text-ink shadow-sm">我的手账</button>
+                <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">草稿</button>
+                <button type="button" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint">最近删除</button>
+              </div>
+              <div class="inline-flex rounded-lg border border-line bg-paper-2 p-0.5" id="plan-f-mode">
+                <button type="button" data-f-mode="grid" class="fz-12 rounded-md bg-grape-soft px-2.5 py-1 font-bold text-grape">卡片墙</button>
+                <button type="button" data-f-mode="read" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint">阅读视图</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" placeholder="搜索手账…" class="fz-12 w-32 rounded-full border border-line bg-paper-2 px-3 py-1 text-ink outline-none" />
+              <button type="button" class="fz-13 rounded-full bg-grape px-3.5 py-1 font-bold text-white hover:bg-grape-deep">写手账</button>
+            </div>
+          </div>
+
+          <div class="grid gap-3.5 lg:grid-cols-[235px_minmax(0,1fr)]">
+            <div class="flex flex-col gap-3">
+              <div data-cal-mount></div>
+              <div class="card-surface rounded-2xl p-3">
+                <div class="fz-12 mb-2 font-bold text-ink-faint">标签</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="fz-12 rounded-full bg-ink px-2.5 py-0.5 font-semibold text-paper">全部 12</span>
+                  <span class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint">#数据结构</span>
+                  <span class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint">#408</span>
+                  <span class="fz-12 rounded-full border border-line px-2.5 py-0.5 text-ink-faint">#复盘</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧：卡片墙模式 -->
+            <div id="plan-f-grid" class="grid content-start gap-2.5 sm:grid-cols-2">
+              <button type="button" class="paper-cream group flex flex-col justify-between rounded-2xl border border-[var(--j-line)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-grape/50" onclick="switchPlanF('read')">
+                <div>
+                  <div class="fz-12 flex items-center justify-between text-[var(--j-muted)]">
+                    <span>12/11 · 周五</span>
+                    <span class="rounded-full bg-grape-soft px-2 py-0.5 font-semibold text-grape">✨ 充实</span>
+                  </div>
+                  <h4 class="fz-18 m-0 mt-2 font-bold group-hover:text-grape">二叉树层序遍历与剪枝复盘</h4>
+                  <p class="fz-13 m-0 mt-1.5 line-clamp-3 text-[var(--j-muted)]">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 size = q.size()，下午做完 3 道真题…</p>
+                </div>
+                <div class="fz-12 mt-3 flex items-center justify-between text-[var(--j-muted)]">
+                  <span>#数据结构 #408</span>
+                  <span class="font-semibold text-grape">点击阅读 →</span>
+                </div>
+              </button>
+
+              <button type="button" class="paper-sage group flex flex-col justify-between rounded-2xl border border-[var(--j-line)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-grape/50" onclick="switchPlanF('read')">
+                <div>
+                  <div class="fz-12 flex items-center justify-between text-[var(--j-muted)]">
+                    <span>12/09 · 周三</span>
+                    <span class="rounded-full bg-black/5 px-2 py-0.5 font-semibold">☕ 平静</span>
+                  </div>
+                  <h4 class="fz-18 m-0 mt-2 font-bold group-hover:text-grape">操作系统 PV 原语错题整理</h4>
+                  <p class="fz-13 m-0 mt-1.5 line-clamp-3 text-[var(--j-muted)]">生产者-消费者问题的互斥锁必须放在同步信号量之后，否则容易发生死锁…</p>
+                </div>
+                <div class="fz-12 mt-3 flex items-center justify-between text-[var(--j-muted)]">
+                  <span>#操作系统 #复盘</span>
+                  <span class="font-semibold text-grape">点击阅读 →</span>
+                </div>
+              </button>
+
+              <button type="button" class="paper-sky group flex flex-col justify-between rounded-2xl border border-[var(--j-line)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-grape/50" onclick="switchPlanF('read')">
+                <div>
+                  <div class="fz-12 flex items-center justify-between text-[var(--j-muted)]">
+                    <span>12/06 · 周日</span>
+                    <span class="rounded-full bg-black/5 px-2 py-0.5 font-semibold">🌧️ 疲惫</span>
+                  </div>
+                  <h4 class="fz-18 m-0 mt-2 font-bold group-hover:text-grape">计网 TCP 拥塞控制曲线</h4>
+                  <p class="fz-13 m-0 mt-1.5 line-clamp-3 text-[var(--j-muted)]">慢开始、拥塞避免、快重传和快恢复四个阶段画图对比了一遍，终于不再混淆 ssthresh…</p>
+                </div>
+                <div class="fz-12 mt-3 flex items-center justify-between text-[var(--j-muted)]">
+                  <span>#计算机网络</span>
+                  <span class="font-semibold text-grape">点击阅读 →</span>
+                </div>
+              </button>
+
+              <button type="button" class="paper-rose group flex flex-col justify-between rounded-2xl border border-[var(--j-line)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-grape/50" onclick="switchPlanF('read')">
+                <div>
+                  <div class="fz-12 flex items-center justify-between text-[var(--j-muted)]">
+                    <span>12/03 · 周四</span>
+                    <span class="rounded-full bg-black/5 px-2 py-0.5 font-semibold">🔥 干劲</span>
+                  </div>
+                  <h4 class="fz-18 m-0 mt-2 font-bold group-hover:text-grape">12 月冲刺计划拆解</h4>
+                  <p class="fz-13 m-0 mt-1.5 line-clamp-3 text-[var(--j-muted)]">把最后三周的真题模拟排进日历里，每天上午固定一套 408，下午复盘错题本…</p>
+                </div>
+                <div class="fz-12 mt-3 flex items-center justify-between text-[var(--j-muted)]">
+                  <span>#计划</span>
+                  <span class="font-semibold text-grape">点击阅读 →</span>
+                </div>
+              </button>
+            </div>
+
+            <!-- 右侧：聚焦阅读模式（默认隐藏，点击卡片或切换按钮显示） -->
+            <article id="plan-f-read" class="card-surface hidden min-h-[430px] flex-col rounded-2xl p-5">
+              <div class="flex items-center justify-between border-b border-line pb-3">
+                <button type="button" onclick="switchPlanF('grid')" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回卡片墙</button>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">编辑</button>
+                  <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-red-500">删除</button>
+                </div>
+              </div>
+              <h3 class="fz-24 m-0 mt-4 font-extrabold text-ink">二叉树层序遍历与剪枝复盘</h3>
+              <div class="fz-12 mt-2 flex items-center gap-2 text-ink-faint">
+                <span>2026-12-11 周五</span>
+                <span class="rounded-full bg-grape-soft px-2 py-0.5 font-semibold text-grape">✨ 充实</span>
+                <span>#数据结构 #408</span>
+              </div>
+              <div class="paper-cream mt-4 flex-1 rounded-xl border border-[var(--j-line)] p-4">
+                <p class="fz-14 m-0">今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 <code class="rounded bg-black/5 px-1 text-[13px]">size = q.size()</code>，这样就不会把下一层的节点混进当前层。</p>
+                <p class="fz-14 m-0 mt-3">下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    // 复刻现有 DiaryCalendar 组件（保留用户满意的日期卡片）
+    const entryDays = new Set([3, 6, 9, 11, 14, 18, 22])
+    function createCalendarHTML() {
+      const weeks = ['一', '二', '三', '四', '五', '六', '日']
+      let cells = '<span></span>' // 2026-12-01 是周二，空 1 格
+      for (let d = 1; d <= 31; d++) {
+        const cls = [
+          'cal-day',
+          d === 11 ? 'is-today is-selected' : '',
+          entryDays.has(d) ? 'has-entry' : '',
+        ].filter(Boolean).join(' ')
+        cells += `<button type="button" class="${cls}" data-day="${d}">${d}</button>`
+      }
+      return `
+        <section class="card-surface rounded-2xl p-3" aria-label="手账日历">
+          <div class="mb-2 flex items-center justify-between gap-1">
+            <span class="fz-12 rounded-md border border-line bg-cream px-2 py-0.5 font-extrabold text-ink">2026-12</span>
+            <div class="flex items-center gap-1">
+              <button type="button" class="fz-12 rounded-full bg-grape-soft px-2 py-0.5 font-bold text-grape">今天</button>
+              <button type="button" class="grid h-6 w-6 place-items-center rounded-md border border-line bg-paper-2 text-ink-faint hover:bg-grape-soft hover:text-grape">‹</button>
+              <button type="button" class="grid h-6 w-6 place-items-center rounded-md border border-line bg-paper-2 text-ink-faint hover:bg-grape-soft hover:text-grape">›</button>
+            </div>
+          </div>
+          <div class="mb-0.5 grid grid-cols-7 gap-0.5 text-center fz-12 font-semibold text-ink-faint">
+            ${weeks.map(w => `<span>${w}</span>`).join('')}
+          </div>
+          <div class="grid grid-cols-7 gap-0.5">
+            ${cells}
+          </div>
+        </section>
+      `
+    }
+
+    document.querySelectorAll('[data-cal-mount]').forEach(el => {
+      el.innerHTML = createCalendarHTML()
+    })
+
+    // 模拟篇目数据
+    const sampleEntries = [
+      { date: '12/11', mood: '✨ 充实', title: '二叉树层序遍历与剪枝复盘', excerpt: '今天把队列实现层序遍历的边界条件又理了一遍…', active: true },
+      { date: '12/09', mood: '☕ 平静', title: '操作系统 PV 原语错题整理', excerpt: '生产者-消费者问题的互斥锁必须放在同步信号量之后…', active: false },
+      { date: '12/06', mood: '🌧️ 疲惫', title: '计网 TCP 拥塞控制曲线', excerpt: '慢开始、拥塞避免、快重传和快恢复四个阶段画图对比…', active: false },
+      { date: '12/03', mood: '🔥 干劲', title: '12 月冲刺计划拆解', excerpt: '把最后三周的真题模拟排进日历里，每天上午固定一套…', active: false },
+    ]
+
+    function renderEntries(el, compact) {
+      el.innerHTML = sampleEntries.map((item, idx) => `
+        <button type="button" data-idx="${idx}" class="w-full rounded-xl px-2.5 py-2 text-left transition ${item.active ? 'bg-grape-soft/80 ring-1 ring-grape/30' : 'hover:bg-cream'}">
+          <div class="fz-12 flex items-center justify-between text-ink-faint">
+            <span>${item.date}</span>
+            <span>${item.mood}</span>
+          </div>
+          <div class="fz-13 mt-0.5 truncate font-bold text-ink">${item.title}</div>
+          ${compact ? '' : `<div class="fz-12 mt-0.5 line-clamp-2 text-ink-faint">${item.excerpt}</div>`}
+        </button>
+      `).join('')
+    }
+
+    document.querySelectorAll('[data-entry-list]').forEach(el => renderEntries(el, false))
+    document.querySelectorAll('[data-entry-list-compact]').forEach(el => renderEntries(el, true))
+
+    // 交互：日历点击、列表点击、分段器点击
+    document.addEventListener('click', (e) => {
+      const dayBtn = e.target.closest('.cal-day')
+      if (dayBtn) {
+        const cal = dayBtn.closest('section')
+        cal.querySelectorAll('.cal-day').forEach(b => b.classList.remove('is-selected'))
+        dayBtn.classList.add('is-selected')
+      }
+
+      const entryBtn = e.target.closest('[data-idx]')
+      if (entryBtn) {
+        const list = entryBtn.parentElement
+        list.querySelectorAll('[data-idx]').forEach(b => {
+          b.classList.remove('bg-grape-soft/80', 'ring-1', 'ring-grape/30')
+          b.classList.add('hover:bg-cream')
+        })
+        entryBtn.classList.add('bg-grape-soft/80', 'ring-1', 'ring-grape/30')
+        entryBtn.classList.remove('hover:bg-cream')
+      }
+
+      const segBtn = e.target.closest('[data-seg] button')
+      if (segBtn) {
+        const seg = segBtn.parentElement
+        seg.querySelectorAll('button').forEach(b => {
+          b.classList.remove('bg-grape-soft', 'text-grape', 'bg-paper', 'text-ink', 'shadow-sm', 'bg-grape', 'text-white', 'bg-cream', 'bg-ink', 'text-paper', 'font-bold')
+          b.classList.add('text-ink-faint', 'font-semibold')
+        })
+        segBtn.classList.remove('text-ink-faint', 'font-semibold')
+        segBtn.classList.add('bg-grape-soft', 'text-grape', 'font-bold')
+      }
+    })
+
+    // 版 F 双视图切换
+    function switchPlanF(mode) {
+      const grid = document.getElementById('plan-f-grid')
+      const read = document.getElementById('plan-f-read')
+      const btns = document.querySelectorAll('#plan-f-mode button')
+      if (mode === 'read') {
+        grid.classList.add('hidden')
+        read.classList.remove('hidden')
+        read.classList.add('flex')
+      } else {
+        read.classList.add('hidden')
+        read.classList.remove('flex')
+        grid.classList.remove('hidden')
+      }
+      btns.forEach(b => {
+        const active = b.dataset.fMode === mode
+        b.className = active
+          ? 'fz-12 rounded-md bg-grape-soft px-2.5 py-1 font-bold text-grape'
+          : 'fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint'
+      })
+    }
+    document.querySelectorAll('#plan-f-mode button').forEach(b => {
+      b.addEventListener('click', () => switchPlanF(b.dataset.fMode))
+    })
+
+    // 并排对比 / 单列大图切换
+    const container = document.getElementById('candidates')
+    const btn2 = document.getElementById('btn-grid-2')
+    const btn1 = document.getElementById('btn-grid-1')
+    btn2.addEventListener('click', () => {
+      container.classList.remove('single-col')
+      btn2.className = 'fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white'
+      btn1.className = 'fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink'
+    })
+    btn1.addEventListener('click', () => {
+      container.classList.add('single-col')
+      btn1.className = 'fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white'
+      btn2.className = 'fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink'
+    })
+
+    // 浅色 / 深色切换
+    const themeBtn = document.getElementById('btn-theme')
+    themeBtn.addEventListener('click', () => {
+      const html = document.documentElement
+      const isDark = html.classList.toggle('dark')
+      html.classList.toggle('light', !isDark)
+      themeBtn.textContent = isDark ? '切换浅色' : '切换深色'
+    })
+  </script>
+</body>
+</html>

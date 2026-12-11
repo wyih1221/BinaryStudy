@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>手账显示页面 · F1 最终微调预览</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: 'var(--bg)',
+            paper: 'var(--paper)',
+            'paper-2': 'var(--paper-2)',
+            cream: 'var(--cream)',
+            ink: 'var(--ink)',
+            'ink-soft': 'var(--ink-soft)',
+            'ink-faint': 'var(--ink-faint)',
+            grape: 'var(--grape)',
+            'grape-deep': 'var(--grape-deep)',
+            'grape-soft': 'var(--grape-soft)',
+            peach: 'var(--peach)',
+            line: 'var(--line)',
+          },
+          fontFamily: {
+            cn: ['"PingFang SC"', '"HarmonyOS Sans SC"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
+            num: ['"Palatino Linotype"', '"Iowan Old Style"', 'Georgia', 'serif'],
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef2ff;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --cream: #f3f4f6;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #3730a3;
+      --grape-soft: #eef2ff;
+      --peach: #f97316;
+      --line: #e5e7eb;
+      --j-paper-cream: #fffdf6;
+      --j-paper-sage: #f3f8f2;
+      --j-paper-sky: #f2f7fd;
+      --j-paper-rose: #fdf4f6;
+      --j-ink: #23241c;
+      --j-muted: #75776b;
+      --j-line: #e6e3d4;
+      --acc-cream: #d8bb7d;
+      --acc-sage: #8bc9b2;
+      --acc-sky: #92bfe3;
+      --acc-rose: #e3a0b6;
+      --sh-card: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 10px 24px -12px rgba(79, 70, 229, 0.16);
+    }
+    html.dark {
+      --bg: #141526;
+      --paper: #1f2136;
+      --paper-2: #262840;
+      --cream: #2b2d47;
+      --ink: #eceef8;
+      --ink-soft: #a5b4fc;
+      --ink-faint: #9499b8;
+      --grape: #818cf8;
+      --grape-deep: #c7d2fe;
+      --grape-soft: rgba(129, 140, 248, 0.16);
+      --peach: #fb923c;
+      --line: #343754;
+      --j-paper-cream: #252736;
+      --j-paper-sage: #212b2a;
+      --j-paper-sky: #202838;
+      --j-paper-rose: #2e232c;
+      --j-ink: #ece9dd;
+      --j-muted: #a3a598;
+      --j-line: #3a3d4d;
+      --sh-card: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .fz-24 { font-size: 24px; line-height: 1.25; }
+    .fz-18 { font-size: 18px; line-height: 1.35; }
+    .fz-14 { font-size: 14px; line-height: 1.65; }
+    .fz-13 { font-size: 13px; line-height: 1.45; }
+    .fz-12 { font-size: 12px; line-height: 1.4; }
+
+    .card-surface {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: var(--sh-card);
+    }
+    .cal-day {
+      position: relative;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      transition: background-color .15s ease, color .15s ease;
+    }
+    .cal-day:hover { background: var(--cream); }
+    .cal-day.is-today {
+      background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+      box-shadow: inset 0 2.5px 0 var(--grape);
+      color: var(--grape);
+      font-weight: 800;
+      border-radius: 6px;
+    }
+    .cal-day.is-selected {
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-weight: 800;
+    }
+    .cal-day.has-entry::after {
+      content: '';
+      position: absolute;
+      bottom: 3px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 2px;
+      border-radius: 99px;
+      background: var(--peach);
+    }
+    .paper-cream { background: var(--j-paper-cream); color: var(--j-ink); }
+    .paper-sage { background: var(--j-paper-sage); color: var(--j-ink); }
+    .paper-sky { background: var(--j-paper-sky); color: var(--j-ink); }
+    .paper-rose { background: var(--j-paper-rose); color: var(--j-ink); }
+    .thin-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--ink-faint) 40%, transparent) transparent;
+    }
+    .thin-scroll::-webkit-scrollbar { width: 6px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ink-faint) 38%, transparent);
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-14">
+
+  <!-- 顶部预览说明条 -->
+  <header class="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1340px] flex-wrap items-center justify-between gap-3 px-6 py-3">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="fz-18 m-0 font-extrabold text-ink">手账显示页面 · F1 微调确认版</h1>
+          <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">独立文档预览</span>
+        </div>
+        <p class="fz-12 m-0 mt-0.5 text-ink-faint">已调整：① 去掉「卡片墙 / 阅读视图」切换器 ② 阅读页按钮改为「← 返回」③ 右侧用固定高度大卡片包裹 ④ 选中标签改为主题紫。</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" id="btn-theme" class="fz-12 rounded-full border border-line bg-paper px-3.5 py-1.5 font-semibold text-ink hover:bg-cream">
+          切换深色
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 正式页面模拟容器 -->
+  <main class="mx-auto max-w-[1340px] px-6 pt-6">
+    <!-- 页面标题 -->
+    <div class="mb-4 flex items-center gap-2.5">
+      <span class="grid h-8 w-8 place-items-center rounded-xl bg-grape-soft text-grape">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+      </span>
+      <h2 class="fz-24 m-0 font-extrabold text-ink">手账</h2>
+    </div>
+
+    <!-- 工具栏：去掉「卡片墙 / 阅读视图」，保留范围切换 + 搜索 + 写手账 -->
+    <section class="card-surface mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] px-4 py-2.5">
+      <div class="inline-flex rounded-full bg-cream p-1" data-seg>
+        <button type="button" class="fz-13 rounded-full bg-grape px-3.5 py-1 font-bold text-white shadow-sm">我的手账</button>
+        <button type="button" class="fz-13 rounded-full px-3.5 py-1 font-semibold text-ink-faint hover:text-ink">最近删除</button>
+        <button type="button" class="fz-13 rounded-full px-3.5 py-1 font-semibold text-ink-faint hover:text-ink">草稿</button>
+      </div>
+
+      <div class="flex flex-1 flex-wrap items-center justify-end gap-2.5">
+        <div class="flex min-w-[200px] max-w-[340px] flex-1 items-center gap-2 rounded-full border border-line bg-paper-2 px-3.5 py-1.5">
+          <svg class="h-4 w-4 shrink-0 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" placeholder="搜索标题、正文、标签或心情" class="fz-13 w-full bg-transparent text-ink outline-none placeholder:text-ink-faint" />
+        </div>
+        <button type="button" class="fz-13 rounded-full bg-grape px-4 py-1.5 font-bold text-white shadow-sm hover:bg-grape-deep">写手账</button>
+      </div>
+    </section>
+
+    <!-- 主工作区：左侧 285px + 右侧适中宽度与高度的固定大卡片 -->
+    <div class="grid items-start gap-6 lg:grid-cols-[285px_minmax(0,1fr)]">
+      <!-- 左侧栏：卡片墙态显示日历/统计/标签；阅读态切换为版 2 本文大纲目录 -->
+      <aside class="flex flex-col gap-3.5">
+        <div id="aside-wall" class="flex flex-col gap-3.5">
+          <!-- 保留的日历卡片 -->
+          <div id="cal-mount"></div>
+
+          <!-- 连续/本月/累计 三格统计 -->
+          <dl class="card-surface m-0 grid grid-cols-3 divide-x divide-line rounded-[20px] py-3 text-center">
+            <div>
+              <dt class="fz-12 font-semibold text-ink-faint">连续</dt>
+              <dd class="font-num fz-18 m-0 mt-0.5 font-bold text-ink">7<span class="fz-12 ml-0.5 font-cn font-semibold text-ink-faint">天</span></dd>
+            </div>
+            <div>
+              <dt class="fz-12 font-semibold text-ink-faint">本月</dt>
+              <dd class="font-num fz-18 m-0 mt-0.5 font-bold text-ink">12<span class="fz-12 ml-0.5 font-cn font-semibold text-ink-faint">篇</span></dd>
+            </div>
+            <div>
+              <dt class="fz-12 font-semibold text-ink-faint">累计</dt>
+              <dd class="font-num fz-18 m-0 mt-0.5 font-bold text-ink">48<span class="fz-12 ml-0.5 font-cn font-semibold text-ink-faint">篇</span></dd>
+            </div>
+          </dl>
+
+          <!-- 全部标签卡片：选中态改为主题紫 -->
+          <section class="card-surface rounded-[20px] p-4">
+            <div class="mb-2.5 flex items-center justify-between">
+              <h3 class="fz-14 m-0 font-extrabold text-ink">全部标签</h3>
+              <span class="fz-12 text-ink-faint">本月 12 篇</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5" data-tags>
+              <button type="button" data-tag="" class="fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white shadow-sm">全部</button>
+              <button type="button" data-tag="数据结构" class="fz-12 rounded-full border border-line bg-paper-2 px-3 py-1 font-medium text-ink-faint hover:border-grape/40 hover:text-grape">#数据结构</button>
+              <button type="button" data-tag="计算机网络" class="fz-12 rounded-full border border-line bg-paper-2 px-3 py-1 font-medium text-ink-faint hover:border-grape/40 hover:text-grape">#计算机网络</button>
+              <button type="button" data-tag="408" class="fz-12 rounded-full border border-line bg-paper-2 px-3 py-1 font-medium text-ink-faint hover:border-grape/40 hover:text-grape">#408</button>
+              <button type="button" data-tag="复盘" class="fz-12 rounded-full border border-line bg-paper-2 px-3 py-1 font-medium text-ink-faint hover:border-grape/40 hover:text-grape">#复盘</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 版 2：阅读态左侧「本文大纲目录」 -->
+        <section id="aside-read" class="card-surface hidden h-[max(740px,calc(100dvh-170px))] flex-col overflow-hidden rounded-[24px] p-4" aria-label="本文大纲目录">
+          <div class="mb-3 flex items-center justify-between border-b border-line pb-3">
+            <button type="button" id="btn-back" class="fz-12 rounded-lg bg-cream px-3 py-1.5 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+            <span class="fz-12 font-bold text-grape">本文大纲</span>
+          </div>
+          <div id="outline-title" class="fz-13 mb-2 truncate px-1 font-extrabold text-ink"></div>
+          <div id="outline-list" class="thin-scroll flex-1 space-y-1 overflow-y-auto pr-0.5"></div>
+          <div class="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
+            <button type="button" id="btn-prev-entry" class="fz-12 rounded-xl border border-line py-2 font-semibold text-ink-faint hover:bg-cream hover:text-ink disabled:opacity-40">← 上一篇</button>
+            <button type="button" id="btn-next-entry" class="fz-12 rounded-xl border border-line py-2 font-semibold text-ink-faint hover:bg-cream hover:text-ink disabled:opacity-40">下一篇 →</button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- 右侧：像思维导图一样的固定高度大卡片容器 -->
+      <section class="card-surface thin-scroll h-[max(740px,calc(100dvh-170px))] overflow-y-auto rounded-[24px] p-6">
+        <!-- 卡片墙视图 -->
+        <div id="stage-grid" class="grid content-start gap-3.5 sm:grid-cols-2"></div>
+
+        <!-- 阅读视图（点击卡片后切换，左上角为 ← 返回） -->
+        <article id="stage-read" class="hidden min-h-full flex-col"></article>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const entries = [
+      {
+        id: 0,
+        date: '12/11 · 周五',
+        fullDate: '2026 年 12 月 11 日 · 星期五',
+        time: '16:40',
+        mood: '✨ 充实',
+        title: '二叉树层序遍历与剪枝复盘',
+        excerpt: '今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 size = q.size()，下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。',
+        body: [
+          { id: 's0-1', level: 2, heading: '一、队列层序核心边界', text: '今天把队列实现层序遍历的边界条件又理了一遍：每层开始前先锁死 size = q.size()，这样就不会把下一层的节点混进当前层。' },
+          { id: 's0-2', level: 2, heading: '二、锯齿形与剪枝变体', text: '奇偶层交替翻转时，优先用双端队列或在出队后按层反转，避免修改入队顺序导致后续子树错位。' },
+          { id: 's0-3', level: 3, heading: '三、真题复盘与明日待办', text: '下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。' }
+        ],
+        tags: ['数据结构', '408'],
+        paperClass: 'paper-cream',
+        accent: 'var(--acc-cream)',
+      },
+      {
+        id: 1,
+        date: '12/09 · 周三',
+        fullDate: '2026 年 12 月 9 日 · 星期三',
+        time: '21:15',
+        mood: '☕ 平静',
+        title: '操作系统 PV 原语错题整理',
+        excerpt: '生产者-消费者问题的互斥锁必须放在同步信号量之后，否则容易发生死锁。把近五年真题里的 4 道 PV 题都重新画了一遍等待队列…',
+        body: [
+          { id: 's1-1', level: 2, heading: '一、互斥与同步顺序', text: '生产者-消费者问题的互斥锁必须放在同步信号量之后，否则容易发生死锁。' },
+          { id: 's1-2', level: 2, heading: '二、唤醒队列复盘', text: '把近五年真题里的 4 道 PV 题都重新画了一遍等待队列，终于理顺了唤醒顺序。' }
+        ],
+        tags: ['复盘'],
+        paperClass: 'paper-sage',
+        accent: 'var(--acc-sage)',
+      },
+      {
+        id: 2,
+        date: '12/06 · 周日',
+        fullDate: '2026 年 12 月 6 日 · 星期日',
+        time: '19:30',
+        mood: '🌧️ 疲惫',
+        title: '计网 TCP 拥塞控制曲线',
+        excerpt: '慢开始、拥塞避免、快重传和快恢复四个阶段画图对比了一遍，终于不再混淆 ssthresh 的折半时机…',
+        body: [
+          { id: 's2-1', level: 2, heading: '一、四个阶段对比', text: '慢开始、拥塞避免、快重传和快恢复四个阶段画图对比了一遍，终于不再混淆 ssthresh 的折半时机。' },
+          { id: 's2-2', level: 3, heading: '二、小结', text: '晚上早点休息，明天效率会更高。' }
+        ],
+        tags: ['计算机网络'],
+        paperClass: 'paper-sky',
+        accent: 'var(--acc-sky)',
+      },
+      {
+        id: 3,
+        date: '12/03 · 周四',
+        fullDate: '2026 年 12 月 3 日 · 星期四',
+        time: '10:20',
+        mood: '🔥 干劲',
+        title: '12 月冲刺计划拆解',
+        excerpt: '把最后三周的真题模拟排进日历里，每天上午固定一套 408，下午复盘错题本，晚上背政治大题框架…',
+        body: [
+          { id: 's3-1', level: 2, heading: '一、每日时间块', text: '把最后三周的真题模拟排进日历里，每天上午固定一套 408，下午复盘错题本。' },
+          { id: 's3-2', level: 2, heading: '二、心态提醒', text: '稳住节奏，不和别人比进度，只看今天比昨天多掌握了什么。' }
+        ],
+        tags: ['408', '复盘'],
+        paperClass: 'paper-rose',
+        accent: 'var(--acc-rose)',
+      },
+      {
+        id: 4,
+        date: '11/28 · 周六',
+        fullDate: '2026 年 11 月 28 日 · 星期六',
+        time: '22:05',
+        mood: '✨ 充实',
+        title: '计组 Cache 映射方式速记',
+        excerpt: '直接映射、全相联、组相联的地址划分位数和比较器数量，用一张对比表全部收束完毕…',
+        body: [
+          { id: 's4-1', level: 2, heading: '一、三种映射对比表', text: '直接映射、全相联、组相联的地址划分位数和比较器数量，用一张对比表全部收束完毕。' }
+        ],
+        tags: ['408'],
+        paperClass: 'paper-cream',
+        accent: 'var(--acc-cream)',
+      },
+      {
+        id: 5,
+        date: '11/25 · 周三',
+        fullDate: '2026 年 11 月 25 日 · 星期三',
+        time: '15:50',
+        mood: '☕ 平静',
+        title: '图论最短路模板默写',
+        excerpt: 'Dijkstra 堆优化与 Floyd 三重循环边界检查，顺手把负权边判定也标了出来…',
+        body: [
+          { id: 's5-1', level: 2, heading: '一、模板与负权边判定', text: 'Dijkstra 堆优化与 Floyd 三重循环边界检查，顺手把负权边判定也标了出来。' }
+        ],
+        tags: ['数据结构'],
+        paperClass: 'paper-sage',
+        accent: 'var(--acc-sage)',
+      }
+    ]
+
+    // 保留的日历卡片
+    const entryDays = new Set([3, 6, 9, 11, 14, 18, 22])
+    const weeks = ['一', '二', '三', '四', '五', '六', '日']
+    let cells = '<span></span>'
+    for (let d = 1; d <= 31; d++) {
+      const cls = ['cal-day', d === 11 ? 'is-today is-selected' : '', entryDays.has(d) ? 'has-entry' : ''].filter(Boolean).join(' ')
+      cells += `<button type="button" class="${cls}" data-day="${d}">${d}</button>`
+    }
+    document.getElementById('cal-mount').innerHTML = `
+      <section class="card-surface rounded-[20px] p-3.5" aria-label="手账日历">
+        <div class="mb-2.5 flex items-center justify-between gap-1">
+          <span class="fz-12 rounded-lg border border-line bg-cream px-2.5 py-1 font-extrabold text-ink">2026-12</span>
+          <div class="flex items-center gap-1">
+            <button type="button" class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-bold text-grape">今天</button>
+            <button type="button" class="grid h-7 w-7 place-items-center rounded-lg border border-line bg-paper-2 text-ink-faint hover:bg-grape-soft hover:text-grape">‹</button>
+            <button type="button" class="grid h-7 w-7 place-items-center rounded-lg border border-line bg-paper-2 text-ink-faint hover:bg-grape-soft hover:text-grape">›</button>
+          </div>
+        </div>
+        <div class="mb-1 grid grid-cols-7 gap-0.5 text-center fz-12 font-semibold text-ink-faint">
+          ${weeks.map(w => `<span>${w}</span>`).join('')}
+        </div>
+        <div class="grid grid-cols-7 gap-0.5">${cells}</div>
+      </section>
+    `
+
+    let activeTag = ''
+    let activeEntryId = 0
+    let activeSecId = ''
+
+    function getFiltered() {
+      return activeTag ? entries.filter(e => e.tags.includes(activeTag)) : entries
+    }
+
+    function renderGrid() {
+      const filtered = getFiltered()
+      const grid = document.getElementById('stage-grid')
+      grid.innerHTML = filtered.map((item, idx) => {
+        const isFeatured = idx === 0
+        return `
+          <button type="button" data-open="${item.id}" class="card-surface ${isFeatured ? 'sm:col-span-2' : ''} group relative flex flex-col justify-between overflow-hidden rounded-2xl p-4 pt-5 text-left transition hover:-translate-y-0.5 hover:border-grape/50">
+            <span class="absolute inset-x-0 top-0 h-1" style="background:${item.accent}"></span>
+            <div>
+              <div class="fz-12 flex items-center justify-between gap-2 text-ink-faint">
+                <div class="flex items-center gap-2">
+                  ${isFeatured ? '<span class="rounded-full bg-grape px-2 py-0.5 font-bold text-white">最新</span>' : ''}
+                  <span>${item.date}</span>
+                </div>
+                <span class="rounded-full bg-cream px-2.5 py-0.5 font-semibold text-ink">${item.mood}</span>
+              </div>
+              <h4 class="fz-18 m-0 mt-2.5 font-bold text-ink group-hover:text-grape">${item.title}</h4>
+              <p class="fz-13 m-0 mt-1.5 ${isFeatured ? 'line-clamp-3' : 'line-clamp-2'} text-ink-faint">${item.excerpt}</p>
+            </div>
+            <div class="fz-12 mt-3.5 flex items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                ${item.tags.map(t => `<span class="rounded-full border border-line bg-paper-2 px-2.5 py-0.5 font-semibold text-ink-faint">#${t}</span>`).join('')}
+              </div>
+              <span class="shrink-0 font-bold text-grape">${isFeatured ? '点击阅读 →' : '阅读 →'}</span>
+            </div>
+          </button>
+        `
+      }).join('')
+    }
+
+    function renderOutline(item) {
+      document.getElementById('outline-title').textContent = item.title
+      const list = document.getElementById('outline-list')
+      list.innerHTML = item.body.map(s => {
+        const active = s.id === activeSecId
+        return `
+          <button type="button" data-pick-sec="${s.id}" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left transition ${s.level === 3 ? 'pl-6' : ''} ${active ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full ${active ? 'bg-grape' : 'bg-line'}"></span>
+            <span class="fz-13 truncate">${s.heading}</span>
+          </button>
+        `
+      }).join('')
+
+      const filtered = getFiltered()
+      const idx = filtered.findIndex(e => e.id === item.id)
+      document.getElementById('btn-prev-entry').disabled = idx <= 0
+      document.getElementById('btn-next-entry').disabled = idx < 0 || idx >= filtered.length - 1
+    }
+
+    function openRead(id, preserveSec = false) {
+      activeEntryId = id
+      const item = entries.find(e => e.id === id) || entries[0]
+      if (!preserveSec || !item.body.some(s => s.id === activeSecId)) {
+        activeSecId = item.body[0]?.id || ''
+      }
+
+      document.getElementById('aside-wall').classList.add('hidden')
+      const asideRead = document.getElementById('aside-read')
+      asideRead.classList.remove('hidden')
+      asideRead.classList.add('flex')
+      renderOutline(item)
+
+      const grid = document.getElementById('stage-grid')
+      const read = document.getElementById('stage-read')
+      grid.classList.add('hidden')
+      read.classList.remove('hidden')
+      read.classList.add('flex')
+      read.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
+          <span class="fz-12 text-ink-faint">${item.fullDate}</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">编辑</button>
+            <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-red-500">删除</button>
+          </div>
+        </div>
+        <h3 class="fz-24 m-0 mt-5 font-extrabold text-ink">${item.title}</h3>
+        <div class="fz-12 mt-2.5 flex flex-wrap items-center gap-1.5">
+          <span class="rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">${item.mood}</span>
+          ${item.tags.map(t => `<span class="rounded-full border border-line bg-paper-2 px-2.5 py-0.5 font-semibold text-ink-faint">#${t}</span>`).join('')}
+        </div>
+        <div class="${item.paperClass} mt-5 flex-1 space-y-4 rounded-2xl border border-[var(--j-line)] p-5">
+          ${item.body.map(s => `
+            <section data-sec-id="${s.id}" class="rounded-xl p-2 transition ${s.id === activeSecId ? 'bg-white/45 ring-1 ring-grape/35 dark:bg-white/5' : ''}">
+              <h4 class="fz-14 m-0 font-extrabold">${s.heading}</h4>
+              <p class="fz-14 m-0 mt-1 leading-[1.85]">${s.text}</p>
+            </section>
+          `).join('')}
+        </div>
+        <div class="mt-4 flex items-center justify-between border-t border-line pt-3">
+          <span class="fz-12 text-ink-faint">${item.time} 记录</span>
+          <button type="button" class="fz-12 font-bold text-grape hover:underline">继续写这天 →</button>
+        </div>
+      `
+    }
+
+    function backToGrid() {
+      document.getElementById('aside-read').classList.add('hidden')
+      document.getElementById('aside-read').classList.remove('flex')
+      document.getElementById('aside-wall').classList.remove('hidden')
+      document.getElementById('stage-read').classList.add('hidden')
+      document.getElementById('stage-read').classList.remove('flex')
+      document.getElementById('stage-grid').classList.remove('hidden')
+    }
+
+    renderGrid()
+
+    document.addEventListener('click', (e) => {
+      const openBtn = e.target.closest('[data-open]')
+      if (openBtn) {
+        openRead(Number(openBtn.dataset.open))
+        return
+      }
+      if (e.target.closest('#btn-back')) {
+        backToGrid()
+        return
+      }
+      const pickSec = e.target.closest('[data-pick-sec]')
+      if (pickSec) {
+        activeSecId = pickSec.dataset.pickSec
+        openRead(activeEntryId, true)
+        const target = document.querySelector(`[data-sec-id="${activeSecId}"]`)
+        if (target) target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        return
+      }
+      if (e.target.closest('#btn-prev-entry')) {
+        const filtered = getFiltered()
+        const idx = filtered.findIndex(item => item.id === activeEntryId)
+        if (idx > 0) openRead(filtered[idx - 1].id)
+        return
+      }
+      if (e.target.closest('#btn-next-entry')) {
+        const filtered = getFiltered()
+        const idx = filtered.findIndex(item => item.id === activeEntryId)
+        if (idx >= 0 && idx < filtered.length - 1) openRead(filtered[idx + 1].id)
+        return
+      }
+      const tagBtn = e.target.closest('[data-tags] button')
+      if (tagBtn) {
+        activeTag = tagBtn.dataset.tag || ''
+        document.querySelectorAll('[data-tags] button').forEach(b => {
+          const active = (b.dataset.tag || '') === activeTag
+          b.className = active
+            ? 'fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white shadow-sm'
+            : 'fz-12 rounded-full border border-line bg-paper-2 px-3 py-1 font-medium text-ink-faint hover:border-grape/40 hover:text-grape'
+        })
+        renderGrid()
+        backToGrid()
+        return
+      }
+      const segBtn = e.target.closest('[data-seg] button')
+      if (segBtn) {
+        segBtn.parentElement.querySelectorAll('button').forEach(b => {
+          b.className = 'fz-13 rounded-full px-3.5 py-1 font-semibold text-ink-faint hover:text-ink'
+        })
+        segBtn.className = 'fz-13 rounded-full bg-grape px-3.5 py-1 font-bold text-white shadow-sm'
+        return
+      }
+      const dayBtn = e.target.closest('.cal-day')
+      if (dayBtn) {
+        document.querySelectorAll('.cal-day').forEach(b => b.classList.remove('is-selected'))
+        dayBtn.classList.add('is-selected')
+      }
+    })
+
+    const themeBtn = document.getElementById('btn-theme')
+    themeBtn.addEventListener('click', () => {
+      const html = document.documentElement
+      const isDark = html.classList.toggle('dark')
+      html.classList.toggle('light', !isDark)
+      themeBtn.textContent = isDark ? '切换浅色' : '切换深色'
+    })
+  </script>
+</body>
+</html>

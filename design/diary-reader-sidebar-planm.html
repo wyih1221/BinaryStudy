@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>查看手账 · 左侧目录候选（PLANM 6 套）</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: 'var(--bg)',
+            paper: 'var(--paper)',
+            'paper-2': 'var(--paper-2)',
+            cream: 'var(--cream)',
+            ink: 'var(--ink)',
+            'ink-soft': 'var(--ink-soft)',
+            'ink-faint': 'var(--ink-faint)',
+            grape: 'var(--grape)',
+            'grape-deep': 'var(--grape-deep)',
+            'grape-soft': 'var(--grape-soft)',
+            peach: 'var(--peach)',
+            line: 'var(--line)',
+          },
+          fontFamily: {
+            cn: ['"PingFang SC"', '"HarmonyOS Sans SC"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
+            num: ['"Palatino Linotype"', '"Iowan Old Style"', 'Georgia', 'serif'],
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #eef2ff;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --cream: #f3f4f6;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #3730a3;
+      --grape-soft: #eef2ff;
+      --peach: #f97316;
+      --line: #e5e7eb;
+      --j-paper-cream: #fffdf6;
+      --j-paper-sage: #f3f8f2;
+      --j-paper-sky: #f2f7fd;
+      --j-ink: #23241c;
+      --j-muted: #75776b;
+      --j-line: #e6e3d4;
+      --acc-cream: #d8bb7d;
+      --acc-sage: #8bc9b2;
+      --acc-sky: #92bfe3;
+      --sh-card: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 10px 24px -12px rgba(79, 70, 229, 0.16);
+    }
+    html.dark {
+      --bg: #141526;
+      --paper: #1f2136;
+      --paper-2: #262840;
+      --cream: #2b2d47;
+      --ink: #eceef8;
+      --ink-soft: #a5b4fc;
+      --ink-faint: #9499b8;
+      --grape: #818cf8;
+      --grape-deep: #c7d2fe;
+      --grape-soft: rgba(129, 140, 248, 0.16);
+      --peach: #fb923c;
+      --line: #343754;
+      --j-paper-cream: #252736;
+      --j-paper-sage: #212b2a;
+      --j-paper-sky: #202838;
+      --j-ink: #ece9dd;
+      --j-muted: #a3a598;
+      --j-line: #3a3d4d;
+      --sh-card: 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .fz-24 { font-size: 24px; line-height: 1.25; }
+    .fz-18 { font-size: 18px; line-height: 1.35; }
+    .fz-14 { font-size: 14px; line-height: 1.65; }
+    .fz-13 { font-size: 13px; line-height: 1.45; }
+    .fz-12 { font-size: 12px; line-height: 1.4; }
+
+    .card-surface {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: var(--sh-card);
+    }
+    .grid-compare {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+    .grid-compare.single-col {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 1180px;
+      margin-inline: auto;
+    }
+    @media (max-width: 1200px) {
+      .grid-compare { grid-template-columns: minmax(0, 1fr); }
+    }
+    .paper-cream { background: var(--j-paper-cream); color: var(--j-ink); }
+    .paper-sage { background: var(--j-paper-sage); color: var(--j-ink); }
+    .paper-sky { background: var(--j-paper-sky); color: var(--j-ink); }
+    .thin-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--ink-faint) 40%, transparent) transparent;
+    }
+    .thin-scroll::-webkit-scrollbar { width: 5px; }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ink-faint) 38%, transparent);
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <!-- 顶部控制条 -->
+  <header class="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="fz-18 m-0 font-extrabold tracking-tight text-ink">查看手账页面 · 左侧目录候选（PLANM）</h1>
+          <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">6 套方案</span>
+        </div>
+        <p class="fz-12 m-0 mt-0.5 text-ink-faint">点击卡片进入阅读态后，左侧从「日历+标签」切换为「手账目录」；以下 6 套均可点击左侧目录项实时切换篇目或定位正文章节。</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <nav class="hidden items-center gap-1 rounded-full border border-line bg-paper p-1 lg:flex" aria-label="快速跳转">
+          <a href="#r1" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">1 篇目目录</a>
+          <a href="#r2" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">2 本文大纲</a>
+          <a href="#r3" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">3 上下双层</a>
+          <a href="#r4" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">4 Tab切换</a>
+          <a href="#r5" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">5 时间轴目录</a>
+          <a href="#r6" class="fz-12 rounded-full px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">6 折叠子大纲</a>
+        </nav>
+
+        <div class="inline-flex rounded-full border border-line bg-paper p-1" role="group" aria-label="布局模式">
+          <button type="button" id="btn-grid-2" class="fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white">并排对比</button>
+          <button type="button" id="btn-grid-1" class="fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink">单列大图</button>
+        </div>
+
+        <button type="button" id="btn-theme" class="fz-12 rounded-full border border-line bg-paper px-3.5 py-1.5 font-semibold text-ink hover:bg-cream">
+          切换深色
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1640px] px-6 pt-6">
+    <div id="candidates" class="grid-compare">
+
+      <!-- =========================================================
+           版 1 · 篇目目录（按列表快速跳转不同手账）
+           ========================================================= -->
+      <section id="r1" data-variant="r1" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 1</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">篇目目录（直接切换手账）</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">左侧列出当前筛选下的全部手账，带纸色竖线，点选即切</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <span class="fz-12 font-semibold text-ink-faint">共 4 篇</span>
+              </div>
+              <div class="fz-12 mb-1.5 px-1 font-bold text-ink-faint">手账目录</div>
+              <div class="thin-scroll flex-1 space-y-1 overflow-y-auto pr-0.5" data-list-mount></div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 2 · 正文大纲导航（Markdown H1/H2/H3 锚点目录）
+           ========================================================= -->
+      <section id="r2" data-variant="r2" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 2</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">本文大纲目录（章节锚点跳转）</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 Notion / 思源笔记 · 自动提取当前手账标题层级，底部附上下篇</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <span class="fz-12 font-bold text-grape">本文大纲</span>
+              </div>
+              <div class="thin-scroll flex-1 space-y-1 overflow-y-auto" data-outline-mount></div>
+              <div class="mt-2 grid grid-cols-2 gap-1.5 border-t border-line pt-2.5">
+                <button type="button" data-prev class="fz-12 rounded-lg border border-line py-1.5 font-semibold text-ink-faint hover:bg-cream hover:text-ink">← 上一篇</button>
+                <button type="button" data-next class="fz-12 rounded-lg border border-line py-1.5 font-semibold text-ink-faint hover:bg-cream hover:text-ink">下一篇 →</button>
+              </div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 3 · 上下双层目录（上：本文大纲 + 下：全部篇目）
+           ========================================================= -->
+      <section id="r3" data-variant="r3" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 3</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">上下双层目录（大纲 + 篇目）</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">上方定位当前文章章节，下方切换其他手账，不用来回点返回</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2 flex items-center justify-between border-b border-line pb-2">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <span class="fz-12 text-ink-faint">目录</span>
+              </div>
+              <div class="fz-12 mb-1 px-1 font-bold text-ink-faint">本文大纲</div>
+              <div class="thin-scroll max-h-[145px] space-y-0.5 overflow-y-auto border-b border-line pb-2" data-outline-mount></div>
+              <div class="fz-12 mb-1 mt-2 px-1 font-bold text-ink-faint">篇目列表</div>
+              <div class="thin-scroll flex-1 space-y-1 overflow-y-auto pr-0.5" data-list-mount></div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 4 · Tab 切换目录（「篇目 | 大纲」）
+           ========================================================= -->
+      <section id="r4" data-variant="r4" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 4</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">Tab 切换目录（篇目 / 大纲）</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 shadcn Tabs · 一键切换“篇目目录”与“本文大纲”，互不挤压高度</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2.5 flex items-center justify-between gap-1.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <div class="inline-flex rounded-lg bg-cream p-0.5" data-dir-tab>
+                  <button type="button" data-tab="list" class="fz-12 rounded-md bg-paper px-2.5 py-1 font-bold text-grape shadow-sm">篇目</button>
+                  <button type="button" data-tab="outline" class="fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint">大纲</button>
+                </div>
+              </div>
+              <div class="thin-scroll flex-1 space-y-1 overflow-y-auto pr-0.5" data-tab-list data-list-mount></div>
+              <div class="thin-scroll hidden flex-1 space-y-1 overflow-y-auto" data-tab-outline data-outline-mount></div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 5 · 时间轴目录（日期节点串联）
+           ========================================================= -->
+      <section id="r5" data-variant="r5" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 5</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">时间轴手账目录</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">用垂直时间线串联各篇手账，保留日期与胶囊标签，当前篇目主题紫高亮</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <span class="fz-12 font-semibold text-ink-faint">2026 年 12 月</span>
+              </div>
+              <div class="thin-scroll relative flex-1 space-y-2 overflow-y-auto pl-4 before:absolute before:bottom-3 before:left-1.5 before:top-2 before:w-px before:bg-line" data-timeline-mount></div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           版 6 · 折叠树目录（当前篇自动展开子大纲）
+           ========================================================= -->
+      <section id="r6" data-variant="r6" class="card-surface overflow-hidden rounded-[22px]">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
+          <div class="flex items-center gap-2.5">
+            <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 6</span>
+            <h2 class="fz-18 m-0 font-bold text-ink">手风琴树目录（当前篇展开大纲）</h2>
+          </div>
+          <span class="fz-12 text-ink-faint">参考 GitBook / VitePress · 正在看的那篇自动展开章节子目录，其余篇目收起</span>
+        </header>
+
+        <div class="bg-bg/70 p-4">
+          <div class="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
+              <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
+                <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
+                <span class="fz-12 font-semibold text-ink-faint">手账目录</span>
+              </div>
+              <div class="thin-scroll flex-1 space-y-1.5 overflow-y-auto pr-0.5" data-tree-mount></div>
+            </aside>
+
+            <article class="card-surface thin-scroll flex h-[470px] flex-col overflow-y-auto rounded-2xl p-5" data-reader-mount></article>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    const entries = [
+      {
+        id: 0,
+        date: '12/11 · 周五',
+        fullDate: '2026 年 12 月 11 日 · 星期五',
+        time: '16:40',
+        mood: '✨ 充实',
+        title: '二叉树层序遍历与剪枝复盘',
+        tags: ['数据结构', '408'],
+        paperClass: 'paper-cream',
+        accent: 'var(--acc-cream)',
+        sections: [
+          { id: 's0-1', level: 2, heading: '一、队列层序核心边界', text: '每层开始前先锁死 size = q.size()，这样就不会把下一层的节点混进当前层。' },
+          { id: 's0-2', level: 2, heading: '二、剪枝与锯齿形变体', text: '奇偶层交替翻转时，优先用双端队列或在出队后按层反转，避免修改入队顺序。' },
+          { id: 's0-3', level: 3, heading: '三、明日待办', text: '下午做完 3 道真题，发现状态比上周稳了很多，明天继续把线索二叉树补完。' },
+        ]
+      },
+      {
+        id: 1,
+        date: '12/09 · 周三',
+        fullDate: '2026 年 12 月 9 日 · 星期三',
+        time: '21:15',
+        mood: '☕ 平静',
+        title: '操作系统 PV 原语错题整理',
+        tags: ['复盘'],
+        paperClass: 'paper-sage',
+        accent: 'var(--acc-sage)',
+        sections: [
+          { id: 's1-1', level: 2, heading: '一、互斥与同步顺序', text: '生产者-消费者问题的互斥锁必须放在同步信号量之后，否则容易发生死锁。' },
+          { id: 's1-2', level: 2, heading: '二、真题唤醒队列复盘', text: '把近五年真题里的 4 道 PV 题都重新画了一遍等待队列，终于理顺了唤醒顺序。' },
+        ]
+      },
+      {
+        id: 2,
+        date: '12/06 · 周日',
+        fullDate: '2026 年 12 月 6 日 · 星期日',
+        time: '19:30',
+        mood: '🌧️ 疲惫',
+        title: '计网 TCP 拥塞控制曲线',
+        tags: ['计算机网络'],
+        paperClass: 'paper-sky',
+        accent: 'var(--acc-sky)',
+        sections: [
+          { id: 's2-1', level: 2, heading: '一、四个阶段对比', text: '慢开始、拥塞避免、快重传和快恢复四个阶段画图对比了一遍，终于不再混淆 ssthresh 的折半时机。' },
+          { id: 's2-2', level: 3, heading: '二、小结', text: '晚上早点休息，明天效率会更高。' },
+        ]
+      },
+      {
+        id: 3,
+        date: '12/03 · 周四',
+        fullDate: '2026 年 12 月 3 日 · 星期四',
+        time: '10:20',
+        mood: '🔥 干劲',
+        title: '12 月冲刺计划拆解',
+        tags: ['408', '复盘'],
+        paperClass: 'paper-cream',
+        accent: 'var(--acc-cream)',
+        sections: [
+          { id: 's3-1', level: 2, heading: '一、每日时间块', text: '把最后三周的真题模拟排进日历里，每天上午固定一套 408，下午复盘错题本。' },
+          { id: 's3-2', level: 2, heading: '二、心态提醒', text: '稳住节奏，不和别人比进度，只看今天比昨天多掌握了什么。' },
+        ]
+      }
+    ]
+
+    const state = {
+      r1: { entry: 0, sec: 's0-1' },
+      r2: { entry: 0, sec: 's0-1' },
+      r3: { entry: 0, sec: 's0-1' },
+      r4: { entry: 0, sec: 's0-1', tab: 'list' },
+      r5: { entry: 0, sec: 's0-1' },
+      r6: { entry: 0, sec: 's0-1' },
+    }
+
+    function renderVariant(v) {
+      const sec = document.querySelector(`[data-variant="${v}"]`)
+      const st = state[v]
+      const item = entries[st.entry]
+
+      // 渲染列表型目录 (r1, r3, r4)
+      sec.querySelectorAll('[data-list-mount]').forEach(el => {
+        el.innerHTML = entries.map(e => {
+          const active = e.id === st.entry
+          return `
+            <button type="button" data-pick-entry="${e.id}" class="relative block w-full rounded-xl py-2 pl-3.5 pr-2.5 text-left transition ${active ? 'bg-grape-soft text-grape ring-1 ring-grape/30' : 'hover:bg-cream text-ink'}">
+              <span class="absolute bottom-2 left-1.5 top-2 w-0.5 rounded-full" style="background:${e.accent}"></span>
+              <div class="fz-12 flex items-center justify-between ${active ? 'text-grape' : 'text-ink-faint'}">
+                <span>${e.date.split(' · ')[0]}</span>
+                <span>${e.mood}</span>
+              </div>
+              <div class="fz-13 mt-0.5 truncate font-bold">${e.title}</div>
+            </button>
+          `
+        }).join('')
+      })
+
+      // 渲染大纲型目录 (r2, r3, r4)
+      sec.querySelectorAll('[data-outline-mount]').forEach(el => {
+        el.innerHTML = item.sections.map(s => {
+          const active = s.id === st.sec
+          return `
+            <button type="button" data-pick-sec="${s.id}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${s.level === 3 ? 'pl-5' : ''} ${active ? 'bg-grape-soft font-bold text-grape' : 'text-ink-faint hover:bg-cream hover:text-ink'}">
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full ${active ? 'bg-grape' : 'bg-line'}"></span>
+              <span class="fz-12 truncate">${s.heading}</span>
+            </button>
+          `
+        }).join('')
+      })
+
+      // 渲染时间轴目录 (r5)
+      const tl = sec.querySelector('[data-timeline-mount]')
+      if (tl) {
+        tl.innerHTML = entries.map(e => {
+          const active = e.id === st.entry
+          return `
+            <button type="button" data-pick-entry="${e.id}" class="relative block w-full rounded-xl p-2 text-left transition ${active ? 'bg-grape-soft/80 ring-1 ring-grape/35' : 'hover:bg-cream'}">
+              <span class="absolute -left-[13px] top-3 h-2.5 w-2.5 rounded-full ring-4 ring-paper ${active ? 'bg-grape' : 'bg-line'}"></span>
+              <div class="fz-12 flex items-center justify-between text-ink-faint">
+                <span class="${active ? 'font-bold text-grape' : ''}">${e.date}</span>
+                <span>${e.mood}</span>
+              </div>
+              <div class="fz-13 mt-0.5 truncate font-bold text-ink">${e.title}</div>
+              <div class="mt-1 flex flex-wrap gap-1">
+                ${e.tags.map(t => `<span class="fz-12 rounded-full border border-line bg-paper px-2 py-0 text-[11px] text-ink-faint">#${t}</span>`).join('')}
+              </div>
+            </button>
+          `
+        }).join('')
+      }
+
+      // 渲染折叠树目录 (r6)
+      const tree = sec.querySelector('[data-tree-mount]')
+      if (tree) {
+        tree.innerHTML = entries.map(e => {
+          const active = e.id === st.entry
+          return `
+            <div class="rounded-xl ${active ? 'bg-grape-soft/45 p-1.5 ring-1 ring-grape/25' : ''}">
+              <button type="button" data-pick-entry="${e.id}" class="flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left ${active ? 'font-bold text-grape' : 'text-ink hover:bg-cream'}">
+                <span class="fz-13 truncate">${e.title}</span>
+                <span class="fz-12 shrink-0 text-ink-faint">${e.date.split(' · ')[0]}</span>
+              </button>
+              ${active ? `
+                <div class="mt-1 space-y-0.5 border-l-2 border-grape/30 pl-2.5">
+                  ${e.sections.map(s => `
+                    <button type="button" data-pick-sec="${s.id}" class="fz-12 block w-full truncate rounded-md px-2 py-1 text-left ${s.id === st.sec ? 'bg-grape text-white font-semibold' : 'text-ink-faint hover:bg-paper hover:text-ink'}">${s.heading}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `
+        }).join('')
+      }
+
+      // 渲染右侧阅读卡片
+      const reader = sec.querySelector('[data-reader-mount]')
+      reader.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+          <span class="fz-12 text-ink-faint">${item.fullDate}</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-ink">编辑</button>
+            <button type="button" class="fz-12 rounded-lg px-2.5 py-1 font-semibold text-ink-faint hover:bg-cream hover:text-red-500">删除</button>
+          </div>
+        </div>
+        <h3 class="fz-24 m-0 mt-4 font-extrabold text-ink">${item.title}</h3>
+        <div class="fz-12 mt-2 flex flex-wrap items-center gap-1.5">
+          <span class="rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">${item.mood}</span>
+          ${item.tags.map(t => `<span class="rounded-full border border-line bg-paper-2 px-2.5 py-0.5 font-semibold text-ink-faint">#${t}</span>`).join('')}
+        </div>
+        <div class="${item.paperClass} mt-4 flex-1 space-y-4 rounded-2xl border border-[var(--j-line)] p-4">
+          ${item.sections.map(s => `
+            <div data-sec-id="${s.id}" class="rounded-lg p-1.5 transition ${s.id === st.sec ? 'ring-1 ring-grape/35 bg-white/40 dark:bg-white/5' : ''}">
+              <h4 class="fz-14 m-0 font-extrabold">${s.heading}</h4>
+              <p class="fz-14 m-0 mt-1 opacity-90">${s.text}</p>
+            </div>
+          `).join('')}
+        </div>
+        <div class="mt-3 flex items-center justify-between border-t border-line pt-2.5">
+          <span class="fz-12 text-ink-faint">${item.time} 记录</span>
+          <button type="button" class="fz-12 font-bold text-grape hover:underline">继续写这天 →</button>
+        </div>
+      `
+    }
+
+    Object.keys(state).forEach(renderVariant)
+
+    document.addEventListener('click', (e) => {
+      const sec = e.target.closest('[data-variant]')
+      if (!sec) return
+      const v = sec.dataset.variant
+
+      const pickEntry = e.target.closest('[data-pick-entry]')
+      if (pickEntry) {
+        const id = Number(pickEntry.dataset.pickEntry)
+        state[v].entry = id
+        state[v].sec = entries[id].sections[0].id
+        renderVariant(v)
+        return
+      }
+
+      const pickSec = e.target.closest('[data-pick-sec]')
+      if (pickSec) {
+        state[v].sec = pickSec.dataset.pickSec
+        renderVariant(v)
+        const target = sec.querySelector(`[data-sec-id="${state[v].sec}"]`)
+        if (target) target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        return
+      }
+
+      if (e.target.closest('[data-prev]') && state[v].entry > 0) {
+        state[v].entry--
+        state[v].sec = entries[state[v].entry].sections[0].id
+        renderVariant(v)
+        return
+      }
+      if (e.target.closest('[data-next]') && state[v].entry < entries.length - 1) {
+        state[v].entry++
+        state[v].sec = entries[state[v].entry].sections[0].id
+        renderVariant(v)
+        return
+      }
+
+      const tabBtn = e.target.closest('[data-dir-tab] button')
+      if (tabBtn) {
+        const tab = tabBtn.dataset.tab
+        sec.querySelectorAll('[data-dir-tab] button').forEach(b => {
+          b.className = b.dataset.tab === tab
+            ? 'fz-12 rounded-md bg-paper px-2.5 py-1 font-bold text-grape shadow-sm'
+            : 'fz-12 rounded-md px-2.5 py-1 font-semibold text-ink-faint'
+        })
+        sec.querySelector('[data-tab-list]').classList.toggle('hidden', tab !== 'list')
+        sec.querySelector('[data-tab-outline]').classList.toggle('hidden', tab !== 'outline')
+      }
+    })
+
+    // 并排 / 单列
+    const container = document.getElementById('candidates')
+    const btn2 = document.getElementById('btn-grid-2')
+    const btn1 = document.getElementById('btn-grid-1')
+    btn2.addEventListener('click', () => {
+      container.classList.remove('single-col')
+      btn2.className = 'fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white'
+      btn1.className = 'fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink'
+    })
+    btn1.addEventListener('click', () => {
+      container.classList.add('single-col')
+      btn1.className = 'fz-12 rounded-full bg-grape px-3 py-1 font-semibold text-white'
+      btn2.className = 'fz-12 rounded-full px-3 py-1 font-semibold text-ink-faint hover:text-ink'
+    })
+
+    // 深色切换
+    const themeBtn = document.getElementById('btn-theme')
+    themeBtn.addEventListener('click', () => {
+      const html = document.documentElement
+      const isDark = html.classList.toggle('dark')
+      html.classList.toggle('light', !isDark)
+      themeBtn.textContent = isDark ? '切换浅色' : '切换深色'
+    })
+  </script>
+</body>
+</html>
