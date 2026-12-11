@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -30,12 +31,6 @@ interface Task {
   prio: Priority
   done: boolean
   at: number
-}
-
-const PRIO_STYLE: Record<Priority, { background: string; color: string }> = {
-  高: { background: 'var(--err-soft)', color: 'var(--err)' },
-  中: { background: 'var(--mango-soft)', color: 'var(--mango-deep)' },
-  低: { background: 'var(--cream-deep)', color: 'var(--ink-faint)' },
 }
 
 const QUICK_LINKS = [
@@ -278,23 +273,19 @@ export function DashboardPage() {
                     if (e.key === 'Enter') addTask(draft)
                   }}
                 />
-                <div className={styles.prioGroup} role="group" aria-label="待办优先级">
+                <SegmentedSlider variant="gray" className={styles.prioGroup} role="group" aria-label="待办优先级">
                   {(['高', '中', '低'] as Priority[]).map((p) => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => setPrio(p)}
                       className={styles.prioBtn}
-                      style={
-                        p === prio
-                          ? PRIO_STYLE[p]
-                          : { color: 'var(--ink-faint)', background: 'transparent' }
-                      }
+                      aria-pressed={p === prio}
                     >
                       {p}
                     </button>
                   ))}
-                </div>
+                </SegmentedSlider>
                 <button
                   type="button"
                   onClick={() => addTask(draft)}

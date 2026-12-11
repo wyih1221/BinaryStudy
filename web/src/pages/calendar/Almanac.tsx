@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { format } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { Solar } from 'lunar-typescript'
@@ -50,10 +51,10 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
       wide
       onClose={onClose}
       head={(
-        <div className={styles.switch} role="tablist" aria-label="切换黄历与当日安排">
+        <SegmentedSlider variant="indigo" className={styles.switch} role="tablist" aria-label="切换黄历与当日安排">
           <button type="button" role="tab" aria-selected={tab === 'almanac'} onClick={() => onTab('almanac')}>黄历</button>
           <button type="button" role="tab" aria-selected={tab === 'day'} onClick={() => onTab('day')}>详情</button>
-        </div>
+        </SegmentedSlider>
       )}
     >
       {/* 黄历始终留在文档里：详情卡片跟它同宽同高，靠它占位 */}

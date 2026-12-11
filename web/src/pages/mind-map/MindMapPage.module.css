@@ -94,38 +94,23 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
-  border-radius: 12px;
-  background: var(--cream);
 }
 
 .scopeDockBtn {
   min-height: 30px;
   padding: 4px 6px;
-  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--ink-faint);
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.scopeDockBtn:hover {
-  color: var(--ink);
 }
 
 .scopeDockBtn small {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
-}
-
-.scopeDockBtn[aria-pressed='true'] {
-  background: var(--grape);
-  color: #fff;
-  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.14);
 }
 
 .scopeDockBtn[aria-pressed='true'] small {
@@ -243,18 +228,6 @@
 :global(html.dark) .sideSearchIcon,
 :global(html.dark) .sideSearchClear {
   color: #a5b4fc;
-}
-
-:global(html.dark) .scopeDock {
-  background: rgba(0, 0, 0, 0.28);
-}
-
-:global(html.dark) .scopeDockBtn {
-  color: rgba(199, 210, 254, 0.8);
-}
-
-:global(html.dark) .scopeDockBtn:hover {
-  color: #fff;
 }
 
 :global(html.dark) .sideLabel {

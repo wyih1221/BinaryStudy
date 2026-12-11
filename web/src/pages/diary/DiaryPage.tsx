@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -347,11 +348,11 @@ export function DiaryPage() {
 
         <section className={`v3-card ${styles.toolbar}`} aria-label="手账筛选与操作">
           <div className={styles.toolbarTop}>
-            <div className={styles.scope} role="group" aria-label="手账列表范围">
+            <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="手账列表范围">
               <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
               <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
               <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
-            </div>
+            </SegmentedSlider>
             <dl className={styles.statChips}>
               <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
               <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>

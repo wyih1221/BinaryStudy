@@ -257,24 +257,13 @@
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
 }
 
 .segmentedBtn {
   padding: 6px 16px;
-  border-radius: 999px;
-  color: var(--ink-soft);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-.segmentedBtn[aria-pressed='true'] {
-  color: #fff;
-  background: var(--grape);
 }
 
 .classList {

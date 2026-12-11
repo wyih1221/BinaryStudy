@@ -35,27 +35,13 @@
 
 .modeGroup {
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
 
 .pillBtn {
-  border-radius: 999px;
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 700;
-  background: var(--cream);
-  color: var(--ink-soft);
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.pillBtn:hover {
-  color: var(--ink);
-}
-
-.pillBtn[aria-pressed='true'] {
-  background: var(--grape);
-  color: #fff;
 }
 
 .ringWrap {
@@ -381,7 +367,6 @@
 .rangeRow {
   margin-top: 14px;
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
 

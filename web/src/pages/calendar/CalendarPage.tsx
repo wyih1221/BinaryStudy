@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import interactionPlugin from '@fullcalendar/interaction'
@@ -258,11 +259,11 @@ export function CalendarPage() {
                 />
               </label>
 
-              <div className={styles.switch} role="tablist" aria-label="切换视图">
+              <SegmentedSlider variant="gray" className={styles.switch} role="tablist" aria-label="切换视图">
                 <button type="button" role="tab" aria-selected={mode === 'year'} onClick={() => setMode('year')}>年</button>
                 <button type="button" role="tab" aria-selected={mode === 'month'} onClick={() => setMode('month')}>月</button>
                 <button type="button" role="tab" aria-selected={mode === 'list'} onClick={() => setMode('list')}>列表</button>
-              </div>
+              </SegmentedSlider>
             </div>
           </div>
 

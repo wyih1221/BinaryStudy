@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { USE_MOCK } from '../../api/http'
@@ -45,10 +46,10 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
     <section className={`v3-card ${styles.panelCard} ${styles.leaderboard}`}>
       <div className={styles.panelHeader}>
         <h2>🏆 排行榜 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
-        <div className={styles.boardSwitch} role="group" aria-label="榜单范围">
+        <SegmentedSlider variant="indigo" className={styles.boardSwitch} role="group" aria-label="榜单范围">
           <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>全站</button>
           <button type="button" aria-pressed={scope === 'class'} onClick={() => setScope('class')}>班级</button>
-        </div>
+        </SegmentedSlider>
       </div>
       <div className={styles.chartCardBody}>
         <div className={styles.boardControls}>

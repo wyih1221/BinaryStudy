@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { LevelTag, levelLabel } from '../../components/LevelTag'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -187,7 +188,7 @@ export function LibraryPage() {
         </div>
 
         <div className="bh-lib-tabs">
-          <div className="bh-seg" role="tablist" aria-label="题库来源">
+          <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
             {TABS.map((tab) => {
               const on = tab === active
               return (
@@ -196,14 +197,13 @@ export function LibraryPage() {
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  className={`bh-seg-btn${on ? ' is-on' : ''}`}
                   onClick={() => setSearchParams(tab === '我的题库' ? { tab: 'mine' } : {})}
                 >
                   {tab}
                 </button>
               )
             })}
-          </div>
+          </SegmentedSlider>
         </div>
 
         {isOfficial ? (

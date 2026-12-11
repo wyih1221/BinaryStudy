@@ -88,24 +88,13 @@
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--cream-deep);
   white-space: nowrap;
 }
 
 .scope button {
   padding: 5px 13px;
-  border-radius: 999px;
-  color: var(--j-muted);
   font-size: var(--j-text-ui);
   font-weight: 600;
-  transition: background-color .18s ease, color .18s ease;
-}
-
-.scope button[aria-pressed='true'] {
-  background: var(--grape);
-  color: white;
 }
 
 .search {
@@ -1062,11 +1051,9 @@ span.photoFrame { display: inline-block; }
     gap: 3px;
     margin-top: 16px;
     padding: 3px;
-    border-radius: 10px;
-    background: var(--j-tint);
   }
-  .paneSwitch button { flex: 1; min-height: 40px; padding: 5px; border-radius: 8px; color: var(--j-muted); font-size: var(--j-text-ui); }
-  .paneSwitch button[aria-pressed='true'] { background: var(--j-paper); color: var(--j-ink); font-weight: 700; }
+  .paneSwitch button { flex: 1; min-height: 40px; padding: 5px; font-size: var(--j-text-ui); }
+
   .panes { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
   .panes[data-mobile-pane='source'] .previewPane,
   .panes[data-mobile-pane='preview'] .sourcePane { display: none; }

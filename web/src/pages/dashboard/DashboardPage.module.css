@@ -214,18 +214,13 @@
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
 }
 
 .prioBtn {
   padding: 3px 10px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .taskViewport {
@@ -415,23 +410,13 @@
   flex: none;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
 }
 
 .boardSwitch button {
   padding: 3px 12px;
-  border-radius: 999px;
-  color: var(--ink-soft);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-}
-
-.boardSwitch button[aria-pressed='true'] {
-  color: var(--grape-deep);
-  background: var(--grape-soft);
 }
 
 .lowerSection {

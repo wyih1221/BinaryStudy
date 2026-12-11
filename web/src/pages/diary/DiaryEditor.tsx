@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -503,10 +504,10 @@ function DiaryEditorForm() {
             aria-label="标题"
           />
 
-          <div className={styles.paneSwitch} role="group" aria-label="正文视图">
+          <SegmentedSlider variant="indigo" className={styles.paneSwitch} role="group" aria-label="正文视图">
             <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
             <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
-          </div>
+          </SegmentedSlider>
           <div className={styles.panes} data-mobile-pane={mobilePane}>
             <section className={styles.sourcePane} aria-label="原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
               <div className={styles.paneHeading}>

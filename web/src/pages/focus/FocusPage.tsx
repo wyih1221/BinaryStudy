@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
@@ -321,7 +322,7 @@ export function FocusPage() {
         <div className={styles.hero} data-reveal="split">
           <section aria-label="番茄钟计时器" className={`v3-card ${styles.timerCard}`}>
             <div className={styles.timerHead}>
-              <div className={styles.modeGroup} role="group" aria-label="计时模式">
+              <SegmentedSlider variant="indigo" className={styles.modeGroup} role="group" aria-label="计时模式">
                 <button
                   type="button"
                   className={styles.pillBtn}
@@ -346,7 +347,7 @@ export function FocusPage() {
                 >
                   长休 15分
                 </button>
-              </div>
+              </SegmentedSlider>
             </div>
 
             <div className={styles.ringWrap}>
@@ -540,7 +541,7 @@ export function FocusPage() {
             </form>
           </div>
 
-          <div className={styles.rangeRow} role="group" aria-label="按时间范围筛选">
+          <SegmentedSlider variant="gray" className={styles.rangeRow} role="group" aria-label="按时间范围筛选">
             {RANGE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -552,7 +553,7 @@ export function FocusPage() {
                 {option.label}
               </button>
             ))}
-          </div>
+          </SegmentedSlider>
 
           {sessionsQuery.isError && !sessionsQuery.data ? (
             <div className={styles.emptyBox}>

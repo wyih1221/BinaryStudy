@@ -1,0 +1,69 @@
+:where(.seg-track) {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+}
+
+.seg-track {
+  --seg-bg: #e5e7eb;
+  --seg-ink: #6b7280;
+  position: relative;
+  isolation: isolate;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  align-items: center;
+  border-radius: 9999px;
+  background: var(--seg-bg);
+}
+
+.seg-track[data-variant='indigo'] {
+  --seg-bg: #eef2ff;
+  --seg-ink: #4f46e5;
+}
+
+html.dark .seg-track {
+  --seg-bg: #292a40;
+  --seg-ink: #c1c4d5;
+}
+
+html.dark .seg-track[data-variant='indigo'] {
+  --seg-bg: #28264d;
+  --seg-ink: #b9bfff;
+}
+
+.seg-track > button {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--seg-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:where(.seg-track) > button {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.seg-track > button:is([aria-pressed='true'], [aria-selected='true']) {
+  color: #fff;
+}
+
+.seg-pill {
+  position: absolute;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+  box-shadow: 0 2px 10px rgba(61, 91, 216, 0.30);
+  border-radius: 9999px;
+  transition: transform 0.38s cubic-bezier(0.34, 1.32, 0.64, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-pill { transition: none; }
+}

@@ -123,23 +123,11 @@
 .switch {
   display: inline-flex;
   padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--cream);
 }
 .switch button {
   height: 26px;
   padding: 0 12px;
-  border-radius: 999px;
-  color: var(--ink-soft);
   font: 700 12px/1 var(--font-cn);
-  transition: background-color .18s ease, color .18s ease;
-}
-.switch button:hover { color: var(--ink); }
-.switch button[aria-selected='true'] {
-  background: var(--grape);
-  color: #fff;
-  box-shadow: var(--sh-2);
 }
 
 /* 月视图 */

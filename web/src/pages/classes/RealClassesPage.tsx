@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -142,7 +143,7 @@ function ClassContent({ userId }: { userId?: number }) {
 
             <section className={styles.classList} aria-label="班级列表">
               <div className={`v3-card ${styles.toolbarCard}`}>
-                <div className={styles.segmented} role="group" aria-label="班级范围">
+                <SegmentedSlider variant="gray" className={styles.segmented} role="group" aria-label="班级范围">
                   <button
                     type="button"
                     aria-pressed={mine}
@@ -159,7 +160,7 @@ function ClassContent({ userId }: { userId?: number }) {
                   >
                     班级大厅
                   </button>
-                </div>
+                </SegmentedSlider>
 
                 <form
                   className={styles.classSearch}

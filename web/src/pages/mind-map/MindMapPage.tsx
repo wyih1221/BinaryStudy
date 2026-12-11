@@ -1,3 +1,4 @@
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -235,7 +236,7 @@ export function MindMapPage() {
               )}
             </div>
 
-            <div className={styles.scopeDock} role="group" aria-label="导图来源筛选">
+            <SegmentedSlider variant="gray" className={styles.scopeDock} role="group" aria-label="导图来源筛选">
               {([
                 ['official', '官方'],
                 ['mine', '我的'],
@@ -255,7 +256,7 @@ export function MindMapPage() {
                   <span>{text}</span>
                 </button>
               ))}
-            </div>
+            </SegmentedSlider>
 
             <div className={styles.sideGroup} role="group" aria-label="科目筛选">
               <span className={styles.sideLabel}>科目</span>

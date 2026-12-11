@@ -4844,7 +4844,7 @@ html.sprint .v3-theme ::selection {
   border-radius: 4px
 }
 
-.v3-theme button:active:not(:disabled, .bh-btn-ghost, .bh-btn-grape, .v41-btn-clay-ghost, .v41-btn-grape, .v41-btn-clay-primary) {
+.v3-theme button:active:not(:disabled, .seg-track > button, .bh-btn-ghost, .bh-btn-grape, .v41-btn-clay-ghost, .v41-btn-grape, .v41-btn-clay-primary) {
   transform: scale(.97)
 }
 
@@ -7298,38 +7298,6 @@ html.dark .bh-site-foot a:hover {
 /* ---------- 分段标签 ---------- */
 .bh-lib-tabs {
   margin-top: 4px;
-}
-
-.bh-seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--cream-deep);
-}
-
-.bh-seg-btn {
-  border: 0;
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-faint);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: color .15s ease, background-color .15s ease, box-shadow .15s ease;
-}
-
-.bh-seg-btn:hover {
-  color: var(--ink);
-}
-
-.bh-seg-btn.is-on {
-  background: var(--paper);
-  color: var(--grape-deep);
-  box-shadow: var(--sh-2);
 }
 
 /* ---------- 筛选工具卡 ---------- */
