@@ -41,11 +41,11 @@ export function Topbar() {
             ref={inputRef}
             className="v41-tb-input"
             type="search"
-            placeholder="搜索题目、章节…"
+            placeholder="搜索题目、思维导图…"
             autoComplete="off"
-            aria-label="搜索题目或页面"
+            aria-label="搜索题目或思维导图"
           />
-          <kbd className="v41-tb-kbd">⌘K</kbd>
+          <kbd className="v41-tb-kbd">Ctrl + K</kbd>
         </div>
 
         <button className="v41-tb-streak" type="button" aria-label="连续打卡天数">
