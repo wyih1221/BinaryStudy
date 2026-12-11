@@ -188,6 +188,7 @@ export function DiaryPage() {
   const total = entries.filter((entry) => !entry.deleted && !draftEntries.has(entry.at)).length
 
   // 标签折叠成一行，超出宽度才出现展开按钮
+  // 进阅读页时整排标签会被卸载，ref 换成新节点后必须重新量一次，否则展开按钮回不来
   useLayoutEffect(() => {
     const node = tagRowRef.current
     if (!node || tagsOpen) return
@@ -196,7 +197,7 @@ export function DiaryPage() {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [tagKey, tagsOpen, showDrafts])
+  }, [tagKey, tagsOpen, showDrafts, viewMode, current?.at])
 
   useEffect(() => {
     if (at) setViewMode('read')
