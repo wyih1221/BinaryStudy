@@ -152,7 +152,7 @@ export function NodeToolbar({
   const borderWidth = style.borderWidth ?? (isRoot || isImageOnly ? 0 : 1)
   const shape = style.shape ?? 'rect'
   const radiusDisabled = shape !== 'rect' && shape !== 'tilt'
-  const align = style.align ?? 'left'
+  const align = style.align ?? 'center'
   const bullet = style.bullet ?? 'none'
   const fontSize = style.fontSize ?? 14
   const background = style.background ?? (isRoot ? ROOT_DEFAULT_BG : '#ffffff')

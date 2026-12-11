@@ -611,7 +611,7 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
       color: '#18181b',
       bold,
       italic: Boolean(style.italic),
-      align: style.align ?? 'left',
+      align: style.align ?? 'center',
       hasImage: true,
     }
   }
@@ -673,7 +673,7 @@ export function buildBox(node: MindNode, depth: number): NodeBox {
     color,
     bold,
     italic: Boolean(style.italic),
-    align: style.align ?? 'left',
+    align: style.align ?? 'center',
     hasImage,
   }
 }
