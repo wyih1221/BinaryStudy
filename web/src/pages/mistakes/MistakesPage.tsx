@@ -190,7 +190,7 @@ export function MistakesPage() {
           <button
             type="button"
             disabled={!firstId}
-            className="shrink-0 rounded-full bg-[var(--grape)] px-3 py-1 text-[11px] font-extrabold text-white transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 md:px-3.5 md:py-1.5 v41-btn-grape"
+            className="shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50 md:px-3.5 md:py-1.5 v41-btn-grape"
           >
             开始复习
           </button>

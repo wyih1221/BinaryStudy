@@ -280,7 +280,7 @@ export function RecordsPage() {
                 去刷一套题，开启你的上分之路吧
               </p>
               <Link
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-[13px] font-bold text-white transition-transform hover:scale-105 v41-btn-grape"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-[13px] font-bold text-white v41-btn-grape"
                 to="/practice"
               >
                 <svg

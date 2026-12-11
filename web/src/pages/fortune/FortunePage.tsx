@@ -373,15 +373,17 @@ export function FortunePage() {
                           <span className={styles.cardTime}>{formatDrawnAt(item.drawnAt)}</span>
                         </div>
                       </button>
-                      <button
-                        type="button"
-                        className={`bh-btn bh-btn-ghost ${styles.deleteAction}`}
-                        aria-label={`删除 ${item.wish} 的抽签记录`}
-                        disabled={deletingId === item.id}
-                        onClick={() => void removeRecord(item)}
-                      >
-                        {deletingId === item.id ? '删除中' : '删除'}
-                      </button>
+                      <span className={styles.deleteAction}>
+                        <button
+                          type="button"
+                          className="bh-btn bh-btn-ghost"
+                          aria-label={`删除 ${item.wish} 的抽签记录`}
+                          disabled={deletingId === item.id}
+                          onClick={() => void removeRecord(item)}
+                        >
+                          {deletingId === item.id ? '删除中' : '删除'}
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>

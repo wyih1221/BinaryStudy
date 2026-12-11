@@ -600,15 +600,17 @@ export function FocusPage() {
                       <span className={styles.cardLabel}>{item.label || '自由专注'}</span>
                       <span className={styles.cardTime}>{formatFinishedAt(item.finishedAt)}</span>
                     </div>
-                    <button
-                      type="button"
-                      className={`bh-btn bh-btn-ghost ${styles.deleteAction}`}
-                      aria-label={`删除 ${item.label || '自由专注'} 的专注记录`}
-                      disabled={deletingId === item.id}
-                      onClick={() => void removeRecord(item)}
-                    >
-                      {deletingId === item.id ? '删除中' : '删除'}
-                    </button>
+                    <span className={styles.deleteAction}>
+                      <button
+                        type="button"
+                        className="bh-btn bh-btn-ghost"
+                        aria-label={`删除 ${item.label || '自由专注'} 的专注记录`}
+                        disabled={deletingId === item.id}
+                        onClick={() => void removeRecord(item)}
+                      >
+                        {deletingId === item.id ? '删除中' : '删除'}
+                      </button>
+                    </span>
                   </li>
                 ))}
               </ul>
