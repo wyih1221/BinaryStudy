@@ -18,6 +18,14 @@ function toMarkdown(element: HTMLElement) {
 }
 
 turndown.use(gfm)
+turndown.addRule('diaryMark', {
+  filter: 'mark',
+  replacement: (content) => `==${content}==`,
+})
+turndown.addRule('diaryStrike', {
+  filter: 'del',
+  replacement: (content) => `~~${content}~~`,
+})
 turndown.addRule('diaryPhoto', {
   filter: (node) => node.hasAttribute('data-diary-photo'),
   replacement: (_, node) => {

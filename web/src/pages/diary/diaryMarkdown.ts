@@ -1,6 +1,17 @@
 // 手账正文渲染：Markdown + KaTeX（$行内$ / $$块级$$）+ 正文插图 ![说明](photo:id)
 import { Marked } from 'marked'
 import markedKatex from 'marked-katex-extension'
+import hljs from 'highlight.js/lib/core'
+import bash from 'highlight.js/lib/languages/bash'
+import c from 'highlight.js/lib/languages/c'
+import cpp from 'highlight.js/lib/languages/cpp'
+import java from 'highlight.js/lib/languages/java'
+import javascript from 'highlight.js/lib/languages/javascript'
+import json from 'highlight.js/lib/languages/json'
+import python from 'highlight.js/lib/languages/python'
+import sql from 'highlight.js/lib/languages/sql'
+import typescript from 'highlight.js/lib/languages/typescript'
+import xml from 'highlight.js/lib/languages/xml'
 import 'katex/dist/katex.min.css'
 import type { Photo } from './diaryStore'
 import { photoSrc } from './photoDb'
@@ -13,9 +24,34 @@ function escapeHtml(value: string) {
 
 const marked = new Marked({ gfm: true, breaks: true })
 
+for (const [name, language] of Object.entries({ bash, c, cpp, java, javascript, json, python, sql, typescript, xml })) {
+  hljs.registerLanguage(name, language)
+}
+
 marked.use(markedKatex({ throwOnError: false, nonStandard: true }))
 marked.use({
+  extensions: [{
+    name: 'diaryMark',
+    level: 'inline',
+    start(src) {
+      return /(?<![=\\])==(?!=|\s)/.exec(src)?.index
+    },
+    tokenizer(src) {
+      const match = /^==(?!=|\s)((?:\\[^\n]|[^=\\\n]|=(?!=))+?)(?<!\s)==(?!=)/.exec(src)
+      if (match) return { type: 'diaryMark', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) }
+    },
+    renderer(token) {
+      if (!token.tokens) throw new Error('手账高亮缺少行内 Markdown 标记')
+      return `<mark>${this.parser.parseInline(token.tokens)}</mark>`
+    },
+  }],
   renderer: {
+    code(token) {
+      const language = token.lang?.trim().split(/\s+/, 1)[0]
+      if (!language || !hljs.getLanguage(language)) return false
+      const code = hljs.highlight(token.text.replace(/\n$/, ''), { language, ignoreIllegals: true }).value
+      return `<pre><code class="language-${escapeHtml(language)}">${code}\n</code></pre>\n`
+    },
     // 不执行正文里的原始 HTML，避免自己贴进来的片段把页面搞坏
     html(token) {
       return escapeHtml(token.text ?? token.raw)

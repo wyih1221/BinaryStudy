@@ -1,6 +1,9 @@
 import { Annotation, EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { history, historyKeymap, temporarilySetTabFocusMode } from '@codemirror/commands'
+import { markdownLanguage } from '@codemirror/lang-markdown'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { photoSrc } from './photoDb'
 import { diaryPhotoAppearance } from './diaryPhotoAppearance'
@@ -9,6 +12,15 @@ import styles from './DiaryPage.module.css'
 
 const external = Annotation.define<boolean>()
 const refreshPhotos = StateEffect.define<null>()
+const markdownHighlight = HighlightStyle.define([
+  { tag: tags.heading, color: 'var(--diary-syntax-keyword)', fontWeight: '700' },
+  { tag: [tags.link, tags.url], color: 'var(--diary-syntax-name)', textDecoration: 'underline' },
+  { tag: tags.monospace, color: 'var(--diary-syntax-string)' },
+  { tag: tags.quote, color: 'var(--diary-syntax-comment)' },
+  { tag: tags.strong, fontWeight: '700' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+])
 
 interface SourceProps {
   body: string
@@ -110,6 +122,8 @@ export function DiarySource(props: SourceProps) {
         doc: latest.current.body,
         extensions: [
           history(),
+          markdownLanguage,
+          syntaxHighlighting(markdownHighlight),
           keymap.of([
             { key: 'Tab', run: (view) => {
               view.dispatch(view.state.replaceSelection('\t'), { scrollIntoView: true, userEvent: 'input' })

@@ -825,7 +825,29 @@
 .chips .moodChip,
 .chips button:hover { background: color-mix(in srgb, var(--grape) 13%, var(--j-tint)); }
 
+:is(.md, .sourceEditor) {
+  --diary-syntax-keyword: #9c2841;
+  --diary-syntax-name: #6140a0;
+  --diary-syntax-string: #176649;
+  --diary-syntax-number: #165d9a;
+  --diary-syntax-comment: #545e70;
+}
+
+:global(html.dark) :is(.md, .sourceEditor) {
+  --diary-syntax-keyword: #ffa0ae;
+  --diary-syntax-name: #d6b6ff;
+  --diary-syntax-string: #a4e4b3;
+  --diary-syntax-number: #98cbff;
+  --diary-syntax-comment: #b0b8c6;
+}
+
 .md {
+  --diary-md-line: color-mix(in srgb, currentColor 20%, transparent);
+  --diary-md-tint: color-mix(in srgb, currentColor 6%, transparent);
+  --diary-code-bg: #f2f4f8;
+  --diary-code-ink: #232935;
+  --diary-mark-bg: #ffe48e;
+  --diary-mark-ink: #382700;
   max-width: 42em;
   margin-top: 24px;
   color: var(--paper-ink, var(--j-ink));
@@ -833,42 +855,75 @@
   line-height: 1.95;
   overflow-wrap: anywhere;
 }
+:global(html.dark) .md {
+  --diary-code-bg: #1b2029;
+  --diary-code-ink: #e2e8f3;
+  --diary-mark-bg: #6a4c17;
+  --diary-mark-ink: #fff2c4;
+}
 .md > :first-child { margin-top: 0; }
 .md p { margin: 0 0 1em; }
-.md h1,
-.md h2,
-.md h3 { margin: 1.5em 0 .6em; line-height: 1.35; letter-spacing: -.01em; }
-.md h1 { font-size: var(--j-text-title); }
-.md h2 { font-size: var(--j-text-heading); }
-.md h3 { font-size: var(--j-text-body); }
+.md :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 .45em; line-height: 1.35; font-weight: 700; }
+.md :is(h1, h2) { padding-bottom: .3em; border-bottom: 1px solid var(--diary-md-line); font-weight: 800; }
+.md h1 { font-size: var(--j-text-title); margin-top: 1.25em; }
+.md h2 { font-size: var(--j-text-heading); margin-top: 1.3em; }
+.md h3 { font-size: var(--j-text-body); margin-top: 1.2em; }
+.md h4 { font-size: var(--j-text-ui); }
+.md :is(h5, h6) { font-size: var(--j-text-small); }
+.md h6 { margin-top: .8em; font-style: italic; }
+.md strong { font-weight: 700; }
+.md em { font-style: italic; }
+.md del { text-decoration: line-through; }
+.md mark { padding: .08em .18em; border-radius: 3px; background: var(--diary-mark-bg); color: var(--diary-mark-ink); }
 .md ul,
 .md ol { margin: 0 0 1em; padding-left: 1.5em; }
 .md ul { list-style: disc; }
 .md ol { list-style: decimal; }
 .md li { margin: .28em 0; }
+.md li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox']) { list-style: none; }
+.md input[type='checkbox'] { margin: 0 .25em 0 0; accent-color: var(--grape); vertical-align: -.08em; }
 .md blockquote {
   margin: 0 0 1em;
-  padding: .15em 0 .15em 1em;
-  border-left: 3px solid var(--paper-accent);
-  color: var(--j-muted);
+  padding: .5em .75em;
+  border-inline-start: 3px solid color-mix(in srgb, var(--paper-accent, var(--grape)) 65%, currentColor);
+  border-radius: 0 6px 6px 0;
+  background: var(--diary-md-tint);
 }
+.md blockquote > :last-child { margin-bottom: 0; }
 .md code {
   padding: .12em .38em;
   border-radius: 5px;
-  background: var(--j-tint);
+  background: var(--diary-md-tint);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: var(--j-text-ui);
 }
-.md pre { overflow-x: auto; margin: 0 0 1em; padding: 12px 14px; border-radius: 10px; background: var(--j-tint); }
-.md pre code { padding: 0; background: none; }
-.md a { color: var(--paper-ink, var(--grape)); text-decoration: underline; text-underline-offset: 3px; }
+.md pre { overflow-x: auto; margin: 0 0 1em; padding: 12px 14px; border-radius: 10px; background: var(--diary-code-bg); color: var(--diary-code-ink); line-height: 1.6; tab-size: 4; }
+.md pre code { padding: 0; background: none; overflow-wrap: normal; }
+.md pre :global(.hljs-keyword),
+.md pre :global(.hljs-selector-tag),
+.md pre :global(.hljs-tag) { color: var(--diary-syntax-keyword); }
+.md pre :global(.hljs-title),
+.md pre :global(.hljs-built_in),
+.md pre :global(.hljs-type) { color: var(--diary-syntax-name); }
+.md pre :global(.hljs-string),
+.md pre :global(.hljs-regexp) { color: var(--diary-syntax-string); }
+.md pre :global(.hljs-number),
+.md pre :global(.hljs-literal),
+.md pre :global(.hljs-attr) { color: var(--diary-syntax-number); }
+.md pre :global(.hljs-comment),
+.md pre :global(.hljs-meta) { color: var(--diary-syntax-comment); }
+.md a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 65%, var(--grape)); text-underline-offset: 3px; }
 .md img { display: block; max-width: 100%; height: auto; margin: .5em 0; border-radius: 12px; }
 .md img[data-diary-photo] { display: inline-block; vertical-align: top; }
-.md hr { margin: 1.6em 0; border: 0; border-top: 1px solid var(--j-line); }
+.md hr { margin: 1.35em 0; border: 0; border-top: 2px solid var(--diary-md-line); }
 .md table { width: 100%; margin: 0 0 1em; border-collapse: collapse; font-size: var(--j-text-ui); }
 .md th,
-.md td { padding: 6px 10px; border: 1px solid var(--j-line); text-align: left; }
-.md :global(.katex-display) { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.md td { padding: 6px 10px; border: 1px solid var(--diary-md-line); text-align: left; }
+.md th { font-weight: 700; }
+.md thead,
+.md tbody tr:nth-child(even) { background: var(--diary-md-tint); }
+.md :global(.katex) { font-size: 1em; }
+.md :global(.katex-display) { overflow-x: auto; overflow-y: hidden; margin: .85em 0; padding: .35em 0; }
 .md.readingSurface {
   max-width: none;
   max-height: min(62vh, 680px);
@@ -1076,6 +1131,9 @@
 .blockMarkup { min-width: 0; margin: 0; padding: 5px; overflow-x: auto; border-radius: 8px; font-size: var(--j-text-body); cursor: text; caret-color: currentColor; }
 .previewSurface .blockMarkup:focus { outline: none; }
 .blockMarkup > :last-child { margin-bottom: 0; }
+.blockMarkup:not(:first-child):has(> :is(h1, h2)) { margin-top: .7em; }
+.blockMarkup:not(:first-child):has(> :is(h3, h4, h5, h6)) { margin-top: .35em; }
+.blockMarkup > hr:only-child { margin: .45em 0; }
 .blockMarkup:empty::before { content: attr(data-placeholder); color: var(--paper-ink, var(--j-muted)); pointer-events: none; }
 .blockMarkup img[data-diary-photo] { cursor: pointer; }
 .blockMarkup [data-diary-tab] { white-space: pre; tab-size: 4; }
