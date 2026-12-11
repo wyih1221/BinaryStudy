@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>查看手账 · 左侧目录候选（PLANM 6 套）</title>
+  <title>查看笔记 · 左侧目录候选（PLANM 6 套）</title>
   <script src="lib/vendor/tailwind.js"></script>
   <script>
     tailwind.config = {
@@ -133,10 +133,10 @@
     <div class="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
       <div>
         <div class="flex items-center gap-2.5">
-          <h1 class="fz-18 m-0 font-extrabold tracking-tight text-ink">查看手账页面 · 左侧目录候选（PLANM）</h1>
+          <h1 class="fz-18 m-0 font-extrabold tracking-tight text-ink">查看笔记页面 · 左侧目录候选（PLANM）</h1>
           <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">6 套方案</span>
         </div>
-        <p class="fz-12 m-0 mt-0.5 text-ink-faint">点击卡片进入阅读态后，左侧从「日历+标签」切换为「手账目录」；以下 6 套均可点击左侧目录项实时切换篇目或定位正文章节。</p>
+        <p class="fz-12 m-0 mt-0.5 text-ink-faint">点击卡片进入阅读态后，左侧从「日历+标签」切换为「笔记目录」；以下 6 套均可点击左侧目录项实时切换篇目或定位正文章节。</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -165,15 +165,15 @@
     <div id="candidates" class="grid-compare">
 
       <!-- =========================================================
-           版 1 · 篇目目录（按列表快速跳转不同手账）
+           版 1 · 篇目目录（按列表快速跳转不同笔记）
            ========================================================= -->
       <section id="r1" data-variant="r1" class="card-surface overflow-hidden rounded-[22px]">
         <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
           <div class="flex items-center gap-2.5">
             <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 1</span>
-            <h2 class="fz-18 m-0 font-bold text-ink">篇目目录（直接切换手账）</h2>
+            <h2 class="fz-18 m-0 font-bold text-ink">篇目目录（直接切换笔记）</h2>
           </div>
-          <span class="fz-12 text-ink-faint">左侧列出当前筛选下的全部手账，带纸色竖线，点选即切</span>
+          <span class="fz-12 text-ink-faint">左侧列出当前筛选下的全部笔记，带纸色竖线，点选即切</span>
         </header>
 
         <div class="bg-bg/70 p-4">
@@ -183,7 +183,7 @@
                 <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
                 <span class="fz-12 font-semibold text-ink-faint">共 4 篇</span>
               </div>
-              <div class="fz-12 mb-1.5 px-1 font-bold text-ink-faint">手账目录</div>
+              <div class="fz-12 mb-1.5 px-1 font-bold text-ink-faint">笔记目录</div>
               <div class="thin-scroll flex-1 space-y-1 overflow-y-auto pr-0.5" data-list-mount></div>
             </aside>
 
@@ -201,7 +201,7 @@
             <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 2</span>
             <h2 class="fz-18 m-0 font-bold text-ink">本文大纲目录（章节锚点跳转）</h2>
           </div>
-          <span class="fz-12 text-ink-faint">参考 Notion / 思源笔记 · 自动提取当前手账标题层级，底部附上下篇</span>
+          <span class="fz-12 text-ink-faint">参考 Notion / 思源笔记 · 自动提取当前笔记标题层级，底部附上下篇</span>
         </header>
 
         <div class="bg-bg/70 p-4">
@@ -232,7 +232,7 @@
             <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 3</span>
             <h2 class="fz-18 m-0 font-bold text-ink">上下双层目录（大纲 + 篇目）</h2>
           </div>
-          <span class="fz-12 text-ink-faint">上方定位当前文章章节，下方切换其他手账，不用来回点返回</span>
+          <span class="fz-12 text-ink-faint">上方定位当前文章章节，下方切换其他笔记，不用来回点返回</span>
         </header>
 
         <div class="bg-bg/70 p-4">
@@ -291,9 +291,9 @@
         <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper-2 px-5 py-3.5">
           <div class="flex items-center gap-2.5">
             <span class="fz-12 rounded-md bg-grape px-2 py-0.5 font-bold text-white">版 5</span>
-            <h2 class="fz-18 m-0 font-bold text-ink">时间轴手账目录</h2>
+            <h2 class="fz-18 m-0 font-bold text-ink">时间轴笔记目录</h2>
           </div>
-          <span class="fz-12 text-ink-faint">用垂直时间线串联各篇手账，保留日期与胶囊标签，当前篇目主题紫高亮</span>
+          <span class="fz-12 text-ink-faint">用垂直时间线串联各篇笔记，保留日期与胶囊标签，当前篇目主题紫高亮</span>
         </header>
 
         <div class="bg-bg/70 p-4">
@@ -328,7 +328,7 @@
             <aside class="card-surface flex h-[470px] flex-col overflow-hidden rounded-2xl p-3">
               <div class="mb-2.5 flex items-center justify-between border-b border-line pb-2.5">
                 <button type="button" class="fz-12 rounded-lg bg-cream px-2.5 py-1 font-semibold text-ink hover:bg-grape-soft hover:text-grape">← 返回</button>
-                <span class="fz-12 font-semibold text-ink-faint">手账目录</span>
+                <span class="fz-12 font-semibold text-ink-faint">笔记目录</span>
               </div>
               <div class="thin-scroll flex-1 space-y-1.5 overflow-y-auto pr-0.5" data-tree-mount></div>
             </aside>

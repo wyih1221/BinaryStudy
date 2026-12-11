@@ -143,13 +143,14 @@ function DiaryEditorForm() {
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
   const finished = useRef(false)
-  const from = (location.state as { from?: string } | null)?.from ?? '/diary'
+  const origin = location.state as { from?: string; fromDiaryPage?: boolean } | null
+  const from = origin?.from ?? (atParam ? `/diary/${atParam}` : '/diary?view=all')
 
   useEffect(() => {
     if (!initial.needsLoad || !atParam) return
     if (cachedDetail) {
       if (cachedDetail.deletedAt) {
-        toast('这篇手账在最近删除里，先恢复再编辑', 'error')
+        toast('这篇笔记在最近删除里，先恢复再编辑', 'error')
         navigate('/diary', { replace: true })
       }
       return
@@ -159,7 +160,7 @@ function DiaryEditorForm() {
       .then((dto) => {
         if (!alive) return
         if (dto.deletedAt) {
-          toast('这篇手账在最近删除里，先恢复再编辑', 'error')
+          toast('这篇笔记在最近删除里，先恢复再编辑', 'error')
           navigate('/diary', { replace: true })
           return
         }
@@ -168,7 +169,7 @@ function DiaryEditorForm() {
       })
       .catch((error: unknown) => {
         if (!alive) return
-        toast(error instanceof ApiError ? error.message : '读取手账失败，请检查后端', 'error')
+        toast(error instanceof ApiError ? error.message : '读取笔记失败，请检查后端', 'error')
         navigate('/diary', { replace: true })
       })
     return () => { alive = false }
@@ -239,7 +240,8 @@ function DiaryEditorForm() {
   }
 
   function leave() {
-    navigate(from, { replace: true })
+    if (origin?.fromDiaryPage) navigate(-1)
+    else navigate(from, { replace: true })
   }
 
   /** 在光标处插入一段文本，并把光标放到插入内容后面 */
@@ -349,7 +351,7 @@ function DiaryEditorForm() {
     const photo = form.photos.find((item) => item.id === selectedPhoto?.id)
     if (!photo) return
     const id = photo.id
-    // 给新像素分配单独的 ID，放弃编辑时旧手账和已存草稿仍引用原图。
+    // 给新像素分配单独的 ID，放弃编辑时旧笔记和已存草稿仍引用原图。
     let updated = { ...photo, ...changes }
     if (source) {
       try {
@@ -438,8 +440,10 @@ function DiaryEditorForm() {
       finished.current = true
       clearDraft(form.id, form.at)
       void queryClient.invalidateQueries({ queryKey: ['diary', userId], refetchType: 'none' })
-      toast('已保存手账', 'ok')
-      navigate(`/diary?day=${saved.date}&at=${saved.id}`, { replace: true })
+      toast('已保存笔记', 'ok')
+      const notePath = `/diary/${saved.id}`
+      if (origin?.fromDiaryPage && from.split('?')[0] === notePath) navigate(-1)
+      else navigate(notePath, { replace: true })
     } catch (error) {
       toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
     }
@@ -467,7 +471,7 @@ function DiaryEditorForm() {
               <path d="M19 12H5" />
               <path d="M12 19l-7-7 7-7" />
             </svg>
-            返回手账
+            返回笔记
           </button>
           <div className={styles.barActions}>
             {isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" onClick={leave}>取消</button>}
@@ -476,13 +480,13 @@ function DiaryEditorForm() {
           </div>
         </div>
 
-        <section className={`v3-card ${styles.sheet}`} aria-label="撰写手账">
+        <section className={`v3-card ${styles.sheet}`} aria-label="撰写笔记">
           <div className={styles.sheetHead}>
             <label className={styles.dateField}>
               <input
                 type="date"
                 value={form.date}
-                aria-label="手账日期"
+                aria-label="笔记日期"
                 onClick={(event) => {
                   try { event.currentTarget.showPicker() } catch { /* 旧浏览器退回原生行为 */ }
                 }}
@@ -535,8 +539,8 @@ function DiaryEditorForm() {
           </div>
         </section>
 
-        <section className={`v3-card ${styles.tools}`} aria-label="手账详情">
-          <div className={styles.paneHeading}><h2>手账详情</h2></div>
+        <section className={`v3-card ${styles.tools}`} aria-label="笔记详情">
+          <div className={styles.paneHeading}><h2>笔记详情</h2></div>
             <fieldset className={styles.moodPicker}>
               <legend>心情</legend>
               {moods.map((mood) => (
@@ -626,7 +630,7 @@ function DiaryEditorForm() {
           </>
         }
       >
-        <p className="bh-modal-text">{isSavedEntry ? '离开后会保留这篇手账上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
+        <p className="bh-modal-text">{isSavedEntry ? '离开后会保留这篇笔记上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
       </Modal>
       {selectedPhoto && selectedImage && (
         <DiaryPhotoEditor

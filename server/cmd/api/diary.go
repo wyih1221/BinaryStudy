@@ -123,9 +123,9 @@ func diaryFailure(c *gin.Context, err error) {
 	case errors.As(err, &inputErr):
 		c.JSON(http.StatusBadRequest, response{Code: 40001, Message: inputErr.Error()})
 	case errors.Is(err, sql.ErrNoRows):
-		c.JSON(http.StatusNotFound, response{Code: 40401, Message: "手账不存在"})
+		c.JSON(http.StatusNotFound, response{Code: 40401, Message: "笔记不存在"})
 	default:
-		c.JSON(http.StatusInternalServerError, response{Code: 50001, Message: "手账操作失败，请稍后重试"})
+		c.JSON(http.StatusInternalServerError, response{Code: 50001, Message: "笔记操作失败，请稍后重试"})
 	}
 }
 
@@ -457,7 +457,7 @@ func (input *diaryInput) normalize() error {
 	}
 	input.Tags = tags
 	if len(input.Photos) > 50 {
-		return diaryInputError("一篇手账最多 50 张照片")
+		return diaryInputError("一篇笔记最多 50 张照片")
 	}
 	for index := range input.Photos {
 		photo := &input.Photos[index]

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>手账显示页面 · F1 最终微调预览</title>
+  <title>笔记显示页面 · F1 最终微调预览</title>
   <script src="lib/vendor/tailwind.js"></script>
   <script>
     tailwind.config = {
@@ -160,7 +160,7 @@
     <div class="mx-auto flex max-w-[1340px] flex-wrap items-center justify-between gap-3 px-6 py-3">
       <div>
         <div class="flex items-center gap-2.5">
-          <h1 class="fz-18 m-0 font-extrabold text-ink">手账显示页面 · F1 微调确认版</h1>
+          <h1 class="fz-18 m-0 font-extrabold text-ink">笔记显示页面 · F1 微调确认版</h1>
           <span class="fz-12 rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">独立文档预览</span>
         </div>
         <p class="fz-12 m-0 mt-0.5 text-ink-faint">已调整：① 去掉「卡片墙 / 阅读视图」切换器 ② 阅读页按钮改为「← 返回」③ 右侧用固定高度大卡片包裹 ④ 选中标签改为主题紫。</p>
@@ -180,13 +180,13 @@
       <span class="grid h-8 w-8 place-items-center rounded-xl bg-grape-soft text-grape">
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
       </span>
-      <h2 class="fz-24 m-0 font-extrabold text-ink">手账</h2>
+      <h2 class="fz-24 m-0 font-extrabold text-ink">笔记</h2>
     </div>
 
-    <!-- 工具栏：去掉「卡片墙 / 阅读视图」，保留范围切换 + 搜索 + 写手账 -->
+    <!-- 工具栏：去掉「卡片墙 / 阅读视图」，保留范围切换 + 搜索 + 写笔记 -->
     <section class="card-surface mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] px-4 py-2.5">
       <div class="inline-flex rounded-full bg-cream p-1" data-seg>
-        <button type="button" class="fz-13 rounded-full bg-grape px-3.5 py-1 font-bold text-white shadow-sm">我的手账</button>
+        <button type="button" class="fz-13 rounded-full bg-grape px-3.5 py-1 font-bold text-white shadow-sm">我的笔记</button>
         <button type="button" class="fz-13 rounded-full px-3.5 py-1 font-semibold text-ink-faint hover:text-ink">最近删除</button>
         <button type="button" class="fz-13 rounded-full px-3.5 py-1 font-semibold text-ink-faint hover:text-ink">草稿</button>
       </div>
@@ -196,7 +196,7 @@
           <svg class="h-4 w-4 shrink-0 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input type="text" placeholder="搜索标题、正文、标签或心情" class="fz-13 w-full bg-transparent text-ink outline-none placeholder:text-ink-faint" />
         </div>
-        <button type="button" class="fz-13 rounded-full bg-grape px-4 py-1.5 font-bold text-white shadow-sm hover:bg-grape-deep">写手账</button>
+        <button type="button" class="fz-13 rounded-full bg-grape px-4 py-1.5 font-bold text-white shadow-sm hover:bg-grape-deep">写笔记</button>
       </div>
     </section>
 
@@ -374,7 +374,7 @@
       cells += `<button type="button" class="${cls}" data-day="${d}">${d}</button>`
     }
     document.getElementById('cal-mount').innerHTML = `
-      <section class="card-surface rounded-[20px] p-3.5" aria-label="手账日历">
+      <section class="card-surface rounded-[20px] p-3.5" aria-label="笔记日历">
         <div class="mb-2.5 flex items-center justify-between gap-1">
           <span class="fz-12 rounded-lg border border-line bg-cream px-2.5 py-1 font-extrabold text-ink">2026-12</span>
           <div class="flex items-center gap-1">

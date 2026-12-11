@@ -1,4 +1,4 @@
-// 手账正文渲染：Markdown + KaTeX（$行内$ / $$块级$$）+ 正文插图 ![说明](photo:id)
+// 笔记正文渲染：Markdown + KaTeX（$行内$ / $$块级$$）+ 正文插图 ![说明](photo:id)
 import { Marked } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import hljs from 'highlight.js/lib/core'
@@ -41,7 +41,7 @@ marked.use({
       if (match) return { type: 'diaryMark', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) }
     },
     renderer(token) {
-      if (!token.tokens) throw new Error('手账高亮缺少行内 Markdown 标记')
+      if (!token.tokens) throw new Error('笔记高亮缺少行内 Markdown 标记')
       return `<mark>${this.parser.parseInline(token.tokens)}</mark>`
     },
   }],

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -61,13 +61,17 @@ export function DiaryPage() {
   const contentRef = useReveal()
   const navigate = useNavigate()
   const location = useLocation()
+  const { noteId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const day = searchParams.get('day')
-  const at = searchParams.get('at')
+  const invalidLink = searchParams.has('at')
   const view = searchParams.get('view')
   const scope = view === 'drafts' || view === 'deleted' ? view : 'all'
   const showDrafts = scope === 'drafts'
   const showDeleted = scope === 'deleted'
+  const at = noteId ?? (showDrafts ? searchParams.get('draft') : null)
+  const viewMode = at || invalidLink ? 'read' : 'grid'
+  const openedFromList = (location.state as { diaryFromList?: boolean } | null)?.diaryFromList === true
 
   const userId = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
@@ -87,7 +91,6 @@ export function DiaryPage() {
   const [pendingDraftDelete, setPendingDraftDelete] = useState<Draft | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
-  const [viewMode, setViewMode] = useState<'grid' | 'read'>(() => (at ? 'read' : 'grid'))
   const readingRef = useRef<HTMLDivElement>(null)
   const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3 | 4 | 5; text: string }>>([])
   const [activeHeadingId, setActiveHeadingId] = useState('')
@@ -116,7 +119,9 @@ export function DiaryPage() {
   const visible = scoped.filter((entry) => (!day || query || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
-  const current = visible.find((entry) => recordId(entry) === at) ?? visible[0]
+  const current = !at || invalidLink ? undefined : (showDrafts && !noteId
+    ? drafts.find((entry) => entry.id === at)
+    : entries.find((entry) => String(entry.at) === at && Boolean(entry.deleted) === showDeleted))
   const currentDate = current && recordDate(current)
   const currentPhotos = current?.photos
   const monthCount = scoped.filter((entry) => recordDate(entry).startsWith(monthKey)).length
@@ -156,8 +161,7 @@ export function DiaryPage() {
     if (!next) return
     const nextDate = recordDate(next)
     setMonth(startOfMonth(parseISO(nextDate)))
-    setView({ at: recordId(next) })
-    setViewMode('read')
+    openRecord(next, true)
   }
   const lastQueryError = useRef<unknown>(null)
   useEffect(() => {
@@ -167,20 +171,20 @@ export function DiaryPage() {
     }
     if (diaryQuery.error === lastQueryError.current) return
     lastQueryError.current = diaryQuery.error
-    toast(diaryQuery.error instanceof ApiError ? diaryQuery.error.message : '读取手账失败，请检查后端', 'error')
+    toast(diaryQuery.error instanceof ApiError ? diaryQuery.error.message : '读取笔记失败，请检查后端', 'error')
   }, [diaryQuery.isError, diaryQuery.error])
 
-  // 第一次连后端时，把旧版本存在浏览器里的手账搬进账号
+  // 第一次连后端时，把旧版本存在浏览器里的笔记搬进账号
   useEffect(() => {
     let alive = true
     importLocalDiary()
       .then((count) => {
         if (!alive || count === 0) return
-        toast(`已把本地 ${count} 篇手账导入账号`, 'ok')
+        toast(`已把本地 ${count} 篇笔记导入账号`, 'ok')
         void queryClient.invalidateQueries({ queryKey: ['diary', userId] })
       })
       .catch(() => {
-        if (alive) toast('本地手账导入失败，刷新后会再试一次', 'error')
+        if (alive) toast('本地笔记导入失败，刷新后会再试一次', 'error')
       })
     return () => { alive = false }
   }, [queryClient, userId])
@@ -200,15 +204,11 @@ export function DiaryPage() {
   }, [tagKey, tagsOpen, showDrafts, viewMode, current?.at])
 
   useEffect(() => {
-    if (at) setViewMode('read')
-  }, [at])
-
-  useEffect(() => {
-    if (view === scope) return
+    if (at || invalidLink || view === scope) return
     const params = new URLSearchParams(searchParams)
     params.set('view', scope)
     setSearchParams(params, { replace: true })
-  }, [view, scope, searchParams, setSearchParams])
+  }, [at, invalidLink, scope, searchParams, setSearchParams, view])
 
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
   useEffect(() => {
@@ -221,17 +221,39 @@ export function DiaryPage() {
     if (currentDate.slice(0, 7) !== monthKey) setMonth(startOfMonth(parseISO(currentDate)))
   }, [scope, current?.at, currentDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function setView(next: { day?: string | null; at?: string | null }) {
+  function setView(next: { day?: string | null; at?: null }) {
     const params = new URLSearchParams(searchParams)
     if (next.day !== undefined) {
       if (next.day) params.set('day', next.day)
       else params.delete('day')
     }
-    if (next.at !== undefined) {
-      if (next.at) params.set('at', next.at)
-      else params.delete('at')
+    if (next.at === null) {
+      params.delete('at')
+      params.delete('draft')
+      params.set('view', scope)
+      navigate({ pathname: '/diary', search: params.toString() }, { replace: true })
+      return
     }
-    setSearchParams(params, { replace: true })
+    setSearchParams(params, { replace: true, state: location.state })
+  }
+
+  function openRecord(entry: DiaryEntry | Draft, replace = false) {
+    const params = new URLSearchParams(searchParams)
+    params.delete('at')
+    params.delete('draft')
+    let pathname = '/diary'
+    if ('savedAt' in entry) {
+      params.set('draft', entry.id)
+    } else {
+      pathname = `/diary/${entry.at}`
+      if (scope === 'all') params.delete('view')
+    }
+    navigate({ pathname, search: params.toString() }, { replace, state: { diaryFromList: !replace || openedFromList } })
+  }
+
+  function backToList() {
+    if (openedFromList) navigate(-1)
+    else setView({ at: null })
   }
 
   function writeHref(date = day ?? todayKey) {
@@ -240,7 +262,7 @@ export function DiaryPage() {
 
   /** 带上当前列表位置，编辑页的「返回」能回到同样的筛选和选中篇目 */
   function openEditor(path: string) {
-    navigate(path, { state: { from: location.pathname + location.search } })
+    navigate(path, { state: { from: location.pathname + location.search, fromDiaryPage: true } })
   }
 
   async function setDeleted(entry: DiaryEntry, deleted: boolean) {
@@ -293,7 +315,7 @@ export function DiaryPage() {
         current.filter((item) => item.at !== pendingDelete.at),
       )
       if (at === String(pendingDelete.at)) setView({ at: null })
-      toast('已永久删除手账', 'ok')
+      toast('已永久删除笔记', 'ok')
     } else {
       if (!(await setDeleted(pendingDelete, true))) return
       if (rememberDeleteChoice) {
@@ -308,12 +330,12 @@ export function DiaryPage() {
     if (scope === nextScope) return
     setTagFilter('')
     setSearch('')
-    setViewMode('grid')
     const params = new URLSearchParams(searchParams)
     params.delete('day')
     params.delete('at')
+    params.delete('draft')
     params.set('view', nextScope)
-    setSearchParams(params)
+    navigate({ pathname: '/diary', search: params.toString() })
   }
 
   function shiftMonth(offset: number) {
@@ -335,14 +357,14 @@ export function DiaryPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
-          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />手账</h1>
+          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />笔记</h1>
         </header>
 
-        <section className={`v3-card ${styles.toolbar}`} aria-label="手账筛选与操作">
+        <section className={`v3-card ${styles.toolbar}`} aria-label="笔记筛选与操作">
           <div className={styles.toolbarRow}>
             <div className={styles.toolbarLeft}>
-              <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="手账列表范围">
-                <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的手账</button>
+              <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="笔记列表范围">
+                <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的笔记</button>
                 <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
                 <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
               </SegmentedSlider>
@@ -357,9 +379,9 @@ export function DiaryPage() {
                   if (event.target.value.trim() && day) setView({ day: null })
                 }}
                 placeholder="搜索标题、正文、标签或心情"
-                aria-label="搜索手账"
+                aria-label="搜索笔记"
               />
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写手账</button>
+              <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写笔记</button>
             </div>
           </div>
         </section>
@@ -372,10 +394,7 @@ export function DiaryPage() {
                   <button
                     type="button"
                     className={styles.backToWall}
-                    onClick={() => {
-                      setViewMode('grid')
-                      if (at) setView({ at: null })
-                    }}
+                    onClick={backToList}
                   >
                     ← 返回
                   </button>
@@ -421,12 +440,12 @@ export function DiaryPage() {
                   onToday={jumpToday}
                   onSelect={(value) => setView({ day: day === value ? null : value, at: null })}
                 />
-                <dl className={`v3-card ${styles.statGrid}`} aria-label="手账统计">
+                <dl className={`v3-card ${styles.statGrid}`} aria-label="笔记统计">
                   <div><dt>连续</dt><dd>{streak}<small>天</small></dd></div>
                   <div><dt>本月</dt><dd>{monthCount}<small>篇</small></dd></div>
                   <div><dt>累计</dt><dd>{total}<small>篇</small></dd></div>
                 </dl>
-                <section className={`v3-card ${styles.filterCard}`} aria-label="手账筛选">
+                <section className={`v3-card ${styles.filterCard}`} aria-label="笔记筛选">
                   <header className={styles.listHead}>
                     <h2>{query ? '搜索结果' : day ? format(parseISO(day), 'M 月 d 日') : showDrafts ? '草稿' : showDeleted ? '最近删除' : '全部标签'}</h2>
                     <div className={styles.listHeadActions}>
@@ -479,9 +498,9 @@ export function DiaryPage() {
             )}
           </aside>
 
-          <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '手账阅读' : '手账预览'}>
+          <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
             {viewMode === 'grid' && visible.length > 0 ? (
-              <div className={styles.wall} aria-label={showDrafts ? '手账草稿卡片墙' : '手账卡片墙'}>
+              <div className={styles.wall} aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
                 {visible.map((entry, index) => {
                   const date = recordDate(entry)
                   const isFeatured = index === 0
@@ -497,8 +516,7 @@ export function DiaryPage() {
                       style={paperColorStyle(entry.paperColor)}
                       onClick={() => {
                         setMonth(startOfMonth(parseISO(date)))
-                        setView({ at: recordId(entry) })
-                        setViewMode('read')
+                        openRecord(entry)
                       }}
                     >
                       <div className={styles.wallCardTop}>
@@ -567,7 +585,7 @@ export function DiaryPage() {
                         {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
                       </span>
                     )}
-                    {current.tags?.map((item) => <button key={item} type="button" onClick={() => { setTagFilter(item); setViewMode('grid'); setView({ at: null }) }}>#{item}</button>)}
+                    {current.tags?.map((item) => <button key={item} type="button" onClick={() => { setTagFilter(item); setView({ at: null }) }}>#{item}</button>)}
                   </div>
                 )}
 
@@ -597,15 +615,16 @@ export function DiaryPage() {
                 )}
               </article>
             ) : (
-              loading && !showDrafts ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts ? (
+              loading && !showDrafts && !invalidLink ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts && !invalidLink ? (
               <div className={styles.empty}>
-                <h2>暂时读不到手账</h2>
+                <h2>暂时读不到笔记</h2>
                 <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
               </div>
               ) : (
               <div className={styles.empty}>
-                <h2>{query || tag ? '没有匹配的手账' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇手账'}</h2>
-                {!query && !tag && scope === 'all' && (
+                <h2>{invalidLink ? '笔记链接无效' : at ? '这篇笔记不存在或无法查看' : query || tag ? '没有匹配的笔记' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇笔记'}</h2>
+                {viewMode === 'read' && <button type="button" className="bh-btn bh-btn-grape" onClick={backToList}>返回笔记列表</button>}
+                {viewMode === 'grid' && !query && !tag && scope === 'all' && (
                   <div className={styles.prompts}>
                     {prompts.map((prompt) => (
                       <button
@@ -618,7 +637,7 @@ export function DiaryPage() {
                     ))}
                   </div>
                 )}
-                {scope === 'all' && (
+                {viewMode === 'grid' && scope === 'all' && (
                   <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
                 )}
               </div>
@@ -630,7 +649,7 @@ export function DiaryPage() {
 
       <Modal
         open={pendingDelete !== null}
-        title={pendingDelete?.deleted ? '永久删除手账？' : '删除手账？'}
+        title={pendingDelete?.deleted ? '永久删除笔记？' : '删除笔记？'}
         onClose={() => setPendingDelete(null)}
         footer={
           <>

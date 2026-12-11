@@ -70,7 +70,7 @@ async function readEnvelope<T>(res: Response): Promise<T> {
   return payload.data
 }
 
-/** 上传文件（目前只有手账照片用） */
+/** 上传文件（目前只有笔记照片用） */
 export async function upload<T>(path: string, form: FormData): Promise<T> {
   if (USE_MOCK) throw new ApiError(50000, '本地示例模式不能上传照片，请连接后端')
   const token = getToken()

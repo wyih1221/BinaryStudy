@@ -100,7 +100,7 @@ export function ProfilePage() {
 
         <nav aria-label="个人快捷入口" className="mt-5 flex flex-wrap gap-3">
           <Link to="/records" className="bh-btn bh-btn-ghost">做题记录</Link>
-          <Link to="/diary" className="bh-btn bh-btn-ghost">我的手账</Link>
+          <Link to="/diary" className="bh-btn bh-btn-ghost">我的笔记</Link>
         </nav>
       </div>
 

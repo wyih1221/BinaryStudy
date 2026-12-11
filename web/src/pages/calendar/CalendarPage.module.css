@@ -469,7 +469,7 @@
 
 .miniCell[data-outside] .miniNum,
 .miniCell[data-outside] .miniLunar { opacity: .35; }
-/* 课程紫条 / 手账橙条，轻盈微胶囊短条，双标留白分隔 */
+/* 课程紫条 / 笔记橙条，轻盈微胶囊短条，双标留白分隔 */
 .miniCell[data-mark]::after,
 .miniCell[data-course]::after {
   content: '';

@@ -101,7 +101,7 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
                       data-kind={item.kind}
                       style={item.kind === 'course' ? ({ '--row-accent': item.accent, '--row-bg': item.bg } as CSSProperties) : item.paperStyle}
                       onClick={() => onOpenItem(item)}
-                      aria-label={item.kind === 'course' ? '课程 ' + (item.clock ?? '') + ' ' + item.title : '手账 ' + item.title}
+                      aria-label={item.kind === 'course' ? '课程 ' + (item.clock ?? '') + ' ' + item.title : '笔记 ' + item.title}
                     >
                       {item.kind === 'course' ? (
                         <span className={styles.almDayClock}>{item.clock}</span>
@@ -111,13 +111,13 @@ export function Almanac({ date, tab, onTab, agenda, onOpenItem, onClose }: Alman
                         </svg>
                       )}
                       <span className={styles.almDayName}>{item.title}</span>
-                      <span className={styles.almDayKind}>{item.kind === 'course' ? '课程' : '手账'}</span>
+                      <span className={styles.almDayKind}>{item.kind === 'course' ? '课程' : '笔记'}</span>
                     </button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className={styles.almDayEmpty}>这天还没有安排，课程和手账会出现在这里。</p>
+              <p className={styles.almDayEmpty}>这天还没有安排，课程和笔记会出现在这里。</p>
             )}
           </div>
         )}

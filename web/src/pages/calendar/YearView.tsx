@@ -7,7 +7,7 @@ const WEEK = ['一', '二', '三', '四', '五', '六', '日']
 interface Props {
   year: number
   selectedDate: string
-  /** 有手账的日期（yyyy-MM-dd） */
+  /** 有笔记的日期（yyyy-MM-dd） */
   marks: Set<string>
   courseMarks: ReadonlySet<string>
   onPick: (date: Date) => void
@@ -52,7 +52,7 @@ export function YearView({ year, selectedDate, marks, courseMarks, onPick }: Pro
                     data-mark={hasEntry || undefined}
                     data-course={hasCourse || undefined}
                     onClick={() => onPick(date)}
-                    aria-label={`${format(date, 'yyyy 年 M 月 d 日')}${info.label ? ` ${info.label}` : ''}${hasCourse ? ' 有课程' : ''}${hasEntry ? ' 有手账' : ''}`}
+                    aria-label={`${format(date, 'yyyy 年 M 月 d 日')}${info.label ? ` ${info.label}` : ''}${hasCourse ? ' 有课程' : ''}${hasEntry ? ' 有笔记' : ''}`}
                   >
                     <span className={styles.miniNum}>{date.getDate()}</span>
                     <span className={styles.miniLunar} data-tone={info.tone}>{info.label ?? info.lunar}</span>

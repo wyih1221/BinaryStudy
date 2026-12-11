@@ -1,5 +1,5 @@
 // 照片存 IndexedDB：localStorage 只有 5MB，放开数量后必须换存储。
-// 手账条目里只留 id / 名称 / 宽度，正文用 ![说明](photo:id) 引用。
+// 笔记条目里只留 id / 名称 / 宽度，正文用 ![说明](photo:id) 引用。
 import type { Photo } from './diaryStore'
 
 const DB_NAME = 'bh-diary'

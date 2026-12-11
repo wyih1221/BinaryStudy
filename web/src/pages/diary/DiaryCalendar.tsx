@@ -21,7 +21,7 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
   const monthKey = format(month, 'yyyy-MM')
 
   return (
-    <section className={`v3-card ${styles.calendar}`} aria-label="手账日历">
+    <section className={`v3-card ${styles.calendar}`} aria-label="笔记日历">
       <div className={styles.calendarHead}>
         <input
           type="month"
@@ -55,7 +55,7 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
               key={key}
               type="button"
               className={styles.day}
-              aria-label={hasEntry ? `${key}，有手账` : key}
+              aria-label={hasEntry ? `${key}，有笔记` : key}
               aria-current={key === today ? 'date' : undefined}
               aria-pressed={selectedDay === key}
               onClick={() => onSelect(key)}

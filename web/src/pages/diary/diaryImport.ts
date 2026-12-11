@@ -1,4 +1,4 @@
-// 把旧版本存在 localStorage / IndexedDB 的手账一次性搬到账号里。
+// 把旧版本存在 localStorage / IndexedDB 的笔记一次性搬到账号里。
 // 用 bh.diary.importMap 记录「本地时间戳 -> 服务端 id」，失败重试不会重复导入。
 import { diaryApi, type DiaryInput } from '../../api/diary'
 import { entryDate, readEntries, remapDrafts } from './diaryStore'

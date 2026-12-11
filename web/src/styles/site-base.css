@@ -6506,7 +6506,7 @@ button,
   background: var(--err-soft)
 }
 
-/* ============ 番茄钟 / 待办 / 手账 ============ */
+/* ============ 番茄钟 / 待办 / 笔记 ============ */
 .bh-timer {
   display: flex;
   flex-direction: column;

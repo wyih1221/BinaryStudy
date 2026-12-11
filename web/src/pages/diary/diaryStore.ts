@@ -1,4 +1,4 @@
-// 手账的数据与图片处理。交互模型参考 Mini Diary（samuelmeuli/mini-diary, MIT, 1090★）：
+// 笔记的数据与图片处理。交互模型参考 Mini Diary（samuelmeuli/mini-diary, MIT, 1090★）：
 // 左侧日历 + 搜索定位日期，右侧整页纸面写作，输入即自动保存草稿。
 import { format, startOfDay, subDays } from 'date-fns'
 import type { NodeStyle } from '../mind-map/editor/model'

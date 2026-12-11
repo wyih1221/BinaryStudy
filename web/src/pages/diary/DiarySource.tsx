@@ -134,7 +134,7 @@ export function DiarySource(props: SourceProps) {
           ]),
           EditorView.lineWrapping,
           placeholder('在这里输入正文，也可以直接拖入图片'),
-          EditorView.contentAttributes.of({ 'aria-label': '手账正文', 'aria-multiline': 'true' }),
+          EditorView.contentAttributes.of({ 'aria-label': '笔记正文', 'aria-multiline': 'true' }),
           photosField,
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(external))) {

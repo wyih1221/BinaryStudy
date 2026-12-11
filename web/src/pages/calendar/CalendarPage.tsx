@@ -25,7 +25,7 @@ import styles from './CalendarPage.module.css'
 
 type Mode = 'month' | 'list' | 'year'
 
-/** 课程和手账拼在同一张事件表里，schedule 区分来源 */
+/** 课程和笔记拼在同一张事件表里，schedule 区分来源 */
 type CalendarEvent = {
   id: string
   title: string
@@ -81,7 +81,7 @@ export function CalendarPage() {
   const { data: timetable, isPending: schedulePending } = useActiveSchedule(true)
 
   const events = useMemo<CalendarEvent[]>(() => {
-    // 同一天先课程后手账：数组顺序决定并列时的次序，显式 eventOrder 里也去掉了 title
+    // 同一天先课程后笔记：数组顺序决定并列时的次序，显式 eventOrder 里也去掉了 title
     const courses: CalendarEvent[] = timetable ? weeksOf(timetable.weeks).flatMap(week => slots(timetable, week).map(item => ({
       id: `course-${item.course.id}-${item.index}-${item.day}`,
       title: item.course.name,
@@ -148,7 +148,7 @@ export function CalendarPage() {
       return
     }
     const { at, date } = info.event.extendedProps as { at: number; date: string }
-    navigate(`/diary?day=${date}&at=${at}`)
+    navigate(`/diary/${at}?day=${date}`)
   }
 
   function openAlmanac(date: Date, tab: AlmanacTab) {
@@ -198,7 +198,7 @@ export function CalendarPage() {
   function openAgendaItem(item: DayAgendaItem) {
     setAlmanacDate(undefined)
     if (item.kind === 'course') navigate('/schedule?view=primary&day=' + item.date)
-    else navigate(`/diary?day=${item.date}&at=${item.at}`)
+    else navigate(`/diary/${item.at}?day=${item.date}`)
   }
 
   const year = anchor.getFullYear()
@@ -269,7 +269,7 @@ export function CalendarPage() {
 
           {failed ? (
             <div className={styles.state}>
-              <span>手账没读出来，先确认后端已启动</span>
+              <span>笔记没读出来，先确认后端已启动</span>
               <button type="button" className={styles.retry} onClick={() => void diaryQuery.refetch()}>重试</button>
             </div>
           ) : mode === 'year' ? (
@@ -290,7 +290,7 @@ export function CalendarPage() {
                   <svg className={styles.legendPen} viewBox="0 0 12 12" aria-hidden="true">
                     <path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z" />
                   </svg>
-                  手账
+                  笔记
                 </span>
               </div>}
               <FullCalendar
@@ -338,11 +338,11 @@ export function CalendarPage() {
                     )}
                     {event.extendedProps.schedule && <span className={styles.eventTime}>{event.extendedProps.clock}</span>}
                     <span className={styles.eventName}>{event.title}</span>
-                    {view.type.startsWith('list') && <span className={styles.eventKind}>{event.extendedProps.schedule ? '课程' : '手账'}</span>}
+                    {view.type.startsWith('list') && <span className={styles.eventKind}>{event.extendedProps.schedule ? '课程' : '笔记'}</span>}
                   </div>
                 )}
                 eventDidMount={({ el, event }) => {
-                  const label = event.extendedProps.schedule ? `课程 ${event.extendedProps.clock} ${event.title}` : `手账 ${event.title}`
+                  const label = event.extendedProps.schedule ? `课程 ${event.extendedProps.clock} ${event.title}` : `笔记 ${event.title}`
                   if (event.extendedProps.schedule) {
                     el.style.setProperty('--course-bg', event.backgroundColor)
                     el.style.setProperty('--course-accent', event.borderColor)
