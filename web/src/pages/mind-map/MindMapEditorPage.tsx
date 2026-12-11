@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { useBeforeUnload, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
 import { diaryApi } from '../../api/diary'
@@ -14,7 +14,7 @@ import {
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { preparePhoto } from '../diary/diaryStore'
-import { displayMindMapTitle } from './mindMapTitle'
+import { displayMindMapTitle, shortenMindMapTitle } from './mindMapTitle'
 import { mindMapTags } from './mindMapTags'
 import { MindCanvas, type MindCanvasHandle } from './editor/MindCanvas'
 import { MindMapOutline } from './editor/MindMapOutline'
@@ -173,6 +173,11 @@ export function MindMapEditorPage() {
     enabled: userId !== undefined && mapId !== null && !deleted,
   })
   const activeDetail = detailQuery.data
+  const [searchParams] = useSearchParams()
+  const view = searchParams.get('view')
+  const overview = view === 'my' || (view !== 'official' && activeDetail?.isOfficial === false)
+    ? '/mind-map?view=my'
+    : '/mind-map?view=official'
 
   const [dirty, setDirty] = useState(false)
   const dirtyRef = useRef(dirty)
@@ -261,7 +266,7 @@ export function MindMapEditorPage() {
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       bypassGuardRef.current = true
       setDirty(false)
-      navigate(`/mind-map/${item.id}`)
+      navigate(`/mind-map/${item.id}?view=my`)
       toast('已复制到我的导图，可以自由编辑并保存', 'ok')
     } catch (error) {
       toast(error instanceof Error ? error.message : '复制失败，请重试', 'error')
@@ -282,7 +287,7 @@ export function MindMapEditorPage() {
       queryClient.removeQueries({ queryKey: ['mind-map', userId, activeDetail.id] })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
       toast('已删除导图', 'ok')
-      navigate('/mind-map', { replace: true })
+      navigate('/mind-map?view=my', { replace: true })
     } catch (error) {
       toast(error instanceof Error ? error.message : '删除失败，请重试', 'error')
     } finally {
@@ -296,7 +301,7 @@ export function MindMapEditorPage() {
         <section className={`v3-card ${styles.focusShell}`} aria-label="导图编辑器">
           {mapId === null || detailQuery.isError ? (
             <div className={styles.focusFallback}>
-              <button type="button" className={styles.backBtn} onClick={() => navigate('/mind-map')}>
+              <button type="button" className={styles.backBtn} onClick={() => navigate(overview)}>
                 <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M15 18l-6-6 6-6" />
                 </svg>
@@ -317,7 +322,7 @@ export function MindMapEditorPage() {
               detail={activeDetail}
               userId={userId}
               forking={forking}
-              onBack={() => navigate('/mind-map')}
+              onBack={() => navigate(overview)}
               onDirtyChange={setDirty}
               onFork={() => void forkOfficialMap()}
               onRename={openRenameModal}
@@ -325,7 +330,7 @@ export function MindMapEditorPage() {
             />
           ) : (
             <div className={styles.focusFallback}>
-              <button type="button" className={styles.backBtn} onClick={() => navigate('/mind-map')}>
+              <button type="button" className={styles.backBtn} onClick={() => navigate(overview)}>
                 <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M15 18l-6-6 6-6" />
                 </svg>
@@ -609,7 +614,7 @@ function MapEditor({
 
     if (window.matchMedia('(max-width: 720px)').matches) closeOutline()
     if (!collapsed.size) {
-      canvasRef.current?.focus(id)
+      canvasRef.current?.focus(id, { showToolbar: false })
       return
     }
 
@@ -632,7 +637,7 @@ function MapEditor({
 
   useEffect(() => {
     if (pendingOutlineFocus === null) return
-    canvasRef.current?.focus(pendingOutlineFocus)
+    canvasRef.current?.focus(pendingOutlineFocus, { showToolbar: false })
     setPendingOutlineFocus(null)
   }, [pendingOutlineFocus])
 
@@ -852,7 +857,7 @@ function MapEditor({
             </svg>
             <span>返回</span>
           </button>
-          <h1 className={styles.focusTitle} title={displayTitle}>{displayTitle}</h1>
+          <h1 className={styles.focusTitle} title={displayTitle}>{shortenMindMapTitle(displayTitle)}</h1>
           <MindMapEditorTags tags={tags} />
         </div>
 

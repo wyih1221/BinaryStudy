@@ -47,7 +47,7 @@ export interface MindCanvasHandle {
   zoomBy: (factor: number) => void
   getScale: () => number
   getViewportSize: () => { width: number; height: number }
-  focus: (id: string) => void
+  focus: (id: string, options?: { showToolbar?: boolean }) => void
   selectNode: (id: string) => void
   addChildToSelection: () => void
   addFloatingRoot: () => void
@@ -453,10 +453,11 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         const rect = viewportRef.current?.getBoundingClientRect()
         return { width: rect?.width ?? 960, height: rect?.height ?? 600 }
       },
-      focus: (id: string) => {
+      focus: (id, options) => {
         const placed = layoutRef.current.byId.get(id)
         const rect = viewportRef.current?.getBoundingClientRect()
         if (!placed || !rect) return
+        if (options?.showToolbar === false) hideBarImmediately()
         setSelection({ kind: 'node', id })
         setSelectedIds([id])
         setView((current) => ({
@@ -480,7 +481,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
       },
       tidyLayout,
     }),
-    [addChild, addFloatingRoot, computeFit, removeNodes, root.id, selectedIds, selection, tidyLayout, view.scale],
+    [addChild, addFloatingRoot, computeFit, hideBarImmediately, removeNodes, root.id, selectedIds, selection, tidyLayout, view.scale],
   )
 
   const toWorld = useCallback((clientX: number, clientY: number) => {

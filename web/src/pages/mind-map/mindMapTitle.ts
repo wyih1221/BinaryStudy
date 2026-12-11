@@ -1,5 +1,20 @@
 import type { MindMapSummary } from '../../api/mindmap'
 
+export function mindMapCharacterWidth(character: string) {
+  return /[\p{Script=Han}\p{Extended_Pictographic}\u3000-\u30ff\uff01-\uff60]/u.test(character) ? 2 : 1
+}
+
+export function shortenMindMapTitle(title: string) {
+  let units = 0
+  let length = 0
+  for (const character of title) {
+    units += mindMapCharacterWidth(character)
+    if (units > 20) return `${title.slice(0, length)}…`
+    length += character.length
+  }
+  return title
+}
+
 const legacySubjectPrefix: Partial<Record<string, string>> = {
   计算机组成原理: '计组',
   计算机网络: '计网',

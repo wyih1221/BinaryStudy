@@ -33,10 +33,6 @@
   color: var(--ink-faint);
 }
 
-.sideTitle svg {
-  color: var(--grape);
-}
-
 .sideSearchWrap {
   position: relative;
 }

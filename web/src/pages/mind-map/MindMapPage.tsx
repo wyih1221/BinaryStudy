@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
@@ -38,7 +38,8 @@ export function MindMapPage() {
   const userId = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
 
-  const [scope, setScope] = useState<ScopeFilter>('official')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const scope: ScopeFilter = searchParams.get('view') === 'my' ? 'mine' : 'official'
   const [subjectFilter, setSubjectFilter] = useState('')
   const [keyword, setKeyword] = useState('')
 
@@ -115,7 +116,7 @@ export function MindMapPage() {
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       setCreateOpen(false)
       toast('已创建新导图', 'ok')
-      navigate(`/mind-map/${item.id}`)
+      navigate(`/mind-map/${item.id}?view=my`)
     } catch (error) {
       toast(error instanceof Error ? error.message : '操作失败，请重试', 'error')
     } finally {
@@ -139,9 +140,6 @@ export function MindMapPage() {
           <aside className={`v3-card ${styles.hubSide}`} aria-label="导图筛选">
             <div className={styles.sideHead}>
               <span className={styles.sideTitle}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
-                </svg>
                 导图索引
               </span>
             </div>
@@ -183,7 +181,12 @@ export function MindMapPage() {
                   type="button"
                   className={styles.scopeDockBtn}
                   aria-pressed={scope === value}
-                  onClick={() => setScope(value)}
+                  onClick={() => {
+                    if (scope === value) return
+                    const params = new URLSearchParams(searchParams)
+                    params.set('view', value === 'mine' ? 'my' : 'official')
+                    setSearchParams(params)
+                  }}
                 >
                   <span>{text}</span>
                 </button>
@@ -249,7 +252,7 @@ export function MindMapPage() {
                   return (
                     <Link
                       key={item.id}
-                      to={`/mind-map/${item.id}`}
+                      to={`/mind-map/${item.id}?view=${scope === 'mine' ? 'my' : 'official'}`}
                       className={styles.hubCard}
                     >
                       <MindMapThumbnail item={item} userId={userId} />
