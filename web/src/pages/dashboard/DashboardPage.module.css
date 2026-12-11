@@ -67,6 +67,10 @@
   font-weight: 700;
 }
 
+:global(html:not(.dark)) .heroAction::before {
+  border-color: transparent;
+}
+
 .stats {
   margin-top: 20px;
 }
