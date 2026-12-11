@@ -156,7 +156,7 @@ export function MindMapPage() {
     setCopyingId(item.id)
     try {
       const { item: created } = await mindMapApi.create({
-        title: item.isOfficial ? `${title}（我的笔记）` : `${title}（副本）`,
+        title: item.isOfficial ? title : `${title}（副本）`,
         subject: item.subject,
         chapter: item.chapter,
         tags: [...new Set((item.tags ?? []).filter((tag) => tag !== '官方'))],

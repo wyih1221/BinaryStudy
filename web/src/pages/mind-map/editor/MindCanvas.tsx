@@ -138,6 +138,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
   const [selection, setSelection] = useState<Selection>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [barVisible, setBarVisible] = useState(true)
+  const [suppressNodeToolbar, setSuppressNodeToolbar] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const editInputRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -211,6 +212,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
 
   const showBar = useCallback(() => {
     clearFadeTimer()
+    setSuppressNodeToolbar(false)
     setBarVisible(true)
   }, [clearFadeTimer])
 
@@ -457,7 +459,9 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         const placed = layoutRef.current.byId.get(id)
         const rect = viewportRef.current?.getBoundingClientRect()
         if (!placed || !rect) return
-        if (options?.showToolbar === false) hideBarImmediately()
+        const suppressToolbar = options?.showToolbar === false
+        setSuppressNodeToolbar(suppressToolbar)
+        if (suppressToolbar) hideBarImmediately()
         setSelection({ kind: 'node', id })
         setSelectedIds([id])
         setView((current) => ({
@@ -1431,7 +1435,7 @@ export const MindCanvas = forwardRef<MindCanvasHandle, MindCanvasProps>(function
         />
       )}
 
-      {!readOnly && selectedNode && selectedIds.length <= 1 && !editingId && !drag && !connect && imageMode === 'idle' && (() => {
+      {!readOnly && selectedNode && selectedIds.length <= 1 && !suppressNodeToolbar && !editingId && !drag && !connect && imageMode === 'idle' && (() => {
         const centerX = view.x + (selectedNode.x + selectedNode.box.width / 2) * view.scale
         const barTop = view.y + selectedNode.y * view.scale - 18
         const imageActions = !selectedNode.node.topic.trim() && Boolean(selectedNode.node.image?.url) && selectedImageEl
