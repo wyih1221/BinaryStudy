@@ -193,7 +193,6 @@ export function MindMapEditorPage() {
 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [forking, setForking] = useState(false)
 
   useEffect(() => {
     bypassGuardRef.current = false
@@ -251,32 +250,6 @@ export function MindMapEditorPage() {
     }
   }
 
-  async function forkOfficialMap() {
-    if (!activeDetail || forking) return
-    setForking(true)
-    try {
-      const { item } = await mindMapApi.create({
-        title: `${activeDetail.title}（我的笔记）`,
-        subject: activeDetail.subject,
-        chapter: activeDetail.chapter,
-        tags: [...new Set(['408', ...(activeDetail.tags ?? []).filter((tag) => tag !== '官方'), '我的'])],
-        sourceId: activeDetail.id,
-      })
-      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
-      queryClient.setQueryData(['mind-map', userId, item.id], item)
-      bypassGuardRef.current = true
-      setDirty(false)
-      const params = new URLSearchParams(overviewParams)
-      params.set('view', 'my')
-      navigate(`/mind-map/${item.id}?${params}`)
-      toast('已复制到我的导图，可以自由编辑并保存', 'ok')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '复制失败，请重试', 'error')
-    } finally {
-      setForking(false)
-    }
-  }
-
   async function deleteActiveMap() {
     if (!activeDetail || activeDetail.isOfficial || deleting) return
     setDeleting(true)
@@ -323,10 +296,8 @@ export function MindMapEditorPage() {
               key={activeDetail.id}
               detail={activeDetail}
               userId={userId}
-              forking={forking}
               onBack={() => navigate(overview)}
               onDirtyChange={setDirty}
-              onFork={() => void forkOfficialMap()}
               onRename={openRenameModal}
               onDelete={() => setConfirmDelete(true)}
             />
@@ -454,19 +425,15 @@ export function MindMapEditorPage() {
 function MapEditor({
   detail,
   userId,
-  forking,
   onBack,
   onDirtyChange,
-  onFork,
   onRename,
   onDelete,
 }: {
   detail: MindMapDetail
   userId: number | undefined
-  forking: boolean
   onBack: () => void
   onDirtyChange: (dirty: boolean) => void
-  onFork: () => void
   onRename: () => void
   onDelete: () => void
 }) {
@@ -644,19 +611,23 @@ function MapEditor({
   }, [pendingOutlineFocus])
 
   function applyCanvasBg(color: string) {
-    commitDoc((current) => {
+    const updater = (current: MindDoc): MindDoc => {
       const meta = { ...(current.meta ?? {}) }
       meta.canvasBg = color
       return { ...current, meta }
-    })
+    }
+    if (readOnly) setHistory((current) => ({ ...current, present: updater(current.present) }))
+    else commitDoc(updater)
   }
 
   function applyCanvasPattern(pattern: CanvasBgPattern) {
-    commitDoc((current) => {
+    const updater = (current: MindDoc): MindDoc => {
       const meta = { ...(current.meta ?? {}) }
       meta.canvasPattern = pattern
       return { ...current, meta }
-    })
+    }
+    if (readOnly) setHistory((current) => ({ ...current, present: updater(current.present) }))
+    else commitDoc(updater)
   }
 
   const saveToServer = useCallback(async () => {
@@ -879,11 +850,7 @@ function MapEditor({
             <span>大纲</span>
           </button>
 
-          {readOnly ? (
-            <button type="button" className="bh-btn bh-btn-grape" disabled={forking} onClick={onFork}>
-              {forking ? '复制中…' : '复制为我的导图'}
-            </button>
-          ) : (
+          {!readOnly && (
             <button
               type="button"
               className="bh-btn bh-btn-grape"
@@ -943,54 +910,54 @@ function MapEditor({
                 >
                   快捷键
                 </button>
+                <span className={styles.menuSep} aria-hidden="true" />
+                <div className={styles.menuSwatches} role="group" aria-label="画布背景">
+                  <span>画布背景</span>
+                  <div>
+                    {CANVAS_BG_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className={styles.menuSwatch}
+                        title={preset.label}
+                        aria-label={`画布背景：${preset.label}`}
+                        aria-pressed={canvasBg === preset.color}
+                        style={{ background: preset.color }}
+                        onClick={() => applyCanvasBg(preset.color)}
+                      />
+                    ))}
+                    <label
+                      className={`${styles.menuSwatch} ${styles.menuSwatchCustom}`}
+                      title="自定义颜色"
+                      data-active={isCustomBg || undefined}
+                    >
+                      <input
+                        type="color"
+                        aria-label="画布背景：自定义颜色"
+                        value={canvasBg || '#ffffff'}
+                        onChange={(event) => applyCanvasBg(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className={styles.menuPatterns} role="group" aria-label="背景样式">
+                  <span>背景样式</span>
+                  <div className={styles.menuPatternGrid}>
+                    {CANVAS_BG_PATTERNS.map((pat) => (
+                      <button
+                        key={pat.key}
+                        type="button"
+                        className={styles.menuPatternBtn}
+                        aria-pressed={canvasPattern === pat.key}
+                        onClick={() => applyCanvasPattern(pat.key)}
+                      >
+                        {pat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 {!readOnly && (
                   <>
-                    <span className={styles.menuSep} aria-hidden="true" />
-                    <div className={styles.menuSwatches} role="group" aria-label="画布背景">
-                      <span>画布背景</span>
-                      <div>
-                        {CANVAS_BG_PRESETS.map((preset) => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            className={styles.menuSwatch}
-                            title={preset.label}
-                            aria-label={`画布背景：${preset.label}`}
-                            aria-pressed={canvasBg === preset.color}
-                            style={{ background: preset.color }}
-                            onClick={() => applyCanvasBg(preset.color)}
-                          />
-                        ))}
-                        <label
-                          className={`${styles.menuSwatch} ${styles.menuSwatchCustom}`}
-                          title="自定义颜色"
-                          data-active={isCustomBg || undefined}
-                        >
-                          <input
-                            type="color"
-                            aria-label="画布背景：自定义颜色"
-                            value={canvasBg || '#ffffff'}
-                            onChange={(event) => applyCanvasBg(event.target.value)}
-                          />
-                        </label>
-                      </div>
-                    </div>
-                    <div className={styles.menuPatterns} role="group" aria-label="背景样式">
-                      <span>背景样式</span>
-                      <div className={styles.menuPatternGrid}>
-                        {CANVAS_BG_PATTERNS.map((pat) => (
-                          <button
-                            key={pat.key}
-                            type="button"
-                            className={styles.menuPatternBtn}
-                            aria-pressed={canvasPattern === pat.key}
-                            onClick={() => applyCanvasPattern(pat.key)}
-                          >
-                            {pat.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                     <span className={styles.menuSep} aria-hidden="true" />
                     <button
                       type="button"

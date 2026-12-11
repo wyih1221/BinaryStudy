@@ -105,6 +105,7 @@ export function MindMapThumbnail({ item, userId }: { item: MindMapSummary; userI
     >
       {doc ? <MiniMap doc={doc} />
         : <span className={styles.thumbStatus}>{detail.isError ? '缩略图暂不可用' : '加载缩略图…'}</span>}
+      <span className={styles.nodeCount}>{item.nodeCount} 节点</span>
     </div>
   )
 }

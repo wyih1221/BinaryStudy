@@ -336,10 +336,7 @@ export function MindMapPage() {
                       <div className={styles.hubCardBar} style={{ background: accent }} aria-hidden="true" />
                       <div className={styles.hubCardInner}>
                         <MindMapThumbnail item={item} userId={userId} />
-                        <div className={styles.hubCardTitleRow}>
-                          <span className={styles.hubCardTitle} title={title}>{title}</span>
-                          <span className={styles.hubCardNodes}>{item.nodeCount} 节点</span>
-                        </div>
+                        <span className={styles.hubCardTitle} title={title}>{title}</span>
                         <div className={styles.hubCardMeta}>
                           <div className={styles.hubCardTags} aria-label="导图标签" title={tags.map(({ tag }) => tag).join('、')}>
                             {visibleTags.map(({ tag, builtIn }) => (
@@ -364,24 +361,23 @@ export function MindMapPage() {
                                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                               </svg>
                             </button>
-                            {!item.isOfficial && (
-                              <button
-                                type="button"
-                                className={`${styles.hubActionBtn} ${styles.hubActionDelete}`}
-                                title="删除导图"
-                                aria-label={`删除「${title}」`}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setDeleteTarget({ id: item.id, title })
-                                }}
-                              >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M3 6h18" />
-                                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                                  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                                </svg>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              className={`${styles.hubActionBtn} ${styles.hubActionDelete}`}
+                              title={item.isOfficial ? '官方 408 导图不可删除' : '删除导图'}
+                              aria-label={item.isOfficial ? `官方导图「${title}」不可删除` : `删除「${title}」`}
+                              disabled={item.isOfficial}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (!item.isOfficial) setDeleteTarget({ id: item.id, title })
+                              }}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M3 6h18" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                              </svg>
+                            </button>
                           </div>
                         </div>
                       </div>

@@ -288,7 +288,7 @@
   min-width: 0;
   padding: 20px;
   background: var(--paper);
-  max-height: max(480px, calc(100dvh - 276px));
+  height: max(580px, calc(100dvh - 210px));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -357,13 +357,12 @@
 }
 
 .hubThumb {
+  position: relative;
   height: 120px;
   padding: 8px 10px;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--line);
   background-color: var(--map-bg, var(--paper));
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--line) 85%, transparent) 1px, transparent 1px);
-  background-size: 12px 12px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -384,20 +383,17 @@
   color: var(--ink-soft);
 }
 
-.hubCardTitleRow {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
-  min-width: 0;
-}
-
-.hubCardNodes {
-  flex-shrink: 0;
+.hubThumb .nodeCount {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
   font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-faint);
+  font-weight: 700;
+  color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
 
@@ -441,7 +437,9 @@
 }
 
 .hubCardTitle {
+  display: block;
   min-width: 0;
+  margin-top: 10px;
   font-size: 14px;
   font-weight: 700;
   color: var(--ink);
@@ -455,7 +453,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 6px;
   font-size: 12px;
   color: var(--ink-soft);
 }
@@ -485,8 +483,8 @@
 }
 
 .hubActionBtn:disabled {
-  opacity: 0.45;
-  cursor: wait;
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .hubActionDelete:hover:not(:disabled) {
@@ -1323,6 +1321,7 @@
   }
 
   .hubLayout .hubMain {
+    height: auto;
     max-height: none;
     overflow-y: visible;
     padding: 12px;
