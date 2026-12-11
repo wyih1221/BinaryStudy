@@ -42,8 +42,8 @@ import {
 import styles from './MindMapPage.module.css'
 
 const CANVAS_BG_PRESETS = [
+  { label: '无背景', color: 'transparent' },
   { label: '纯白', color: '#ffffff' },
-  { label: '米纸', color: '#fdfbf7' },
   { label: '淡雾', color: '#f7f7f8' },
   { label: '淡紫', color: '#f6f5ff' },
   { label: '浅荷', color: '#f2fbf7' },
@@ -937,7 +937,8 @@ function MapEditor({
                         title={preset.label}
                         aria-label={`画布背景：${preset.label}`}
                         aria-pressed={canvasBg === preset.color}
-                        style={{ background: preset.color }}
+                        data-transparent={preset.color === 'transparent' || undefined}
+                        style={{ backgroundColor: preset.color }}
                         onClick={() => applyCanvasBg(preset.color)}
                       />
                     ))}
@@ -949,7 +950,7 @@ function MapEditor({
                       <input
                         type="color"
                         aria-label="画布背景：自定义颜色"
-                        value={canvasBg || '#ffffff'}
+                        value={canvasBg && canvasBg !== 'transparent' ? canvasBg : '#ffffff'}
                         onChange={(event) => applyCanvasBg(event.target.value)}
                       />
                     </label>
