@@ -175,9 +175,9 @@ export function MindMapEditorPage() {
   const activeDetail = detailQuery.data
   const [searchParams] = useSearchParams()
   const view = searchParams.get('view')
-  const overview = view === 'my' || (view !== 'official' && activeDetail?.isOfficial === false)
-    ? '/mind-map?view=my'
-    : '/mind-map?view=official'
+  const overviewParams = new URLSearchParams(searchParams)
+  overviewParams.set('view', view === 'my' || (view !== 'official' && activeDetail?.isOfficial === false) ? 'my' : 'official')
+  const overview = `/mind-map?${overviewParams}`
 
   const [dirty, setDirty] = useState(false)
   const dirtyRef = useRef(dirty)
@@ -266,7 +266,9 @@ export function MindMapEditorPage() {
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       bypassGuardRef.current = true
       setDirty(false)
-      navigate(`/mind-map/${item.id}?view=my`)
+      const params = new URLSearchParams(overviewParams)
+      params.set('view', 'my')
+      navigate(`/mind-map/${item.id}?${params}`)
       toast('已复制到我的导图，可以自由编辑并保存', 'ok')
     } catch (error) {
       toast(error instanceof Error ? error.message : '复制失败，请重试', 'error')
@@ -287,7 +289,7 @@ export function MindMapEditorPage() {
       queryClient.removeQueries({ queryKey: ['mind-map', userId, activeDetail.id] })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
       toast('已删除导图', 'ok')
-      navigate('/mind-map?view=my', { replace: true })
+      navigate(overview, { replace: true })
     } catch (error) {
       toast(error instanceof Error ? error.message : '删除失败，请重试', 'error')
     } finally {

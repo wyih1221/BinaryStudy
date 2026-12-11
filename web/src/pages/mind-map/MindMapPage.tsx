@@ -18,6 +18,15 @@ import { mindMapTags, subjectLabel } from './mindMapTags'
 import styles from './MindMapPage.module.css'
 
 type ScopeFilter = 'official' | 'mine'
+type SubjectFilter = typeof MINDMAP_SUBJECTS[number]
+
+const SUBJECT_PARAM: Record<SubjectFilter, string> = {
+  数据结构: 'data-structure',
+  计算机组成原理: 'computer-organization',
+  操作系统: 'operating-systems',
+  计算机网络: 'computer-networks',
+  自定义: 'other',
+}
 
 const SUBJECT_DOT_COLOR: Record<string, string> = {
   '': '#4f46e5',
@@ -40,7 +49,21 @@ export function MindMapPage() {
 
   const [searchParams, setSearchParams] = useSearchParams()
   const scope: ScopeFilter = searchParams.get('view') === 'my' ? 'mine' : 'official'
-  const [subjectFilter, setSubjectFilter] = useState('')
+  const subjectFilter = MINDMAP_SUBJECTS.find((subject) => SUBJECT_PARAM[subject] === searchParams.get('subject')) ?? ''
+
+  function setSubjectFilter(subject: SubjectFilter | '') {
+    if (subject === subjectFilter) return
+    const params = new URLSearchParams(searchParams)
+    if (subject) params.set('subject', SUBJECT_PARAM[subject])
+    else params.delete('subject')
+    setSearchParams(params)
+  }
+
+  function editorPath(id: number, view: 'my' | 'official') {
+    const params = new URLSearchParams({ view })
+    if (subjectFilter) params.set('subject', SUBJECT_PARAM[subjectFilter])
+    return `/mind-map/${id}?${params}`
+  }
   const [keyword, setKeyword] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -116,7 +139,7 @@ export function MindMapPage() {
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       setCreateOpen(false)
       toast('已创建新导图', 'ok')
-      navigate(`/mind-map/${item.id}?view=my`)
+      navigate(editorPath(item.id, 'my'))
     } catch (error) {
       toast(error instanceof Error ? error.message : '操作失败，请重试', 'error')
     } finally {
@@ -252,7 +275,7 @@ export function MindMapPage() {
                   return (
                     <Link
                       key={item.id}
-                      to={`/mind-map/${item.id}?view=${scope === 'mine' ? 'my' : 'official'}`}
+                      to={editorPath(item.id, scope === 'mine' ? 'my' : 'official')}
                       className={styles.hubCard}
                     >
                       <MindMapThumbnail item={item} userId={userId} />
