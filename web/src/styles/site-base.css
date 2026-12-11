@@ -5415,7 +5415,7 @@ html.sprint {
   }
 
   main.v41-main>div {
-    --app-content-width: min(100%, 90vw, 1410px);
+    --app-content-width: min(100%, 90vw, 1440px);
     /* 大屏逐步按视口居中，窄屏仍在侧栏右侧分配空间。 */
     --app-content-offset: clamp(0px, (100vw - 1440px) / 8, 36px);
     width: var(--app-content-width);
