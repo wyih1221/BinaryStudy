@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
@@ -8,6 +8,7 @@ import {
   MINDMAP_SUBJECTS,
   mindMapApi,
   mindMapListQuery,
+  type MindMapSummary,
 } from '../../api/mindmap'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
@@ -72,6 +73,9 @@ export function MindMapPage() {
   const [formChapter, setFormChapter] = useState('')
   const [formTags, setFormTags] = useState<string[]>([])
   const [submittingCreate, setSubmittingCreate] = useState(false)
+  const [copyingId, setCopyingId] = useState<number | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title: string } | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const listQuery = useQuery(mindMapListQuery(userId))
   const allItems = useMemo(() => (listQuery.data ?? []).map((item) => {
@@ -144,6 +148,43 @@ export function MindMapPage() {
       toast(error instanceof Error ? error.message : '操作失败，请重试', 'error')
     } finally {
       setSubmittingCreate(false)
+    }
+  }
+
+  async function copyMap(item: MindMapSummary, title: string) {
+    if (copyingId !== null) return
+    setCopyingId(item.id)
+    try {
+      const { item: created } = await mindMapApi.create({
+        title: item.isOfficial ? `${title}（我的笔记）` : `${title}（副本）`,
+        subject: item.subject,
+        chapter: item.chapter,
+        tags: [...new Set((item.tags ?? []).filter((tag) => tag !== '官方'))],
+        sourceId: item.id,
+      })
+      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      queryClient.setQueryData(['mind-map', userId, created.id], created)
+      toast(item.isOfficial ? '已复制到「我的」导图' : '已复制导图', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '复制失败，请重试', 'error')
+    } finally {
+      setCopyingId(null)
+    }
+  }
+
+  async function confirmDeleteMap() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    try {
+      await mindMapApi.remove(deleteTarget.id)
+      queryClient.removeQueries({ queryKey: ['mind-map', userId, deleteTarget.id] })
+      await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
+      setDeleteTarget(null)
+      toast('已删除导图', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '删除失败，请重试', 'error')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -272,25 +313,79 @@ export function MindMapPage() {
             ) : (
               <div className={styles.hubGrid}>
                 {filteredItems.map(({ item, title, tags }) => {
+                  const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
+                  const visibleTags = tags.slice(0, 2)
+                  const extraCount = tags.length - visibleTags.length
+                  const targetPath = editorPath(item.id, scope === 'mine' ? 'my' : 'official')
                   return (
-                    <Link
+                    <article
                       key={item.id}
-                      to={editorPath(item.id, scope === 'mine' ? 'my' : 'official')}
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`打开导图：${title}`}
                       className={styles.hubCard}
+                      onClick={() => navigate(targetPath)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          navigate(targetPath)
+                        }
+                      }}
                     >
-                      <MindMapThumbnail item={item} userId={userId} />
-                      <div className={styles.hubCardBody}>
-                        <span className={styles.hubCardTitle} title={title}>{title}</span>
+                      <div className={styles.hubCardBar} style={{ background: accent }} aria-hidden="true" />
+                      <div className={styles.hubCardInner}>
+                        <MindMapThumbnail item={item} userId={userId} />
+                        <div className={styles.hubCardTitleRow}>
+                          <span className={styles.hubCardTitle} title={title}>{title}</span>
+                          <span className={styles.hubCardNodes}>{item.nodeCount} 节点</span>
+                        </div>
                         <div className={styles.hubCardMeta}>
                           <div className={styles.hubCardTags} aria-label="导图标签" title={tags.map(({ tag }) => tag).join('、')}>
-                            {tags.map(({ tag, builtIn }) => (
+                            {visibleTags.map(({ tag, builtIn }) => (
                               <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
                             ))}
+                            {extraCount > 0 && <span className={styles.hubTagOverflow}>+{extraCount}</span>}
                           </div>
-                          <span className={styles.openHint}>打开 →</span>
+                          <div className={styles.hubCardActions}>
+                            <button
+                              type="button"
+                              className={styles.hubActionBtn}
+                              title="复制导图"
+                              aria-label={`复制「${title}」`}
+                              disabled={copyingId === item.id}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void copyMap(item, title)
+                              }}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                            </button>
+                            {!item.isOfficial && (
+                              <button
+                                type="button"
+                                className={`${styles.hubActionBtn} ${styles.hubActionDelete}`}
+                                title="删除导图"
+                                aria-label={`删除「${title}」`}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDeleteTarget({ id: item.id, title })
+                                }}
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M3 6h18" />
+                                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                </svg>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </Link>
+                    </article>
                   )
                 })}
               </div>
@@ -355,6 +450,26 @@ export function MindMapPage() {
             <TagInput value={formTags} onChange={setFormTags} suggestions={tagSuggestions} />
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={deleteTarget !== null}
+        title="删除思维导图"
+        onClose={() => !deleting && setDeleteTarget(null)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              取消
+            </button>
+            <button type="button" className="bh-btn bh-btn-danger" disabled={deleting} onClick={() => void confirmDeleteMap()}>
+              {deleting ? '删除中…' : '确认删除'}
+            </button>
+          </>
+        }
+      >
+        <p className={styles.deleteConfirmText}>
+          确定要删除「{deleteTarget?.title}」吗？删除后将无法恢复。
+        </p>
       </Modal>
     </main>
   )

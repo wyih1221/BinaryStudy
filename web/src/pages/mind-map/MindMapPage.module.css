@@ -324,36 +324,47 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  padding: 12px;
-  gap: 10px;
-  border-radius: 14px;
-  background: var(--cream);
+  border-radius: 12px;
+  background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--line);
   text-align: left;
-  text-decoration: none;
   color: inherit;
   cursor: pointer;
   overflow: hidden;
-  transition: box-shadow 0.15s ease, background-color 0.15s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .hubCard:hover {
-  box-shadow: inset 0 0 0 1px var(--grape-soft2), var(--sh-2);
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-faint) 45%, transparent), var(--sh-2);
 }
 
 .hubCard:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--grape), var(--sh-2);
+  box-shadow: inset 0 0 0 1.5px var(--grape), var(--sh-2);
+}
+
+.hubCardBar {
+  width: 100%;
+  height: 3px;
+  flex-shrink: 0;
+}
+
+.hubCardInner {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
 }
 
 .hubThumb {
-  height: 132px;
-  padding: 6px 8px;
-  border-radius: 10px;
+  height: 120px;
+  padding: 8px 10px;
+  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--line);
+  background-color: var(--map-bg, var(--paper));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--line) 85%, transparent) 1px, transparent 1px);
+  background-size: 12px 12px;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 3px;
   place-items: center;
   overflow: hidden;
 }
@@ -361,52 +372,52 @@
 .thumbSvg {
   width: 100%;
   height: 100%;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hubCard:hover .thumbSvg {
+  transform: scale(1.03);
 }
 
 .thumbStatus {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-soft);
 }
 
-.hubThumb .nodeCount {
-  grid-row: 2;
-  justify-self: end;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--paper);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ink-soft);
+.hubCardTitleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.hubCardNodes {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
 }
 
-.hubCardBody {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-  min-width: 0;
-  gap: 6px;
-  padding: 0 2px;
-}
-
 .hubCardTags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .hubTagChip {
   display: inline-block;
-  max-width: min(100%, 10em);
-  margin-inline-end: 4px;
-  padding: 1px 7px;
+  max-width: min(100%, 9em);
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--mint-soft);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--mint-deep);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -414,19 +425,25 @@
   vertical-align: middle;
 }
 
-.hubTagChip:last-child {
-  margin-inline-end: 0;
+.hubTagChip[data-built-in='true'] {
+  background: color-mix(in srgb, #5284f5 16%, var(--paper));
+  color: color-mix(in srgb, #4d7cec 72%, var(--ink));
 }
 
-.hubTagChip[data-built-in='true'] {
-  background: color-mix(in srgb, #5284f5 20%, var(--paper));
-  color: color-mix(in srgb, #4d7cec 70%, var(--ink));
+.hubTagOverflow {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
 }
 
 .hubCardTitle {
   min-width: 0;
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -438,14 +455,50 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-top: 10px;
   font-size: 12px;
   color: var(--ink-soft);
 }
 
-.openHint {
-  flex: none;
-  font-weight: 700;
+.hubCardActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.hubActionBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-faint);
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.hubActionBtn:hover:not(:disabled) {
+  background: var(--grape-soft);
   color: var(--grape);
+}
+
+.hubActionBtn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.hubActionDelete:hover:not(:disabled) {
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+  color: #dc2626;
+}
+
+.deleteConfirmText {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+  line-height: 1.6;
 }
 
 .hubEmpty,
