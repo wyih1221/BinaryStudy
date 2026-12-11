@@ -157,7 +157,7 @@ export function DashboardPage() {
             <h2 id="dashboard-practice-title">攻克错题，今天再上一星</h2>
             <p>{stats ? `今天已完成 ${stats.todayCount} 道题` : summary.isError ? '学习统计暂不可用' : '正在加载学习统计…'}</p>
           </div>
-          <Link to="/library" className={styles.heroAction}>做官方真题 →</Link>
+          <Link to="/library" className={`${styles.heroAction} v41-btn-clay-ghost`}>做官方真题 →</Link>
         </section>
 
         <div className={`v3-stats ${styles.stats}`}>
