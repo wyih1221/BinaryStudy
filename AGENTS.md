@@ -27,6 +27,11 @@
 ## 本地数据库迁移
 
 - 项目数据库有更新且本地开发库需要手动执行迁移时，助手应主动给出可直接粘贴到 `mysql>` 的完整 `source` 命令，写明目标数据库与迁移文件的绝对路径。需要执行多份迁移时，按编号顺序逐条给出。
+- 给出 `source` 命令前，先给出以下 PowerShell 登录命令，并说明在本机输入 MySQL 的 `root` 密码，看到 `mysql>` 后再执行迁移。
+
+  ```powershell
+  mysql --host=127.0.0.1 --port=3306 --user=root --password --database=binarystudy_dev
+  ```
 
 ## 提交与推送
 
