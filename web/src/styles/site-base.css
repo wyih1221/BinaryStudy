@@ -7142,28 +7142,35 @@ html.dark {
 }
 
 .bh-modal.is-compact {
-  max-width: 412px;
+  max-width: 540px;
   border-radius: 16px;
 }
 
+@media (max-width: 767px) {
+  .bh-modal-viewport:has(> .bh-modal.is-compact) {
+    padding-inline: 16px;
+  }
+}
+
 .bh-modal.is-compact .bh-modal-head {
-  padding-block: 16px 6px;
+  padding: 22px 26px 10px;
   border-bottom: 0;
 }
 
 .bh-modal.is-compact .bh-modal-title {
+  font-size: 16px;
   line-height: 1.4;
 }
 
 .bh-modal.is-compact .bh-modal-body {
-  padding-block: 0;
+  padding: 0 26px;
   line-height: 1.7;
 }
 
 .bh-modal.is-compact .bh-modal-foot {
   flex-wrap: wrap;
   gap: 8px;
-  padding-block: 14px 16px;
+  padding: 20px 26px 22px;
   border-top: 0;
 }
 
