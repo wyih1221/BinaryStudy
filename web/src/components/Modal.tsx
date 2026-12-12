@@ -10,6 +10,7 @@ interface ModalProps {
   footer?: ReactNode
   wide?: boolean
   compact?: boolean
+  disablePointerDismissal?: boolean
   children: ReactNode
 }
 
@@ -20,11 +21,12 @@ interface ModalProps {
  * 关闭后把焦点还给触发元素、打开时锁页面滚动。样式全靠 .bh-modal-* 加 data 属性，
  * 开关动画见 site-base.css 末尾的 [data-starting-style] / [data-ending-style]。
  */
-export function Modal({ open, title, head, onClose, footer, wide, compact, children }: ModalProps) {
+export function Modal({ open, title, head, onClose, footer, wide, compact, disablePointerDismissal, children }: ModalProps) {
   const popupClass = ['bh-modal', wide && 'is-wide', compact && 'is-compact'].filter(Boolean).join(' ')
   return (
     <Dialog.Root
       open={open}
+      disablePointerDismissal={disablePointerDismissal}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}

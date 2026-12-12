@@ -645,6 +645,7 @@ function DiaryEditorForm() {
       <Modal
         open={blocker.state === 'blocked'}
         compact={isSavedEntry}
+        disablePointerDismissal={isSavedEntry}
         title={isSavedEntry ? '离开前要保存修改吗？' : '保存为草稿？'}
         onClose={() => { if (!saveTask.current) blocker.reset?.() }}
         footer={

@@ -7147,17 +7147,23 @@ html.dark {
 }
 
 .bh-modal.is-compact .bh-modal-head {
-  padding-bottom: 4px;
+  padding-block: 16px 6px;
   border-bottom: 0;
+}
+
+.bh-modal.is-compact .bh-modal-title {
+  line-height: 1.4;
 }
 
 .bh-modal.is-compact .bh-modal-body {
   padding-block: 0;
+  line-height: 1.7;
 }
 
 .bh-modal.is-compact .bh-modal-foot {
   flex-wrap: wrap;
   gap: 8px;
+  padding-block: 14px 16px;
   border-top: 0;
 }
 
