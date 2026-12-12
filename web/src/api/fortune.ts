@@ -1,6 +1,6 @@
 import { request } from './http'
 
-export const FORTUNE_LEVELS = ['上上签', '上签', '中吉', '中签', '平签'] as const
+export const FORTUNE_LEVELS = ['上上签', '上签', '中吉', '中签', '平签', '下签', '下下签'] as const
 export type FortuneLevel = (typeof FORTUNE_LEVELS)[number]
 
 export interface FortuneAspects {

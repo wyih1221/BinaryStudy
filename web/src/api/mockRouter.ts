@@ -141,6 +141,40 @@ const MOCK_LOTS: Array<Omit<FortuneDraw, 'id' | 'subject' | 'wish' | 'drawnAt'>>
   },
 ]
 
+const MOCK_LOW_LOTS: typeof MOCK_LOTS = [
+  {
+    lotNo: 29,
+    level: '下签',
+    title: '缓步过桥',
+    poem: ['溪急桥窄且徐行，', '石滑先寻落脚平。', '不必争来半步快，', '稳过一程见路明。'],
+    summary: '手头的事可能卡在一个不起眼的环节。先找出哪里没想通，再从能确认的一步做起。',
+    goodFor: '拆小任务、检查条件、向熟悉的人请教',
+    avoidFor: '在同一个卡点上反复硬撑',
+    aspects: { rhythm: '把长任务拆成两个短回合', focus: '先确认最影响进度的那个细节', mindset: '慢一点，给自己留出重新判断的空间' },
+  },
+  {
+    lotNo: 30,
+    level: '下签',
+    title: '回灯照路',
+    poem: ['行到岔头雾未开，', '且提旧灯照归来。', '回看两步寻标记，', '辨得方向再登台。'],
+    summary: '如果越做越乱，先回看已经完成的部分。理清原本的目标，下一步会更容易选。',
+    goodFor: '回顾旧笔记、重排优先级、补上遗漏的步骤',
+    avoidFor: '没理清方向就同时开几件新事',
+    aspects: { rhythm: '给复盘留十分钟，再决定从哪继续', focus: '找出原计划里最需要调整的一步', mindset: '回头检查也是在往前走' },
+  },
+]
+
+const MOCK_LOWEST_LOT: (typeof MOCK_LOTS)[number] = {
+  lotNo: 31,
+  level: '下下签',
+  title: '风雨暂歇',
+  poem: ['风急不宜催远舟，', '且寻一岸系船头。', '待得雨收看水势，', '再随晴日慢行舟。'],
+  summary: '状态不顺时，可以先停一停。把最要紧的一件小事处理好，给自己留一点休息时间。',
+  goodFor: '减少待办、早点休息、把难题记下来明天再看',
+  avoidFor: '为补进度熬夜，或在疲惫时匆忙做决定',
+  aspects: { rhythm: '先歇一会儿，再用一小段时间收尾', focus: '选一件今天能做完的小事', mindset: '签文只是个游戏，今天的状态不会决定最后的结果' },
+}
+
 function readMockFortuneStore(): Record<string, FortuneDraw[]> {
   try {
     const raw = localStorage.getItem(MOCK_FORTUNE_KEY)
@@ -184,7 +218,9 @@ function handleMockFortune(method: string, path: string, body: unknown, userId: 
     const subject = (input.subject ?? '').trim()
     const wish = (input.wish ?? '').trim() || subject
     if (!wish) throw new MockError(40001, '先写下你的所求，比如「高数」')
-    const lot = MOCK_LOTS[Math.floor(Math.random() * MOCK_LOTS.length)]
+    const roll = Math.floor(Math.random() * 100)
+    const candidates = roll < 5 ? MOCK_LOW_LOTS : MOCK_LOTS
+    const lot = roll === 0 ? MOCK_LOWEST_LOT : candidates[Math.floor(Math.random() * candidates.length)]
     const nextId = list.reduce((max, item) => Math.max(max, item.id), 0) + 1
     const draw: FortuneDraw = { id: nextId, subject, wish, ...lot, drawnAt: new Date().toISOString() }
     const updated = [draw, ...list]

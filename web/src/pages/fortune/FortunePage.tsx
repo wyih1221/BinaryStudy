@@ -148,7 +148,7 @@ export function FortunePage() {
             className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"
             style={{ color: 'var(--ink)' }}
           >
-            <PageTitleIcon route="/fortune" /><span>稳过签</span>
+            <PageTitleIcon route="/fortune" /><span>抽签</span>
           </h1>
         </div>
 
@@ -156,10 +156,10 @@ export function FortunePage() {
             <section aria-label="抽签区" className={`v3-card ${styles.altarCard}`}>
               <img
                 src="/images/fortune-tong.jpeg"
-                alt="稳过签签筒"
+                alt="签筒"
                 className={`${styles.tongImg} ${rolling ? styles.rolling : ''}`}
               />
-              <p className={styles.ritualHint}>诚心默念所求，轻摇稳过签</p>
+              <p className={styles.ritualHint}>默念所求，轻摇签筒</p>
 
               <div className={styles.subjectRow} role="group" aria-label="祈愿方向">
                 {SUBJECTS.map((s) => (
@@ -266,7 +266,7 @@ export function FortunePage() {
               ) : (
                 <div className={styles.slipBlank}>
                   <p className={styles.slipBlankTitle}>签纸虚位以待</p>
-                  <p className={styles.slipBlankNote}>在左侧写下所求，摇出一支今日稳过签</p>
+                  <p className={styles.slipBlankNote}>写下所求，摇出今天的一支签</p>
                 </div>
               )}
             </section>

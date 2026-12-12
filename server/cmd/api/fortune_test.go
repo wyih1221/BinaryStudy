@@ -6,8 +6,8 @@ import (
 )
 
 func TestFortuneCatalogIntegrity(t *testing.T) {
-	if len(fortuneCatalog) != 28 {
-		t.Fatalf("expected 28 fortune lots, got %d", len(fortuneCatalog))
+	if len(fortuneCatalog) != 31 {
+		t.Fatalf("expected 31 fortune lots, got %d", len(fortuneCatalog))
 	}
 	for i, lot := range fortuneCatalog {
 		if lot.LotNo != i+1 {

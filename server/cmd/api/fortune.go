@@ -62,7 +62,14 @@ var fortuneLevels = map[string]bool{
 	"中吉":  true,
 	"中签":  true,
 	"平签":  true,
+	"下签":  true,
+	"下下签": true,
 }
+
+const (
+	firstLowFortuneLotNo = 29
+	lowestFortuneLotNo   = 31
+)
 
 var fortuneCatalog = []fortuneLot{
 	{
@@ -289,6 +296,30 @@ var fortuneCatalog = []fortuneLot{
 		AvoidFor: "自己和自己较劲、过度担忧未知的事",
 		Aspects:  fortuneAspects{Rhythm: "按平常的步调生活与做事，不急不躁", Focus: "眼下正在面对的这一刻与这一件事", Mindset: "签只是温柔提醒，真正的安心来自脚踏实地"},
 	},
+	{
+		LotNo: firstLowFortuneLotNo, Level: "下签", Title: "缓步过桥",
+		Poem:     []string{"溪急桥窄且徐行，", "石滑先寻落脚平。", "不必争来半步快，", "稳过一程见路明。"},
+		Summary:  "手头的事可能卡在一个不起眼的环节。先找出哪里没想通，再从能确认的一步做起。",
+		GoodFor:  "拆小任务、检查条件、向熟悉的人请教",
+		AvoidFor: "在同一个卡点上反复硬撑",
+		Aspects:  fortuneAspects{Rhythm: "把长任务拆成两个短回合", Focus: "先确认最影响进度的那个细节", Mindset: "慢一点，给自己留出重新判断的空间"},
+	},
+	{
+		LotNo: firstLowFortuneLotNo + 1, Level: "下签", Title: "回灯照路",
+		Poem:     []string{"行到岔头雾未开，", "且提旧灯照归来。", "回看两步寻标记，", "辨得方向再登台。"},
+		Summary:  "如果越做越乱，先回看已经完成的部分。理清原本的目标，下一步会更容易选。",
+		GoodFor:  "回顾旧笔记、重排优先级、补上遗漏的步骤",
+		AvoidFor: "没理清方向就同时开几件新事",
+		Aspects:  fortuneAspects{Rhythm: "给复盘留十分钟，再决定从哪继续", Focus: "找出原计划里最需要调整的一步", Mindset: "回头检查也是在往前走"},
+	},
+	{
+		LotNo: lowestFortuneLotNo, Level: "下下签", Title: "风雨暂歇",
+		Poem:     []string{"风急不宜催远舟，", "且寻一岸系船头。", "待得雨收看水势，", "再随晴日慢行舟。"},
+		Summary:  "状态不顺时，可以先停一停。把最要紧的一件小事处理好，给自己留一点休息时间。",
+		GoodFor:  "减少待办、早点休息、把难题记下来明天再看",
+		AvoidFor: "为补进度熬夜，或在疲惫时匆忙做决定",
+		Aspects:  fortuneAspects{Rhythm: "先歇一会儿，再用一小段时间收尾", Focus: "选一件今天能做完的小事", Mindset: "签文只是个游戏，今天的状态不会决定最后的结果"},
+	},
 }
 
 func fortuneRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -359,11 +390,23 @@ func validateFortuneInput(input fortuneInput) (string, string, error) {
 }
 
 func pickFortuneLot() (fortuneLot, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(fortuneCatalog))))
+	roll, err := rand.Int(rand.Reader, big.NewInt(100))
 	if err != nil {
 		return fortuneLot{}, err
 	}
-	return fortuneCatalog[n.Int64()], nil
+	// 下下签 1%，下签 4%，其余 95% 在原有签文中均匀抽取。
+	candidates := fortuneCatalog[:firstLowFortuneLotNo-1]
+	switch {
+	case roll.Int64() == 0:
+		return fortuneCatalog[lowestFortuneLotNo-1], nil
+	case roll.Int64() < 5:
+		candidates = fortuneCatalog[firstLowFortuneLotNo-1 : lowestFortuneLotNo-1]
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(candidates))))
+	if err != nil {
+		return fortuneLot{}, err
+	}
+	return candidates[n.Int64()], nil
 }
 
 func findFortuneLot(lotNo int) fortuneLot {
