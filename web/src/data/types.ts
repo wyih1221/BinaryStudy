@@ -74,8 +74,14 @@ export interface AnswerRecord {
   at: number
 }
 
+export interface WrongSource {
+  key: string
+  title: string
+}
+
 export interface WrongItem {
   id: string
   at: number
   pick: string
+  source?: WrongSource
 }

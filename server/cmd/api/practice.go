@@ -18,9 +18,15 @@ type practiceAnswer struct {
 }
 
 type practiceWrong struct {
-	ID   string `json:"id"`
-	Pick string `json:"pick"`
-	At   int64  `json:"at"`
+	ID     string               `json:"id"`
+	Pick   string               `json:"pick"`
+	At     int64                `json:"at"`
+	Source *practiceWrongSource `json:"source,omitempty"`
+}
+
+type practiceWrongSource struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
 }
 
 type practiceRound struct {
@@ -125,14 +131,30 @@ func readPractice(ctx context.Context, tx *sql.Tx, userID int64) (practiceSnapsh
 		}
 		snapshot.Round = &practiceRound{ID: activeRound.String, Answers: answers}
 	}
-	err = scanPracticeRows(ctx, tx, "SELECT question_id,chosen,created_at FROM wrong_book WHERE user_id=? ORDER BY created_at DESC,question_id",
+	err = scanPracticeRows(ctx, tx, `SELECT w.question_id,COALESCE(r.chosen,w.chosen),w.created_at,
+			r.id IS NOT NULL AND r.practice_round_id IS NULL,a.paper_key,a.paper_title
+		FROM wrong_book w
+		LEFT JOIN answer_record r ON r.id=(
+			SELECT id FROM answer_record
+			WHERE user_id=w.user_id AND question_id=w.question_id AND is_correct=0
+			ORDER BY id DESC LIMIT 1
+		)
+		LEFT JOIN practice_attempt a ON a.id=r.practice_round_id AND a.user_id=w.user_id
+		WHERE w.user_id=? ORDER BY w.created_at DESC,w.question_id`,
 		func(rows *sql.Rows) error {
 			var item practiceWrong
 			var at time.Time
-			if err := rows.Scan(&item.ID, &item.Pick, &at); err != nil {
+			var single bool
+			var key, title sql.NullString
+			if err := rows.Scan(&item.ID, &item.Pick, &at, &single, &key, &title); err != nil {
 				return err
 			}
 			item.At = at.UTC().UnixMilli()
+			if key.Valid && title.Valid {
+				item.Source = &practiceWrongSource{Key: key.String, Title: title.String}
+			} else if single {
+				item.Source = &practiceWrongSource{Key: "single", Title: "单题练习"}
+			}
 			snapshot.Wrong = append(snapshot.Wrong, item)
 			return nil
 		}, userID)

@@ -1,12 +1,15 @@
 import { useMemo } from 'react'
 import { loadQuestionCatalog, practiceApi } from '../api/practice'
 import type { AnswerResult, PracticeRound, PracticeSnapshot } from '../api/practice'
+import { practicePapersApi } from '../api/practicePapers'
 import { ApiError, USE_MOCK } from '../api/http'
 import { questions as demoQuestions } from '../data/questions'
 import { queryClient } from '../lib/queryClient'
 import { useAuth } from './auth'
 import { create } from 'zustand'
-import type { AnswerRecord, Question, WrongItem } from '../data/types'
+import type { AnswerRecord, Question, WrongItem, WrongSource } from '../data/types'
+
+export const SINGLE_WRONG_SOURCE = { key: 'single', title: '单题练习' }
 
 /**
  * 刷题记录：键沿用旧站的 bh.answers / bh.fav / bh.wrong，
@@ -35,6 +38,7 @@ function writeJson(key: string, value: unknown) {
 }
 
 interface PracticeState extends PracticeSnapshot {
+  answers: Record<string, AnswerRecord & { source?: WrongSource }>
   loadedToken: string | null
   questions: Question[]
 
@@ -42,7 +46,7 @@ interface PracticeState extends PracticeSnapshot {
   answerQuestion: (question: Question, pick: string, roundId?: string) => Promise<AnswerResult>
   /** 收藏 / 取消收藏；返回操作后是否为已收藏 */
   toggleFavorite: (questionId: string) => Promise<boolean>
-  addWrong: (questionId: string, pick: string) => Promise<void>
+  addWrong: (questionId: string) => Promise<void>
   /** 从错题本移除（不影响答题记录） */
   removeWrong: (questionId: string) => Promise<void>
   reset: () => void
@@ -52,7 +56,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
   loadedToken: null,
   round: USE_MOCK ? readJson<PracticeRound | null>(mockRoundKey(), null) : null,
   questions: USE_MOCK ? demoQuestions : [],
-  answers: USE_MOCK ? readJson<Record<string, AnswerRecord>>(KEY_ANSWERS, {}) : {},
+  answers: USE_MOCK ? readJson<PracticeState['answers']>(KEY_ANSWERS, {}) : {},
   favorites: USE_MOCK ? readJson<string[]>(KEY_FAV, []) : [],
   wrong: USE_MOCK ? readJson<WrongItem[]>(KEY_WRONG, []) : [],
 
@@ -71,19 +75,23 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
       })
     }
     const ok = pick === question.answer
-    const answers = {
-      ...get().answers,
-      [question.id]: { pick, ok, at: Date.now() },
-    }
-
-    const before = get().wrong
-    const rest = before.filter((w) => w.id !== question.id)
-    const addedToWrong = !ok && useAuth.getState().user?.settings?.wrongbookAuto !== false
-    const wrong = ok ? rest : addedToWrong ? [...rest, { id: question.id, at: Date.now(), pick }] : before
-
     const round = get().round
+    let source: WrongSource | undefined
+    if (!ok && !roundId) source = SINGLE_WRONG_SOURCE
+    if (!ok && roundId && roundId !== round?.id) {
+      const { paper: { key, title } } = await practicePapersApi.get(roundId)
+      source = { key, title }
+    }
+    const at = Date.now()
+    const answers = { ...get().answers, [question.id]: { pick, ok, at, source } }
+    const before = get().wrong
+    const addedToWrong = !ok && useAuth.getState().user?.settings?.wrongbookAuto !== false
+    const existing = before.find((w) => w.id === question.id)
+    const wrong = before.filter((w) => w.id !== question.id)
+    if (!ok && (addedToWrong || existing)) wrong.push({ id: question.id, at: existing?.at ?? at, pick, source })
+
     if (round && round.id === roundId) {
-      const nextRound = { ...round, answers: { ...round.answers, [question.id]: answers[question.id] } }
+      const nextRound = { ...round, answers: { ...round.answers, [question.id]: { pick, ok, at } } }
       set({ round: nextRound })
       writeJson(mockRoundKey(), nextRound)
     }
@@ -91,7 +99,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     writeJson(KEY_ANSWERS, answers)
     writeJson(KEY_WRONG, wrong)
 
-    return { ok, addedToWrong, removedFromWrong: ok && rest.length !== before.length }
+    return { ok, addedToWrong, removedFromWrong: ok && existing !== undefined }
   },
 
   async toggleFavorite(questionId) {
@@ -110,14 +118,16 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     return !has
   },
 
-  async addWrong(questionId, pick) {
+  async addWrong(questionId) {
     if (!USE_MOCK) {
       await queuePractice(() => practiceApi.wrong(questionId, true))
       return
     }
     const wrong = get().wrong
     if (wrong.some((item) => item.id === questionId)) return
-    const next = [...wrong, { id: questionId, at: Date.now(), pick }]
+    const answer = get().answers[questionId]
+    if (!answer || answer.ok) throw new Error('只能收录最近一次答错的题目')
+    const next = [...wrong, { id: questionId, at: Date.now(), pick: answer.pick, source: answer.source }]
     set({ wrong: next })
     writeJson(KEY_WRONG, next)
   },

@@ -4,11 +4,11 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { levelLabel } from '../../components/LevelTag'
 import { useMemo, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import type { Question } from '../../data/types'
+import type { Question, WrongItem, WrongSource } from '../../data/types'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+import { SINGLE_WRONG_SOURCE, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 
 type SortKey = 'lib' | 'type' | 'time'
 
@@ -19,10 +19,8 @@ const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'time', label: '按时间' },
 ]
 
-interface Row {
+interface Row extends WrongItem {
   question: Question
-  pick: string
-  at: number
 }
 
 export function MistakesPage() {
@@ -36,16 +34,31 @@ export function MistakesPage() {
   const [type, setType] = useState('全部')
   const [keyword, setKeyword] = useState('')
   const [sort, setSort] = useState<SortKey>('lib')
+  const [source, setSource] = useState<WrongSource>()
+  const sourceKey = source?.key
 
   const all = useMemo<Row[]>(() => {
     const byId = new Map(questions.map((q) => [q.id, q]))
     return wrong
       .map((w) => {
         const q = byId.get(w.id)
-        return q ? { question: q, pick: w.pick, at: w.at } : null
+        return q ? { ...w, question: q } : null
       })
       .filter((x): x is Row => x !== null)
   }, [questions, wrong])
+
+  const sources = useMemo(() => {
+    const papers = new Map<string, WrongSource>()
+    for (const row of all) {
+      if (row.source && row.source.key !== SINGLE_WRONG_SOURCE.key) {
+        papers.set(row.source.key, row.source)
+      }
+    }
+    if (source && source.key !== SINGLE_WRONG_SOURCE.key && !papers.has(source.key)) {
+      papers.set(source.key, source)
+    }
+    return [SINGLE_WRONG_SOURCE, ...[...papers.values()].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))]
+  }, [all, source])
 
   const stats = useMemo(() => {
     const week = all.filter((x) => Date.now() - x.at < 7 * 864e5).length
@@ -59,7 +72,8 @@ export function MistakesPage() {
 
   const shown = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
-    const list = all.filter(({ question }) => {
+    const list = all.filter(({ question, source }) => {
+      if (sourceKey && source?.key !== sourceKey) return false
       if (type !== '全部' && question.type !== type) return false
       if (kw && !`${question.stem}${question.subject}${question.chapter}`.toLowerCase().includes(kw)) {
         return false
@@ -70,15 +84,16 @@ export function MistakesPage() {
     else if (sort === 'type') list.sort((a, b) => a.question.type.localeCompare(b.question.type))
     else list.sort((a, b) => a.question.subject.localeCompare(b.question.subject))
     return list
-  }, [all, type, keyword, sort])
+  }, [all, sourceKey, type, keyword, sort])
 
-  const pagination = useListPagination(shown, JSON.stringify([type, keyword, sort]))
+  const pagination = useListPagination(shown, JSON.stringify([sourceKey, type, keyword, sort]))
   const listTop = useRef<HTMLDivElement>(null)
 
-  const groups =
-    sort === 'lib' ? stats.libs : sort === 'type' ? stats.types : all.length
+  const groups = sort === 'time' ? shown.length : new Set(shown.map(({ question }) =>
+    sort === 'lib' ? question.subject : question.type,
+  )).size
 
-  const firstId = all[0]?.question.id
+  const firstId = shown[0]?.question.id
 
   async function handleRemove(id: string) {
     if (removing) return
@@ -243,6 +258,18 @@ export function MistakesPage() {
               })}
             </div>
 
+            <select
+              aria-label="按试卷筛选"
+              className="mis-filter-select min-w-0 truncate text-xs font-semibold text-[var(--grape-deep)]"
+              style={{ maxWidth: 'min(100%, 224px)' }}
+              value={sourceKey ?? ''}
+              title={source?.title}
+              onChange={(event) => setSource(sources.find((item) => item.key === event.target.value))}
+            >
+              <option value="">全部错题</option>
+              {sources.map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
+            </select>
+
             <div className="flex items-center gap-2 md:contents">
               <div className="relative shrink-0">
                 <button
@@ -294,7 +321,7 @@ export function MistakesPage() {
           <div className="v3-sec-title">
             错题列表{' '}
             <span className="ml-1.5 text-xs font-normal text-[var(--ink-faint)]">
-              共 {all.length} 题 · {groups} 组
+              共 {shown.length} 题 · {groups} 组
             </span>
           </div>
         </div>

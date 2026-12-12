@@ -297,7 +297,7 @@ function PracticeQuestions({ attempt, updateAttempt }: {
     if (!question || !record || savingWrong) return
     setSavingWrong(true)
     try {
-      await addWrong(question.id, record.pick)
+      await addWrong(question.id)
       toast('已加入错题本', 'ok')
     } catch (error) {
       toast(error instanceof Error ? error.message : '收录失败，请重试', 'error')
