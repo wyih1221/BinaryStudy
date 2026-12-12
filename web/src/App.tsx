@@ -5,6 +5,7 @@ import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
 import { PlaceholderPage } from './pages/Placeholder'
+import { FocusTimerProvider } from './pages/focus/FocusTimerProvider'
 import { useAuth } from './stores/auth'
 import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
@@ -431,7 +432,14 @@ function SessionGate({ children }: { children: ReactNode }) {
 }
 
 export function App() {
-  return <SessionGate><AppRoutes /></SessionGate>
+  const userId = useAuth((state) => state.user?.id)
+  return (
+    <SessionGate>
+      <FocusTimerProvider key={userId} userId={userId}>
+        <AppRoutes />
+      </FocusTimerProvider>
+    </SessionGate>
+  )
 }
 
 function AppRoutes() {

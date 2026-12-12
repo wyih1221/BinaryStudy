@@ -1,0 +1,176 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { focusApi, type FocusStatus } from '../../api/focus'
+import { mmss } from '../../lib/time'
+import { toast } from '../../lib/toast'
+
+type TimerMode = 'focus' | 'break'
+
+const DEFAULT_FOCUS_MINUTES = 25
+const DEFAULT_BREAK_MINUTES = 5
+export const MAX_FOCUS_MINUTES = 180
+export const MAX_BREAK_MINUTES = 30
+
+function useFocusTimerState(userId: number | undefined) {
+  const queryClient = useQueryClient()
+  const [mode, setMode] = useState<TimerMode>('focus')
+  const [focusMins, setFocusMins] = useState(DEFAULT_FOCUS_MINUTES)
+  const [breakMins, setBreakMins] = useState(DEFAULT_BREAK_MINUTES)
+  const [customFocus, setCustomFocus] = useState('')
+  const [customBreak, setCustomBreak] = useState(String(DEFAULT_BREAK_MINUTES))
+  const [label, setLabel] = useState('')
+  const [left, setLeft] = useState(DEFAULT_FOCUS_MINUTES * 60)
+  const [running, setRunning] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [recordVersion, setRecordVersion] = useState(0)
+  const [startedAt, setStartedAt] = useState<string | null>(null)
+  const timerActive = startedAt !== null
+  const configurationLocked = timerActive || saving
+  const minutes = mode === 'focus' ? focusMins : breakMins
+  const totalSeconds = minutes * 60
+  const endAtRef = useRef<number | null>(null)
+  const baseTitleRef = useRef('')
+
+  const saveFocusRecord = useCallback(async (actualSeconds: number, status: FocusStatus) => {
+    setStartedAt(null)
+    setSaving(true)
+    try {
+      await focusApi.create({ label: label.trim(), plannedMinutes: focusMins, actualSeconds, status, startedAt: startedAt ?? undefined })
+      setRecordVersion((version) => version + 1)
+      await queryClient.invalidateQueries({ queryKey: ['focus', userId] })
+      toast(status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '保存专注记录失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }, [focusMins, label, queryClient, startedAt, userId])
+
+  useEffect(() => {
+    const baseTitle = document.title
+    baseTitleRef.current = baseTitle
+    return () => { document.title = baseTitle }
+  }, [])
+
+  useEffect(() => {
+    document.title = running
+      ? `${mmss(left)} · ${mode === 'focus' ? '专注中' : '休息中'} - 二进制书房`
+      : baseTitleRef.current
+  }, [left, mode, running])
+
+  useEffect(() => {
+    if (!running) return
+    const timer = window.setInterval(() => {
+      const endAt = endAtRef.current
+      if (endAt === null) return
+      const remaining = Math.max(0, Math.ceil((endAt - Date.now()) / 1000))
+      setLeft(remaining)
+      if (remaining > 0) return
+
+      endAtRef.current = null
+      setRunning(false)
+      if (mode === 'focus') {
+        void saveFocusRecord(totalSeconds, 'completed')
+      } else {
+        setStartedAt(null)
+        toast('休息结束，准备开始下一轮专注吧', 'ok')
+      }
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [mode, running, saveFocusRecord, totalSeconds])
+
+  useEffect(() => {
+    if (running || left !== 0) return
+    const timer = window.setTimeout(() => setLeft(totalSeconds), 1200)
+    return () => window.clearTimeout(timer)
+  }, [left, running, totalSeconds])
+
+  function clearTimer(seconds: number) {
+    endAtRef.current = null
+    setStartedAt(null)
+    setRunning(false)
+    setLeft(seconds)
+  }
+
+  function switchMode(next: TimerMode) {
+    if (configurationLocked) return
+    setMode(next)
+    clearTimer((next === 'focus' ? focusMins : breakMins) * 60)
+  }
+
+  function pickPreset(next: number) {
+    if (configurationLocked) return
+    setMode('focus')
+    setFocusMins(next)
+    setCustomFocus('')
+    clearTimer(next * 60)
+  }
+
+  function applyCustom(raw: string) {
+    if (configurationLocked) return
+    const isFocus = mode === 'focus'
+    const maxMinutes = isFocus ? MAX_FOCUS_MINUTES : MAX_BREAK_MINUTES
+    const parsed = Number(raw)
+    const setCustom = isFocus ? setCustomFocus : setCustomBreak
+    setCustom(parsed > maxMinutes ? String(maxMinutes) : raw)
+    if (!Number.isFinite(parsed) || parsed < 1) return
+    const clamped = Math.min(maxMinutes, Math.floor(parsed))
+    const setMinutes = isFocus ? setFocusMins : setBreakMins
+    setMinutes(clamped)
+    clearTimer(clamped * 60)
+  }
+
+  function toggle() {
+    const endAt = endAtRef.current
+    if (endAt !== null) {
+      const remaining = Math.ceil((endAt - Date.now()) / 1000)
+      if (remaining <= 0) return
+      setLeft(remaining)
+      endAtRef.current = null
+      setRunning(false)
+      toast('已暂停')
+      return
+    }
+    const nextLeft = left <= 0 ? totalSeconds : left
+    if (startedAt === null) setStartedAt(new Date().toISOString())
+    endAtRef.current = Date.now() + nextLeft * 1000
+    setLeft(nextLeft)
+    setRunning(true)
+    toast(`开始${mode === 'focus' ? '专注' : '休息'} ${minutes} 分钟`)
+  }
+
+  async function finishEarly() {
+    if (mode !== 'focus' || saving) return
+    const endAt = endAtRef.current
+    const currentLeft = endAt === null ? left : Math.ceil((endAt - Date.now()) / 1000)
+    if (currentLeft <= 0) return
+    const elapsed = totalSeconds - currentLeft
+    if (elapsed < 60) {
+      toast('专注满 1 分钟才可提前完成记录', 'error')
+      return
+    }
+    endAtRef.current = null
+    setRunning(false)
+    setLeft(totalSeconds)
+    await saveFocusRecord(elapsed, 'stopped')
+  }
+
+  return {
+    mode, minutes, custom: mode === 'focus' ? customFocus : customBreak, label, setLabel, left,
+    totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
+    switchMode, pickPreset, applyCustom, toggle, resetTimer: () => clearTimer(totalSeconds), finishEarly,
+  }
+}
+
+const FocusTimerContext = createContext<ReturnType<typeof useFocusTimerState> | null>(null)
+
+export function FocusTimerProvider({ children, userId }: { children: ReactNode; userId: number | undefined }) {
+  const timer = useFocusTimerState(userId)
+  return <FocusTimerContext.Provider value={timer}>{children}</FocusTimerContext.Provider>
+}
+
+export function useFocusTimer() {
+  const timer = useContext(FocusTimerContext)
+  if (!timer) throw new Error('FocusTimerProvider is required')
+  return timer
+}

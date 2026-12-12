@@ -1,6 +1,6 @@
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -18,20 +18,14 @@ import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
+import { MAX_BREAK_MINUTES, MAX_FOCUS_MINUTES, useFocusTimer } from './FocusTimerProvider'
 import styles from './FocusPage.module.css'
-
-type TimerMode = 'focus' | 'shortBreak' | 'longBreak'
 
 const PRESETS = [
   { mins: 15, label: '快速冲刺' },
-  { mins: 25, label: '经典番茄' },
+  { mins: 25, label: '经典专注' },
   { mins: 45, label: '深度专注' },
 ]
-
-const BREAK_MINUTES: Record<Exclude<TimerMode, 'focus'>, number> = {
-  shortBreak: 5,
-  longBreak: 15,
-}
 
 const RANGE_OPTIONS: Array<{ value: FocusRange; label: string }> = [
   { value: 'all', label: '全部' },
@@ -82,20 +76,10 @@ export function FocusPage() {
   const userId = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
 
-  const [mode, setMode] = useState<TimerMode>('focus')
-  const [focusMins, setFocusMins] = useState(25)
-  const [custom, setCustom] = useState('')
-  const [label, setLabel] = useState('')
-
-  const totalSeconds = (mode === 'focus' ? focusMins : BREAK_MINUTES[mode]) * 60
-  const [left, setLeft] = useState(totalSeconds)
-  const [running, setRunning] = useState(false)
-  const [saving, setSaving] = useState(false)
-
-  const endAtRef = useRef<number | null>(null)
-  const startedAtRef = useRef<string | null>(null)
-  const baseTitleRef = useRef(document.title)
-  const completingRef = useRef(false)
+  const {
+    mode, minutes, custom, label, setLabel, left, totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
+    switchMode, pickPreset, applyCustom, toggle, resetTimer, finishEarly,
+  } = useFocusTimer()
 
   const [filters, setFilters] = useState<FocusListFilters>(initialFocusFilters)
   const [keywordDraft, setKeywordDraft] = useState('')
@@ -109,156 +93,7 @@ export function FocusPage() {
   const stats = sessionsQuery.data?.stats
   const hasFilter = filters.range !== 'all' || filters.keyword !== ''
 
-  const saveFocusRecord = useCallback(async (actualSeconds: number, status: 'completed' | 'stopped') => {
-    setSaving(true)
-    try {
-      await focusApi.create({
-        label: label.trim(),
-        plannedMinutes: focusMins,
-        actualSeconds,
-        status,
-        startedAt: startedAtRef.current ?? undefined,
-      })
-      setPage(1)
-      await queryClient.invalidateQueries({ queryKey: ['focus', userId] })
-      toast(status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '保存专注记录失败', 'error')
-    } finally {
-      setSaving(false)
-      startedAtRef.current = null
-    }
-  }, [focusMins, label, queryClient, userId])
-
-  useEffect(() => {
-    if (!running) {
-      document.title = baseTitleRef.current
-      return
-    }
-    document.title = `${mmss(left)} · ${mode === 'focus' ? '专注中' : '休息中'} - 二进制书房`
-  }, [left, mode, running])
-
-  useEffect(() => {
-    const baseTitle = baseTitleRef.current
-    return () => {
-      document.title = baseTitle
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!running) return
-    if (endAtRef.current === null) {
-      endAtRef.current = Date.now() + left * 1000
-    }
-    const tick = () => {
-      if (endAtRef.current === null || completingRef.current) return
-      const remaining = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000))
-      setLeft(remaining)
-      if (remaining <= 0) {
-        completingRef.current = true
-        endAtRef.current = null
-        setRunning(false)
-        if (mode === 'focus') {
-          void saveFocusRecord(focusMins * 60, 'completed').finally(() => {
-            completingRef.current = false
-          })
-        } else {
-          toast('休息结束，准备开始下一轮专注吧', 'ok')
-          startedAtRef.current = null
-          completingRef.current = false
-        }
-        window.setTimeout(() => {
-          setLeft((mode === 'focus' ? focusMins : BREAK_MINUTES[mode]) * 60)
-        }, 1200)
-      }
-    }
-    const timer = window.setInterval(tick, 250)
-    return () => window.clearInterval(timer)
-  }, [focusMins, left, mode, running, saveFocusRecord])
-
-  function switchMode(next: TimerMode) {
-    if (running) {
-      toast('计时进行中，先暂停再切换模式')
-      return
-    }
-    setMode(next)
-    const nextSeconds = (next === 'focus' ? focusMins : BREAK_MINUTES[next]) * 60
-    setLeft(nextSeconds)
-    endAtRef.current = null
-    startedAtRef.current = null
-  }
-
-  function pickPreset(next: number) {
-    if (running) {
-      toast('专注进行中，先暂停再切换时长')
-      return
-    }
-    setMode('focus')
-    setFocusMins(next)
-    setLeft(next * 60)
-    setCustom('')
-    endAtRef.current = null
-    startedAtRef.current = null
-  }
-
-  function applyCustom(raw: string) {
-    setCustom(raw)
-    if (running) {
-      toast('专注进行中，先暂停再修改时长')
-      return
-    }
-    const parsed = Number(raw)
-    if (!Number.isFinite(parsed) || parsed < 1) return
-    const clamped = Math.min(120, Math.floor(parsed))
-    setMode('focus')
-    setFocusMins(clamped)
-    setLeft(clamped * 60)
-    endAtRef.current = null
-    startedAtRef.current = null
-  }
-
-  function toggle() {
-    if (running) {
-      if (endAtRef.current !== null) {
-        setLeft(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)))
-      }
-      endAtRef.current = null
-      setRunning(false)
-      toast('已暂停')
-      return
-    }
-    const nextLeft = left <= 0 ? totalSeconds : left
-    if (left <= 0) setLeft(totalSeconds)
-    if (!startedAtRef.current) {
-      startedAtRef.current = new Date().toISOString()
-    }
-    endAtRef.current = Date.now() + nextLeft * 1000
-    setRunning(true)
-    toast(mode === 'focus' ? `开始专注 ${focusMins} 分钟` : `开始休息 ${BREAK_MINUTES[mode]} 分钟`)
-  }
-
-  function resetTimer() {
-    endAtRef.current = null
-    startedAtRef.current = null
-    setRunning(false)
-    setLeft(totalSeconds)
-  }
-
-  async function finishEarly() {
-    if (mode !== 'focus' || saving) return
-    const currentLeft = running && endAtRef.current !== null
-      ? Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000))
-      : left
-    const elapsed = totalSeconds - currentLeft
-    if (elapsed < 60) {
-      toast('专注满 1 分钟才可提前完成记录', 'error')
-      return
-    }
-    endAtRef.current = null
-    setRunning(false)
-    setLeft(totalSeconds)
-    await saveFocusRecord(elapsed, 'stopped')
-  }
+  useEffect(() => setPage(1), [recordVersion])
 
   function applyRange(range: FocusRange) {
     setFilters((prev) => ({ ...prev, range }))
@@ -295,11 +130,12 @@ export function FocusPage() {
   const elapsedSeconds = Math.max(0, totalSeconds - left)
   const progress = totalSeconds > 0 ? Math.max(0, Math.min(1, left / totalSeconds)) : 0
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress)
+  const isFocus = mode === 'focus'
+  const modeLabel = isFocus ? '专注' : '休息'
+  const maxMinutes = isFocus ? MAX_FOCUS_MINUTES : MAX_BREAK_MINUTES
   const buttonLabel = running
     ? '暂停'
-    : left < totalSeconds && left > 0
-      ? (mode === 'focus' ? '继续专注' : '继续休息')
-      : (mode === 'focus' ? `开始专注 ${focusMins} 分钟` : `开始休息 ${BREAK_MINUTES[mode]} 分钟`)
+    : timerActive ? `继续${modeLabel}` : `开始${modeLabel} ${minutes} 分钟`
 
   const daily = stats?.daily ?? []
   const maxDailySeconds = Math.max(1, ...daily.map((d) => d.seconds))
@@ -316,18 +152,19 @@ export function FocusPage() {
             className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"
             style={{ color: 'var(--ink)' }}
           >
-            <PageTitleIcon route="/focus" /><span>番茄钟</span>
+            <PageTitleIcon route="/focus" /><span>专注</span>
           </h1>
         </header>
 
         <div className={styles.hero} data-reveal="split">
-          <section aria-label="番茄钟计时器" className={`v3-card ${styles.timerCard}`}>
+          <section aria-label="专注计时器" className={`v3-card ${styles.timerCard}`}>
             <div className={styles.timerHead}>
               <SegmentedSlider variant="indigo" className={styles.modeGroup} role="group" aria-label="计时模式">
                 <button
                   type="button"
                   className={styles.pillBtn}
-                  aria-pressed={mode === 'focus'}
+                  aria-pressed={isFocus}
+                  disabled={configurationLocked}
                   onClick={() => switchMode('focus')}
                 >
                   专注
@@ -335,18 +172,11 @@ export function FocusPage() {
                 <button
                   type="button"
                   className={styles.pillBtn}
-                  aria-pressed={mode === 'shortBreak'}
-                  onClick={() => switchMode('shortBreak')}
+                  aria-pressed={!isFocus}
+                  disabled={configurationLocked}
+                  onClick={() => switchMode('break')}
                 >
-                  短休 5分
-                </button>
-                <button
-                  type="button"
-                  className={styles.pillBtn}
-                  aria-pressed={mode === 'longBreak'}
-                  onClick={() => switchMode('longBreak')}
-                >
-                  长休 15分
+                  休息
                 </button>
               </SegmentedSlider>
             </div>
@@ -369,59 +199,61 @@ export function FocusPage() {
                   {mmss(left)}
                 </div>
                 <span className={styles.ringStatus}>
-                  {mode === 'focus'
-                    ? (running ? '专注进行中' : left < totalSeconds && left > 0 ? '已暂停' : '准备专注')
-                    : (running ? '休息放松中' : '准备休息')}
+                  {running ? `${modeLabel}进行中` : timerActive ? '已暂停' : `准备${modeLabel}`}
                 </span>
               </div>
             </div>
 
-            {mode === 'focus' ? (
-              <>
-                <div className={styles.presetGrid} role="group" aria-label="专注时长预设">
-                  {PRESETS.map((p) => (
-                    <button
-                      key={p.mins}
-                      type="button"
-                      className={styles.presetCard}
-                      aria-pressed={p.mins === focusMins && !custom}
-                      onClick={() => pickPreset(p.mins)}
-                    >
-                      <span className={styles.presetMins}>{p.mins}</span>
-                      <span className={styles.presetLabel}>{p.label}</span>
-                    </button>
-                  ))}
-                </div>
+            <div className={styles.timerOptions} data-mode={mode}>
+              <div className={styles.presetGrid} role="group" aria-label="专注时长预设" aria-hidden={!isFocus}>
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.mins}
+                    type="button"
+                    className={styles.presetCard}
+                    aria-pressed={isFocus && p.mins === minutes && !custom}
+                    disabled={configurationLocked || !isFocus}
+                    onClick={() => pickPreset(p.mins)}
+                  >
+                    <span className={styles.presetMins}>{p.mins}</span>
+                    <span className={styles.presetLabel}>{p.label}</span>
+                  </button>
+                ))}
+              </div>
 
-                <div className={styles.customRow}>
-                  <span className={styles.customLabel}>自定义时长</span>
-                  <div className={styles.customField}>
-                    <input
-                      className={`bh-input ${styles.customInput}`}
-                      aria-label="自定义专注分钟数"
-                      type="number"
-                      min={1}
-                      max={120}
-                      placeholder="1-120"
-                      value={custom}
-                      onChange={(e) => applyCustom(e.target.value)}
-                    />
-                    <span className={styles.customUnit}>分钟</span>
-                  </div>
+              <div className={styles.customRow}>
+                <span className={styles.customLabel}>自定义{modeLabel}时长</span>
+                <div className={styles.customField}>
+                  <input
+                    className={`bh-input ${styles.customInput}`}
+                    aria-label={`自定义${modeLabel}分钟数`}
+                    aria-describedby={isFocus ? undefined : 'focus-break-hint'}
+                    type="number"
+                    min={1}
+                    max={maxMinutes}
+                    placeholder={`1-${maxMinutes}`}
+                    value={custom}
+                    disabled={configurationLocked}
+                    onChange={(e) => applyCustom(e.target.value)}
+                  />
+                  <span className={styles.customUnit}>分钟</span>
                 </div>
+              </div>
 
+              <div className={styles.timerNote}>
                 <input
-                  className="bh-input"
+                  className={`bh-input ${styles.taskInput}`}
                   aria-label="专注事项"
+                  aria-hidden={!isFocus}
                   placeholder="正在专注什么？（选填）"
                   maxLength={60}
                   value={label}
+                  disabled={!isFocus}
                   onChange={(e) => setLabel(e.target.value)}
                 />
-              </>
-            ) : (
-              <p className={styles.breakHint}>离开屏幕活动一下，休息时间不计入历史专注时长</p>
-            )}
+                <p id="focus-break-hint" className={styles.breakHint} aria-hidden={isFocus}>离开屏幕活动一下，休息时间不计入历史专注时长</p>
+              </div>
+            </div>
 
             <div className={styles.controlsRow}>
               <button
@@ -435,12 +267,12 @@ export function FocusPage() {
               <button
                 type="button"
                 onClick={resetTimer}
-                disabled={saving || (!running && left === totalSeconds)}
+                disabled={saving || !timerActive}
                 className="bh-btn bh-btn-ghost"
               >
                 重置
               </button>
-              {mode === 'focus' && elapsedSeconds >= 60 && (
+              {isFocus && timerActive && elapsedSeconds >= 60 && (
                 <button
                   type="button"
                   onClick={() => void finishEarly()}
@@ -573,7 +405,7 @@ export function FocusPage() {
             </div>
           ) : items.length === 0 ? (
             <div className={styles.emptyBox}>
-              <p>{hasFilter ? '没有符合条件的专注记录' : '还没有专注记录，开启第一轮番茄钟吧'}</p>
+              <p>{hasFilter ? '没有符合条件的专注记录' : '还没有专注记录，开始第一轮专注吧'}</p>
               {hasFilter && (
                 <button type="button" className="bh-btn bh-btn-ghost mt-3" onClick={resetFilters}>
                   查看全部记录

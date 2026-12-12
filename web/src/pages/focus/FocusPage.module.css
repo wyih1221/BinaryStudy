@@ -40,6 +40,10 @@
   gap: 6px;
 }
 
+.modeGroup .pillBtn {
+  min-width: 60px;
+}
+
 .pillBtn {
   padding: 5px 12px;
   font-size: 12px;
@@ -101,7 +105,35 @@
   color: var(--ink-soft);
 }
 
+.timerOptions {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin-top: auto;
+  grid-template-areas: 'presets' 'duration' 'note';
+}
+
+.timerOptions[data-mode='break'] {
+  grid-template-areas: 'presets' 'note' 'duration';
+}
+
+.timerOptions[data-mode='break'] :is(.presetGrid, .taskInput),
+.timerOptions[data-mode='focus'] .breakHint {
+  visibility: hidden;
+}
+
+.timerNote {
+  grid-area: note;
+  display: grid;
+  align-items: center;
+}
+
+.timerNote > * {
+  grid-area: 1 / 1;
+}
+
 .presetGrid {
+  grid-area: presets;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
@@ -141,6 +173,7 @@
 }
 
 .customRow {
+  grid-area: duration;
   display: flex;
   align-items: center;
   justify-content: space-between;
