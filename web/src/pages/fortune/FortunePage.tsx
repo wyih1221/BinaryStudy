@@ -64,8 +64,10 @@ export function FortunePage() {
   const activeDraw = selectedDraw ?? (page === 1 && !hasFilter ? items[0] ?? null : null)
 
   function revealSlipOnNarrow() {
-    if (window.matchMedia('(max-width: 960px)').matches) {
-      slipRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    const slip = slipRef.current
+    const altar = slip?.previousElementSibling
+    if (slip && altar && slip.getBoundingClientRect().top >= altar.getBoundingClientRect().bottom) {
+      slip.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
   }
 
@@ -140,7 +142,7 @@ export function FortunePage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="app-page-content">
+      <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <div className="v3-page-head">
           <h1
             className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"

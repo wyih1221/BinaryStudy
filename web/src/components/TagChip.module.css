@@ -1,0 +1,30 @@
+.chip {
+  display: inline-block;
+  max-width: min(100%, 9em);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mint-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mint-deep);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.chip[data-built-in='true'],
+.chip[data-tone='blue'] {
+  background: color-mix(in srgb, #5284f5 16%, var(--paper));
+  color: color-mix(in srgb, #4d7cec 72%, var(--ink));
+}
+
+.overflow {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
+}

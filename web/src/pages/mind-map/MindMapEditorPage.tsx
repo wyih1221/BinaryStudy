@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { BackButton } from '../../components/BackButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -277,12 +278,7 @@ export function MindMapEditorPage() {
         <section className={`v3-card ${styles.focusShell}`} aria-label="导图编辑器">
           {mapId === null || detailQuery.isError ? (
             <div className={styles.focusFallback}>
-              <button type="button" className={styles.backBtn} onClick={() => navigate(overview)}>
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-                <span>返回</span>
-              </button>
+              <BackButton className={styles.fallbackBack} onClick={() => navigate(overview)} />
               <div className={styles.listEmpty}>
                 <p role="alert">{mapId === null ? '思维导图地址无效或不存在' : '读取导图内容失败'}</p>
                 {mapId !== null && (
@@ -304,12 +300,7 @@ export function MindMapEditorPage() {
             />
           ) : (
             <div className={styles.focusFallback}>
-              <button type="button" className={styles.backBtn} onClick={() => navigate(overview)}>
-                <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-                <span>返回</span>
-              </button>
+              <BackButton className={styles.fallbackBack} onClick={() => navigate(overview)} />
               <div className={styles.listEmpty} aria-busy="true">
                 正在载入思维导图…
               </div>
@@ -585,7 +576,8 @@ function MapEditor({
       if (parent.expanded === false) collapsed.add(parent.id)
     }
 
-    if (window.matchMedia('(max-width: 720px)').matches) closeOutline()
+    const outlinePanel = focusWrapRef.current?.querySelector('#mindmap-outline-panel')
+    if (outlinePanel && getComputedStyle(outlinePanel).position === 'absolute') closeOutline()
     if (!collapsed.size) {
       canvasRef.current?.focus(id, { showToolbar: false })
       return
@@ -841,12 +833,7 @@ function MapEditor({
     <div ref={focusWrapRef} className={styles.focusWrap} data-outline={outlineOpen || undefined} data-fullscreen={isFullscreen || undefined}>
       <div className={styles.focusTop}>
         <div className={styles.floatLeft}>
-          <button type="button" className={styles.backBtn} onClick={onBack}>
-            <svg className={styles.topIcon} viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-            <span>返回</span>
-          </button>
+          <BackButton onClick={onBack} />
           <h1 className={styles.focusTitle} title={displayTitle}>{shortenMindMapTitle(displayTitle)}</h1>
           <MindMapEditorTags tags={tags} />
         </div>

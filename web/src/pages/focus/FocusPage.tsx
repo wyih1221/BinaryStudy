@@ -310,7 +310,7 @@ export function FocusPage() {
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="app-page-content">
+      <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className="v3-page-head">
           <h1
             className="flex items-center gap-2 font-display text-2xl font-extrabold v41-page-title"

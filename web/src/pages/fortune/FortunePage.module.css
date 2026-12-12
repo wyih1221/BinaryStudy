@@ -1,7 +1,9 @@
 /* ---------- 顶部双栏：左抽签区 + 右签面详情 ---------- */
+.page { container: fortune-page / inline-size; }
+
 .hero {
   display: grid;
-  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  grid-template-columns: clamp(260px, 30cqw, 390px) minmax(0, 1fr);
   gap: 20px;
   align-items: stretch;
 }
@@ -524,9 +526,9 @@
   color: var(--ink-soft);
 }
 
-@media (max-width: 960px) {
+@container fortune-page (max-width: 780px) {
   .hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

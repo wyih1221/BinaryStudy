@@ -1,7 +1,10 @@
 import { SearchInput } from '../../components/SearchInput'
+import { BackButton } from '../../components/BackButton'
+import { DeleteIconButton } from '../../components/DeleteIconButton'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import tagChipStyles from '../../components/TagChip.module.css'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
@@ -92,6 +95,8 @@ export function DiaryPage() {
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
   const readingRef = useRef<HTMLDivElement>(null)
+  const outlineListRef = useRef<HTMLDivElement>(null)
+  const outlineIndicatorRef = useRef<HTMLSpanElement>(null)
   const [outline, setOutline] = useState<Array<{ id: string; level: 1 | 2 | 3 | 4 | 5; text: string }>>([])
   const [activeHeadingId, setActiveHeadingId] = useState('')
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -156,6 +161,36 @@ export function DiaryPage() {
     setOutline(items)
     setActiveHeadingId(items[0]?.id ?? '')
   }, [html, viewMode, current?.at])
+
+  useLayoutEffect(() => {
+    const list = outlineListRef.current
+    const indicator = outlineIndicatorRef.current
+    const active = list?.querySelector<HTMLButtonElement>('button[aria-current="true"]')
+    if (!list || !indicator || !active) return
+
+    const alignIndicator = () => {
+      const { offsetTop, offsetHeight } = active
+      if (!offsetHeight) {
+        delete indicator.dataset.positioned
+        return
+      }
+      const snap = !indicator.dataset.positioned
+      if (snap) indicator.style.transition = 'none'
+      indicator.style.transform = `translateY(${offsetTop}px)`
+      indicator.style.height = `${offsetHeight}px`
+      indicator.dataset.positioned = 'true'
+      if (snap) {
+        void indicator.offsetHeight
+        indicator.style.removeProperty('transition')
+      }
+    }
+
+    alignIndicator()
+    const observer = new ResizeObserver(alignIndicator)
+    observer.observe(list)
+    list.querySelectorAll('button').forEach((row) => observer.observe(row))
+    return () => observer.disconnect()
+  }, [outline, activeHeadingId, outlineOpen])
 
   useEffect(() => setOutlineOpen(false), [at])
 
@@ -405,18 +440,12 @@ export function DiaryPage() {
           </div>
         </section>
 
-        <div className={styles.workspace} data-mode={current ? viewMode : undefined} data-reveal="split">
+        <div className={styles.workspace} data-reveal="split">
           <aside className={styles.rail}>
             {viewMode === 'read' && current && currentDate ? (
               <section className={`v3-card ${styles.outlineCard}`} aria-label="本文大纲目录">
                 <header className={styles.outlineHead}>
-                  <button
-                    type="button"
-                    className={styles.backToWall}
-                    onClick={backToList}
-                  >
-                    ← 返回
-                  </button>
+                  <BackButton onClick={backToList} />
                   <span className={styles.outlineLabel}>本文大纲</span>
                   <button
                     type="button"
@@ -430,7 +459,8 @@ export function DiaryPage() {
                 </header>
                 <div id="note-outline-content" className={styles.outlineContent} data-open={outlineOpen}>
                   <div className={styles.outlineTitle} title={current.title || '无标题'}>{current.title || '无标题'}</div>
-                  <div className={styles.outlineList}>
+                  <div ref={outlineListRef} className={styles.outlineList}>
+                    {activeHeadingId && <span ref={outlineIndicatorRef} className={styles.outlineIndicator} aria-hidden="true" />}
                     {outline.length > 0 ? (
                       outline.map((item) => (
                         <button
@@ -500,7 +530,7 @@ export function DiaryPage() {
                         <button type="button" aria-pressed={tag === null} onClick={() => setTagFilter('')}>全部</button>
                         {tags.map((item) => (
                           <button key={item} type="button" aria-pressed={tag === item} onClick={() => setTagFilter(tag === item ? '' : item)}>
-                            #{item}
+                            {item}
                           </button>
                         ))}
                       </div>
@@ -531,14 +561,14 @@ export function DiaryPage() {
               <div className={styles.wall} aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
                 {visible.map((entry, index) => {
                   const date = recordDate(entry)
-                  const isFeatured = index === 0
+                  const title = entry.title || '无标题'
+                  const isFeatured = scope === 'all' && index === 0 && visible.length > 1
                   const entryTags = entry.tags ?? []
                   const shownTags = entryTags.slice(0, entryTagLimit)
                   const excerpt = plainText(entry.body)
                   return (
-                    <button
+                    <article
                       key={recordId(entry)}
-                      type="button"
                       className={`${styles.wallCard} ${isFeatured ? styles.wallCardFeatured : ''}`}
                       data-paper={entry.paper ?? 'cream'}
                       style={paperColorStyle(entry.paperColor)}
@@ -549,29 +579,37 @@ export function DiaryPage() {
                     >
                       <div className={styles.wallCardTop}>
                         <div className={styles.wallCardDate}>
-                          {isFeatured && <span className={styles.latestBadge}>最新</span>}
+                          {index === 0 && <span className={styles.latestBadge}>最新</span>}
                           <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
                         </div>
                         {entry.mood && (
                           <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
                         )}
                       </div>
-                      <h3 className={styles.wallCardTitle}>{entry.title || '无标题'}</h3>
-                      {excerpt && (
-                        <p className={`${styles.wallCardExcerpt} ${isFeatured ? styles.wallCardExcerptFeatured : ''}`}>{excerpt}</p>
-                      )}
+                      <h3 className={styles.wallCardTitle}>
+                        <button type="button" className={styles.wallCardOpen} aria-label={`阅读「${title}」`}>{title}</button>
+                      </h3>
+                      <p className={styles.wallCardExcerpt}>{excerpt}</p>
                       <div className={styles.wallCardFoot}>
                         <div className={styles.wallTags}>
                           {shownTags.map((item) => (
-                            <span key={item} className={styles.wallTagPill}>#{item}</span>
+                            <span key={item} className={tagChipStyles.chip} data-tone="blue" title={item}>{item}</span>
                           ))}
                           {entryTags.length > entryTagLimit && (
-                            <span className={styles.wallTagPill}>+{entryTags.length - entryTagLimit}</span>
+                            <span className={tagChipStyles.overflow}>+{entryTags.length - entryTagLimit}</span>
                           )}
                         </div>
-                        <span className={styles.wallCardAction}>{isFeatured ? '点击阅读 →' : '阅读 →'}</span>
+                        <DeleteIconButton
+                          title={showDeleted ? '永久删除' : '删除'}
+                          aria-label={`${showDeleted ? '永久删除' : '删除'}「${title}」`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            if ('savedAt' in entry) setPendingDraftDelete(entry)
+                            else requestDelete(entry)
+                          }}
+                        />
                       </div>
-                    </button>
+                    </article>
                   )
                 })}
               </div>
@@ -613,7 +651,7 @@ export function DiaryPage() {
                         {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
                       </span>
                     )}
-                    {current.tags?.map((item) => <button key={item} type="button" onClick={() => { setTagFilter(item); setView({ at: null }) }}>#{item}</button>)}
+                    {current.tags?.map((item) => <button key={item} type="button" className={tagChipStyles.chip} data-tone="blue" title={item} onClick={() => { setTagFilter(item); setView({ at: null }) }}>{item}</button>)}
                   </div>
                 )}
 

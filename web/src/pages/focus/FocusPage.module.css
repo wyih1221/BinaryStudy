@@ -1,7 +1,9 @@
 /* ---------- 顶部双栏：左计时器 + 右历史专注时间 ---------- */
+.page { container: focus-page / inline-size; }
+
 .hero {
   display: grid;
-  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  grid-template-columns: clamp(280px, 32cqw, 420px) minmax(0, 1fr);
   gap: 20px;
   align-items: stretch;
 }
@@ -468,9 +470,9 @@
   color: var(--ink-soft);
 }
 
-@media (max-width: 960px) {
+@container focus-page (max-width: 780px) {
   .hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

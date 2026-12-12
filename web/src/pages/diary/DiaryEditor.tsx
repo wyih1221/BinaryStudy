@@ -137,6 +137,7 @@ function DiaryEditorForm() {
   const [photoTick, setPhotoTick] = useState(0)
   const [selectedPhoto, setSelectedPhoto] = useState<{ id: string; pane: HTMLElement } | null>(null)
   const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
+  const [previewHidden, setPreviewHidden] = useState(false)
   const [dropPane, setDropPane] = useState<'source' | 'preview' | null>(null)
   const photoTask = useRef(false)
   const sourceRef = useRef<EditorView | null>(null)
@@ -512,11 +513,18 @@ function DiaryEditorForm() {
             <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
             <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
           </SegmentedSlider>
-          <div className={styles.panes} data-mobile-pane={mobilePane}>
+          <div className={styles.panes} data-mobile-pane={mobilePane} data-preview-hidden={previewHidden}>
             <section className={styles.sourcePane} aria-label="原文" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
               <div className={styles.paneHeading}>
                 <h2>原文</h2>
-                <span className={styles.count}>{chars} 字</span>
+                <span className={styles.headTail}>
+                  <span className={styles.count}>{chars} 字</span>
+                  {previewHidden && (
+                    <button type="button" className={`${styles.previewToggle} ${styles.previewToggleIcon}`} aria-label="展开预览" title="展开预览" onClick={() => setPreviewHidden(false)}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                    </button>
+                  )}
+                </span>
               </div>
               <DiarySource
                 viewRef={sourceRef}
@@ -530,7 +538,12 @@ function DiaryEditorForm() {
             <section className={styles.previewPane} aria-label="实时预览" data-photo-drop={dropPane === 'preview'} {...fileDropHandlers('preview')}>
               <div className={styles.paneHeading}>
                 <h2>实时预览</h2>
-                <span>点击正文直接编辑</span>
+                <span className={styles.headTail}>
+                  <button type="button" className={styles.previewToggle} onClick={() => setPreviewHidden(true)}>
+                    收起
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                  </button>
+                </span>
               </div>
               <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
                 <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={selectPhoto} />
