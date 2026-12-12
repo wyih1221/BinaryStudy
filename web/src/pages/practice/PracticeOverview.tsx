@@ -6,7 +6,6 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
-import { usePracticeStore } from '../../stores/practice'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -18,7 +17,6 @@ const sections = [
 export function PracticeOverview({ section }: { section: string | null }) {
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
-  const legacyRound = usePracticeStore((state) => state.round)
   const navigate = useNavigate()
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
@@ -102,7 +100,6 @@ export function PracticeOverview({ section }: { section: string | null }) {
               </article>
             )
           })}
-          {active.key === 'all' && legacyRound && <Link className="bh-btn bh-btn-ghost" to="/practice?mode=redo-all">继续旧版重做</Link>}
         </section>
       </div>
     </main>
