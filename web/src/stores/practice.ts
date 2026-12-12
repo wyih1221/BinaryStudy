@@ -39,7 +39,6 @@ interface PracticeState extends PracticeSnapshot {
   questions: Question[]
 
   /** 选中即判分；返回是否从错题本移除（用于提示文案） */
-  startRound: () => Promise<void>
   answerQuestion: (question: Question, pick: string, roundId?: string) => Promise<AnswerResult>
   /** 收藏 / 取消收藏；返回操作后是否为已收藏 */
   toggleFavorite: (questionId: string) => Promise<boolean>
@@ -56,16 +55,6 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
   answers: USE_MOCK ? readJson<Record<string, AnswerRecord>>(KEY_ANSWERS, {}) : {},
   favorites: USE_MOCK ? readJson<string[]>(KEY_FAV, []) : [],
   wrong: USE_MOCK ? readJson<WrongItem[]>(KEY_WRONG, []) : [],
-
-  async startRound() {
-    if (!USE_MOCK) {
-      await queuePractice(() => practiceApi.startRound())
-      return
-    }
-    const round = { id: crypto.randomUUID(), answers: {} }
-    set({ round })
-    writeJson(mockRoundKey(), round)
-  },
 
   async answerQuestion(question, pick, roundId) {
     if (!USE_MOCK) {

@@ -1,0 +1,51 @@
+.toolbar,
+.selection,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar {
+  justify-content: space-between;
+  padding: 12px 0;
+}
+
+.selection {
+  font-size: 13px;
+}
+
+.questionRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 4px;
+}
+
+.questionRow > a {
+  min-width: 0;
+}
+
+.checkbox {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  cursor: pointer;
+}
+
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--grape);
+}
+
+@media (max-width: 480px) {
+  .actions {
+    width: 100%;
+  }
+
+  .actions > button {
+    flex: 1 0 auto;
+  }
+}

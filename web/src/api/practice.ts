@@ -26,7 +26,6 @@ interface PracticeMutation {
 
 export const practiceApi = {
   load: () => request<PracticeSnapshot>('GET', '/api/me/practice'),
-  startRound: () => request<PracticeMutation>('POST', '/api/me/practice/round'),
   answer: (questionId: string, pick: string, submissionId: string, roundId?: string) =>
     request<PracticeMutation>('POST', '/api/answers', { questionId, pick, submissionId, roundId }),
   favorite: (questionId: string, saved: boolean) =>

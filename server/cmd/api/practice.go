@@ -214,16 +214,6 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		badAccountInput(c, "题目、选项或提交编号无效")
 		return nil
 	}
-	if input.RoundID != nil {
-		activeRound, err := readActivePracticeRound(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		if !activeRound.Valid || activeRound.String != *input.RoundID {
-			c.JSON(http.StatusConflict, response{Code: 40903, Message: "重做轮次已更新，请刷新后继续"})
-			return nil
-		}
-	}
 	var oldQuestion, oldPick string
 	var oldRound sql.NullString
 	err := tx.QueryRowContext(ctx, "SELECT question_id,chosen,is_correct,practice_round_id FROM answer_record WHERE user_id=? AND submission_id=?",
@@ -236,6 +226,11 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	if input.RoundID != nil {
+		if err = validatePracticeAnswerRound(c, ctx, tx, userID, *input.RoundID, input.QuestionID); err != nil || c.Writer.Written() {
+			return err
+		}
 	}
 	var allowed bool
 	var answer string

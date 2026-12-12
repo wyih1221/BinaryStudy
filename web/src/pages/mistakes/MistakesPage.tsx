@@ -388,7 +388,7 @@ export function MistakesPage() {
                     to="/practice"
                     className="inline-flex items-center justify-center gap-2 h-9 px-4 text-sm font-semibold rounded-full v41-btn-grape"
                   >
-                    去刷题
+                    去练习
                   </Link>
                 </div>
               ) : null}

@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from 'react-router-dom'
+import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
+import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
+import { toast } from '../../lib/toast'
+import { useAuth } from '../../stores/auth'
+import { usePracticeStore } from '../../stores/practice'
+import styles from './PracticeOverview.module.css'
+
+const sections = [
+  { key: 'all', label: '全部题目' },
+  { key: 'years', label: '历年真题' },
+  { key: 'mine', label: '我的试卷' },
+] as const
+
+export function PracticeOverview({ section }: { section: string | null }) {
+  const active = sections.find(({ key }) => key === section) ?? sections[0]
+  const userId = useAuth((state) => state.user?.id)
+  const legacyRound = usePracticeStore((state) => state.round)
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const [starting, setStarting] = useState<string | null>(null)
+  const papers = useQuery({ queryKey: [...practicePapersKey, userId], queryFn: practicePapersApi.list })
+  const items = papers.data ? (active.key === 'all' ? [papers.data.all] : papers.data[active.key]) : []
+
+  async function start(key: string) {
+    if (starting) return
+    setStarting(key)
+    try {
+      const { id } = await practicePapersApi.start(key)
+      void client.invalidateQueries({ queryKey: practicePapersKey })
+      navigate(practiceAttemptUrl(id))
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '练习开启失败', 'error')
+    } finally {
+      setStarting(null)
+    }
+  }
+
+  return (
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
+      style={{ backgroundColor: 'var(--color-bg)' }}>
+      <div className="app-page-content">
+        <div className="v3-page-head">
+          <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />练习</h1>
+          <Link className="bh-btn bh-btn-ghost" to="/library">去题库组卷</Link>
+        </div>
+        <div className="bh-lib-tabs">
+          <SegmentedSlider variant="gray" role="tablist" aria-label="试卷来源">
+            {sections.map(({ key, label }) => (
+              <button key={key} type="button" role="tab" aria-selected={key === active.key}
+                onClick={() => navigate(key === 'all' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
+            ))}
+          </SegmentedSlider>
+        </div>
+        <section className={styles.list} aria-label={active.label}>
+          {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
+          {papers.isError && <div className="bh-empty" role="alert">
+            {papers.error.message}
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
+          </div>}
+          {papers.isSuccess && !items.length && <div className="bh-empty">
+            {active.key === 'mine' ? '还没有保存的试卷' : '暂无历年真题'}
+            {active.key === 'mine' && <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>}
+          </div>}
+          {items.map((paper) => {
+            const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
+            const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
+            const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
+            return (
+              <article key={paper.key} className={styles.paper}>
+                <div className={styles.row}>
+                  <div className={styles.label}>
+                    <h2>{paper.title}</h2>
+                    <p>{paper.count} 题{inProgress ? ` · 本轮已答 ${inProgress.done} / ${inProgress.count}` : ''}</p>
+                  </div>
+                  {inProgress ? (
+                    <Link className="bh-btn bh-btn-grape" to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+                  ) : (
+                    <button type="button" className="bh-btn bh-btn-grape" disabled={Boolean(starting) || !paper.count}
+                      onClick={() => void start(paper.key)}>
+                      {starting === paper.key ? '正在开启…' : history.length ? '开始新一轮' : '开始练习'}
+                    </button>
+                  )}
+                </div>
+                {history.length > 0 && (
+                  <details className={styles.history}>
+                    <summary>历次结果（{history.length}）</summary>
+                    {history.map((attempt, index) => (
+                      <div key={attempt.id} className={styles.row}>
+                        <div className={styles.label}>
+                          <b>第 {history.length - index} 轮</b>
+                          <p>已答 {attempt.done} / {attempt.count} · 答对 {attempt.correct} · {new Date(attempt.submittedAt).toLocaleString('zh-CN')}</p>
+                        </div>
+                        <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
+                      </div>
+                    ))}
+                  </details>
+                )}
+              </article>
+            )
+          })}
+          {active.key === 'all' && legacyRound && <Link className="bh-btn bh-btn-ghost" to="/practice?mode=redo-all">继续旧版重做</Link>}
+        </section>
+      </div>
+    </main>
+  )
+}

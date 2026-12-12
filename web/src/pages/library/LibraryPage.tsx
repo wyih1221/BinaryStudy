@@ -5,12 +5,13 @@ import { LevelTag, levelLabel } from '../../components/LevelTag'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { toast } from '../../lib/toast'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
-import { QuestionPaper } from './QuestionPaper'
+import { PracticePaperBuilder, practicePaperModes } from './PracticePaperBuilder'
+import type { PracticePaperMode } from './PracticePaperBuilder'
+import styles from './PracticePaperBuilder.module.css'
 
 type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
@@ -47,10 +48,6 @@ function FilterSelect({ label, value, onChange, children }: FilterSelectProps) {
 }
 
 export function LibraryPage() {
-  const navigate = useNavigate()
-  const startRound = usePracticeStore((state) => state.startRound)
-  const round = usePracticeStore((state) => state.round)
-  const [startingRound, setStartingRound] = useState(false)
   const questions = usePracticeStore((state) => state.questions)
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const answers = usePracticeStore((s) => s.answers)
@@ -67,7 +64,8 @@ export function LibraryPage() {
   const [chapter, setChapter] = useState('全部')
   const [difficulty, setDifficulty] = useState('全部')
   const [keyword, setKeyword] = useState('')
-  const [paperOpen, setPaperOpen] = useState(false)
+  const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
 
   const stats = useMemo(() => {
     const ids = new Set(questions.map((q) => q.id))
@@ -126,17 +124,8 @@ export function LibraryPage() {
     listTop.current?.scrollIntoView({ block: 'start' })
   }
 
-  async function handleStartRound() {
-    if (startingRound) return
-    setStartingRound(true)
-    try {
-      await startRound()
-      navigate('/practice?mode=redo-all')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '无法开始重做，请稍后重试', 'error')
-    } finally {
-      setStartingRound(false)
-    }
+  function toggleSelection(id: string) {
+    setSelected((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
   }
 
   return (
@@ -154,7 +143,7 @@ export function LibraryPage() {
             <p className="bh-lib-sub">
               {isOfficial
                 ? `${questions.length} 道真题${yearRange ? ` · ${yearRange} 年` : ''} · 选中选项即判分`
-                : '自建题目仅自己可见，可用于组卷与练习'}
+                : '自建题目仅自己可见'}
             </p>
           </div>
           {isOfficial && (
@@ -168,12 +157,7 @@ export function LibraryPage() {
                 </svg>
                 专注模式
               </Link>
-              {round && <Link to="/practice?mode=redo-all" className="bh-btn bh-btn-ghost">继续本轮</Link>}
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={handleStartRound}
-                disabled={startingRound || questions.length === 0}>
-                {startingRound ? '正在开启…' : '重做全部'}
-              </button>
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setPaperOpen(true)}>智能组卷</button>
+              <Link to="/practice?tab=mine" className="bh-btn bh-btn-ghost">我的试卷</Link>
             </div>
           )}
         </div>
@@ -341,6 +325,23 @@ export function LibraryPage() {
               </div>
             </div>
 
+            <div className={styles.toolbar} aria-label="组卷操作">
+              <div className={styles.selection}>
+                <b aria-live="polite">已选 {selected.length} 题</b>
+                {selected.length > 0 && (
+                  <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>
+                )}
+              </div>
+              <div className={styles.actions}>
+                <button type="button" className="bh-btn bh-btn-grape" disabled={!selected.length}
+                  onClick={() => setPaperMode('manual')}>{practicePaperModes.manual}</button>
+                <button type="button" className="bh-btn bh-btn-ghost" disabled={!shown.length}
+                  onClick={() => setPaperMode('filtered')}>{practicePaperModes.filtered}</button>
+                <button type="button" className="bh-btn bh-btn-ghost" disabled={!questions.length}
+                  onClick={() => setPaperMode('random')}>{practicePaperModes.random}</button>
+              </div>
+            </div>
+
             <div className="bh-lib-head">
               <h2 className="bh-lib-head-title">官方真题</h2>
               <span className="bh-lib-head-count">
@@ -354,12 +355,13 @@ export function LibraryPage() {
                   {pagination.items.map((q, i) => {
                     const rec = answers[q.id]
                     return (
-                      <Link
-                        key={q.id}
-                        className="bh-lib-item"
-                        to={`/practice?q=${encodeURIComponent(q.id)}`}
-                      >
-                        <span className="bh-lib-no">{pagination.offset + i + 1}</span>
+                      <div key={q.id} className={styles.questionRow}>
+                        <label className={styles.checkbox} title="选题组卷">
+                          <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
+                            aria-label={`选择第 ${pagination.offset + i + 1} 题`} />
+                        </label>
+                        <Link className="bh-lib-item" to={`/practice?q=${encodeURIComponent(q.id)}`}>
+                          <span className="bh-lib-no">{pagination.offset + i + 1}</span>
                         <span className="bh-lib-main">
                           <b className="bh-lib-stem">{q.stem}</b>
                           <span className="bh-lib-meta">
@@ -382,7 +384,8 @@ export function LibraryPage() {
                           {rec ? (rec.ok ? '已答对' : '答错过') : '未做'}
                         </span>
                         <span className="bh-lib-go"><IconChevronRight /></span>
-                      </Link>
+                        </Link>
+                      </div>
                     )
                   })}
                 </div>
@@ -400,7 +403,9 @@ export function LibraryPage() {
           </>
         ) : <CustomQuestionLibrary />}
       </div>
-      {paperOpen && <QuestionPaper onClose={() => setPaperOpen(false)} />}
+      {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
+        filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
+        onClose={() => setPaperMode(null)} onSaved={() => { if (paperMode === 'manual') setSelected([]) }} />}
     </main>
   )
 }

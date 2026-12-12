@@ -1,12 +1,18 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { LevelTag } from '../../components/LevelTag'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { request } from '../../api/http'
+import { practicePapersApi, practicePapersKey, saveDemoPracticeAnswer } from '../../api/practicePapers'
+import type { PracticeAttempt } from '../../api/practicePapers'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+import { useAuth } from '../../stores/auth'
 import type { AnswerRecord, Question } from '../../data/types'
+import { PracticeOverview } from './PracticeOverview'
 
 const ANSWER_CARD_PAGE_SIZE = 30
 
@@ -24,12 +30,15 @@ interface AnswerSheetProps {
   page: number
   pageCount: number
   stats: { done: number; ok: number; total: number; rate: number }
+  officialNumbers: boolean
+  submitted: boolean
+  busy: boolean
   onSelect: (index: number) => void
   onPage: (page: number) => void
   onSubmit: () => void
 }
 
-function AnswerSheet({ items, answers, cur, page, pageCount, stats, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
   return (
     <div className="bh-sheet">
@@ -48,6 +57,7 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, onSelect, on
       <div className="bh-sheet-grid">
         {items.slice(start, start + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
           const i = start + index
+          const number = officialNumbers ? item.number ?? i + 1 : i + 1
           const record = answers[item.id]
           const state = record ? (record.ok ? ' is-done' : ' is-wrong') : ''
           return (
@@ -56,10 +66,11 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, onSelect, on
               type="button"
               className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
               aria-current={i === cur ? 'true' : undefined}
-              aria-label={`第 ${i + 1} 题${record ? (record.ok ? '（答对）' : '（答错）') : '（未做）'}`}
+              aria-label={`第 ${number} 题${record ? (record.ok ? '（答对）' : '（答错）') : '（未做）'}`}
+              disabled={busy}
               onClick={() => onSelect(i)}
             >
-              {i + 1}
+              {number}
             </button>
           )
         })}
@@ -88,12 +99,56 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, onSelect, on
         <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
       </div>
 
-      <button type="button" className="bh-btn bh-btn-grape bh-btn-block" onClick={onSubmit}>交卷看结果</button>
+      <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
+        {submitted ? '查看本轮结果' : '交卷看结果'}
+      </button>
     </div>
   )
 }
 
 export function PracticePage() {
+  const [params] = useSearchParams()
+  const attemptID = params.get('attempt')
+  if (attemptID) return <PracticeAttemptPage key={attemptID} id={attemptID} />
+  if (params.has('q') || params.get('mode') === 'redo-all') return <PracticeQuestions />
+  return <PracticeOverview section={params.get('tab')} />
+}
+
+function PracticeAttemptPage({ id }: { id: string }) {
+  const userId = useAuth((state) => state.user?.id)
+  const catalog = usePracticeStore((state) => state.questions)
+  const client = useQueryClient()
+  const key = ['practice-attempt', userId, id]
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const attempt = await practicePapersApi.get(id)
+      const byID = new Map(catalog.map((question) => [question.id, question]))
+      const questions = await Promise.all(attempt.questionIds.map((questionID) =>
+        byID.get(questionID) ?? request<Question>('GET', '/api/questions/' + encodeURIComponent(questionID))))
+      return { ...attempt, questions }
+    },
+  })
+  if (!query.data) {
+    return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
+      <div className="app-page-content">
+        <div className="bh-empty" role={query.isError ? 'alert' : 'status'}>
+          {query.isError ? query.error.message : '正在加载本轮练习…'}
+          {query.isError && <Link className="bh-btn bh-btn-ghost" to="/practice">返回练习</Link>}
+        </div>
+      </div>
+    </main>
+  }
+  return <PracticeQuestions attempt={query.data} updateAttempt={(changes) => {
+    client.setQueryData<typeof query.data>(key, (previous) => previous && ({ ...previous, ...changes }))
+    void client.invalidateQueries({ queryKey: practicePapersKey })
+  }} />
+}
+
+function PracticeQuestions({ attempt, updateAttempt }: {
+  attempt?: PracticeAttempt & { questions: Question[] }
+  updateAttempt?: (changes: Partial<PracticeAttempt>) => void
+}) {
   const catalog = usePracticeStore((state) => state.questions)
   const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
@@ -103,13 +158,15 @@ export function PracticePage() {
   const legacyQuestion = catalog.some((question) => question.id === questionId)
     ? undefined
     : historicalQuestions.find((question) => question.id === questionId)
-  const questions = useMemo(() => legacyQuestion ? [...catalog, legacyQuestion] : catalog, [catalog, legacyQuestion])
+  const questions = useMemo(() => attempt?.questions ?? (legacyQuestion ? [...catalog, legacyQuestion] : catalog),
+    [attempt?.questions, catalog, legacyQuestion])
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const contentRef = useReveal<HTMLDivElement>()
+  const questionRef = useRef<HTMLElement>(null)
 
   const savedAnswers = usePracticeStore((s) => s.answers)
   const round = usePracticeStore((s) => s.round)
-  const answers = redoAll ? round?.answers ?? {} : savedAnswers
+  const answers = attempt?.answers ?? (redoAll ? round?.answers ?? {} : savedAnswers)
   const favorites = usePracticeStore((s) => s.favorites)
   const answerQuestion = usePracticeStore((s) => s.answerQuestion)
   const wrong = usePracticeStore((s) => s.wrong)
@@ -118,15 +175,18 @@ export function PracticePage() {
 
   const [subject, setSubject] = useState(() => searchParams.get('subject') ?? '全部')
   const [cur, setCur] = useState(() => {
+    if (attempt) return attempt.position
     if (!redoAll || !round) return 0
     const next = questions.findIndex((question) => !round.answers[question.id])
     return next === -1 ? 0 : next
   })
   const [redoId, setRedoId] = useState<string | null>(null)
   const [savingAnswer, setSavingAnswer] = useState(false)
+  const [savingPosition, setSavingPosition] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
   const [savingWrong, setSavingWrong] = useState(false)
-  const [submitOpen, setSubmitOpen] = useState(false)
+  const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted))
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
 
@@ -142,10 +202,8 @@ export function PracticePage() {
     }
   }, [questions, searchParams])
 
-  const list = useMemo(
-    () => (subject === '全部' ? questions : questions.filter((q) => q.subject === subject)),
-    [questions, subject],
-  )
+  const list = useMemo(() => (attempt || subject === '全部' ? questions : questions.filter((q) => q.subject === subject)),
+    [attempt, questions, subject])
 
   // 换科目后把当前题号收进范围内
   useEffect(() => {
@@ -160,6 +218,11 @@ export function PracticePage() {
   }, [cur, subject])
 
   const question = list[cur]
+  const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
+  const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
+  const busy = savingAnswer || savingPosition || submitting
+  const practiceHome = attempt?.paper.key.startsWith('mine-') ? '/practice?tab=mine'
+    : officialNumbers ? '/practice?tab=years' : '/practice'
   const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
@@ -199,10 +262,15 @@ export function PracticePage() {
   }
 
   async function handlePick(key: string) {
-    if (!question || record || savingAnswer) return
+    if (!question || record || busy || attempt?.submitted) return
     setSavingAnswer(true)
     try {
-      const result = await answerQuestion(question, key, redoAll ? round?.id : undefined)
+      const result = await answerQuestion(question, key, attempt?.id ?? (redoAll ? round?.id : undefined))
+      if (attempt) {
+        const answer = { pick: key, ok: result.ok, at: Date.now() }
+        saveDemoPracticeAnswer(attempt.id, question.id, answer)
+        updateAttempt?.({ answers: { ...answers, [question.id]: answer } })
+      }
       setRedoId(null)
       if (result.removedFromWrong) toast('已从错题本移除这道题', 'ok')
     } catch (error) {
@@ -239,13 +307,44 @@ export function PracticePage() {
   }
 
   function goPrev() {
-    if (cur > 0) setCur(cur - 1)
+    if (cur > 0) void selectQuestion(cur - 1)
     else toast('已经是第一题')
   }
 
   function goNext() {
-    if (cur < list.length - 1) setCur(cur + 1)
+    if (cur < list.length - 1) void selectQuestion(cur + 1)
     else toast('已经是最后一题')
+  }
+
+  async function selectQuestion(index: number, scroll = false) {
+    if (busy || index === cur) return
+    if (attempt && !attempt.submitted) {
+      setSavingPosition(true)
+      try {
+        await practicePapersApi.move(attempt.id, index)
+        updateAttempt?.({ position: index })
+      } catch (error) {
+        toast(error instanceof Error ? error.message : '进度保存失败，请重试', 'error')
+        return
+      } finally {
+        setSavingPosition(false)
+      }
+    }
+    setCur(index)
+    if (scroll) questionRef.current?.scrollIntoView({ block: 'start' })
+  }
+
+  async function submitAttempt() {
+    if (!attempt || busy || attempt.submitted) return
+    setSubmitting(true)
+    try {
+      await practicePapersApi.submit(attempt.id)
+      updateAttempt?.({ submitted: true })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const answerOption = question?.options.find((o) => o.key === question.answer)
@@ -265,16 +364,19 @@ export function PracticePage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
-              刷题
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? '练习'}</span>
             </h1>
             <p className="bh-prac-sub">
-              {redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
+              {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
+                : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>
           </div>
-          <Link className="bh-btn bh-btn-ghost" to="/mistakes">错题本 →</Link>
+          <Link className="bh-btn bh-btn-ghost" to={attempt ? practiceHome : '/mistakes'}>
+            {attempt ? '返回练习' : '错题本 →'}
+          </Link>
         </div>
 
-        <div className="bh-prac-bar">
+        {!attempt && <div className="bh-prac-bar">
           <div className="bh-chips bh-prac-subjects">
             {subjects.map((s) => (
               <button
@@ -290,13 +392,13 @@ export function PracticePage() {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         <div className="bh-prac">
-          <section className="bh-q-card">
+          <section className="bh-q-card" ref={questionRef} style={{ scrollMarginTop: 76 }}>
             <div className="bh-q-top">
               <span className="bh-q-idx">
-                第 <b>{cur + 1}</b> 题<em> / 共 {list.length}</em>
+                第 <b>{number}</b> 题<em> / 共 {list.length}</em>
               </span>
               <span className="bh-q-tag is-type">{question?.type ?? ''}</span>
               {question && <LevelTag level={question.level} />}
@@ -339,7 +441,7 @@ export function PracticePage() {
                   key={o.key}
                   type="button"
                   className={choiceClass(o.key)}
-                  disabled={Boolean(record) || savingAnswer}
+                  disabled={Boolean(record) || busy || attempt?.submitted}
                   onClick={() => handlePick(o.key)}
                 >
                   <span className="bh-opt-k">{o.key}</span>
@@ -382,13 +484,14 @@ export function PracticePage() {
                     {!record.ok && question && (
                       inWrong
                         ? <span className="bh-q-result-flag">已在错题本</span>
-                        : <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
+                        : savedAnswers[question.id]?.ok === false &&
+                          <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
                     )}
-                    <button type="button" onClick={() => {
+                    {!attempt && <button type="button" onClick={() => {
                       if (!question) return
                       setRedoId(question.id)
                       setAiFor(null)
-                    }}>重做</button>
+                    }}>重做</button>}
                   </span>
                 </div>
 
@@ -414,16 +517,16 @@ export function PracticePage() {
             ) : null}
 
             <div className="bh-q-foot">
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={goPrev}>← 上一题</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || cur === 0} onClick={goPrev}>← 上一题</button>
               <div className="bh-q-foot-main">
-                <button
+                {!attempt && <button
                   type="button"
                   className="bh-btn bh-btn-ghost"
                   onClick={() => question && setAiFor(question.id)}
                 >
                   AI 讲题
-                </button>
-                <button type="button" className="bh-btn bh-btn-grape" onClick={goNext}>下一题 →</button>
+                </button>}
+                <button type="button" className="bh-btn bh-btn-grape" disabled={busy || cur >= list.length - 1} onClick={goNext}>下一题 →</button>
               </div>
             </div>
           </section>
@@ -436,7 +539,10 @@ export function PracticePage() {
               page={Math.min(cardPage, cardPageCount)}
               pageCount={cardPageCount}
               stats={stats}
-              onSelect={setCur}
+              officialNumbers={officialNumbers}
+              submitted={Boolean(attempt?.submitted)}
+              busy={busy}
+              onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
               onSubmit={() => setSubmitOpen(true)}
             />
@@ -446,20 +552,22 @@ export function PracticePage() {
 
       <Modal
         open={submitOpen}
-        title="交卷结果"
-        onClose={() => setSubmitOpen(false)}
+        title={attempt && !attempt.submitted ? '确认交卷' : '交卷结果'}
+        onClose={() => !submitting && setSubmitOpen(false)}
         footer={
           <>
             <button
               type="button"
               className="bh-btn bh-btn-ghost"
-              onClick={() => setSubmitOpen(false)}
+              disabled={submitting} onClick={() => setSubmitOpen(false)}
             >
-              继续练习
+              {attempt?.submitted ? '回看答题' : '继续练习'}
             </button>
-            <button type="button" className="bh-btn bh-btn-grape" onClick={() => navigate('/mistakes')}>
-              看看错题
-            </button>
+            {attempt && !attempt.submitted ? <button type="button" className="bh-btn bh-btn-grape"
+              disabled={submitting} onClick={() => void submitAttempt()}>{submitting ? '正在交卷…' : '确认交卷'}</button>
+              : <button type="button" className="bh-btn bh-btn-grape" onClick={() => navigate(attempt ? practiceHome : '/mistakes')}>
+                {attempt ? '返回练习' : '看看错题'}
+              </button>}
           </>
         }
       >

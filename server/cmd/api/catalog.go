@@ -36,6 +36,8 @@ const catalogSelect = "SELECT q.id,d.subject,d.chapter,d.question_type,d.difficu
 	"COALESCE((SELECT JSON_ARRAYAGG(t.topic) FROM practice_question_topic t WHERE t.question_id=q.id),JSON_ARRAY()) " +
 	"FROM practice_question q JOIN practice_question_detail d ON d.question_id=q.id"
 
+const catalogScope = "(d.exam_year IS NOT NULL OR NOT EXISTS (SELECT 1 FROM practice_question_detail WHERE exam_year IS NOT NULL))"
+
 type catalogScanner interface {
 	Scan(...any) error
 }
@@ -89,7 +91,7 @@ func listCatalogQuestions(db *sql.DB) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, response{Code: 40001, Message: "请检查分页或搜索参数"})
 			return
 		}
-		conditions := []string{"(d.exam_year IS NOT NULL OR NOT EXISTS (SELECT 1 FROM practice_question_detail WHERE exam_year IS NOT NULL))"}
+		conditions := []string{catalogScope}
 		args := []any{}
 		for _, filter := range []struct{ key, column string }{
 			{"subject", "d.subject"}, {"chapter", "d.chapter"}, {"difficulty", "d.difficulty"}, {"type", "d.question_type"},
