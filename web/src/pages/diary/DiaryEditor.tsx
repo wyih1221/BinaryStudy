@@ -133,6 +133,7 @@ function DiaryEditorForm() {
   }, [diaryList.data])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
   const [selectedPhoto, setSelectedPhoto] = useState<{ id: string; pane: HTMLElement } | null>(null)
@@ -140,6 +141,7 @@ function DiaryEditorForm() {
   const [previewHidden, setPreviewHidden] = useState(false)
   const [dropPane, setDropPane] = useState<'source' | 'preview' | null>(null)
   const photoTask = useRef(false)
+  const saveTask = useRef(false)
   const sourceRef = useRef<EditorView | null>(null)
   const restoredRef = useRef(initial.restored)
   const latest = useRef(form)
@@ -402,8 +404,8 @@ function DiaryEditorForm() {
     if (view.dom.getClientRects().length) view.focus()
   }
 
-  async function save() {
-    if (loadingPhotos) return
+  async function save(proceed?: () => void) {
+    if (loadingPhotos || saveTask.current) return
     if (!form.date) {
       toast('先选一个日期', 'error')
       return
@@ -416,6 +418,8 @@ function DiaryEditorForm() {
     const referenced = form.photos.filter((photo) => inserted.has(photo.id))
     const photos: DiaryInput['photos'] = []
     let body = form.body
+    saveTask.current = true
+    setSaving(true)
     try {
       for (const photo of referenced) {
         // 旧数据里可能还有没上传的 dataURL，保存前补传
@@ -443,10 +447,17 @@ function DiaryEditorForm() {
       void queryClient.invalidateQueries({ queryKey: ['diary', userId], refetchType: 'none' })
       toast('已保存笔记', 'ok')
       const notePath = `/diary/${saved.id}`
+      if (proceed) {
+        proceed()
+        return
+      }
       if (origin?.fromDiaryPage && from.split('?')[0] === notePath) navigate(-1)
       else navigate(notePath, { replace: true })
     } catch (error) {
       toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
+    } finally {
+      saveTask.current = false
+      setSaving(false)
     }
   }
 
@@ -454,7 +465,7 @@ function DiaryEditorForm() {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
-        void save()
+        void save(isSavedEntry ? blocker.proceed : undefined)
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -633,17 +644,22 @@ function DiaryEditorForm() {
 
       <Modal
         open={blocker.state === 'blocked'}
-        title={isSavedEntry ? '放弃本次修改？' : '保存为草稿？'}
-        onClose={() => blocker.reset?.()}
+        compact={isSavedEntry}
+        title={isSavedEntry ? '离开前要保存修改吗？' : '保存为草稿？'}
+        onClose={() => { if (!saveTask.current) blocker.reset?.() }}
         footer={
           <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.reset?.()}>继续写</button>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.proceed?.()}>不保存</button>
-            {!isSavedEntry && <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>}
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={saving} onClick={() => blocker.reset?.()}>继续写</button>
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={saving} onClick={() => blocker.proceed?.()}>不保存</button>
+            {isSavedEntry ? (
+              <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos || saving} onClick={() => void save(blocker.proceed)}>{saving ? '保存中…' : '保存'}</button>
+            ) : (
+              <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>
+            )}
           </>
         }
       >
-        <p className="bh-modal-text">{isSavedEntry ? '离开后会保留这篇笔记上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
+        <p className="bh-modal-text">{isSavedEntry ? '不保存的话，这篇笔记会保留上次保存的版本。' : '本次修改尚未保存。要保存为草稿后再离开吗？'}</p>
       </Modal>
       {selectedPhoto && selectedImage && (
         <DiaryPhotoEditor

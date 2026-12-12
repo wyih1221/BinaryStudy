@@ -9,6 +9,7 @@ interface ModalProps {
   onClose: () => void
   footer?: ReactNode
   wide?: boolean
+  compact?: boolean
   children: ReactNode
 }
 
@@ -19,7 +20,8 @@ interface ModalProps {
  * 关闭后把焦点还给触发元素、打开时锁页面滚动。样式全靠 .bh-modal-* 加 data 属性，
  * 开关动画见 site-base.css 末尾的 [data-starting-style] / [data-ending-style]。
  */
-export function Modal({ open, title, head, onClose, footer, wide, children }: ModalProps) {
+export function Modal({ open, title, head, onClose, footer, wide, compact, children }: ModalProps) {
+  const popupClass = ['bh-modal', wide && 'is-wide', compact && 'is-compact'].filter(Boolean).join(' ')
   return (
     <Dialog.Root
       open={open}
@@ -30,7 +32,7 @@ export function Modal({ open, title, head, onClose, footer, wide, children }: Mo
       <Dialog.Portal>
         <Dialog.Backdrop className="bh-modal-mask" />
         <Dialog.Viewport className="bh-modal-viewport">
-          <Dialog.Popup className={wide ? 'bh-modal is-wide' : 'bh-modal'} aria-label={!title ? '日历详情' : undefined}>
+          <Dialog.Popup className={popupClass} aria-label={!title ? '日历详情' : undefined}>
             <div className="bh-modal-head">
               <div className="bh-modal-head-main">
                 {title ? <Dialog.Title className="bh-modal-title">{title}</Dialog.Title> : null}

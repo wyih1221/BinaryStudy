@@ -7141,6 +7141,26 @@ html.dark {
   border-top: 1px solid var(--line);
 }
 
+.bh-modal.is-compact {
+  max-width: 412px;
+  border-radius: 16px;
+}
+
+.bh-modal.is-compact .bh-modal-head {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+.bh-modal.is-compact .bh-modal-body {
+  padding-block: 0;
+}
+
+.bh-modal.is-compact .bh-modal-foot {
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 0;
+}
+
 .bh-modal-mask {
   background: rgba(17, 24, 39, .34);
 }
