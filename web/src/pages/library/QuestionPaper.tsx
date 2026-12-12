@@ -28,7 +28,7 @@ export function QuestionPaper({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal open title={paper.length ? '组卷自测' : '组卷'} onClose={onClose} footer={
+    <Modal open disablePointerDismissal={paper.length > 0 && !submitted} title={paper.length ? '组卷自测' : '组卷'} onClose={onClose} footer={
       <>
         <button type="button" className="bh-btn bh-btn-ghost" onClick={onClose}>{submitted ? '完成' : '关闭'}</button>
         {!paper.length && <button type="button" className="bh-btn bh-btn-grape" disabled={!size} onClick={generate}>生成试卷</button>}

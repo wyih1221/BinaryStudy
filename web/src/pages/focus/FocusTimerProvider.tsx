@@ -93,13 +93,19 @@ function useFocusTimerState(userId: number | undefined) {
   }
 
   function switchMode(next: TimerMode) {
-    if (configurationLocked) return
+    if (configurationLocked) {
+      if (timerActive && next !== mode) toast('请先结束本轮计时，再切换模式')
+      return
+    }
     setMode(next)
     clearTimer((next === 'focus' ? focusMins : breakMins) * 60)
   }
 
   function pickPreset(next: number) {
-    if (configurationLocked) return
+    if (configurationLocked) {
+      if (timerActive) toast('请先结束本轮计时，再修改时长')
+      return
+    }
     setMode('focus')
     setFocusMins(next)
     setCustomFocus('')
@@ -139,26 +145,25 @@ function useFocusTimerState(userId: number | undefined) {
     toast(`开始${mode === 'focus' ? '专注' : '休息'} ${minutes} 分钟`)
   }
 
-  async function finishEarly() {
-    if (mode !== 'focus' || saving) return
+  async function endTimer() {
+    if (!timerActive || saving) return
     const endAt = endAtRef.current
     const currentLeft = endAt === null ? left : Math.ceil((endAt - Date.now()) / 1000)
     if (currentLeft <= 0) return
+
     const elapsed = totalSeconds - currentLeft
-    if (elapsed < 60) {
-      toast('专注满 1 分钟才可提前完成记录', 'error')
-      return
+    clearTimer(totalSeconds)
+    if (mode === 'focus' && elapsed >= 60) {
+      await saveFocusRecord(elapsed, 'stopped')
+    } else {
+      toast(mode === 'focus' ? '专注已结束，满 1 分钟才会记入历史' : '休息已结束')
     }
-    endAtRef.current = null
-    setRunning(false)
-    setLeft(totalSeconds)
-    await saveFocusRecord(elapsed, 'stopped')
   }
 
   return {
     mode, minutes, custom: mode === 'focus' ? customFocus : customBreak, label, setLabel, left,
     totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
-    switchMode, pickPreset, applyCustom, toggle, resetTimer: () => clearTimer(totalSeconds), finishEarly,
+    switchMode, pickPreset, applyCustom, toggle, endTimer,
   }
 }
 

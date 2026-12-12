@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>课程表工具条与「课表管理」重构 · 6 套候选方案</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fc;
+    --cream: #f1f3f9;
+    --line: #e4e7f0;
+    --ink: #1e1b4b;
+    --ink-soft: #5b5f86;
+    --ink-faint: #8b8fa8;
+    --grape: #4f46e5;
+    --grape-deep: #3730a3;
+    --grape-soft: #eef2ff;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --sh-card: 0 10px 30px -12px rgba(16, 24, 40, .18);
+    --sh-sm: 0 1px 2px rgba(16, 24, 40, .06);
+  }
+  html.dark {
+    --bg: #161629;
+    --paper: #262646;
+    --paper-2: #2c2c50;
+    --cream: #1e1e38;
+    --line: #36365e;
+    --ink: #e5e7eb;
+    --ink-soft: #a5b4fc;
+    --ink-faint: #7c82a0;
+    --grape: #818cf8;
+    --grape-deep: #c7d2fe;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, .14);
+    --sh-card: 0 10px 30px -12px rgba(0, 0, 0, .55);
+    --sh-sm: 0 1px 2px rgba(0, 0, 0, .35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    max-width: 1180px;
+    margin: 0 auto 24px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar p { margin: 6px 0 0; font-size: 13px; color: var(--ink-faint); max-width: 740px; line-height: 1.6; }
+  .toggle {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--cream);
+  }
+  .toggle button {
+    border: 0; padding: 6px 14px; border-radius: 999px; background: transparent;
+    color: var(--ink-faint); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] { background: var(--paper); color: var(--grape); box-shadow: var(--sh-sm); }
+
+  .stack { max-width: 1180px; margin: 0 auto; display: grid; gap: 24px; }
+  .variant {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--paper) 65%, var(--bg));
+    padding: 18px 20px 20px;
+    display: grid;
+    gap: 14px;
+  }
+  .variant-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .variant-title { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--grape-soft); color: var(--grape); font-size: 11px; font-weight: 800;
+  }
+  .variant-title h2 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .variant-meta p { margin: 0; font-size: 12px; color: var(--ink-faint); }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 980px) { .split { grid-template-columns: minmax(0, 1fr); } }
+
+  .pane-label {
+    font-size: 11px; font-weight: 700; color: var(--ink-faint);
+    margin: 0 0 6px; letter-spacing: .04em;
+  }
+
+  /* 公共组件 */
+  .card {
+    border-radius: 16px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 14px 16px;
+  }
+  .page-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px dashed var(--line);
+  }
+  .page-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 20px; font-weight: 800; }
+  .head-btns { display: flex; gap: 8px; }
+  .btn {
+    border: 0; border-radius: 999px; padding: 7px 14px;
+    font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+  }
+  .btn-grape { background: var(--grape); color: #fff; box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--grape) 60%, transparent); }
+  .btn-ghost { background: var(--cream); color: var(--ink); }
+  .btn-ghost:hover { background: var(--grape-soft); color: var(--grape); }
+  .btn-soft { background: var(--grape-soft); color: var(--grape); }
+  .btn-outline { background: var(--paper-2); color: var(--ink); border: 1px solid var(--line); }
+  .btn-outline:hover { border-color: var(--grape); color: var(--grape); }
+  .btn-danger { background: var(--danger-soft); color: var(--danger); }
+  .btn-sm { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+  .btn-rect { border-radius: 10px; padding: 8px 12px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  .sel {
+    height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--paper-2); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 700;
+  }
+  .toolbar-default {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px;
+  }
+  .toolbar-default > :first-child { justify-self: start; }
+  .toolbar-default > :last-child { justify-self: end; }
+  .week-nav { display: inline-flex; align-items: center; gap: 6px; }
+  .week-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 6px; border-radius: 999px; background: var(--cream);
+  }
+  .week-nav .arrow {
+    width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent;
+    color: var(--grape); font-size: 17px; cursor: pointer; display: grid; place-items: center;
+  }
+  .week-nav .arrow:hover { background: var(--paper); }
+  .week-label { display: grid; justify-items: center; line-height: 1.25; }
+  .week-label select { border: 0; background: transparent; color: var(--ink); font: 800 13px/1.2 var(--font-cn); cursor: pointer; }
+  .week-label small { font-size: 11px; color: var(--ink-faint); }
+
+  /* 模拟弹窗框 */
+  .modal {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+  }
+  .modal-head b { font-size: 14.5px; font-weight: 800; }
+  .modal-x { border: 0; background: transparent; font-size: 18px; color: var(--ink-faint); cursor: pointer; }
+  .modal-body { padding: 14px 16px 16px; display: grid; gap: 14px; }
+
+  .sec-title {
+    margin: 0 0 8px; font-size: 11.5px; font-weight: 800; color: var(--ink-faint);
+    letter-spacing: .04em;
+  }
+  .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .divider { border-top: 1px solid var(--line); padding-top: 12px; }
+
+  /* 方案 2 卡片网格 */
+  .subcard {
+    border: 1px solid var(--line); border-radius: 12px;
+    background: var(--paper-2); padding: 11px 12px; display: grid; gap: 8px; align-content: start;
+  }
+  .subcard h4 { margin: 0; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+
+  /* 方案 3 Tabs */
+  .tabs {
+    display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px;
+    background: var(--cream); border: 1px solid var(--line);
+  }
+  .tabs button {
+    border: 0; padding: 5px 14px; border-radius: 999px; background: transparent;
+    color: var(--ink-faint); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { background: var(--paper); color: var(--grape); box-shadow: var(--sh-sm); }
+
+  /* 方案 4 列表菜单 */
+  .menu-list { display: grid; gap: 4px; }
+  .menu-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 10px; border: 1px solid transparent;
+    background: var(--paper-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700;
+    cursor: pointer; text-align: left;
+  }
+  .menu-item:hover { border-color: var(--line); background: var(--cream); }
+  .menu-item small { font-size: 11.5px; font-weight: 500; color: var(--ink-faint); }
+  .menu-item.danger { color: var(--danger); background: var(--danger-soft); }
+
+  /* 方案 6 拖拽上传框 */
+  .dropzone {
+    border: 1.5px dashed var(--line); border-radius: 12px; padding: 12px;
+    background: var(--paper-2); text-align: center; display: grid; gap: 6px; justify-items: center;
+  }
+  .dropzone strong { font-size: 13px; color: var(--ink); }
+  .dropzone span { font-size: 11.5px; color: var(--ink-faint); }
+  .sample-links { display: flex; gap: 12px; font-size: 12px; }
+  .sample-links a { color: var(--grape); font-weight: 700; text-decoration: none; }
+  .sample-links a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>课程表工具条与「课表管理」弹窗重构 · 6 套候选方案</h1>
+      <p>保留「课程表」标题与右侧入口不变，重点梳理「课表管理」内 11 个杂乱按钮（新建 / 设为主课表 / 学期设置 / 复制 / 导出 Excel·MD·ICS / 导入与两份样例 / 删除）与课表顶部工具条。支持浅深色切换。</p>
+    </div>
+    <div class="toggle" role="group" aria-label="主题切换">
+      <button type="button" id="btn-light" aria-pressed="true">浅色模式</button>
+      <button type="button" id="btn-dark" aria-pressed="false">深色模式</button>
+    </div>
+  </div>
+
+  <div class="stack" id="stack"></div>
+
+<script>
+const TOP_HEAD = `
+  <div class="page-head">
+    <h3>课程表</h3>
+    <div class="head-btns">
+      <button type="button" class="btn btn-ghost">课表管理</button>
+      <button type="button" class="btn btn-grape">添加课程</button>
+    </div>
+  </div>
+`;
+
+const DEFAULT_TOOLBAR = `
+  <div class="card">
+    <div class="toolbar-default">
+      <select class="sel"><option>大三上课表 · 主课表</option></select>
+      <div class="week-nav">
+        <button type="button" class="btn btn-ghost btn-sm" style="border-radius:50%;width:28px;height:28px;padding:0">‹</button>
+        <div class="week-label">
+          <select><option>第 15 周</option></select>
+          <small>12/7 – 12/13</small>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" style="border-radius:50%;width:28px;height:28px;padding:0">›</button>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" style="border-radius:999px">回到本周</button>
+    </div>
+  </div>
+`;
+
+const PILL_TOOLBAR = `
+  <div class="card">
+    <div class="toolbar-default">
+      <select class="sel"><option>大三上课表 · 主课表</option></select>
+      <div class="week-nav week-pill">
+        <button type="button" class="arrow">‹</button>
+        <div class="week-label">
+          <select><option>第 15 周 · 12/7–12/13</option></select>
+        </div>
+        <button type="button" class="arrow">›</button>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" style="border-radius:999px">回到本周</button>
+    </div>
+  </div>
+`;
+
+const SCHEMES = [
+  {
+    tag: '方案 1',
+    name: '语义分区（课表操作 / 导入与样例 / 导出 / 危险操作）',
+    desc: '按使用意图分成 4 段，导入主按钮与样例下载成对展示，删除独立沉底',
+    left: TOP_HEAD + DEFAULT_TOOLBAR,
+    modalHead: '<b>课表管理</b><button class="modal-x">×</button>',
+    modalBody: `
+      <div>
+        <p class="sec-title">当前课表</p>
+        <div class="grid-2">
+          <button class="btn btn-grape btn-rect">新建课表</button>
+          <button class="btn btn-outline btn-rect">学期设置</button>
+          <button class="btn btn-outline btn-rect" disabled>当前为主课表</button>
+          <button class="btn btn-outline btn-rect">复制课表</button>
+        </div>
+      </div>
+      <div class="divider">
+        <p class="sec-title">导入课表</p>
+        <div class="row-wrap" style="align-items:center;justify-content:space-between">
+          <button class="btn btn-soft btn-rect">选择文件导入 (.xlsx / .md / .json)</button>
+          <div class="sample-links"><a href="#!">Excel 样例</a><a href="#!">Markdown 样例</a></div>
+        </div>
+      </div>
+      <div class="divider">
+        <p class="sec-title">导出课表</p>
+        <div class="grid-3">
+          <button class="btn btn-ghost btn-rect">Excel</button>
+          <button class="btn btn-ghost btn-rect">Markdown</button>
+          <button class="btn btn-ghost btn-rect">ICS 日历</button>
+        </div>
+      </div>
+      <div class="divider" style="display:flex;justify-content:flex-end">
+        <button class="btn btn-danger btn-rect">删除当前课表</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 2',
+    name: '2×2 功能卡片矩阵（零视觉拥挤）',
+    desc: '用 4 张轻量内卡明确隔离「当前课表 / 新建与导入 / 导出格式 / 移除」',
+    left: TOP_HEAD + PILL_TOOLBAR,
+    modalHead: '<b>课表管理</b><button class="modal-x">×</button>',
+    modalBody: `
+      <div class="grid-2">
+        <div class="subcard">
+          <h4>当前课表设置</h4>
+          <button class="btn btn-outline btn-sm" disabled>当前为主课表</button>
+          <button class="btn btn-outline btn-sm">学期设置</button>
+          <button class="btn btn-outline btn-sm">复制课表</button>
+        </div>
+        <div class="subcard">
+          <h4>新建与导入</h4>
+          <button class="btn btn-grape btn-sm">新建课表</button>
+          <button class="btn btn-soft btn-sm">导入文件</button>
+          <div class="sample-links" style="justify-content:center;padding-top:2px">
+            <a href="#!">Excel 样例</a><a href="#!">MD 样例</a>
+          </div>
+        </div>
+        <div class="subcard">
+          <h4>导出当前课表</h4>
+          <div class="row-wrap">
+            <button class="btn btn-ghost btn-sm">Excel</button>
+            <button class="btn btn-ghost btn-sm">Markdown</button>
+            <button class="btn btn-ghost btn-sm">ICS</button>
+          </div>
+        </div>
+        <div class="subcard" style="justify-content:space-between">
+          <h4>危险操作</h4>
+          <button class="btn btn-danger btn-sm">删除当前课表</button>
+        </div>
+      </div>
+    `
+  },
+  {
+    tag: '方案 3',
+    name: '弹窗双标签页（课表操作 | 导入与导出）',
+    desc: '弹窗头部内置切换胶囊，一次只看一半功能，可点击切换预览两个标签',
+    left: TOP_HEAD + PILL_TOOLBAR,
+    modalHead: `
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="manage">课表操作</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="io">导入与导出</button>
+      </div>
+      <button class="modal-x">×</button>
+    `,
+    modalBody: `
+      <div data-panel="manage" style="display:grid;gap:10px">
+        <div class="grid-2">
+          <button class="btn btn-grape btn-rect">新建课表</button>
+          <button class="btn btn-outline btn-rect">学期设置</button>
+          <button class="btn btn-outline btn-rect" disabled>当前为主课表</button>
+          <button class="btn btn-outline btn-rect">复制课表</button>
+        </div>
+        <div class="divider" style="display:flex;justify-content:flex-end">
+          <button class="btn btn-danger btn-rect">删除当前课表</button>
+        </div>
+      </div>
+      <div data-panel="io" style="display:none;gap:12px">
+        <div class="dropzone">
+          <strong>导入课表文件</strong>
+          <span>支持 .xlsx、.md、.json（不超过 2 MB）</span>
+          <div class="sample-links"><a href="#!">下载 Excel 样例</a><a href="#!">下载 Markdown 样例</a></div>
+        </div>
+        <div>
+          <p class="sec-title">导出为</p>
+          <div class="grid-3">
+            <button class="btn btn-outline btn-rect">Excel</button>
+            <button class="btn btn-outline btn-rect">Markdown</button>
+            <button class="btn btn-outline btn-rect">ICS 日历</button>
+          </div>
+        </div>
+      </div>
+    `
+  },
+  {
+    tag: '方案 4',
+    name: '整行菜单列表（shadcn Command / Settings List）',
+    desc: '每项独占一行附带说明，彻底告别按钮乱堆；导出三格式收进右侧紧凑胶囊',
+    left: TOP_HEAD + DEFAULT_TOOLBAR,
+    modalHead: '<b>课表管理</b><button class="modal-x">×</button>',
+    modalBody: `
+      <div class="menu-list">
+        <button class="menu-item"><span>新建课表</span><small>创建新学期空白课表</small></button>
+        <button class="menu-item"><span>设为主课表</span><small>当前已是主课表（同步到日历）</small></button>
+        <button class="menu-item"><span>学期设置</span><small>开学日期、总周数与节次时间</small></button>
+        <button class="menu-item"><span>复制课表</span><small>基于当前课表创建副本</small></button>
+      </div>
+      <div class="menu-list divider">
+        <div class="menu-item" style="cursor:default">
+          <span>导入课表</span>
+          <div class="row-wrap" style="align-items:center">
+            <a href="#!" style="font-size:12px;color:var(--grape);text-decoration:none">Excel 样例</a>
+            <a href="#!" style="font-size:12px;color:var(--grape);text-decoration:none">MD 样例</a>
+            <button class="btn btn-soft btn-sm">选择文件</button>
+          </div>
+        </div>
+        <div class="menu-item" style="cursor:default">
+          <span>导出课表</span>
+          <div class="row-wrap">
+            <button class="btn btn-ghost btn-sm">Excel</button>
+            <button class="btn btn-ghost btn-sm">Markdown</button>
+            <button class="btn btn-ghost btn-sm">ICS</button>
+          </div>
+        </div>
+      </div>
+      <div class="menu-list divider">
+        <button class="menu-item danger"><span>删除当前课表</span><small>移除该课表及全部课程</small></button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 5',
+    name: '顶部双主入口 + 分区底部条',
+    desc: '把最高频的「新建课表」与「导入课表」并排置顶，下面用两行收纳其余操作',
+    left: TOP_HEAD + PILL_TOOLBAR,
+    modalHead: '<b>课表管理</b><button class="modal-x">×</button>',
+    modalBody: `
+      <div class="grid-2">
+        <button class="btn btn-grape btn-rect">+ 新建课表</button>
+        <button class="btn btn-soft btn-rect">导入课表文件</button>
+      </div>
+      <div class="divider">
+        <p class="sec-title">当前课表 · 大三上课表</p>
+        <div class="grid-3">
+          <button class="btn btn-outline btn-sm" disabled>已为主课表</button>
+          <button class="btn btn-outline btn-sm">学期设置</button>
+          <button class="btn btn-outline btn-sm">复制课表</button>
+        </div>
+      </div>
+      <div class="divider">
+        <p class="sec-title">导出与样例</p>
+        <div class="row-wrap" style="justify-content:space-between;align-items:center">
+          <div class="row-wrap">
+            <button class="btn btn-ghost btn-sm">导出 Excel</button>
+            <button class="btn btn-ghost btn-sm">导出 MD</button>
+            <button class="btn btn-ghost btn-sm">导出 ICS</button>
+          </div>
+          <div class="sample-links"><a href="#!">Excel 样例</a><a href="#!">MD 样例</a></div>
+        </div>
+      </div>
+      <div class="divider" style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:12px;color:var(--ink-faint)">移除后不可恢复</span>
+        <button class="btn btn-danger btn-sm">删除课表</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 6',
+    name: '上传拖拽区 + 2×2 课表控制 + 紧凑导出行',
+    desc: '把文件导入与样例下载整合成清晰的虚线上传区，彻底消除了单独飘着的样例按钮',
+    left: TOP_HEAD + DEFAULT_TOOLBAR,
+    modalHead: '<b>课表管理</b><button class="modal-x">×</button>',
+    modalBody: `
+      <div class="grid-2">
+        <button class="btn btn-grape btn-rect">新建课表</button>
+        <button class="btn btn-outline btn-rect" disabled>当前为主课表</button>
+        <button class="btn btn-outline btn-rect">学期设置</button>
+        <button class="btn btn-outline btn-rect">复制课表</button>
+      </div>
+      <div class="dropzone">
+        <strong>点击选择导入文件（.xlsx / .md / .json）</strong>
+        <span>自动解析为新课表，不影响当前安排</span>
+        <div class="sample-links"><a href="#!">Excel 样例</a><a href="#!">Markdown 样例</a></div>
+      </div>
+      <div class="divider" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="row-wrap">
+          <button class="btn btn-ghost btn-sm">导出 Excel</button>
+          <button class="btn btn-ghost btn-sm">导出 MD</button>
+          <button class="btn btn-ghost btn-sm">导出 ICS</button>
+        </div>
+        <button class="btn btn-danger btn-sm">删除课表</button>
+      </div>
+    `
+  }
+];
+
+const stack = document.getElementById('stack');
+stack.innerHTML = SCHEMES.map(s => `
+  <section class="variant">
+    <div class="variant-meta">
+      <div class="variant-title"><span class="badge">${s.tag}</span><h2>${s.name}</h2></div>
+      <p>${s.desc}</p>
+    </div>
+    <div class="split">
+      <div>
+        <p class="pane-label">页面顶部工具条预览</p>
+        ${s.left}
+      </div>
+      <div>
+        <p class="pane-label">「课表管理」弹窗预览</p>
+        <div class="modal">
+          <div class="modal-head">${s.modalHead}</div>
+          <div class="modal-body">${s.modalBody}</div>
+        </div>
+      </div>
+    </div>
+  </section>
+`).join('');
+
+stack.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tabs button');
+  if (!tab) return;
+  const modal = tab.closest('.modal');
+  modal.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
+  const target = tab.dataset.tab;
+  modal.querySelectorAll('[data-panel]').forEach(p => {
+    p.style.display = p.dataset.panel === target ? 'grid' : 'none';
+  });
+});
+
+const btnLight = document.getElementById('btn-light');
+const btnDark = document.getElementById('btn-dark');
+btnLight.onclick = () => {
+  document.documentElement.className = 'light';
+  btnLight.setAttribute('aria-pressed', 'true');
+  btnDark.setAttribute('aria-pressed', 'false');
+};
+btnDark.onclick = () => {
+  document.documentElement.className = 'dark';
+  btnLight.setAttribute('aria-pressed', 'false');
+  btnDark.setAttribute('aria-pressed', 'true');
+};
+</script>
+</body>
+</html>

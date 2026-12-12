@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>按钮样式重构 · 8 套大胆风格候选</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fc;
+    --cream: #f1f3f9;
+    --line: #dfe3ef;
+    --ink: #1e1b4b;
+    --ink-soft: #4c517a;
+    --ink-faint: #7d82a0;
+    --grape: #4f46e5;
+    --grape-2: #6366f1;
+    --grape-deep: #312e81;
+    --grape-soft: #eef2ff;
+    --sh-card: 0 10px 30px -12px rgba(16, 24, 40, .16);
+    --sh-sm: 0 1px 2px rgba(16, 24, 40, .06);
+  }
+  html.dark {
+    --bg: #141426;
+    --paper: #232342;
+    --paper-2: #2a2a4d;
+    --cream: #1b1b33;
+    --line: #393966;
+    --ink: #eceefe;
+    --ink-soft: #b8bdfc;
+    --ink-faint: #8489ad;
+    --grape: #6366f1;
+    --grape-2: #818cf8;
+    --grape-deep: #3730a3;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --sh-card: 0 12px 32px -12px rgba(0, 0, 0, .55);
+    --sh-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    max-width: 1200px;
+    margin: 0 auto 24px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar p { margin: 6px 0 0; font-size: 13px; color: var(--ink-faint); max-width: 720px; line-height: 1.6; }
+  .toggle {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--cream);
+  }
+  .toggle button {
+    border: 0; padding: 6px 14px; border-radius: 999px; background: transparent;
+    color: var(--ink-faint); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] { background: var(--paper); color: var(--grape-2); box-shadow: var(--sh-sm); }
+
+  .grid {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 18px 20px 20px;
+    display: grid;
+    gap: 14px;
+  }
+  .card > header { display: grid; gap: 4px; }
+  .head-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--grape-soft); color: var(--grape-2); font-size: 11px; font-weight: 800;
+  }
+  .card h2 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .card header p { margin: 0; font-size: 12px; color: var(--ink-faint); line-height: 1.5; }
+
+  .stage {
+    border: 1px dashed var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+    padding: 16px;
+    display: grid;
+    gap: 14px;
+  }
+  .mock-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .mock-title {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 17px; font-weight: 800; color: var(--ink);
+  }
+  .mock-title svg { width: 19px; height: 19px; color: var(--grape-2); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sub-label { font-size: 11px; font-weight: 700; color: var(--ink-faint); }
+
+  /* 公共基础 */
+  .b {
+    font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; text-decoration: none;
+  }
+  .b:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+
+  /* =============================================================
+     方案 1 · 3D 物理键帽（Rare UI Tactile 3D Push）
+     ============================================================= */
+  .s1-sec, .s1-pri {
+    padding: 8px 16px;
+    border-radius: 11px;
+    transition: transform .1s ease, box-shadow .1s ease, filter .12s ease;
+  }
+  .s1-sec {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1.5px solid var(--line);
+    box-shadow: 0 4px 0 0 var(--line), 0 6px 14px -6px rgba(16,24,40,.14);
+  }
+  html.dark .s1-sec { background: var(--paper-2); border-color: #46467a; box-shadow: 0 4px 0 0 #373766; }
+  .s1-sec:hover { transform: translateY(-1px); color: var(--grape-2); }
+  .s1-sec:active { transform: translateY(3px); box-shadow: 0 1px 0 0 var(--line); }
+
+  .s1-pri {
+    background: linear-gradient(180deg, var(--grape-2) 0%, var(--grape) 100%);
+    color: #fff;
+    border: 0;
+    box-shadow: 0 4px 0 0 var(--grape-deep), 0 10px 18px -6px color-mix(in srgb, var(--grape) 55%, transparent);
+  }
+  .s1-pri:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .s1-pri:active { transform: translateY(3px); box-shadow: 0 1px 0 0 var(--grape-deep); }
+
+  /* =============================================================
+     方案 2 · 金属流光扫掠（BeUI Shimmer Sweep）
+     ============================================================= */
+  .s2-sec, .s2-pri {
+    position: relative;
+    overflow: hidden;
+    padding: 9px 17px;
+    border-radius: 10px;
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  }
+  .s2-sec::after, .s2-pri::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 55%;
+    background: linear-gradient(105deg, transparent 20%, rgba(255,255,255,.45) 50%, transparent 80%);
+    transform: translateX(-160%);
+    transition: transform .55s cubic-bezier(.22, 1, .36, 1);
+    pointer-events: none;
+  }
+  .s2-sec:hover::after, .s2-pri:hover::after { transform: translateX(240%); }
+
+  .s2-sec {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh-sm), inset 0 1px 0 rgba(255,255,255,.7);
+  }
+  html.dark .s2-sec { background: var(--paper-2); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  .s2-sec:hover { border-color: var(--grape-2); color: var(--grape-2); transform: translateY(-1px); }
+
+  .s2-pri {
+    background: linear-gradient(135deg, #4338ca 0%, #6366f1 100%);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--grape) 75%, transparent), inset 0 1px 0 rgba(255,255,255,.32);
+  }
+  .s2-pri:hover { transform: translateY(-1px); box-shadow: 0 12px 24px -8px color-mix(in srgb, var(--grape) 85%, transparent); }
+  .s2-sec:active, .s2-pri:active { transform: scale(.97); }
+
+  /* =============================================================
+     方案 3 · 液态镜面玻璃（Liquid Glass Specular）
+     ============================================================= */
+  .s3-sec, .s3-pri {
+    padding: 9px 17px;
+    border-radius: 14px;
+    backdrop-filter: blur(12px);
+    transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+  }
+  .s3-sec {
+    background: color-mix(in srgb, var(--paper) 75%, transparent);
+    color: var(--ink);
+    border: 1px solid color-mix(in srgb, #fff 70%, var(--line));
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.9), 0 6px 18px -8px rgba(30,27,75,.18);
+  }
+  html.dark .s3-sec {
+    background: rgba(255,255,255,.08);
+    border-color: rgba(255,255,255,.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 8px 20px -8px rgba(0,0,0,.5);
+  }
+  .s3-sec:hover { transform: translateY(-1.5px); color: var(--grape-2); }
+
+  .s3-pri {
+    background: linear-gradient(180deg, rgba(99,102,241,.92) 0%, rgba(79,70,229,.98) 100%);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,.35);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255,255,255,.55),
+      inset 0 -2px 6px rgba(30,27,75,.28),
+      0 10px 24px -8px color-mix(in srgb, var(--grape) 75%, transparent);
+  }
+  .s3-pri:hover { transform: translateY(-1.5px); filter: brightness(1.06); }
+
+  /* =============================================================
+     方案 4 · 新粗野硬投影（Neo-Brutalist Offset）
+     ============================================================= */
+  .s4-sec, .s4-pri {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 2px solid var(--ink);
+    transition: transform .12s ease, box-shadow .12s ease;
+  }
+  .s4-sec {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .s4-pri {
+    background: var(--grape);
+    color: #fff;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  html.dark .s4-sec, html.dark .s4-pri { border-color: #a5b4fc; box-shadow: 3px 3px 0 #a5b4fc; }
+  .s4-sec:hover, .s4-pri:hover { transform: translate(-1.5px, -1.5px); box-shadow: 5px 5px 0 var(--ink); }
+  html.dark .s4-sec:hover, html.dark .s4-pri:hover { box-shadow: 5px 5px 0 #a5b4fc; }
+  .s4-sec:active, .s4-pri:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+
+  /* =============================================================
+     方案 5 · 弹性滚动双层文字（Transitions.dev Kinetic Roll）
+     ============================================================= */
+  .s5-sec, .s5-pri {
+    position: relative;
+    overflow: hidden;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 10px;
+    transition: transform .2s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease;
+  }
+  .s5-sec {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh-sm);
+  }
+  .s5-pri {
+    background: var(--grape);
+    color: #fff;
+    border: 0;
+    box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--grape) 65%, transparent);
+  }
+  .roll-wrap {
+    display: grid;
+    height: 20px;
+    overflow: hidden;
+  }
+  .roll-wrap span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    transition: transform .32s cubic-bezier(.22, 1, .36, 1);
+  }
+  .s5-sec:hover .roll-wrap span,
+  .s5-pri:hover .roll-wrap span { transform: translateY(-20px); }
+  .s5-sec:hover { border-color: var(--grape-2); color: var(--grape-2); }
+  .s5-pri:hover { transform: scale(1.03); }
+
+  /* =============================================================
+     方案 6 · 丝绒暗光背射（Linear / Raycast Velvet Glow）
+     ============================================================= */
+  .s6-sec, .s6-pri {
+    padding: 8px 17px;
+    border-radius: 9px;
+    transition: transform .18s ease, box-shadow .22s ease, border-color .18s ease;
+  }
+  .s6-sec {
+    background: linear-gradient(180deg, var(--paper) 0%, var(--cream) 100%);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 2px 5px rgba(16,24,40,.06);
+  }
+  html.dark .s6-sec { box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 4px 10px rgba(0,0,0,.35); }
+  .s6-sec:hover {
+    border-color: color-mix(in srgb, var(--grape) 45%, var(--line));
+    color: var(--grape-2);
+    box-shadow: 0 0 20px -4px color-mix(in srgb, var(--grape) 35%, transparent);
+  }
+  .s6-pri {
+    background: linear-gradient(180deg, #5a54f1 0%, #4338ca 100%);
+    color: #fff;
+    border: 1px solid #3730a3;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 18px -4px color-mix(in srgb, var(--grape) 70%, transparent);
+  }
+  .s6-pri:hover {
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 0 28px -2px color-mix(in srgb, var(--grape) 80%, transparent);
+  }
+
+  /* =============================================================
+     方案 7 · 斜切几何徽章（Chamfered Tag）
+     ============================================================= */
+  .s7-sec, .s7-pri {
+    padding: 9px 18px;
+    border: 0;
+    clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+    transition: transform .15s ease, filter .15s ease, background .18s ease;
+  }
+  .s7-sec {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+  .s7-sec:hover { background: var(--grape-soft); color: var(--grape-2); transform: translateY(-1.5px); }
+  .s7-pri {
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    color: #fff;
+  }
+  .s7-pri:hover { filter: brightness(1.1); transform: translateY(-1.5px); }
+  .s7-sec:active, .s7-pri:active { transform: translateY(1px); }
+
+  /* =============================================================
+     方案 8 · 图标舱动效胶囊（Split Icon-Pod Pill）
+     ============================================================= */
+  .s8-sec {
+    position: relative;
+    overflow: hidden;
+    padding: 8px 16px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    transition: color .25s ease, border-color .25s ease;
+  }
+  .s8-sec::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--grape-soft);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1);
+  }
+  .s8-sec span { position: relative; z-index: 1; }
+  .s8-sec:hover { border-color: var(--grape-2); color: var(--grape-2); }
+  .s8-sec:hover::before { transform: scaleX(1); }
+
+  .s8-pri {
+    padding: 5px 15px 5px 6px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--ink);
+    color: var(--paper);
+    gap: 8px;
+    transition: background .2s ease, transform .15s ease;
+  }
+  html.dark .s8-pri { background: var(--grape-2); color: #141426; }
+  .s8-pod {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: var(--grape-2);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  html.dark .s8-pod { background: #141426; color: var(--grape-2); }
+  .s8-pri:hover { background: var(--grape); color: #fff; }
+  .s8-pri:hover .s8-pod { transform: rotate(90deg) scale(1.06); background: #fff; color: var(--grape); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>按钮样式重构 · 8 套大胆风格候选</h1>
+      <p>参考 Rare UI、BeUI、Transitions.dev 与 Linear/Raycast 现代控件风格设计，摆脱传统柔和白/蓝圆胶囊。每张卡片顶部模拟「课程表」页头，下方提供「写手账 / 禁用态」补充对比。把鼠标移入和点击按钮体验动效。</p>
+    </div>
+    <div class="toggle" role="group" aria-label="主题切换">
+      <button type="button" id="btn-light" aria-pressed="true">浅色模式</button>
+      <button type="button" id="btn-dark" aria-pressed="false">深色模式</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+<script>
+const CAL_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`;
+
+const SCHEMES = [
+  {
+    tag: '方案 1',
+    name: '3D 物理键帽（Rare UI Tactile Push）',
+    desc: '实体键盘键帽般的底部厚度阴影，按下时物理下沉 3px，极强触感反馈',
+    render: (sec, pri) => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b ${sec}">课表管理</button>
+          <button type="button" class="b ${pri}">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b ${pri}">写手账</button>
+        <button type="button" class="b ${sec}">课表设置</button>
+        <button type="button" class="b ${pri}" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 2',
+    name: '金属流光扫掠（BeUI Shimmer Sweep）',
+    desc: '利落 10px 圆角矩形 + 顶部高光细线，悬停时斜向镜面光束快速扫过表面',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s2-sec">课表管理</button>
+          <button type="button" class="b s2-pri">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s2-pri">写手账</button>
+        <button type="button" class="b s2-sec">课表设置</button>
+        <button type="button" class="b s2-pri" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 3',
+    name: '液态镜面玻璃（Liquid Glass Specular）',
+    desc: '半透磨砂质感 + 1.5px 顶部折射亮边 + 底部深浅立体高光',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s3-sec">课表管理</button>
+          <button type="button" class="b s3-pri">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s3-pri">写手账</button>
+        <button type="button" class="b s3-sec">课表设置</button>
+        <button type="button" class="b s3-pri" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 4',
+    name: '新粗野硬投影（Neo-Brutalist Offset）',
+    desc: '2px 深色粗描边 + 实心硬偏移投影，悬停弹出、按下贴平，个性鲜明',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s4-sec">课表管理</button>
+          <button type="button" class="b s4-pri">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s4-pri">写手账</button>
+        <button type="button" class="b s4-sec">课表设置</button>
+        <button type="button" class="b s4-pri" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 5',
+    name: '弹性滚动双层文字（Kinetic Roll）',
+    desc: '悬停时文字平滑上卷切换出第二层（可搭配箭头），弹簧回弹节奏轻快',
+    render: () => {
+      const roll = (a, b) => `<span class="roll-wrap"><span>${a}</span><span>${b}</span></span>`;
+      return `
+        <div class="mock-head">
+          <span class="mock-title">${CAL_ICON}课程表</span>
+          <div class="row">
+            <button type="button" class="b s5-sec">${roll('课表管理', '管理课表 →')}</button>
+            <button type="button" class="b s5-pri">${roll('+ 添加课程', '立即排课 +')}</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="sub-label">其他场景：</span>
+          <button type="button" class="b s5-pri">${roll('写手账', '记一篇 ✎')}</button>
+          <button type="button" class="b s5-sec">${roll('课表设置', '调整学期 →')}</button>
+          <button type="button" class="b s5-pri" disabled>${roll('禁用态', '禁用态')}</button>
+        </div>
+      `;
+    }
+  },
+  {
+    tag: '方案 6',
+    name: '丝绒暗光背射（Linear / Raycast Glow）',
+    desc: '精密锐利 9px 小圆角 + 1px 内嵌亮顶边 + 悬停扩散彩色背光辉光',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s6-sec">课表管理</button>
+          <button type="button" class="b s6-pri">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s6-pri">写手账</button>
+        <button type="button" class="b s6-sec">课表设置</button>
+        <button type="button" class="b s6-pri" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 7',
+    name: '斜切几何徽章（Chamfered Tag）',
+    desc: '左上与右下 45° 斜切角轮廓 + 紫靛渐变，彻底打破常规圆角矩形',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s7-sec">课表管理</button>
+          <button type="button" class="b s7-pri">+ 添加课程</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s7-pri">写手账</button>
+        <button type="button" class="b s7-sec">课表设置</button>
+        <button type="button" class="b s7-pri" disabled>禁用态</button>
+      </div>
+    `
+  },
+  {
+    tag: '方案 8',
+    name: '图标舱动效胶囊（Split Icon-Pod）',
+    desc: '主按钮内嵌圆形「+」图标舱悬停旋转 90°；白按钮悬停从左向右柔滑填色',
+    render: () => `
+      <div class="mock-head">
+        <span class="mock-title">${CAL_ICON}课程表</span>
+        <div class="row">
+          <button type="button" class="b s8-sec"><span>课表管理</span></button>
+          <button type="button" class="b s8-pri"><span class="s8-pod">+</span><span>添加课程</span></button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="sub-label">其他场景：</span>
+        <button type="button" class="b s8-pri"><span class="s8-pod">✎</span><span>写手账</span></button>
+        <button type="button" class="b s8-sec"><span>课表设置</span></button>
+        <button type="button" class="b s8-pri" disabled><span class="s8-pod">+</span><span>禁用态</span></button>
+      </div>
+    `
+  }
+];
+
+const grid = document.getElementById('grid');
+grid.innerHTML = SCHEMES.map((s, idx) => `
+  <section class="card">
+    <header>
+      <div class="head-row"><span class="badge">${s.tag}</span><h2>${s.name}</h2></div>
+      <p>${s.desc}</p>
+    </header>
+    <div class="stage">${s.render('s' + (idx + 1) + '-sec', 's' + (idx + 1) + '-pri')}</div>
+  </section>
+`).join('');
+
+const btnLight = document.getElementById('btn-light');
+const btnDark = document.getElementById('btn-dark');
+btnLight.onclick = () => {
+  document.documentElement.className = 'light';
+  btnLight.setAttribute('aria-pressed', 'true');
+  btnDark.setAttribute('aria-pressed', 'false');
+};
+btnDark.onclick = () => {
+  document.documentElement.className = 'dark';
+  btnLight.setAttribute('aria-pressed', 'false');
+  btnDark.setAttribute('aria-pressed', 'true');
+};
+</script>
+</body>
+</html>

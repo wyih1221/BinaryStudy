@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新建思维导图弹窗重构 · PLANM</title>
+<style>
+  :root {
+    --ink: #1e1b4b; --muted: #6b7280; --grape: #4f46e5; --grape-deep: #4338ca;
+    --grape-soft: #eef2ff; --line: #e5e7eb; --paper: #fff; --tint: #f3f4f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #f3f5fc; color: var(--ink);
+    font: 14px/1.5 "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif; }
+  /* 全页仅 4 种字号：16 / 14 / 13 / 12 */
+  h1 { margin: 0 0 4px; font-size: 16px; }
+  .hint { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 24px; align-items: start; }
+  .cell > h2 { margin: 0 0 4px; font-size: 14px; }
+  .cell > p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+
+  /* —— 弹窗外壳（与线上 Modal 对齐：标题 / 内容 / 底栏，统一 20px 内边距）—— */
+  .dlg { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
+    box-shadow: 0 10px 30px -12px rgba(79,70,229,.28); }
+  .dlg-h { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 16px; font-weight: 800; }
+  .dlg-x { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--tint); color: var(--muted); font-size: 16px; line-height: 1; }
+  .dlg-b { padding: 18px 20px 8px; }
+  .dlg-f { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .btn { padding: 8px 16px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 800; }
+  .btn.ghost { background: var(--grape-soft); color: var(--grape-deep); }
+  .btn.main { background: var(--grape); color: #fff; }
+
+  .f { display: grid; gap: 6px; margin-bottom: 16px; position: relative; }
+  .f > label, .f > .lb { font-size: 12px; font-weight: 800; }
+  .f > label i, .f > .lb i { color: var(--muted); font-style: normal; font-weight: 600; }
+
+  /* —— 边框输入（现有 bh-input 风格）—— */
+  .box { width: 100%; padding: 9px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--paper);
+    color: var(--ink); font-size: 13px; font-family: inherit; }
+  .box::placeholder { color: #9ca3af; }
+  .box:focus { outline: none; border-color: var(--grape); }
+  /* —— 下划线输入（文章页风格）—— */
+  .ul { width: 100%; padding: 2px 0 6px; border: 0; border-bottom: 1px solid #d5d7e0; background: transparent;
+    color: var(--ink); font-size: 14px; font-family: inherit; border-radius: 0; }
+  .ul::placeholder { color: #9ca3af; }
+  .ul:focus { outline: none; border-bottom-color: #8a8ea8; }
+
+  /* —— 文章标签选择：原样复用（DiaryPage.module.css .tagInput / .tagChip / .tagMenu）—— */
+  .tagInput { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 32px;
+    padding: 1px 0 6px; border-bottom: 1px solid #d5d7e0; }
+  .tagInput input { flex: 1 1 90px; min-width: 90px; padding: 2px 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 14px; font-family: inherit; }
+  .tagInput input::placeholder { color: #9ca3af; }
+  .tagChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 9px; border-radius: 999px;
+    background: var(--grape-soft); color: var(--grape-deep); font-size: 12px; font-weight: 600; }
+  .tagChip button { border: 0; background: none; padding: 0; color: var(--grape-deep); opacity: .6; font-size: 14px; line-height: 1; }
+  .tagMenu { position: absolute; z-index: 3; left: 0; bottom: calc(100% + 6px); width: min(100%, 380px); margin: 0; padding: 4px; list-style: none;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 10px 30px -12px rgba(79,70,229,.28); }
+  .tagMenu li { display: flex; gap: 5px; padding: 7px 9px; border-radius: 8px; font-size: 14px; }
+  .tagMenu li b { color: var(--muted); font-weight: 600; }
+  .tagMenu li.on { background: var(--tint); }
+  /* 变体 E：标签区带边框外壳 */
+  .tagInput.boxed { padding: 6px 10px; border: 2px solid var(--line); border-radius: 12px; min-height: 40px; }
+
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg span { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--muted); }
+  .seg span.on { border-color: var(--grape); background: var(--grape-soft); color: var(--grape-deep); font-weight: 700; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .row { display: grid; grid-template-columns: 56px 1fr; align-items: end; gap: 12px; margin-bottom: 16px; }
+  .row > .lb { font-size: 12px; font-weight: 800; padding-bottom: 8px; }
+  .row > .lb i { color: var(--muted); font-style: normal; font-weight: 600; display: block; font-size: 12px; }
+  .row .f { margin: 0; }
+  select.ul, select.box { appearance: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%236b7280' stroke-width='1.6'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") right 2px center no-repeat; }
+  select.box { background-position: right 12px center; }
+</style>
+</head>
+<body>
+<h1>新建思维导图弹窗 · 6 版候选</h1>
+<p class="hint">标签区六版都直接复用文章页的 TagInput（下划线 + 紫色胶囊 + 向上弹出候选），只变其余字段的排布；选择科目后，对应科目标签自动出现在标签区。请挑一版，我再落地到 web/src。</p>
+
+<div class="grid">
+
+<!-- A -->
+<div class="cell"><h2>A · 最小改动</h2><p>其余字段保持边框输入，仅标签换成文章页样式</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="f"><label>标题</label><input class="box" placeholder="例如：树与二叉树错题总结"></div>
+  <div class="f"><label>科目</label><select class="box"><option>数据结构</option></select></div>
+  <div class="f"><label>标签</label><div class="tagInput"><span class="tagChip">数据结构<button>×</button></span><input aria-label="标签"></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+<!-- B -->
+<div class="cell"><h2>B · 全部下划线</h2><p>所有字段都用文章页的下划线风格，视觉统一</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="f"><label>标题</label><input class="ul" placeholder="例如：树与二叉树错题总结"></div>
+  <div class="f"><label>科目</label><select class="ul"><option>数据结构</option></select></div>
+  <div class="f"><label>标签</label><div class="tagInput"><span class="tagChip">数据结构<button>×</button></span><input placeholder="" aria-label="标签"></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+<!-- C -->
+<div class="cell"><h2>C · 紧凑</h2><p>下划线风格，与 B 相近，更紧凑的间距</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="f"><label>标题</label><input class="ul" placeholder="例如：树与二叉树错题总结"></div>
+  <div class="f"><label>科目</label><select class="ul"><option>数据结构</option></select></div>
+  <div class="f"><label>标签</label><div class="tagInput"><span class="tagChip">数据结构<button>×</button></span><input aria-label="标签"></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+<!-- D -->
+<div class="cell"><h2>D · 科目胶囊单选</h2><p>科目用胶囊直接点选，免下拉；与标签胶囊同语言</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="f"><label>标题</label><input class="ul" placeholder="例如：树与二叉树错题总结"></div>
+  <div class="f"><span class="lb">科目</span><div class="seg"><span class="on">数据结构</span><span>计算机组成</span><span>操作系统</span><span>计算机网络</span><span>其他</span></div></div>
+  <div class="f"><label>标签</label><div class="tagInput"><span class="tagChip">数据结构<button>×</button></span><input aria-label="标签"></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+<!-- E -->
+<div class="cell"><h2>E · 标签聚焦态（候选展开）</h2><p>边框输入 + 带框标签区；演示输入 “#” 后的候选菜单</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="f"><label>标题</label><input class="box" placeholder="例如：树与二叉树错题总结"></div>
+  <div class="f"><label>科目</label><select class="box"><option>数据结构</option></select></div>
+  <div class="f"><label>标签</label>
+    <div class="tagInput boxed"><span class="tagChip">数据结构<button>×</button></span><input value="#" aria-label="标签">
+      <ul class="tagMenu"><li class="on"><b>#</b>408</li><li><b>#</b>数据结构</li><li><b>#</b>操作系统</li></ul></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+<!-- F -->
+<div class="cell"><h2>F · 左标签右字段</h2><p>标签名放左侧，行更紧凑，适合桌面宽弹窗</p>
+<div class="dlg"><div class="dlg-h">新建思维导图<button class="dlg-x">×</button></div>
+<div class="dlg-b">
+  <div class="row"><span class="lb">标题</span><div class="f"><input class="ul" placeholder="例如：树与二叉树错题总结"></div></div>
+  <div class="row"><span class="lb">科目</span><div class="f"><select class="ul"><option>数据结构</option></select></div></div>
+  <div class="row"><span class="lb">标签</span><div class="f"><div class="tagInput"><span class="tagChip">数据结构<button>×</button></span><input aria-label="标签"></div></div></div>
+</div>
+<div class="dlg-f"><button class="btn ghost">取消</button><button class="btn main">创建导图</button></div></div></div>
+
+</div>
+</body>
+</html>

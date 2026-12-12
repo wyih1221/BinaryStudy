@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>日历年视图样式候选 · 8 套方案对比</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #fafafa;
+    --cream: #f3f4f6;
+    --line: #e5e7eb;
+    --ink: #1e1b4b;
+    --ink-soft: #5b5f86;
+    --ink-faint: #8b8fa8;
+    --grape: #4f46e5;
+    --grape-deep: #3730a3;
+    --grape-soft: #eef2ff;
+    --peach: #f97316;
+    --peach-deep: #ea580c;
+    --mint-deep: #059669;
+    --sh-3: 0 1px 2px rgba(16, 24, 40, .05), 0 10px 24px -16px rgba(16, 24, 40, .28);
+  }
+  html.dark {
+    --bg: #161629;
+    --paper: #262646;
+    --paper-2: #2a2a4a;
+    --cream: #1e1e36;
+    --line: #34345c;
+    --ink: #e5e7eb;
+    --ink-soft: #a5b4fc;
+    --ink-faint: #7c82a0;
+    --grape: #818cf8;
+    --grape-deep: #c7d2fe;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --peach: #fb923c;
+    --peach-deep: #fdba74;
+    --mint-deep: #34d399;
+    --sh-3: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 24px -14px rgba(0, 0, 0, .7);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 28px 60px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    max-width: 1320px;
+    margin: 0 auto;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .sub { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-faint); max-width: 760px; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--cream);
+  }
+  .toggle button {
+    border: 0;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-faint);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] {
+    background: var(--paper);
+    color: var(--grape);
+    box-shadow: var(--sh-3);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    max-width: 1320px;
+    margin: 22px auto 0;
+  }
+  @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--paper);
+    padding: 16px 18px 18px;
+    box-shadow: var(--sh-3);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .card-title { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--grape-soft);
+    color: var(--grape);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .card h2 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .card header p { margin: 0; font-size: 12px; color: var(--ink-faint); }
+
+  .month-box {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px 14px;
+    background: var(--paper);
+  }
+  .month-head {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .week-row, .days-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .week-row { margin-bottom: 4px; }
+  .week-row span {
+    text-align: center;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ink-faint);
+  }
+
+  .cell {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 1px;
+    height: 44px;
+    padding: 3px 2px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+    transition: background-color .15s ease, transform .12s ease;
+  }
+  .cell:hover { background: var(--cream); }
+  .num {
+    position: relative;
+    z-index: 1;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+  .lunar {
+    position: relative;
+    z-index: 1;
+    font-size: 9px;
+    line-height: 1.2;
+    color: color-mix(in srgb, var(--ink) 56%, transparent);
+    white-space: nowrap;
+  }
+  .lunar[data-tone="festival"] { color: var(--peach-deep); }
+  .lunar[data-tone="jieqi"] { color: var(--mint-deep); }
+  .cell[data-outside] .num,
+  .cell[data-outside] .lunar { opacity: .32; }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--ink-faint);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot-p, .dot-o, .dot-today { display: inline-block; width: 7px; height: 7px; border-radius: 999px; }
+  .dot-p { background: var(--grape); }
+  .dot-o { background: var(--peach); }
+  .dot-today { background: var(--grape); box-shadow: 0 0 0 2px var(--grape-soft); }
+
+  /* =========================================================
+     方案 A · 双色微点 + 顶部今天指示条（与月视图/课程表统一）
+     ========================================================= */
+  .v-a .cell[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    box-shadow: inset 0 2.5px 0 var(--grape);
+    border-radius: 6px;
+  }
+  .v-a .cell[data-today] .num { color: var(--grape); font-weight: 800; }
+  .v-a .cell[data-today] .lunar:not([data-tone]) { color: color-mix(in srgb, var(--grape) 72%, var(--ink)); }
+  .v-a .cell[data-course]::after,
+  .v-a .cell[data-mark]::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+  }
+  .v-a .cell[data-course]::after { background: var(--grape); }
+  .v-a .cell[data-mark]::after { background: var(--peach); }
+  .v-a .cell[data-course][data-mark]::after {
+    width: 11px;
+    height: 4px;
+    border-radius: 0;
+    background:
+      radial-gradient(circle 2px at 2px 50%, var(--grape) 98%, transparent),
+      radial-gradient(circle 2px at 9px 50%, var(--peach) 98%, transparent);
+  }
+
+  /* =========================================================
+     方案 B · 实心紫圆今天 + 极淡课程底 + 右上橙点手账
+     ========================================================= */
+  .v-b .cell { align-content: start; padding-top: 4px; }
+  .v-b .num {
+    width: 22px; height: 22px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+  }
+  .v-b .cell[data-course] .num {
+    background: color-mix(in srgb, var(--grape) 11%, transparent);
+    color: var(--grape-deep);
+  }
+  .v-b .cell[data-today] .num {
+    background: var(--grape);
+    color: #fff;
+    font-weight: 800;
+  }
+  .v-b .cell[data-today] .lunar:not([data-tone]) { color: var(--grape); font-weight: 600; }
+  .v-b .cell[data-mark]::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--peach);
+    box-shadow: 0 0 0 1.5px var(--paper);
+  }
+
+  /* =========================================================
+     方案 C · 顶部双色细线（标记放顶部，底部完全留白）
+     ========================================================= */
+  .v-c .cell {
+    background: color-mix(in srgb, var(--cream) 45%, transparent);
+    border-radius: 7px;
+  }
+  .v-c .cell[data-outside] { background: transparent; }
+  .v-c .cell[data-today] {
+    background: color-mix(in srgb, var(--grape) 14%, var(--paper));
+    outline: 1.5px solid color-mix(in srgb, var(--grape) 45%, transparent);
+    outline-offset: -1.5px;
+  }
+  .v-c .cell[data-today] .num { color: var(--grape); font-weight: 800; }
+  .v-c .cell[data-course]::before,
+  .v-c .cell[data-mark]::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 6px;
+    right: 6px;
+    height: 2.5px;
+    border-radius: 0 0 3px 3px;
+  }
+  .v-c .cell[data-course]::before { background: var(--grape); }
+  .v-c .cell[data-mark]::before { background: var(--peach); }
+  .v-c .cell[data-course][data-mark]::before {
+    background: linear-gradient(90deg, var(--grape) 0 46%, transparent 46% 54%, var(--peach) 54% 100%);
+  }
+
+  /* =========================================================
+     方案 D · 课程左竖条 + 手账右上折角（延续月视图与课表语言）
+     ========================================================= */
+  .v-d .cell { border-radius: 6px; }
+  .v-d .cell[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    box-shadow: inset 0 2.5px 0 var(--grape);
+  }
+  .v-d .cell[data-today] .num { color: var(--grape); font-weight: 800; }
+  .v-d .cell[data-course]::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 8px;
+    bottom: 8px;
+    width: 2.5px;
+    border-radius: 99px;
+    background: var(--grape);
+  }
+  .v-d .cell[data-mark]::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 0 7px 7px 0;
+    border-color: transparent var(--peach) transparent transparent;
+    border-top-right-radius: 2px;
+  }
+
+  /* =========================================================
+     方案 E · 柔和热力色块（无任何点和线，靠底色区分）
+     ========================================================= */
+  .v-e .cell { border-radius: 8px; }
+  .v-e .cell[data-course] {
+    background: color-mix(in srgb, var(--grape) 10%, var(--paper));
+  }
+  .v-e .cell[data-mark] {
+    background: color-mix(in srgb, var(--peach) 14%, var(--paper));
+  }
+  .v-e .cell[data-course][data-mark] {
+    background: linear-gradient(135deg,
+      color-mix(in srgb, var(--grape) 13%, var(--paper)) 0 50%,
+      color-mix(in srgb, var(--peach) 16%, var(--paper)) 50% 100%);
+  }
+  .v-e .cell[data-today] {
+    background: var(--grape) !important;
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--grape) 60%, transparent);
+  }
+  .v-e .cell[data-today] .num,
+  .v-e .cell[data-today] .lunar { color: #fff !important; }
+
+  /* =========================================================
+     方案 F · 轻盈短胶囊（8px 居中微条）+ 紫圈今天
+     ========================================================= */
+  .v-f .cell { padding-bottom: 6px; }
+  .v-f .cell[data-today] .num {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--grape);
+    color: #fff;
+    font-weight: 800;
+  }
+  .v-f .cell[data-course]::after,
+  .v-f .cell[data-mark]::after {
+    content: '';
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 10px;
+    height: 2.5px;
+    border-radius: 99px;
+  }
+  .v-f .cell[data-course]::after { background: var(--grape); }
+  .v-f .cell[data-mark]::after { background: var(--peach); }
+  .v-f .cell[data-course][data-mark]::after {
+    width: 18px;
+    background: linear-gradient(90deg, var(--grape) 0 8px, transparent 8px 10px, var(--peach) 10px 18px);
+  }
+
+  /* =========================================================
+     方案 G · 顶部紫条今天 + 数字旁伴随小点（底部零干扰）
+     ========================================================= */
+  .v-g .cell[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    box-shadow: inset 0 2.5px 0 var(--grape);
+    border-radius: 6px;
+  }
+  .v-g .cell[data-today] .num { color: var(--grape); font-weight: 800; }
+  .v-g .cell[data-course] .num::after,
+  .v-g .cell[data-mark] .num::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+  }
+  .v-g .cell[data-course] .num::after { right: -7px; background: var(--grape); }
+  .v-g .cell[data-mark] .num::before { left: -7px; background: var(--peach); }
+
+  /* =========================================================
+     方案 H · 极简框线今天 + 右上双色小点角标
+     ========================================================= */
+  .v-h .cell[data-today] {
+    background: color-mix(in srgb, var(--grape) 10%, var(--paper));
+    border: 1.5px solid var(--grape);
+  }
+  .v-h .cell[data-today] .num { color: var(--grape); font-weight: 800; }
+  .v-h .cell[data-course]::after,
+  .v-h .cell[data-mark]::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+  }
+  .v-h .cell[data-course]::after { background: var(--grape); }
+  .v-h .cell[data-mark]::after { background: var(--peach); }
+  .v-h .cell[data-course][data-mark]::after {
+    width: 11px;
+    height: 4.5px;
+    border-radius: 0;
+    background:
+      radial-gradient(circle 2.25px at 2.25px 50%, var(--grape) 98%, transparent),
+      radial-gradient(circle 2.25px at 8.75px 50%, var(--peach) 98%, transparent);
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>日历年视图样式 · 8 套候选方案</h1>
+      <p class="sub">基于当前 2026 年 12 月真实数据（9 日为今天、7 日与 9 日同时有课程和手账、其余日期分别覆盖纯课程、纯手账、节气与节日）。可切换浅色 / 深色模式对比。</p>
+    </div>
+    <div class="controls">
+      <div class="toggle" role="group" aria-label="主题切换">
+        <button type="button" id="btn-light" aria-pressed="true">浅色模式</button>
+        <button type="button" id="btn-dark" aria-pressed="false">深色模式</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="grid" id="grid"></main>
+
+<script>
+const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+const DAYS = [
+  { d: 30, l: '廿二', outside: true },
+  { d: 1,  l: '廿三', course: true },
+  { d: 2,  l: '廿四' },
+  { d: 3,  l: '廿五', course: true },
+  { d: 4,  l: '廿六', course: true },
+  { d: 5,  l: '廿七' },
+  { d: 6,  l: '廿八', mark: true },
+  { d: 7,  l: '大雪', tone: 'jieqi', course: true, mark: true },
+  { d: 8,  l: '三十', course: true },
+  { d: 9,  l: '冬月', today: true, course: true, mark: true },
+  { d: 10, l: '初二', course: true },
+  { d: 11, l: '初三', course: true },
+  { d: 12, l: '初四' },
+  { d: 13, l: '初五', course: true },
+  { d: 14, l: '初六', course: true },
+  { d: 15, l: '初七', course: true },
+  { d: 16, l: '初八' },
+  { d: 17, l: '初九', course: true },
+  { d: 18, l: '初十', course: true },
+  { d: 19, l: '十一' },
+  { d: 20, l: '十二', course: true },
+  { d: 21, l: '十三' },
+  { d: 22, l: '冬至', tone: 'jieqi' },
+  { d: 23, l: '十五' },
+  { d: 24, l: '平安夜', tone: 'festival' },
+  { d: 25, l: '圣诞', tone: 'festival' },
+  { d: 26, l: '十八' },
+  { d: 27, l: '十九', course: true },
+  { d: 28, l: '二十' },
+  { d: 29, l: '廿一' },
+  { d: 30, l: '廿二' },
+  { d: 31, l: '廿三' },
+  { d: 1,  l: '元旦', tone: 'festival', outside: true },
+  { d: 2,  l: '廿五', outside: true },
+  { d: 3,  l: '廿六', outside: true },
+];
+
+const SCHEMES = [
+  { id: 'v-a', tag: '方案 A', name: '底部双色微点 + 顶部今天条', desc: '去掉厚重横线改用 4px 微点，今天与月视图/课表统一用纯色浅紫底 + 顶部紫条' },
+  { id: 'v-b', tag: '方案 B', name: '实心紫圆今天 + 右上橙点手账', desc: '今天用实心圆圈突出，课程用数字浅紫底，手账用右上角小红点' },
+  { id: 'v-c', tag: '方案 C', name: '顶部双色细线 + 轻格底', desc: '课程/手账标记移至格子顶部，底部农历彻底干净；今天带细紫框' },
+  { id: 'v-d', tag: '方案 D', name: '课程左竖条 + 手账右上折角', desc: '延续课表「左竖条 = 课程」与月视图「折角 = 手账」的形状记忆' },
+  { id: 'v-e', tag: '方案 E', name: '柔和热力色块 + 实心今天块', desc: '无点无线，纯靠淡紫/淡橙/斜拼底色区分日程密度，今天实心紫块' },
+  { id: 'v-f', tag: '方案 F', name: '轻盈微胶囊短条 + 紫胶囊今天', desc: '将 58% 宽底线缩成 10px 轻短条，双标留白分隔；今天数字用紫胶囊' },
+  { id: 'v-g', tag: '方案 G', name: '数字两侧伴随点 + 顶部今天条', desc: '手账橙点在数字左、课程紫点在数字右，格子底部零额外高度' },
+  { id: 'v-h', tag: '方案 H', name: '极简框线今天 + 右上双点角标', desc: '标记全部收敛到右上角，今天用细紫描边 + 10% 浅紫底' },
+];
+
+const grid = document.getElementById('grid');
+grid.innerHTML = SCHEMES.map(s => `
+  <section class="card ${s.id}">
+    <header>
+      <div class="card-title">
+        <span class="badge">${s.tag}</span>
+        <h2>${s.name}</h2>
+      </div>
+      <p>${s.desc}</p>
+    </header>
+    <div class="month-box">
+      <div class="month-head">12 月</div>
+      <div class="week-row">${WEEK.map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="days-grid">
+        ${DAYS.map(item => `
+          <button type="button" class="cell"
+            ${item.outside ? 'data-outside="true"' : ''}
+            ${item.today ? 'data-today="true"' : ''}
+            ${item.course ? 'data-course="true"' : ''}
+            ${item.mark ? 'data-mark="true"' : ''}>
+            <span class="num">${item.d}</span>
+            <span class="lunar" ${item.tone ? `data-tone="${item.tone}"` : ''}>${item.l}</span>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="dot-today"></i>今天（12月9日 · 含课程与手账）</span>
+      <span><i class="dot-p"></i>有课程</span>
+      <span><i class="dot-o"></i>有手账</span>
+    </div>
+  </section>
+`).join('');
+
+const btnLight = document.getElementById('btn-light');
+const btnDark = document.getElementById('btn-dark');
+function setTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('light', !dark);
+  btnLight.setAttribute('aria-pressed', String(!dark));
+  btnDark.setAttribute('aria-pressed', String(dark));
+}
+btnLight.addEventListener('click', () => setTheme(false));
+btnDark.addEventListener('click', () => setTheme(true));
+</script>
+</body>
+</html>

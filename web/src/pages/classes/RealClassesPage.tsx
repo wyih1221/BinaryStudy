@@ -288,6 +288,7 @@ function ClassContent({ userId }: { userId?: number }) {
         {create && (
           <Modal
             open
+            disablePointerDismissal
             title="创建班级"
             onClose={() => { if (!busy) setCreate(false) }}
             footer={

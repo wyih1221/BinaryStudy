@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>笔记编辑 · 收起预览按钮候选</title>
+<style>
+  :root { --bg:#eef2ff; --paper:#fff; --ink:#1e1b4b; --muted:#75776b; --line:#e6e3d4; --grape:#4f46e5; --grape-deep:#3730a3; --grape-soft:#eef2ff; --pp:#fffdf6; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink); font:14px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  h1 { margin:0 0 4px; font-size:18px; } .tip { margin:0 0 20px; color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(520px,1fr)); gap:20px; }
+  .cell > h2 { margin:0 0 8px; font-size:14px; } .cell > h2 small { color:var(--muted); font-weight:400; margin-left:6px; font-size:12px; }
+  .demo { position:relative; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:12px; box-shadow:0 10px 24px -14px rgba(79,70,229,.25); }
+  .bar { display:flex; align-items:center; justify-content:space-between; padding:0 2px 10px; }
+  .bar b { font-size:14px; } .bar .acts { display:flex; gap:6px; align-items:center; }
+  .panes { display:grid; grid-template-columns:1fr 1fr; gap:10px; height:170px; position:relative; }
+  .demo[data-hide="1"] .panes { grid-template-columns:1fr; }
+  .demo[data-hide="1"] .pv { display:none; }
+  .pane { border:1px solid var(--line); border-radius:12px; overflow:hidden; display:grid; grid-template-rows:auto 1fr; min-width:0; }
+  .hd { display:flex; align-items:center; gap:8px; min-height:38px; padding:6px 12px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .hd h3 { margin:0; font-size:14px; color:var(--ink); font-weight:750; }
+  .sp { margin-left:auto; }
+  .body { padding:10px 12px; font-size:13px; color:var(--ink); line-height:1.8; overflow:hidden; }
+  .pv .body { background:var(--pp); }
+  .ghost { border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:8px; height:28px; padding:0 10px; font:inherit; font-size:12px; cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
+  .ghost:hover { background:var(--grape-soft); color:var(--grape-deep); border-color:var(--grape); }
+  .ico { width:28px; padding:0; justify-content:center; }
+  svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .demo[data-hide="1"] .flip svg { transform:scaleX(-1); }
+  /* C segmented */
+  .seg { display:inline-flex; padding:2px; border:1px solid var(--line); border-radius:9px; background:#f6f6ef; gap:2px; }
+  .seg button { border:0; background:none; font:inherit; font-size:12px; height:24px; padding:0 10px; border-radius:7px; cursor:pointer; color:var(--muted); }
+  .seg button.on { background:var(--paper); color:var(--grape-deep); font-weight:700; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  /* G switch */
+  .sw { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink); cursor:pointer; user-select:none; }
+  .sw i { width:30px; height:17px; border-radius:99px; background:#cfd0c6; position:relative; transition:.15s; }
+  .sw i::after { content:''; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:#fff; transition:.15s; }
+  .demo:not([data-hide="1"]) .sw i { background:var(--grape); } .demo:not([data-hide="1"]) .sw i::after { left:15px; }
+  /* B / F handle on divider */
+  .handle { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:2; width:22px; height:44px; border-radius:99px; border:1px solid var(--line); background:var(--paper); color:var(--muted); display:grid; place-items:center; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.12); padding:0; }
+  .handle:hover { color:var(--grape-deep); border-color:var(--grape); }
+  .demo[data-hide="1"] .handle.edge { left:auto; right:-6px; transform:translate(0,-50%); }
+  .round { width:26px; height:26px; border-radius:50%; background:var(--grape); color:#fff; border:2px solid var(--paper); }
+  .round:hover { color:#fff; background:var(--grape-deep); }
+  /* E rail */
+  .rail { display:none; }
+  .demo[data-hide="1"] .rail.show { display:flex; }
+  .railwrap .panes { grid-template-columns:1fr 34px; } .railwrap[data-hide="1"] .panes { grid-template-columns:1fr 34px; }
+  .railwrap[data-hide="1"] .pv { display:none; }
+  .rail { border:1px solid var(--line); border-radius:12px; flex-direction:column; align-items:center; justify-content:flex-start; padding-top:10px; gap:8px; background:var(--grape-soft); color:var(--grape-deep); cursor:pointer; font-size:12px; writing-mode:vertical-rl; border-style:solid; }
+  .railwrap:not([data-hide="1"]) .panes { grid-template-columns:1fr 1fr; }
+  /* H floating pill */
+  .pill { position:absolute; right:10px; bottom:10px; z-index:2; border:0; background:var(--grape); color:#fff; border-radius:99px; height:30px; padding:0 14px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; box-shadow:0 4px 10px -2px rgba(79,70,229,.5); display:inline-flex; gap:5px; align-items:center; }
+  .pill:hover { background:var(--grape-deep); }
+</style>
+</head>
+<body>
+<h1>收起预览按钮 · 8 版候选</h1>
+<p class="tip">每版都可点击操作。当前正式页面的做法是 A0（原文标题栏右侧一个文字按钮），看哪版挑一版落地。</p>
+<div class="grid" id="grid"></div>
+
+<template id="t-body-src"><div class="body">今天把二进制的补码复习了一遍：负数的补码等于反码加一，所以 -1 在 8 位下就是 11111111。<br>再记一下溢出的判断规则……</div></template>
+<script>
+const I = {
+  panel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  chevL: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0112 6c6.5 0 10 6 10 6a17 17 0 01-3.2 3.9M6.6 6.6A16.6 16.6 0 002 12s3.5 6 10 6a9.7 9.7 0 004.3-1"/></svg>',
+  expand: '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+};
+const src = (extra='') => `<section class="pane"><div class="hd"><h3>原文</h3><span>86 字</span>${extra}</div><div class="body">今天把二进制的补码复习了一遍：负数的补码等于反码加一，所以 −1 在 8 位下就是 11111111。<br>再记一下溢出的判断规则……</div></section>`;
+const pv = (extra='') => `<section class="pane pv"><div class="hd"><h3>实时预览</h3><span>点击正文直接编辑</span>${extra}</div><div class="body"><b>今天把二进制的补码复习了一遍</b><br>负数的补码等于反码加一，所以 −1 在 8 位下就是 11111111。</div></section>`;
+const bar = (mid='') => `<div class="bar"><b>撰写笔记</b>${mid}<div class="acts"><button class="ghost">存草稿</button><button class="ghost" style="background:var(--grape);color:#fff;border-color:var(--grape)">发布</button></div></div>`;
+const T = (on) => `data-t="${on}"`;
+const V = [
+ ['A0','现状：原文标题栏右侧文字按钮', (d)=>`<div class="panes">${src(`<button class="ghost sp" ${T(1)}>收起预览</button>`)}${pv()}</div>`],
+ ['A','原文栏右上角：仅图标（侧栏图标 + tooltip）', ()=>`<div class="panes">${src(`<button class="ghost ico sp flip" title="收起/展开预览" ${T(1)}>${I.panel}</button>`)}${pv()}</div>`],
+ ['B','分隔线中间的胶囊把手（箭头随状态翻转）', ()=>`<div class="panes"><button class="handle flip edge" title="收起/展开预览" ${T(1)}>${I.chev}</button>${src()}${pv()}</div>`],
+ ['C','顶栏分段控件：分栏 / 仅原文', ()=>`${bar(`<span class="seg"><button data-seg="0" class="on">分栏</button><button data-seg="1">仅原文</button></span>`)}<div class="panes">${src()}${pv()}</div>`],
+ ['D','预览栏标题右侧「收起 ›」；收起后原文栏出现「展开预览」眼睛图标', ()=>`<div class="panes">${src(`<button class="ghost ico sp flip hid-when-open" style="display:none" title="展开预览" ${T(1)}>${I.eye}</button>`)}${pv(`<button class="ghost sp" ${T(1)}>收起 ${I.chev}</button>`)}</div>`],
+ ['E','收起后右侧留一条竖向「预览」窄条，点击展开', ()=>`<div class="panes">${src(`<button class="ghost ico sp" title="收起预览" ${T(1)}>${I.chev}</button>`)}${pv()}<div class="rail show" ${T(1)}>${I.eye} 实时预览</div></div>`],
+ ['F','分隔线上圆形按钮（品牌紫），收起后贴右边缘', ()=>`<div class="panes"><button class="handle round flip edge" title="收起/展开预览" ${T(1)}>${I.chev}</button>${src()}${pv()}</div>`],
+ ['G','原文栏标题：「实时预览」开关', ()=>`<div class="panes">${src(`<label class="sw sp" ${T(1)}>实时预览<i></i></label>`)}${pv()}</div>`],
+ ['H','右下角悬浮胶囊（聚焦写作：全宽 / 分栏）', ()=>`<div class="panes">${src()}${pv()}<button class="pill" ${T(1)}>${I.expand}<span class="lb">专注原文</span></button></div>`],
+];
+const grid = document.getElementById('grid');
+V.forEach(([k,t,f],i)=>{
+  const c = document.createElement('div'); c.className='cell';
+  c.innerHTML = `<h2>${k}<small>${t}</small></h2><div class="demo ${k==='E'?'railwrap':''}" data-hide="0">${f()}</div>`;
+  grid.appendChild(c);
+});
+document.addEventListener('click',e=>{
+  const demo = e.target.closest('.demo'); if(!demo) return;
+  const seg = e.target.closest('[data-seg]');
+  let hide;
+  if (seg) { hide = seg.dataset.seg; demo.querySelectorAll('[data-seg]').forEach(b=>b.classList.toggle('on',b===seg)); }
+  else if (e.target.closest('[data-t]')) hide = demo.dataset.hide==='1' ? '0' : '1';
+  else return;
+  demo.dataset.hide = hide;
+  const lb = demo.querySelector('.lb'); if(lb) lb.textContent = hide==='1' ? '显示预览' : '专注原文';
+  const a0 = demo.querySelector('.ghost.sp[data-t]:not(.ico)');
+  if (a0 && /预览/.test(a0.textContent)) a0.textContent = hide==='1' ? '展开预览' : '收起预览';
+  const open = demo.querySelector('.hid-when-open'); if(open) open.style.display = hide==='1' ? '' : 'none';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>思维导图页重构 · 6 套行业参考布局方案</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fc;
+    --cream: #f1f3f9;
+    --line: #e2e6f2;
+    --ink: #1e1b4b;
+    --ink-soft: #4e537d;
+    --ink-faint: #7d82a0;
+    --grape: #4f46e5;
+    --grape-2: #6366f1;
+    --grape-soft: #eef2ff;
+    --mint: #10b981;
+    --mint-soft: #ecfdf5;
+    --peach: #f97316;
+    --peach-soft: #fff7ed;
+    --dot: rgba(79, 70, 229, .14);
+    --canvas-bg: #fafbff;
+    --glass: rgba(255, 255, 255, .86);
+    --sh-card: 0 12px 32px -12px rgba(16, 24, 40, .18);
+    --sh-float: 0 8px 24px -6px rgba(16, 24, 40, .18), 0 0 0 1px var(--line);
+  }
+  html.dark {
+    --bg: #121224;
+    --paper: #1e1e38;
+    --paper-2: #252544;
+    --cream: #18182e;
+    --line: #33335c;
+    --ink: #eceeff;
+    --ink-soft: #b8bdfc;
+    --ink-faint: #8489ad;
+    --grape: #6366f1;
+    --grape-2: #818cf8;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --mint: #34d399;
+    --mint-soft: rgba(52, 211, 153, .16);
+    --peach: #fb923c;
+    --peach-soft: rgba(251, 146, 60, .16);
+    --dot: rgba(165, 180, 252, .14);
+    --canvas-bg: #17172c;
+    --glass: rgba(30, 30, 56, .86);
+    --sh-card: 0 14px 36px -12px rgba(0, 0, 0, .6);
+    --sh-float: 0 10px 28px -6px rgba(0, 0, 0, .55), 0 0 0 1px var(--line);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 72px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    max-width: 1260px;
+    margin: 0 auto 24px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar p { margin: 6px 0 0; font-size: 13px; color: var(--ink-faint); max-width: 760px; line-height: 1.6; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; }
+  .toggle {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--cream);
+  }
+  .toggle button {
+    border: 0; padding: 6px 13px; border-radius: 999px; background: transparent;
+    color: var(--ink-faint); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] {
+    background: var(--paper); color: var(--grape-2);
+    box-shadow: 0 2px 6px rgba(0,0,0,.08);
+  }
+
+  .stack { max-width: 1260px; margin: 0 auto; display: grid; gap: 28px; }
+  .scheme {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 18px 20px 20px;
+    display: grid;
+    gap: 14px;
+  }
+  .scheme-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .scheme-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--grape-soft); color: var(--grape-2); font-size: 11px; font-weight: 800;
+  }
+  .ref-tag {
+    padding: 2px 8px; border-radius: 6px;
+    background: var(--cream); color: var(--ink-soft); font-size: 11px; font-weight: 700;
+  }
+  .scheme-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+  .scheme-head p { margin: 0; font-size: 12px; color: var(--ink-faint); }
+
+  /* 通用画布与控件 */
+  .frame {
+    position: relative;
+    height: 450px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--canvas-bg);
+  }
+  .dot-bg {
+    background-color: var(--canvas-bg);
+    background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
+    background-size: 20px 20px;
+  }
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--sh-float);
+  }
+  .btn {
+    border: 0; border-radius: 8px; padding: 6px 11px;
+    font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    background: transparent; color: var(--ink-soft);
+    transition: background .15s ease, color .15s ease;
+  }
+  .btn:hover { background: var(--cream); color: var(--ink); }
+  .btn-pri { background: var(--grape); color: #fff; }
+  .btn-pri:hover { background: var(--grape-2); color: #fff; }
+  .btn-soft { background: var(--grape-soft); color: var(--grape-2); }
+  .btn-soft:hover { filter: brightness(.95); background: var(--grape-soft); color: var(--grape-2); }
+  .btn-out { border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+  .btn-out:hover { border-color: var(--grape-2); color: var(--grape-2); }
+  .pill { border-radius: 999px; }
+
+  .tag-off { padding: 2px 7px; border-radius: 999px; background: var(--grape-soft); color: var(--grape-2); font-size: 10.5px; font-weight: 800; }
+  .tag-mine { padding: 2px 7px; border-radius: 999px; background: var(--mint-soft); color: var(--mint); font-size: 10.5px; font-weight: 800; }
+  .tag-sub { padding: 2px 7px; border-radius: 6px; background: var(--cream); color: var(--ink-faint); font-size: 10.5px; font-weight: 700; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); display: inline-block; }
+  .status-dot.ro { background: var(--grape-2); }
+
+  /* 示例导图 SVG 居中 */
+  .map-svg {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  /* 共用浮动缩放条 */
+  .zoom-hud {
+    position: absolute; right: 14px; bottom: 14px; z-index: 5;
+    display: inline-flex; align-items: center; gap: 2px;
+    padding: 4px; border-radius: 10px;
+  }
+  .zoom-hud span { font-size: 11.5px; font-weight: 700; padding: 0 6px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+  /* 导出下拉菜单 */
+  .menu-wrap { position: relative; }
+  .popover {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+    min-width: 152px; padding: 6px; border-radius: 12px;
+    display: none; gap: 2px;
+  }
+  .popover.open { display: grid; }
+  .popover button { width: 100%; justify-content: flex-start; padding: 7px 10px; border-radius: 8px; }
+
+  /* 列表项样式 */
+  .lib-item {
+    width: 100%; border: 1px solid transparent; border-radius: 10px;
+    background: transparent; color: var(--ink); text-align: left;
+    padding: 8px 10px; cursor: pointer; display: grid; gap: 3px; font: inherit;
+  }
+  .lib-item:hover { background: var(--cream); }
+  .lib-item[data-active="true"] { background: var(--grape-soft); border-color: color-mix(in srgb, var(--grape) 35%, transparent); }
+  .lib-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .lib-item b { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-item small { font-size: 11px; color: var(--ink-faint); }
+
+  .search-sm {
+    width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--paper-2); color: var(--ink); font: inherit; font-size: 12px; outline: 0;
+  }
+  .search-sm:focus { border-color: var(--grape-2); }
+
+  /* =========================================================
+     方案 1 · Excalidraw / FigJam 沉浸悬浮画布
+     ========================================================= */
+  .s1-tl {
+    position: absolute; top: 14px; left: 14px; z-index: 8;
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 12px;
+  }
+  .s1-tr {
+    position: absolute; top: 14px; right: 14px; z-index: 8;
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 12px;
+  }
+  .s1-dock {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 8;
+    display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 999px;
+  }
+  .s1-drawer {
+    position: absolute; top: 62px; left: 14px; bottom: 14px; width: 276px; z-index: 12;
+    border-radius: 14px; padding: 12px; display: none; flex-direction: column; gap: 10px;
+  }
+  .s1-drawer.open { display: flex; }
+
+  /* =========================================================
+     方案 2 · XMind 极简工作台（48px 顶栏 + 可收起左侧导图库）
+     ========================================================= */
+  .s2-shell { display: grid; grid-template-rows: 48px 1fr; height: 100%; }
+  .s2-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line);
+  }
+  .s2-bar-l, .s2-bar-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .s2-body { display: grid; grid-template-columns: 260px 1fr; min-height: 0; }
+  .s2-body.collapsed { grid-template-columns: 0 1fr; }
+  .s2-side {
+    background: var(--paper); border-right: 1px solid var(--line);
+    padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow: hidden;
+  }
+  .s2-body.collapsed .s2-side { padding: 0; border-right: 0; }
+  .s2-canvas { position: relative; min-width: 0; }
+  .s2-dock {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
+    display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 12px;
+  }
+
+  /* =========================================================
+     方案 3 · Whimsical / Heptabase 双模式（画廊首页 ⇄ 专注画布）
+     ========================================================= */
+  .s3-hub {
+    height: 100%; background: var(--bg); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto;
+  }
+  .s3-hub-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .s3-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 820px) { .s3-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .s3-card {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--paper);
+    padding: 10px 12px; text-align: left; cursor: pointer; display: grid; gap: 8px; font: inherit; color: var(--ink);
+    transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+  }
+  .s3-card:hover { transform: translateY(-2px); border-color: var(--grape-2); box-shadow: var(--sh-card); }
+  .s3-thumb {
+    height: 76px; border-radius: 8px; border: 1px solid var(--line);
+    display: grid; place-items: center; overflow: hidden;
+  }
+  .s3-focus { position: relative; height: 100%; display: none; }
+  .s3-frame.in-focus .s3-hub { display: none; }
+  .s3-frame.in-focus .s3-focus { display: block; }
+
+  /* =========================================================
+     方案 4 · 顶部科目章节导航带 + 左侧竖向悬浮工具轨
+     ========================================================= */
+  .s4-shell { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+  .s4-top {
+    background: var(--paper); border-bottom: 1px solid var(--line);
+    padding: 9px 12px; display: grid; gap: 8px;
+  }
+  .s4-row1, .s4-row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .s4-chips { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
+  .s4-chip {
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px;
+    background: var(--paper-2); color: var(--ink-soft); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .s4-chip[aria-pressed="true"] { background: var(--grape); border-color: var(--grape); color: #fff; }
+  .s4-canvas { position: relative; }
+  .s4-vrail {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 6;
+    display: grid; gap: 4px; padding: 6px; border-radius: 12px;
+  }
+  .s4-vrail button { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 14px; }
+
+  /* =========================================================
+     方案 5 · Miro / Figma 极窄图标轨 + 浮层抽屉
+     ========================================================= */
+  .s5-shell { display: grid; grid-template-columns: 48px 1fr; height: 100%; }
+  .s5-rail {
+    background: var(--paper); border-right: 1px solid var(--line);
+    padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 10;
+  }
+  .s5-rail button { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 14px; border-radius: 9px; }
+  .s5-rail .sep { width: 22px; height: 1px; background: var(--line); margin: 2px 0; }
+  .s5-canvas { position: relative; }
+  .s5-drawer {
+    position: absolute; top: 12px; left: 12px; bottom: 12px; width: 268px; z-index: 9;
+    border-radius: 14px; padding: 12px; display: none; flex-direction: column; gap: 8px;
+  }
+  .s5-drawer.open { display: flex; }
+
+  /* =========================================================
+     方案 6 · MindNode 学科折叠树 + 洁净画布
+     ========================================================= */
+  .s6-shell { display: grid; grid-template-columns: 268px 1fr; height: 100%; }
+  .s6-tree {
+    background: var(--paper); border-right: 1px solid var(--line);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto;
+  }
+  .tree-grp { display: grid; gap: 2px; }
+  .tree-head {
+    width: 100%; border: 0; background: transparent; color: var(--ink);
+    padding: 6px 8px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 800;
+    display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+  }
+  .tree-head:hover { background: var(--cream); }
+  .tree-children { display: grid; gap: 2px; padding-left: 10px; }
+  .tree-children.closed { display: none; }
+  .tree-leaf {
+    border: 0; background: transparent; color: var(--ink-soft); text-align: left;
+    padding: 6px 9px; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .tree-leaf:hover { background: var(--cream); color: var(--ink); }
+  .tree-leaf[data-active="true"] { background: var(--grape-soft); color: var(--grape-2); font-weight: 700; }
+  .s6-main { display: grid; grid-template-rows: 48px 1fr; min-width: 0; }
+  .s6-top {
+    background: var(--paper); border-bottom: 1px solid var(--line);
+    padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>思维导图页重构 · 6 套行业参考布局方案</h1>
+      <p>参考 Excalidraw、XMind、Whimsical、Heptabase、Miro 与 MindNode 的工作台布局。把原本 3 排按钮、双行筛选和占掉大量画布空间的导图库彻底精简。支持切换「我的导图 / 官方 408 只读」与浅深模式，且抽屉、下拉、树分组、画廊切换均可点击互动。</p>
+    </div>
+    <div class="controls">
+      <div class="toggle" role="group" aria-label="状态模拟">
+        <button type="button" id="btn-mine" aria-pressed="true">我的导图 · 可编辑</button>
+        <button type="button" id="btn-official" aria-pressed="false">官方 408 · 只读</button>
+      </div>
+      <div class="toggle" role="group" aria-label="主题切换">
+        <button type="button" id="btn-light" aria-pressed="true">浅色</button>
+        <button type="button" id="btn-dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack" id="stack"></div>
+
+<script>
+let isOfficial = false;
+
+const MAPS = [
+  { id: 1, title: '树与二叉树', subject: '数据结构', official: true, nodes: 42 },
+  { id: 2, title: '图与最短路径', subject: '数据结构', official: true, nodes: 36 },
+  { id: 3, title: '进程与死锁', subject: '操作系统', official: true, nodes: 31 },
+  { id: 4, title: 'TCP 拥塞控制笔记', subject: '计算机网络', official: false, nodes: 24 },
+  { id: 5, title: '虚拟内存错题汇总', subject: '操作系统', official: false, nodes: 18 },
+];
+
+const SAMPLE_SVG = (title) => `
+<svg class="map-svg" viewBox="0 0 820 380" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <g fill="none" stroke-width="2.2" stroke-linecap="round">
+    <path d="M410 190 C 330 190, 315 112, 240 112" stroke="#8165e6"/>
+    <path d="M410 190 C 330 190, 315 268, 240 268" stroke="#0eaa98"/>
+    <path d="M410 190 C 490 190, 505 112, 580 112" stroke="#e7785f"/>
+    <path d="M410 190 C 490 190, 505 268, 580 268" stroke="#398dec"/>
+    <path d="M240 112 C 195 112, 185 82, 145 82" stroke="#8165e6" stroke-opacity=".6"/>
+    <path d="M240 112 C 195 112, 185 142, 145 142" stroke="#8165e6" stroke-opacity=".6"/>
+    <path d="M580 112 C 625 112, 635 82, 675 82" stroke="#e7785f" stroke-opacity=".6"/>
+    <path d="M580 112 C 625 112, 635 142, 675 142" stroke="#e7785f" stroke-opacity=".6"/>
+  </g>
+  <g font-family="PingFang SC, Microsoft YaHei, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central">
+    <rect x="342" y="168" width="136" height="44" rx="12" fill="var(--grape)"/>
+    <text x="410" y="190" fill="#fff" font-size="14">${title}</text>
+
+    <rect x="172" y="96" width="104" height="32" rx="9" fill="var(--paper)" stroke="#8165e6" stroke-width="1.8"/>
+    <text x="224" y="112" fill="var(--ink)" font-size="12">存储结构</text>
+
+    <rect x="172" y="252" width="104" height="32" rx="9" fill="var(--paper)" stroke="#0eaa98" stroke-width="1.8"/>
+    <text x="224" y="268" fill="var(--ink)" font-size="12">线索二叉树</text>
+
+    <rect x="544" y="96" width="104" height="32" rx="9" fill="var(--paper)" stroke="#e7785f" stroke-width="1.8"/>
+    <text x="596" y="112" fill="var(--ink)" font-size="12">遍历与应用</text>
+
+    <rect x="544" y="252" width="104" height="32" rx="9" fill="var(--paper)" stroke="#398dec" stroke-width="1.8"/>
+    <text x="596" y="268" fill="var(--ink)" font-size="12">哈夫曼与并查</text>
+
+    <text x="106" y="82" fill="var(--ink-soft)" font-size="11">顺序存储</text>
+    <text x="106" y="142" fill="var(--ink-soft)" font-size="11">链式存储</text>
+    <text x="716" y="82" fill="var(--ink-soft)" font-size="11">前/中/后序</text>
+    <text x="716" y="142" fill="var(--ink-soft)" font-size="11">层次遍历</text>
+  </g>
+</svg>`;
+
+const EXPORT_MENU = `
+  <div class="menu-wrap">
+    <button type="button" class="btn btn-out" data-pop-btn>导出 ▾</button>
+    <div class="popover glass">
+      <button type="button" class="btn">导出 PNG 图片</button>
+      <button type="button" class="btn">导出 Markdown</button>
+      <button type="button" class="btn">导出 JSON</button>
+    </div>
+  </div>
+`;
+
+const ZOOM_HUD = `
+  <div class="zoom-hud glass">
+    <button type="button" class="btn" style="padding:4px 8px">−</button>
+    <span>100%</span>
+    <button type="button" class="btn" style="padding:4px 8px">＋</button>
+    <button type="button" class="btn" style="padding:4px 8px">适应</button>
+  </div>
+`;
+
+const LIB_ITEMS_HTML = () => MAPS.map((m, i) => `
+  <button type="button" class="lib-item" data-active="${i === (isOfficial ? 0 : 3)}">
+    <div class="lib-item-top">
+      <span class="${m.official ? 'tag-off' : 'tag-mine'}">${m.official ? '官方 408' : '我的'}</span>
+      <span class="tag-sub">${m.subject}</span>
+    </div>
+    <b>${m.title}</b>
+    <small>${m.nodes} 节点</small>
+  </button>
+`).join('');
+
+function renderAll() {
+  const title = isOfficial ? '树与二叉树' : 'TCP 拥塞控制笔记';
+  const badge = isOfficial
+    ? `<span class="tag-off">官方 408 · 只读</span>`
+    : `<span class="tag-mine">我的导图</span>`;
+  const primaryAct = isOfficial
+    ? `<button type="button" class="btn btn-pri">复制为我的导图</button>`
+    : `<button type="button" class="btn btn-pri">保存</button><button type="button" class="btn">重命名</button><button type="button" class="btn" style="color:var(--peach)">删除</button>`;
+  const editDock = isOfficial
+    ? `<span style="font-size:12px;color:var(--ink-faint);padding:4px 10px">只读预览 · 点右上「复制为我的导图」即可编辑</span>`
+    : `<button type="button" class="btn btn-soft">＋ 子节点</button><button type="button" class="btn">编辑</button><button type="button" class="btn">删除节点</button><span style="width:1px;height:16px;background:var(--line)"></span><button type="button" class="btn">撤销</button><button type="button" class="btn">重做</button>`;
+
+  const schemes = [
+    {
+      tag: '方案 1',
+      ref: 'Excalidraw / FigJam',
+      name: '全屏沉浸悬浮画布（Canvas-First Floating HUD）',
+      desc: '彻底释放 100% 画布空间：导图库默认收成左上角悬浮触发器，操作分浮在顶部四角与底部居中毛玻璃条',
+      html: `
+        <div class="frame dot-bg">
+          ${SAMPLE_SVG(title)}
+          <div class="s1-tl glass">
+            <button type="button" class="btn btn-soft" data-s1-toggle>☰ 导图库 (27)</button>
+            <strong style="font-size:13px;padding:0 4px">${title}</strong>
+            ${badge}
+          </div>
+          <div class="s1-tr glass">
+            ${primaryAct}
+            ${EXPORT_MENU}
+            <button type="button" class="btn btn-out">＋ 新建</button>
+          </div>
+          <div class="s1-drawer glass" data-s1-drawer>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b style="font-size:13.5px">导图库</b>
+              <select class="search-sm" style="width:auto;height:28px"><option>全部科目</option><option>数据结构</option><option>操作系统</option></select>
+            </div>
+            <input class="search-sm" placeholder="搜索导图标题或章节…" />
+            <div style="overflow:auto;display:grid;gap:4px">${LIB_ITEMS_HTML()}</div>
+          </div>
+          <div class="s1-dock glass">${editDock}</div>
+          ${ZOOM_HUD}
+        </div>`
+    },
+    {
+      tag: '方案 2',
+      ref: 'XMind Web',
+      name: '极简单行顶栏 + 可收起左侧导图库',
+      desc: '把旧版 3 排工具栏合并为 48px 单行工作条（导出收进下拉），左侧边栏支持一键折叠，专注感极强',
+      html: `
+        <div class="frame">
+          <div class="s2-shell">
+            <div class="s2-bar">
+              <div class="s2-bar-l">
+                <button type="button" class="btn btn-out" data-s2-collapse>◧ 导图库</button>
+                <strong style="font-size:13.5px">${title}</strong>
+                ${badge}
+                <span class="status-dot ${isOfficial ? 'ro' : ''}"></span>
+                <small style="font-size:11.5px;color:var(--ink-faint)">${isOfficial ? '只读' : '已保存'}</small>
+              </div>
+              <div class="s2-bar-r">
+                ${primaryAct}
+                ${EXPORT_MENU}
+                <button type="button" class="btn btn-out">＋ 新建</button>
+              </div>
+            </div>
+            <div class="s2-body" data-s2-body>
+              <aside class="s2-side">
+                <div style="display:flex;gap:4px">
+                  <select class="search-sm" style="flex:1"><option>全部来源</option><option>官方 408</option><option>我的导图</option></select>
+                  <select class="search-sm" style="flex:1"><option>全部科目</option><option>数据结构</option></select>
+                </div>
+                <input class="search-sm" placeholder="搜索标题或章节…" />
+                <div style="overflow:auto;display:grid;gap:4px">${LIB_ITEMS_HTML()}</div>
+              </aside>
+              <div class="s2-canvas dot-bg">
+                ${SAMPLE_SVG(title)}
+                <div class="s2-dock glass">${editDock}</div>
+                ${ZOOM_HUD}
+              </div>
+            </div>
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 3',
+      ref: 'Whimsical / Heptabase',
+      name: '双模式切换：导图画廊首页 ⇄ 全屏专注画布',
+      desc: '找图时在卡片画廊按科目浏览缩略图（可点卡片进去）；进入导图后隐藏整个列表，独占整张大画布',
+      html: `
+        <div class="frame s3-frame" data-s3-frame>
+          <div class="s3-hub">
+            <div class="s3-hub-bar">
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-pri pill">全部 (27)</button>
+                <button type="button" class="btn btn-out pill">官方 408</button>
+                <button type="button" class="btn btn-out pill">我的导图</button>
+                <button type="button" class="btn btn-out pill">数据结构</button>
+                <button type="button" class="btn btn-out pill">操作系统</button>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input class="search-sm" style="width:190px" placeholder="搜索导图…" />
+                <button type="button" class="btn btn-pri">＋ 新建导图</button>
+              </div>
+            </div>
+            <div class="s3-cards">
+              ${MAPS.map(m => `
+                <button type="button" class="s3-card" data-s3-enter="${m.title}">
+                  <div class="s3-thumb dot-bg">
+                    <span style="font-size:11.5px;font-weight:800;color:var(--grape-2)">◈ ${m.title} · ${m.nodes}节点</span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <b style="font-size:13px">${m.title}</b>
+                    <span class="${m.official ? 'tag-off' : 'tag-mine'}">${m.official ? '408' : '我的'}</span>
+                  </div>
+                  <small style="font-size:11px;color:var(--ink-faint)">${m.subject} · 点击进入全屏画布 →</small>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="s3-focus dot-bg">
+            ${SAMPLE_SVG(title)}
+            <div class="s1-tl glass">
+              <button type="button" class="btn btn-out" data-s3-back>← 返回导图库</button>
+              <strong style="font-size:13px;padding:0 4px" data-s3-title>${title}</strong>
+              ${badge}
+            </div>
+            <div class="s1-tr glass">${primaryAct}${EXPORT_MENU}</div>
+            <div class="s1-dock glass">${editDock}</div>
+            ${ZOOM_HUD}
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 4',
+      ref: 'Miro 竖轨 + 顶部章节带',
+      name: '无侧栏顶部快选条 + 画布左侧竖向工具轨',
+      desc: '取消占宽的左侧栏，顶部横向快切科目与章节；节点编辑动作移到画布左侧竖向悬浮条，贴近思维导图中心',
+      html: `
+        <div class="frame">
+          <div class="s4-shell">
+            <div class="s4-top">
+              <div class="s4-row1">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="s4-chip" aria-pressed="true">全部</button>
+                  <button type="button" class="s4-chip" aria-pressed="false">数据结构</button>
+                  <button type="button" class="s4-chip" aria-pressed="false">计组</button>
+                  <button type="button" class="s4-chip" aria-pressed="false">操作系统</button>
+                  <button type="button" class="s4-chip" aria-pressed="false">计网</button>
+                  <button type="button" class="s4-chip" aria-pressed="false">我的</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <input class="search-sm" style="width:160px;height:30px" placeholder="搜索章节…" />
+                  ${primaryAct}
+                  ${EXPORT_MENU}
+                  <button type="button" class="btn btn-out">＋ 新建</button>
+                </div>
+              </div>
+              <div class="s4-chips">
+                ${MAPS.map((m, i) => `<button type="button" class="s4-chip" aria-pressed="${i === (isOfficial ? 0 : 3)}">${m.official ? '408 · ' : ''}${m.title}</button>`).join('')}
+              </div>
+            </div>
+            <div class="s4-canvas dot-bg">
+              ${SAMPLE_SVG(title)}
+              ${!isOfficial ? `
+                <div class="s4-vrail glass" title="节点操作">
+                  <button type="button" class="btn btn-soft" title="添加子节点">＋</button>
+                  <button type="button" class="btn" title="编辑">✎</button>
+                  <button type="button" class="btn" title="删除节点">⌫</button>
+                  <span style="height:1px;background:var(--line)"></span>
+                  <button type="button" class="btn" title="撤销">↶</button>
+                  <button type="button" class="btn" title="重做">↷</button>
+                </div>` : ''}
+              ${ZOOM_HUD}
+            </div>
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 5',
+      ref: 'Figma / Miro 极窄图标轨',
+      name: '48px 极窄图标轨 + 浮层毛玻璃导图抽屉',
+      desc: '最左一条 48px 极窄工具轨兼顾节点操作与呼出浮层导图库，画布几乎无边框遮挡',
+      html: `
+        <div class="frame">
+          <div class="s5-shell">
+            <nav class="s5-rail">
+              <button type="button" class="btn btn-soft" data-s5-toggle title="导图库">☰</button>
+              <button type="button" class="btn" title="新建导图">📄</button>
+              <span class="sep"></span>
+              <button type="button" class="btn" title="添加子节点" ${isOfficial ? 'disabled' : ''}>＋</button>
+              <button type="button" class="btn" title="编辑节点" ${isOfficial ? 'disabled' : ''}>✎</button>
+              <button type="button" class="btn" title="删除节点" ${isOfficial ? 'disabled' : ''}>🗑</button>
+              <span class="sep"></span>
+              <button type="button" class="btn" title="撤销" ${isOfficial ? 'disabled' : ''}>↶</button>
+              <button type="button" class="btn" title="重做" ${isOfficial ? 'disabled' : ''}>↷</button>
+            </nav>
+            <div class="s5-canvas dot-bg">
+              ${SAMPLE_SVG(title)}
+              <div class="s5-drawer glass" data-s5-drawer>
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <b style="font-size:13px">全部导图 (27)</b>
+                  <button type="button" class="btn" data-s5-toggle>✕</button>
+                </div>
+                <input class="search-sm" placeholder="筛选导图…" />
+                <div style="overflow:auto;display:grid;gap:4px">${LIB_ITEMS_HTML()}</div>
+              </div>
+              <div class="s1-tl glass">
+                <strong style="font-size:13px;padding:0 4px">${title}</strong>
+                ${badge}
+              </div>
+              <div class="s1-tr glass">${primaryAct}${EXPORT_MENU}</div>
+              ${ZOOM_HUD}
+            </div>
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 6',
+      ref: 'MindNode 分组折叠树',
+      name: '左侧学科分组折叠树 + 洁净画布',
+      desc: '删掉两排小胶囊筛选，改用 MindNode / IDE 式学科折叠目录树，408 章节与我的导图一目了然',
+      html: `
+        <div class="frame">
+          <div class="s6-shell">
+            <aside class="s6-tree">
+              <input class="search-sm" placeholder="搜索 408 章节或我的导图…" />
+              <div class="tree-grp">
+                <button type="button" class="tree-head" data-tree-head><span>▾ 数据结构 (7)</span><span class="tag-off">408</span></button>
+                <div class="tree-children">
+                  <button type="button" class="tree-leaf" data-active="${isOfficial}"><span>树与二叉树</span><small>42</small></button>
+                  <button type="button" class="tree-leaf"><span>图与最短路径</span><small>36</small></button>
+                  <button type="button" class="tree-leaf"><span>排序算法对比</span><small>28</small></button>
+                </div>
+              </div>
+              <div class="tree-grp">
+                <button type="button" class="tree-head" data-tree-head><span>▸ 计算机组成原理 (6)</span><span class="tag-off">408</span></button>
+                <div class="tree-children closed">
+                  <button type="button" class="tree-leaf"><span>Cache 与主存映射</span><small>30</small></button>
+                </div>
+              </div>
+              <div class="tree-grp">
+                <button type="button" class="tree-head" data-tree-head><span>▸ 操作系统 (6)</span><span class="tag-off">408</span></button>
+                <div class="tree-children closed">
+                  <button type="button" class="tree-leaf"><span>进程与死锁</span><small>31</small></button>
+                </div>
+              </div>
+              <div class="tree-grp">
+                <button type="button" class="tree-head" data-tree-head><span>▾ 我的导图 (2)</span><span class="tag-mine">自建</span></button>
+                <div class="tree-children">
+                  <button type="button" class="tree-leaf" data-active="${!isOfficial}"><span>TCP 拥塞控制笔记</span><small>24</small></button>
+                  <button type="button" class="tree-leaf"><span>虚拟内存错题汇总</span><small>18</small></button>
+                </div>
+              </div>
+            </aside>
+            <div class="s6-main">
+              <div class="s6-top">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <strong style="font-size:13.5px">${title}</strong>
+                  ${badge}
+                </div>
+                <div style="display:flex;align-items:center;gap:6px">
+                  ${primaryAct}
+                  ${EXPORT_MENU}
+                  <button type="button" class="btn btn-out">＋ 新建</button>
+                </div>
+              </div>
+              <div class="s2-canvas dot-bg">
+                ${SAMPLE_SVG(title)}
+                <div class="s2-dock glass">${editDock}</div>
+                ${ZOOM_HUD}
+              </div>
+            </div>
+          </div>
+        </div>`
+    }
+  ];
+
+  const stack = document.getElementById('stack');
+  stack.innerHTML = schemes.map(s => `
+    <section class="scheme">
+      <header class="scheme-head">
+        <div class="scheme-title">
+          <span class="badge">${s.tag}</span>
+          <span class="ref-tag">参考 ${s.ref}</span>
+          <h2>${s.name}</h2>
+        </div>
+        <p>${s.desc}</p>
+      </header>
+      ${s.html}
+    </section>
+  `).join('');
+}
+
+renderAll();
+
+// 交互委托：导出菜单 / 抽屉 / 折叠侧栏 / 画廊跳转 / 树节点折叠
+document.addEventListener('click', (e) => {
+  const popBtn = e.target.closest('[data-pop-btn]');
+  if (popBtn) {
+    const pop = popBtn.nextElementSibling;
+    const wasOpen = pop.classList.contains('open');
+    document.querySelectorAll('.popover.open').forEach(p => p.classList.remove('open'));
+    if (!wasOpen) pop.classList.add('open');
+    return;
+  }
+  if (!e.target.closest('.popover')) {
+    document.querySelectorAll('.popover.open').forEach(p => p.classList.remove('open'));
+  }
+
+  const s1Btn = e.target.closest('[data-s1-toggle]');
+  if (s1Btn) {
+    s1Btn.closest('.frame').querySelector('[data-s1-drawer]').classList.toggle('open');
+  }
+  const s2Btn = e.target.closest('[data-s2-collapse]');
+  if (s2Btn) {
+    s2Btn.closest('.s2-shell').querySelector('[data-s2-body]').classList.toggle('collapsed');
+  }
+  const s3Enter = e.target.closest('[data-s3-enter]');
+  if (s3Enter) {
+    const f = s3Enter.closest('[data-s3-frame]');
+    f.querySelector('[data-s3-title]').textContent = s3Enter.dataset.s3Enter;
+    f.classList.add('in-focus');
+  }
+  const s3Back = e.target.closest('[data-s3-back]');
+  if (s3Back) {
+    s3Back.closest('[data-s3-frame]').classList.remove('in-focus');
+  }
+  const s5Btn = e.target.closest('[data-s5-toggle]');
+  if (s5Btn) {
+    s5Btn.closest('.frame').querySelector('[data-s5-drawer]').classList.toggle('open');
+  }
+  const treeHead = e.target.closest('[data-tree-head]');
+  if (treeHead) {
+    const list = treeHead.nextElementSibling;
+    const closed = list.classList.toggle('closed');
+    const span = treeHead.querySelector('span');
+    span.textContent = (closed ? '▸' : '▾') + span.textContent.slice(1);
+  }
+});
+
+const btnMine = document.getElementById('btn-mine');
+const btnOff = document.getElementById('btn-official');
+const btnLight = document.getElementById('btn-light');
+const btnDark = document.getElementById('btn-dark');
+
+btnMine.onclick = () => {
+  isOfficial = false;
+  btnMine.setAttribute('aria-pressed', 'true');
+  btnOff.setAttribute('aria-pressed', 'false');
+  renderAll();
+};
+btnOff.onclick = () => {
+  isOfficial = true;
+  btnMine.setAttribute('aria-pressed', 'false');
+  btnOff.setAttribute('aria-pressed', 'true');
+  renderAll();
+};
+btnLight.onclick = () => {
+  document.documentElement.className = 'light';
+  btnLight.setAttribute('aria-pressed', 'true');
+  btnDark.setAttribute('aria-pressed', 'false');
+};
+btnDark.onclick = () => {
+  document.documentElement.className = 'dark';
+  btnLight.setAttribute('aria-pressed', 'false');
+  btnDark.setAttribute('aria-pressed', 'true');
+};
+</script>
+</body>
+</html>

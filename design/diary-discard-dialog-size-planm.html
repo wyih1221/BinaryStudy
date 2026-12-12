@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>笔记编辑页 · 退出弹窗尺寸候选</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/fredoka.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    .comparison { max-width: 1360px; margin-inline: auto; padding: 24px clamp(12px, 3vw, 32px); }
+    .comparison h1 { font-size: 22px; font-weight: 800; color: var(--ink); }
+    .intro { margin: 4px 0 16px; color: var(--ink-soft); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+    .controls button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); cursor: pointer; }
+    .controls button[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
+    .selected { margin-bottom: 20px; }
+    .selected h2 { margin-bottom: 6px; font-weight: 800; color: var(--ink); }
+    .board { --page-width: 1280px; --page-height: 800px; }
+    .board[data-device="mobile"] { --page-width: 390px; --page-height: 844px; }
+    .board[data-device="mobile"] .selected { max-width: 390px; }
+    .frame { position: relative; width: 100%; aspect-ratio: 1280 / 800; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    .board[data-device="mobile"] .frame { aspect-ratio: 390 / 844; }
+    .canvas { position: absolute; inset: 0 auto auto 0; width: var(--page-width); height: var(--page-height); transform: scale(var(--preview-scale, 0)); transform-origin: top left; display: grid; place-items: center; }
+    .canvas img { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .shade { position: absolute; inset: 0; background: rgba(17, 24, 39, .34); }
+    .canvas .bh-modal.is-compact { position: relative; width: min(var(--dialog-width), calc(100% - var(--edge) - var(--edge))); max-width: none; }
+    .canvas .bh-modal.is-compact .bh-modal-head { padding-block: var(--head-top) var(--head-bottom); padding-inline: var(--side); }
+    .canvas .bh-modal.is-compact .bh-modal-body { padding-inline: var(--side); font-size: var(--body-size); }
+    .canvas .bh-modal.is-compact .bh-modal-title { font-size: var(--title-size); }
+    .canvas .bh-modal.is-compact .bh-modal-foot { padding-block: var(--foot-top) var(--foot-bottom); padding-inline: var(--side); }
+    .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 12px; }
+    .board[data-device="mobile"] .options { grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr)); }
+    .option { display: grid; gap: 4px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); text-align: start; cursor: pointer; }
+    .option[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+    .option > .dimensions { font-size: 13px; color: var(--ink-soft); }
+    .source { margin-top: 16px; font-size: 13px; color: var(--ink-soft); }
+    .source a { color: var(--primary); text-decoration: underline; }
+  </style>
+</head>
+<body class="font-sans antialiased">
+  <main class="comparison">
+    <h1>笔记编辑页 · 退出弹窗放大候选</h1>
+    <p class="intro">用实际编辑页和临时笔记作背景。点下方任一方案，上方会显示它在整页里占多大。</p>
+    <div class="controls" role="group" aria-label="页面尺寸">
+      <button type="button" data-device="desktop" aria-pressed="true">桌面 · 1280 px</button>
+      <button type="button" data-device="mobile" aria-pressed="false">手机 · 390 px</button>
+    </div>
+    <div class="board" data-device="desktop">
+      <section class="selected" aria-labelledby="selected-title">
+        <h2 id="selected-title" aria-live="polite"></h2>
+        <div class="frame" id="large-preview"></div>
+      </section>
+      <div class="options" id="options" role="group" aria-label="尺寸方案"></div>
+    </div>
+    <p class="source">复用 BinaryStudy 的正式弹窗和按钮样式。尺寸变体参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/alert-dialog.tsx">shadcn/ui Alert Dialog</a>。</p>
+  </main>
+
+  <template id="preview-template">
+    <div class="canvas" inert>
+      <img alt="">
+      <div class="shade"></div>
+      <div class="bh-modal is-compact">
+        <div class="bh-modal-head">
+          <div class="bh-modal-head-main"><h3 class="bh-modal-title">离开前要保存修改吗？</h3></div>
+          <span class="bh-modal-x">×</span>
+        </div>
+        <div class="bh-modal-body"><p class="bh-modal-text">不保存的话，这篇笔记会保留上次保存的版本。</p></div>
+        <div class="bh-modal-foot">
+          <span class="bh-btn bh-btn-ghost">继续写</span>
+          <span class="bh-btn bh-btn-ghost">不保存</span>
+          <span class="bh-btn bh-btn-grape">保存</span>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    const variants = [
+      { name: '现版', width: 412, side: 18, head: [16, 6], foot: [14, 16] },
+      { name: 'A · 小幅加宽', width: 460, side: 22, head: [18, 7], foot: [16, 18] },
+      { name: 'B · 加宽并增高', width: 500, side: 24, head: [22, 10], foot: [20, 22] },
+      { name: 'C · 加宽、加大标题', width: 540, side: 26, head: [22, 10], foot: [20, 22], title: 16, edge: 16 },
+      { name: 'D · 宽版均匀留白', width: 580, side: 28, head: [24, 12], foot: [22, 24], title: 16, edge: 14 },
+      { name: 'E · 宽版、加大正文', width: 620, side: 28, head: [26, 12], foot: [24, 26], title: 17, body: 15, edge: 14 },
+      { name: 'F · 最大宽度', width: 660, side: 30, head: [28, 14], foot: [26, 28], title: 17, body: 15, edge: 12 },
+    ];
+    const devices = { desktop: 1280, mobile: 390 };
+    const board = document.querySelector('.board');
+    const optionList = document.querySelector('#options');
+    const largePreview = document.querySelector('#large-preview');
+    const heading = document.querySelector('#selected-title');
+    const template = document.querySelector('#preview-template');
+    let selected = 3;
+
+    function makePreview({ width, side, head, foot, title = 15, body = 14, edge = 20 }) {
+      const canvas = template.content.firstElementChild.cloneNode(true);
+      const dimensions = {
+        'dialog-width': width, 'side': side, 'edge': edge, 'head-top': head[0], 'head-bottom': head[1],
+        'foot-top': foot[0], 'foot-bottom': foot[1], 'title-size': title, 'body-size': body,
+      };
+      for (const [name, value] of Object.entries(dimensions)) canvas.style.setProperty(`--${name}`, `${value}px`);
+      return canvas;
+    }
+
+    function setPreviewScale(frame) {
+      frame.style.setProperty('--preview-scale', frame.clientWidth / devices[board.dataset.device]);
+    }
+
+    function select(index) {
+      selected = index;
+      const variant = variants[index];
+      largePreview.replaceChildren(makePreview(variant));
+      for (const [i, button] of Array.from(optionList.children).entries()) button.setAttribute('aria-pressed', i === selected);
+      refreshPreviews();
+    }
+
+    function refreshPreviews() {
+      const device = board.dataset.device;
+      const image = `diary-discard-editor-${device}.jpg`;
+      const label = ({ width, edge = 20 }) => device === 'desktop'
+        ? `桌面最大宽 ${width} px`
+        : `手机预览宽 ${Math.min(width, devices.mobile - 2 * edge)} px`;
+      heading.textContent = `${variants[selected].name} · ${label(variants[selected])}`;
+      for (const [index, option] of Array.from(optionList.children).entries()) {
+        option.querySelector('.dimensions').textContent = label(variants[index]);
+      }
+      for (const frame of board.querySelectorAll('.frame')) {
+        const background = frame.querySelector('img');
+        if (background.getAttribute('src') !== image) background.src = image;
+        setPreviewScale(frame);
+      }
+    }
+
+    const observer = new ResizeObserver(entries => entries.forEach(({ target }) => setPreviewScale(target)));
+    observer.observe(largePreview);
+    for (const [index, variant] of variants.entries()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'option';
+      const name = document.createElement('strong');
+      name.textContent = variant.name;
+      const dimensions = document.createElement('span');
+      dimensions.className = 'dimensions';
+      const frame = document.createElement('span');
+      frame.className = 'frame';
+      frame.append(makePreview(variant));
+      button.append(name, dimensions, frame);
+      button.addEventListener('click', () => {
+        select(index);
+        heading.scrollIntoView({ block: 'start' });
+      });
+      optionList.append(button);
+      observer.observe(frame);
+    }
+
+    const deviceButtons = document.querySelectorAll('.controls button');
+    function setDevice(device) {
+      board.dataset.device = device;
+      for (const button of deviceButtons) button.setAttribute('aria-pressed', button.dataset.device === device);
+      refreshPreviews();
+    }
+    for (const button of deviceButtons) button.addEventListener('click', () => setDevice(button.dataset.device));
+    if (window.matchMedia('(max-width: 600px)').matches) board.dataset.device = 'mobile';
+    select(selected);
+    setDevice(board.dataset.device);
+  </script>
+</body>
+</html>

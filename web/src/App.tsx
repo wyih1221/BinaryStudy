@@ -68,9 +68,9 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/calendar', Page: CalendarPage },
   { path: '/focus', Page: FocusPage },
   { path: '/fortune', Page: FortunePage },
-  { path: '/diary/write', Page: DiaryEditor },
-  { path: '/diary/write/:at', Page: DiaryEditor },
-  { path: '/diary/:noteId?', Page: DiaryPage },
+  { path: '/notes/write', Page: DiaryEditor },
+  { path: '/notes/write/:at', Page: DiaryEditor },
+  { path: '/notes/:noteId?', Page: DiaryPage },
   { path: '/mind-map', Page: MindMapPage },
   { path: '/mind-map/:id', Page: MindMapEditorPage },
   { path: '/schedule', Page: SchedulePage },
@@ -154,7 +154,7 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
     } else if (page.Page === DiaryPage) {
       pushData(import('./api/diary').then(({ diaryListQuery }) => queryClient.ensureQueryData(diaryListQuery(user.id))))
     } else if (page.Page === DiaryEditor) {
-      const editMatch = matchPath('/diary/write/:at', effectivePath)
+      const editMatch = matchPath('/notes/write/:at', effectivePath)
       const editAt = editMatch?.params.at ? Number(editMatch.params.at) : NaN
       pushData(import('./api/diary').then(({ diaryListQuery, diaryDetailQuery }) => Promise.all([
         queryClient.ensureQueryData(diaryListQuery(user.id)),

@@ -1,6 +1,7 @@
 import { SearchInput } from '../../components/SearchInput'
 import { BackButton } from '../../components/BackButton'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
+import cardIconStyles from '../../components/CardIconButton.module.css'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -285,7 +286,7 @@ export function DiaryPage() {
       params.delete('at')
       params.delete('draft')
       params.set('view', scope)
-      navigate({ pathname: '/diary', search: params.toString() }, { replace: true })
+      navigate({ pathname: '/notes', search: params.toString() }, { replace: true })
       return
     }
     setSearchParams(params, { replace: true, state: location.state })
@@ -295,11 +296,11 @@ export function DiaryPage() {
     const params = new URLSearchParams(searchParams)
     params.delete('at')
     params.delete('draft')
-    let pathname = '/diary'
+    let pathname = '/notes'
     if ('savedAt' in entry) {
       params.set('draft', entry.id)
     } else {
-      pathname = `/diary/${entry.at}`
+      pathname = `/notes/${entry.at}`
       if (scope === 'all') params.delete('view')
     }
     navigate({ pathname, search: params.toString() }, { replace, state: { diaryFromList: !replace || openedFromList } })
@@ -311,7 +312,7 @@ export function DiaryPage() {
   }
 
   function writeHref(date = day ?? todayKey) {
-    return `/diary/write?day=${date}`
+    return `/notes/write?day=${date}`
   }
 
   /** 带上当前列表位置，编辑页的「返回」能回到同样的筛选和选中篇目 */
@@ -389,7 +390,7 @@ export function DiaryPage() {
     params.delete('at')
     params.delete('draft')
     params.set('view', nextScope)
-    navigate({ pathname: '/diary', search: params.toString() })
+    navigate({ pathname: '/notes', search: params.toString() })
   }
 
   function shiftMonth(offset: number) {
@@ -411,7 +412,7 @@ export function DiaryPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
-          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/diary" />笔记</h1>
+          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />笔记</h1>
         </header>
 
         <section className={`v3-card ${styles.toolbar}`} aria-label="笔记筛选与操作">
@@ -622,21 +623,32 @@ export function DiaryPage() {
                   <div className={styles.paperActions}>
                     {'savedAt' in current ? (
                       <>
-                        <button type="button" onClick={() => {
-                          const path = current.at === null ? writeHref(currentDate) : `/diary/write/${current.at}?day=${currentDate}`
+                        <button type="button" className={styles.paperTextAction} onClick={() => {
+                          const path = current.at === null ? writeHref(currentDate) : `/notes/write/${current.at}?day=${currentDate}`
                           openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
                         }}>继续编辑</button>
-                        <button type="button" onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
+                        <button type="button" className={styles.paperTextAction} onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
                       </>
                     ) : showDeleted ? (
                       <>
-                        <button type="button" onClick={() => setDeleted(current, false)}>恢复</button>
-                        <button type="button" onClick={() => requestDelete(current)}>永久删除</button>
+                        <button type="button" className={styles.paperTextAction} onClick={() => setDeleted(current, false)}>恢复</button>
+                        <button type="button" className={styles.paperTextAction} onClick={() => requestDelete(current)}>永久删除</button>
                       </>
                     ) : (
                       <>
-                        <button type="button" onClick={() => openEditor(`/diary/write/${current.at}`)}>编辑</button>
-                        <button type="button" onClick={() => requestDelete(current)}>删除</button>
+                        <button
+                          type="button"
+                          className={cardIconStyles.button}
+                          title="编辑笔记"
+                          aria-label="编辑笔记"
+                          onClick={() => openEditor(`/notes/write/${current.at}`)}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+                            <path d="m15 5 4 4" />
+                          </svg>
+                        </button>
+                        <DeleteIconButton title="删除笔记" aria-label="删除笔记" onClick={() => requestDelete(current)} />
                       </>
                     )}
                   </div>

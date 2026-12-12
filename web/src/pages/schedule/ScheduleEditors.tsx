@@ -27,7 +27,7 @@ export function CourseEditor({ table, initial, onClose, onSave, onDelete }: {
     setBusy(true)
     try { await onSave(course) } finally { setBusy(false) }
   }
-  return <Modal open wide title={onDelete ? '编辑课程' : '添加课程'} onClose={() => { if (!busy) onClose() }}
+  return <Modal open wide disablePointerDismissal title={onDelete ? '编辑课程' : '添加课程'} onClose={() => { if (!busy) onClose() }}
     footer={<>
       {onDelete && <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={async () => {
         if (!deleting) { setDeleting(true); return }
@@ -69,7 +69,7 @@ export function TermEditor({ initial, onClose, onSave }: { initial: Table; onClo
   const [busy, setBusy] = useState(false)
   const minWeeks = Math.max(1, ...table.courses.flatMap(c => c.meetings.flatMap(m => m.weeks)))
   const minPeriods = Math.max(1, ...table.courses.flatMap(c => c.meetings.map(m => m.end)))
-  return <Modal open wide title="课表设置" onClose={() => { if (!busy) onClose() }}
+  return <Modal open wide disablePointerDismissal title="课表设置" onClose={() => { if (!busy) onClose() }}
     footer={<><button className="bh-btn bh-btn-ghost" onClick={onClose} disabled={busy}>取消</button><button className="bh-btn bh-btn-grape" type="submit" form="term-editor" disabled={busy}>保存学期</button></>}>
     <form id="term-editor" className={styles.form} onSubmit={async e => {
       e.preventDefault()

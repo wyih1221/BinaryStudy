@@ -7,6 +7,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
+import cardIconStyles from '../../components/CardIconButton.module.css'
 import {
   MINDMAP_SUBJECTS,
   mindMapApi,
@@ -73,7 +74,6 @@ export function MindMapPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [formTitle, setFormTitle] = useState('')
   const [formSubject, setFormSubject] = useState<string>('数据结构')
-  const [formChapter, setFormChapter] = useState('')
   const [formTags, setFormTags] = useState<string[]>([])
   const [submittingCreate, setSubmittingCreate] = useState(false)
   const [copyingId, setCopyingId] = useState<number | null>(null)
@@ -165,10 +165,20 @@ export function MindMapPage() {
 
   function openCreateModal() {
     setFormTitle('')
-    setFormSubject(subjectFilter || '自定义')
-    setFormChapter('')
-    setFormTags([])
+    const subject = subjectFilter || '自定义'
+    setFormSubject(subject)
+    setFormTags([subjectLabel(subject)])
     setCreateOpen(true)
+  }
+
+  // 科目标签跟随科目：换科目时替换上一个科目标签
+  function changeSubject(next: string) {
+    const previous = subjectLabel(formSubject)
+    setFormSubject(next)
+    setFormTags((tags) => {
+      const rest = tags.filter((tag) => tag !== previous)
+      return [subjectLabel(next), ...rest.filter((tag) => tag !== subjectLabel(next))]
+    })
   }
 
   async function submitCreate(event: React.FormEvent) {
@@ -176,7 +186,7 @@ export function MindMapPage() {
     if (submittingCreate) return
     const title = formTitle.trim()
     if (!title) {
-      toast('请填写导图标题', 'error')
+      toast('请填写标题', 'error')
       return
     }
     setSubmittingCreate(true)
@@ -184,7 +194,7 @@ export function MindMapPage() {
       const { item } = await mindMapApi.create({
         title,
         subject: formSubject,
-        chapter: formChapter.trim(),
+        chapter: '',
         tags: formTags,
       })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
@@ -377,7 +387,7 @@ export function MindMapPage() {
                           <div className={styles.hubCardActions}>
                             <button
                               type="button"
-                              className={styles.hubActionBtn}
+                              className={cardIconStyles.button}
                               title="复制导图"
                               aria-label={`复制「${title}」`}
                               disabled={copyingId === item.id}
@@ -414,6 +424,7 @@ export function MindMapPage() {
 
       <Modal
         open={createOpen}
+        disablePointerDismissal
         title="新建思维导图"
         onClose={() => setCreateOpen(false)}
         footer={
@@ -422,30 +433,29 @@ export function MindMapPage() {
               取消
             </button>
             <button type="submit" form="mindmap-create-form" className="bh-btn bh-btn-grape" disabled={submittingCreate}>
-              {submittingCreate ? '提交中…' : '创建导图'}
+              {submittingCreate ? '提交中…' : '创建'}
             </button>
           </>
         }
       >
         <form id="mindmap-create-form" className={styles.modalForm} onSubmit={(e) => void submitCreate(e)}>
           <div className="bh-field">
-            <label htmlFor="mindmap-title-input">导图标题</label>
+            <label htmlFor="mindmap-title-input">标题</label>
             <input
               id="mindmap-title-input"
               className="bh-input"
               maxLength={100}
-              placeholder="例如：树与二叉树错题总结"
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
             />
           </div>
           <div className="bh-field">
-            <label htmlFor="mindmap-subject-select">所属科目</label>
+            <label htmlFor="mindmap-subject-select">科目</label>
             <select
               id="mindmap-subject-select"
               className="bh-select"
               value={formSubject}
-              onChange={(e) => setFormSubject(e.target.value)}
+              onChange={(e) => changeSubject(e.target.value)}
             >
               {MINDMAP_SUBJECTS.map((s) => (
                 <option key={s} value={s}>{subjectLabel(s)}</option>
@@ -453,18 +463,7 @@ export function MindMapPage() {
             </select>
           </div>
           <div className="bh-field">
-            <label htmlFor="mindmap-chapter-input">章节（选填）</label>
-            <input
-              id="mindmap-chapter-input"
-              className="bh-input"
-              maxLength={64}
-              placeholder="例如：第5章 树与二叉树"
-              value={formChapter}
-              onChange={(e) => setFormChapter(e.target.value)}
-            />
-          </div>
-          <div className="bh-field">
-            <label>标签（选填）</label>
+            <label>标签</label>
             <TagInput value={formTags} onChange={setFormTags} suggestions={tagSuggestions} />
           </div>
         </form>

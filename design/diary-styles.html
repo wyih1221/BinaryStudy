@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日历手账样式候选</title>
+<style>
+  :root{
+    --page:#eef1f7;--surface:#fff;--surface-2:#f7f8fb;--ink:#1b1c2b;--ink-2:#4b4f63;--ink-3:#6f7488;
+    --line:#e6e8ef;--shadow:0 1px 2px rgba(16,24,40,.06),0 10px 30px -18px rgba(16,24,40,.3);
+    --cyan:#2ec5e0;--cream:#f3d9a4;--rose:#fdeef3;
+    --course-bg:#efeafc;--course-bar:#6657de;--margin-red:#e2705c;
+  }
+  [data-theme="dark"]{
+    --page:#12131c;--surface:#1d1e2b;--surface-2:#242636;--ink:#e8e9f3;--ink-2:#b3b6c6;--ink-3:#9195aa;
+    --line:#2e3041;--shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px -18px rgba(0,0,0,.7);
+    --cyan:#2ec5e0;--cream:#6b5a33;--rose:#3b2430;
+    --course-bg:#2a2440;--course-bar:#a5b4fc;--margin-red:#c98676;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);color:var(--ink);font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;font-size:13px;line-height:1.5}
+  .topbar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:16px;padding:14px 24px;background:color-mix(in srgb,var(--page) 84%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .topbar h1{margin:0;font-size:16px;font-weight:800}
+  .topbar p{margin:2px 0 0;font-size:12px;color:var(--ink-3)}
+  .topbar .spacer{flex:1}
+  .switch{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line)}
+  .switch button{border:0;background:transparent;color:var(--ink-3);font:inherit;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer}
+  .switch button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.12)}
+
+  .wrap{max-width:900px;margin:0 auto;padding:24px 24px 70px}
+  .intro{margin-bottom:20px;max-width:700px}
+  .intro h2{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.3px}
+  .intro p{margin:0;font-size:13px;color:var(--ink-2)}
+
+  .sub{margin:26px 0 12px;font-size:15px;font-weight:800}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .card header{display:flex;align-items:baseline;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
+  .card header b{font-size:14px}
+  .card header span{font-size:12px;color:var(--ink-3)}
+  .stage{padding:14px;display:flex;flex-direction:column;gap:6px;background:var(--surface-2)}
+
+  .chip{
+    display:flex;align-items:center;gap:5px;width:200px;height:20px;
+    padding:1px 6px;border-radius:6px;font-size:11.5px;font-weight:600;line-height:18px;
+    overflow:hidden;white-space:nowrap;position:relative;
+  }
+  .name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .time{flex:none;color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .pen{flex:none;width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;opacity:.55}
+
+  .course{background:var(--course-bg);color:var(--ink);border-left:3px solid var(--course-bar)}
+  .diary{background:var(--cyan);color:#0d2b33}
+  html[data-theme="dark"] .diary{color:#0b1f26}
+  .diary.cream{background-color:var(--cream);color:#3a2c10}
+  html[data-theme="dark"] .diary.cream{background-color:var(--cream);color:#f1e3c4}
+
+  .v1 .pen{opacity:.6}
+
+  .v2{border-radius:6px}
+  .v2::before{content:"";position:absolute;inset:1px;border:1px dashed color-mix(in srgb,currentColor 48%,transparent);border-radius:4px;pointer-events:none}
+  .v2::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;background:linear-gradient(225deg,color-mix(in srgb,currentColor 34%,transparent) 0 47%,transparent 50%)}
+
+  .v3{padding-left:15px;background-image:
+      radial-gradient(circle at 7px 6px,var(--surface-2) 2.1px,transparent 2.3px),
+      radial-gradient(circle at 7px 14px,var(--surface-2) 2.1px,transparent 2.3px),
+      linear-gradient(to right,transparent 0 1px,color-mix(in srgb,currentColor 28%,transparent) 1px 2px,transparent 2px);
+    background-repeat:no-repeat}
+
+  .v4{border-radius:0 6px 6px 0;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 70%,4px 50%,0 30%)}
+
+  .v5{border-radius:6px 0 0 6px;padding-right:12px;clip-path:polygon(0 0,100% 0,calc(100% - 6px) 50%,100% 100%,0 100%)}
+
+  .v6{padding-left:12px;background-image:
+      linear-gradient(to right,transparent 0 8px,color-mix(in srgb,var(--margin-red) 85%,transparent) 8px 10px,transparent 9px),
+      repeating-linear-gradient(to bottom,transparent 0 9px,color-mix(in srgb,currentColor 22%,transparent) 9px 10px);
+    background-repeat:no-repeat,repeat}
+
+  .v7{border-radius:6px}
+  .v7::after{content:"";position:absolute;left:-4px;top:-4px;width:34px;height:9px;background:color-mix(in srgb,#fff 55%,transparent);border:1px solid color-mix(in srgb,#000 8%,transparent);transform:rotate(-6deg);opacity:.75}
+  html[data-theme="dark"] .v7::after{background:color-mix(in srgb,#fff 18%,transparent);border-color:color-mix(in srgb,#fff 12%,transparent)}
+
+  .zoom{height:42px;overflow:hidden;padding-top:4px}
+  .zoom .chip{transform:scale(1.4);transform-origin:left top}
+  .zoom-label{font-size:11px;color:var(--ink-3);margin-top:2px}
+
+  .v7{border-radius:5px;transform:rotate(-1.6deg);border:2px solid var(--surface-2);box-shadow:0 2px 5px rgba(0,0,0,.22)}
+  .v8{background:transparent;color:var(--ink);padding-left:10px}
+  .v8::before{content:"";position:absolute;left:2px;top:2px;bottom:2px;width:4px;border-radius:2px;background:#f4b942}
+  .v8 .name{background:linear-gradient(transparent 42%,color-mix(in srgb,#f7d774 88%,transparent) 42% 90%,transparent 90%);padding:0 2px}
+  html[data-theme="dark"] .v8 .name{background:linear-gradient(transparent 42%,color-mix(in srgb,#8a6d1f 90%,transparent) 42% 90%,transparent 90%);color:var(--ink)}
+  .v9{border-radius:10px;border-left:5px solid #0b1f26;font-weight:800}
+  html[data-theme="dark"] .v9{border-left-color:#05121a}
+  .v10{-webkit-mask-image:radial-gradient(circle at 0 50%,transparent 4px,#000 4.5px),radial-gradient(circle at 100% 50%,transparent 4px,#000 4.5px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle at 0 50%,transparent 4px,#000 4.5px),radial-gradient(circle at 100% 50%,transparent 4px,#000 4.5px);mask-composite:intersect;padding:1px 9px}
+  .v11{background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.16) 0 3px,transparent 3px 7px);background-size:26px 100%;background-position:right;background-repeat:no-repeat;padding-right:28px}
+  html[data-theme="dark"] .v11{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.16) 0 3px,transparent 3px 7px)}
+  .foot{margin-top:22px;font-size:12px;color:var(--ink-3);line-height:1.8}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>日历里的手账样式</h1>
+    <p>同一个单元格，上面是课程、下面是手账；尺寸按真实日历还原</p>
+  </div>
+  <div class="spacer"></div>
+  <div class="switch" role="group" aria-label="外观">
+    <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="intro">
+    <h2>六种稳妥，五种大胆</h2>
+    <p>每个卡片里三条：课程、青色手账、奶油色手账。手账高度、内边距、字号都和课程一致，只有装饰不同。实在拿不定就先看 7–11。</p>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <header><b>1 · 笔图标</b><span>现在线上的版本</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v1"><svg class="pen" viewBox="0 0 12 12"><path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z"/></svg><span class="name">功能测试</span></div>
+        <div class="chip diary cream v1"><svg class="pen" viewBox="0 0 12 12"><path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z"/></svg><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v1"><svg class="pen" viewBox="0 0 12 12"><path d="M8.6 1.9a1.4 1.4 0 0 1 2 2L4.4 10.1 1.6 10.6l.5-2.8z"/></svg><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>2 · 虚线 + 折角</b><span>便签贴纸</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v2"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v2"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v2"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>3 · 活页打孔</b><span>左侧两个孔 + 竖线</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v3"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v3"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v3"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>4 · 票根缺口</b><span>左端切一个 V</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v4"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v4"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v4"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>5 · 书签缺口</b><span>右端切一个 V</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v5"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v5"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v5"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>6 · 稿纸横线</b><span>左侧红边 + 浅横线</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v6"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v6"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v6"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+  </div>
+
+  <h3 class="sub">再大胆一点</h3>
+  <div class="grid">
+    <section class="card">
+      <header><b>7 · 歪着贴</b><span>整块 −1.6°，带白边和投影</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v7"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v7"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v7"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>8 · 荧光笔</b><span>去掉底色，只给文字打高亮</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v8"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v8"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v8"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>9 · 粗竖条</b><span>5px 深色左条 + 大圆角</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v9"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v9"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v9"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>10 · 双孔票根</b><span>左右各切一个半圆</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v10"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v10"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v10"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <header><b>11 · 斜纹胶带</b><span>右端一段斜纹</span></header>
+      <div class="stage">
+        <div class="chip course"><span class="time">10:00</span><span class="name">Web应用开发框架</span></div>
+        <div class="chip diary v11"><span class="name">功能测试</span></div>
+        <div class="chip diary cream v11"><span class="name">读《人月神话》</span></div>
+        <div class="zoom-label">放大看细节</div>
+        <div class="zoom"><div class="chip diary v11"><span class="name">功能测试</span></div></div>
+      </div>
+    </section>
+  </div>
+
+  <p class="foot">
+    说明：胶囊宽 200px，实际日历里约 122px，比例一致；每张卡片底部是同一枚胶囊放大 1.4 倍的细节。<br>
+    选好后告诉我编号（比如「要第 5 个」），我把对应的 CSS 落到日历组件里。
+  </p>
+</div>
+
+<script>
+  const root = document.documentElement
+  const btns = [...document.querySelectorAll('[data-theme-btn]')]
+  const stored = localStorage.getItem('diary-style-theme')
+  const initial = stored || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  function apply(t){ root.dataset.theme = t; btns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === t))); localStorage.setItem('diary-style-theme', t) }
+  btns.forEach(b => b.addEventListener('click', () => apply(b.dataset.themeBtn)))
+  apply(initial)
+</script>
+</body>
+</html>

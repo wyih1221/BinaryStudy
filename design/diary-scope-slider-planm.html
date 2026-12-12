@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>手账范围滑块重构 · PLANM</title>
+  <script src="lib/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#1e1b4b',
+            'ink-sub': '#374151',
+            'ink-muted': '#6b7280',
+            grape: '#4f46e5',
+            'grape-deep': '#4338ca',
+            'grape-soft': '#eef2ff',
+            line: '#e5e7eb',
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5fc;
+      color: #1e1b4b;
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .fz-title { font-size: 24px; line-height: 1.25; }
+    .fz-h2 { font-size: 16px; line-height: 1.3; }
+    .fz-body { font-size: 14px; line-height: 1.4; }
+    .fz-sub { font-size: 13px; line-height: 1.4; }
+    .fz-meta { font-size: 12px; line-height: 1.35; }
+
+    .seg-track {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      user-select: none;
+    }
+
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      outline: none;
+      transition: color 0.22s ease;
+    }
+
+    .seg-pill {
+      position: absolute;
+      z-index: 0;
+      pointer-events: none;
+      will-change: transform, width;
+    }
+
+    /* 版 1：浅灰圆角轨道 + 立体蓝果冻滑块 */
+    .v1-track {
+      padding: 4px;
+      gap: 2px;
+      border-radius: 9999px;
+      background: #e5e7eb;
+    }
+    .v1-track .seg-btn {
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      color: #6b7280;
+    }
+    .v1-track .seg-btn[aria-pressed="true"] { color: #ffffff; }
+    .v1-track .seg-btn[aria-pressed="false"]:hover { color: #1e1b4b; }
+    .v1-track .seg-pill {
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+      box-shadow: 0 2px 10px rgba(61, 91, 216, 0.30);
+      transition: transform 0.38s cubic-bezier(0.34, 1.32, 0.64, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 版 2：白卡浮雕分段器（iOS / shadcn Tabs） */
+    .v2-track {
+      padding: 4px;
+      gap: 2px;
+      border-radius: 12px;
+      background: #f1f5f9;
+      box-shadow: inset 0 0 0 1px #e2e8f0;
+    }
+    .v2-track .seg-btn {
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 9px;
+      color: #64748b;
+    }
+    .v2-track .seg-btn[aria-pressed="true"] { color: #4338ca; }
+    .v2-track .seg-btn[aria-pressed="false"]:hover { color: #1e293b; }
+    .v2-track .seg-pill {
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 9px;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 版 3：轻弹果冻胶囊（Spring） */
+    .v3-track {
+      padding: 4px;
+      gap: 2px;
+      border-radius: 9999px;
+      background: #eef2ff;
+      box-shadow: inset 0 0 0 1px #dce4ff;
+    }
+    .v3-track .seg-btn {
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      color: #4f46e5;
+    }
+    .v3-track .seg-btn[aria-pressed="true"] { color: #ffffff; }
+    .v3-track .seg-pill {
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+      box-shadow: 0 2px 10px rgba(61, 91, 216, 0.30);
+      transition: transform 0.38s cubic-bezier(0.34, 1.32, 0.64, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 版 4：极简下划线游标（Linear / Vercel） */
+    .v4-track {
+      gap: 4px;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 2px;
+    }
+    .v4-track .seg-btn {
+      height: 34px;
+      padding: 0 14px;
+      color: #6b7280;
+    }
+    .v4-track .seg-btn[aria-pressed="true"] { color: #4f46e5; }
+    .v4-track .seg-btn[aria-pressed="false"]:hover { color: #1e1b4b; }
+    .v4-track .seg-pill {
+      bottom: -1px;
+      left: 0;
+      height: 2.5px;
+      border-radius: 9999px;
+      background: #4f46e5;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 版 5：白框淡靛软滑块（Base UI / Craft） */
+    .v5-track {
+      padding: 4px;
+      gap: 2px;
+      border-radius: 12px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px #e5e7eb;
+    }
+    .v5-track .seg-btn {
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 8px;
+      color: #6b7280;
+    }
+    .v5-track .seg-btn[aria-pressed="true"] { color: #4338ca; }
+    .v5-track .seg-btn[aria-pressed="false"]:hover { color: #1e1b4b; }
+    .v5-track .seg-pill {
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 8px;
+      background: #eef2ff;
+      box-shadow: inset 0 0 0 1px #c7d2fe;
+      transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* 版 6：实心药丸 + 按压微缩（Rare UI） */
+    .v6-track {
+      padding: 4px;
+      gap: 4px;
+      border-radius: 9999px;
+      background: #f3f4f6;
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+    .v6-track .seg-btn {
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      color: #6b7280;
+    }
+    .v6-track .seg-btn[aria-pressed="true"] { color: #ffffff; }
+    .v6-track .seg-btn[aria-pressed="false"]:hover { color: #1e1b4b; }
+    .v6-track:active .seg-pill { transform: var(--pill-tx) scale(0.96); }
+    .v6-track .seg-pill {
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 9999px;
+      background: #4f46e5;
+      box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <main class="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-line bg-white px-6 py-5 shadow-sm">
+      <div>
+        <div class="mb-1 flex items-center gap-2">
+          <span class="fz-meta inline-flex items-center rounded-full bg-grape-soft px-2.5 py-0.5 font-semibold text-grape">PLANM 滑块候选</span>
+          <span class="fz-meta text-ink-muted">手账「我的手账 / 最近删除 / 草稿」分段滑块 · 均带真实横向滑动过渡</span>
+        </div>
+        <h1 class="fz-title m-0 font-bold tracking-tight text-ink">分段滑块样式与滑动动效 · 6 版候选</h1>
+        <p class="fz-sub mt-1 mb-0 text-ink-muted">点击任意标签体验滑块横向平滑移动（含不同宽度标签自动伸缩）。</p>
+      </div>
+      <div class="fz-meta flex items-center gap-2 rounded-xl border border-line bg-[#f8fafc] px-3 py-2 text-ink-sub">
+        <span class="inline-block h-2 w-2 rounded-full bg-grape"></span>
+        <span>挑定一版编号后落入 DiaryPage</span>
+      </div>
+    </header>
+
+    <div id="grid" class="grid grid-cols-1 gap-5 md:grid-cols-2"></div>
+  </main>
+
+  <script>
+    const TABS = ['我的手账', '最近删除', '草稿']
+    const DESIGNS = [
+      ['v1', '版 1 · 浅灰圆角轨道 + 立体蓝果冻滑块', '浅灰圆角底槽、默认灰色文字，配立体蓝滑块与轻微果冻过冲回弹。'],
+      ['v3', '版 3 · 轻弹果冻胶囊（Spring Pill）', '淡靛底槽配立体蓝滑块，切换带轻微果冻过冲回弹（cubic-bezier 1.32），触感灵动。'],
+    ]
+
+    function syncPill(track, instant = false) {
+      const pill = track.querySelector('.seg-pill')
+      const active = track.querySelector('.seg-btn[aria-pressed="true"]')
+      if (!pill || !active) return
+      const tx = `translateX(${active.offsetLeft}px)`
+      if (instant) {
+        const prev = pill.style.transition
+        pill.style.transition = 'none'
+        pill.style.width = `${active.offsetWidth}px`
+        pill.style.transform = tx
+        track.style.setProperty('--pill-tx', tx)
+        void pill.offsetWidth
+        pill.style.transition = prev
+      } else {
+        pill.style.width = `${active.offsetWidth}px`
+        pill.style.transform = tx
+        track.style.setProperty('--pill-tx', tx)
+      }
+    }
+
+    document.getElementById('grid').innerHTML = DESIGNS.map(([id, name, desc]) => `
+      <section class="rounded-2xl border border-line bg-white p-5 shadow-sm">
+        <header class="mb-4 border-b border-line pb-3">
+          <h2 class="fz-h2 m-0 font-bold text-ink">${name}</h2>
+          <p class="fz-sub mt-1 mb-0 text-ink-muted">${desc}</p>
+        </header>
+        <div class="flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] p-6">
+          <div class="seg-track ${id}-track" role="group" aria-label="${name}">
+            <span class="seg-pill" aria-hidden="true"></span>
+            ${TABS.map((label, idx) => `
+              <button type="button" class="seg-btn" aria-pressed="${idx === 0 ? 'true' : 'false'}">${label}</button>
+            `).join('')}
+          </div>
+        </div>
+      </section>
+    `).join('')
+
+    document.querySelectorAll('.seg-track').forEach((track) => {
+      syncPill(track, true)
+      track.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn')
+        if (!btn) return
+        track.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'))
+        syncPill(track, false)
+      })
+    })
+  </script>
+</body>
+</html>

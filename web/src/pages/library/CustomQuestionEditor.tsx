@@ -64,7 +64,7 @@ export function CustomQuestionEditor({ initial, title, onClose, onSave }: Props)
   }
 
   return (
-    <Modal open wide title={title} onClose={() => { if (!busy) onClose() }}
+    <Modal open wide disablePointerDismissal title={title} onClose={() => { if (!busy) onClose() }}
       footer={<>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={onClose}>取消</button>
         <button type="submit" form="custom-question-form" className="bh-btn bh-btn-grape" disabled={busy}>

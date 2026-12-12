@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { DeleteIconButton } from '../../components/DeleteIconButton'
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
@@ -359,33 +360,30 @@ export function FortunePage() {
                         className={styles.cardTrigger}
                         onClick={() => inspectDraw(item)}
                       >
-                        <div className={styles.cardTopRow}>
-                          <span className={styles.lotNumber}>{formatLotNo(item.lotNo)}</span>
-                          <span className={`${styles.levelBadge} ${levelStyle(item.level)}`}>
-                            {item.level}
+                        <span className={styles.cardTopRow}>
+                          <span className={styles.cardSummary}>
+                            <span className={styles.lotNumber}>{formatLotNo(item.lotNo)}</span>
+                            <span className={`${styles.levelBadge} ${levelStyle(item.level)}`}>{item.level}</span>
+                            <span className={styles.cardLotTitle}>{item.title}</span>
                           </span>
-                          <span className={styles.cardLotTitle}>{item.title}</span>
-                        </div>
-                        <div className={styles.cardBottomRow}>
+                          <time className={styles.cardTime} dateTime={item.drawnAt}>{formatDrawnAt(item.drawnAt)}</time>
+                        </span>
+                        <span className={styles.cardBottomRow}>
                           <span className={styles.cardWish}>
                             所求：{item.wish}
                             {item.subject && item.subject !== item.wish && (
                               <span className={styles.cardSubject}>{item.subject}</span>
                             )}
                           </span>
-                          <span className={styles.cardTime}>{formatDrawnAt(item.drawnAt)}</span>
-                        </div>
+                        </span>
                       </button>
                       <span className={styles.deleteAction}>
-                        <button
-                          type="button"
-                          className="bh-btn bh-btn-ghost"
+                        <DeleteIconButton
+                          title={deletingId === item.id ? '删除中' : '删除抽签记录'}
                           aria-label={`删除 ${item.wish} 的抽签记录`}
                           disabled={deletingId === item.id}
                           onClick={() => void removeRecord(item)}
-                        >
-                          {deletingId === item.id ? '删除中' : '删除'}
-                        </button>
+                        />
                       </span>
                     </li>
                   ))}

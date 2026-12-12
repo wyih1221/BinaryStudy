@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>笔记编辑 · 未保存修改提示候选</title>
+<style>
+  :root { --bg:#eef2ff; --paper:#fff; --ink:#1e1b4b; --muted:#75776b; --line:#e6e3d4; --grape:#4f46e5; --grape-deep:#3730a3; --grape-soft:#eef2ff; --amber:#d97706; --amber-soft:#fef3c7; --green:#16a34a; --pp:#fffdf6; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink); font:14px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  h1 { margin:0 0 4px; font-size:18px; } .tip { margin:0 0 20px; color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(500px,1fr)); gap:20px; }
+  .cell > h2 { margin:0 0 8px; font-size:14px; } .cell > h2 small { color:var(--muted); font-weight:400; margin-left:6px; font-size:12px; }
+  .demo { position:relative; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:12px; box-shadow:0 10px 24px -14px rgba(79,70,229,.25); overflow:hidden; }
+  .bar { display:flex; align-items:center; gap:10px; padding:0 2px 10px; }
+  .bar .acts { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .back { font-size:13px; font-weight:600; color:var(--ink); }
+  .title { width:100%; border:0; border-bottom:1px solid var(--line); padding:6px 0; font:800 17px/1.3 inherit; color:var(--ink); outline:none; background:none; font-family:inherit; }
+  .ed { width:100%; height:92px; margin-top:10px; border:1px solid var(--line); border-radius:12px; padding:10px 12px; font:13px/1.8 inherit; font-family:inherit; color:var(--ink); background:var(--pp); resize:none; outline:none; }
+  .ed:focus { border-color:var(--grape); }
+  .btn { border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:8px; height:28px; padding:0 12px; font:inherit; font-size:12px; cursor:pointer; position:relative; }
+  .btn.pri { background:var(--grape); border-color:var(--grape); color:#fff; }
+  .btn:hover { border-color:var(--grape); }
+  .row { display:flex; align-items:center; gap:8px; }
+  .hint { margin-top:8px; font-size:12px; color:var(--muted); }
+  /* 状态可见性：.d 仅脏时显示，.c 仅干净时显示 */
+  .demo:not([data-dirty="1"]) .d { display:none !important; }
+  .demo[data-dirty="1"] .c { display:none !important; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); display:inline-block; flex:none; }
+  .dot.ok { background:var(--green); }
+  svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  /* A */
+  .A-tag { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--amber); font-weight:600; }
+  .A-tag.c { color:var(--muted); font-weight:400; }
+  /* B */
+  .B-pill { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:99px; background:var(--amber-soft); color:#92400e; font-size:12px; font-weight:600; }
+  .B-pill.c { background:#dcfce7; color:#166534; }
+  /* C 按钮角标 */
+  .C-badge { position:absolute; top:-4px; right:-4px; width:10px; height:10px; border-radius:50%; background:var(--amber); border:2px solid #fff; }
+  .demo[data-dirty="1"] .C-save { background:var(--grape); color:#fff; border-color:var(--grape); }
+  .C-save[disabled] { opacity:.5; cursor:default; }
+  /* D 标题旁 */
+  .D-wrap { display:flex; align-items:center; gap:8px; }
+  .D-chip { flex:none; font-size:11px; padding:1px 8px; border-radius:6px; background:var(--amber-soft); color:#92400e; font-weight:700; }
+  .D-undo { flex:none; font-size:12px; color:var(--grape-deep); text-decoration:underline; cursor:pointer; background:none; border:0; font-family:inherit; }
+  /* E 底部悬浮条 */
+  .E-float { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); display:flex; align-items:center; gap:10px; padding:7px 8px 7px 14px; border-radius:12px; background:#1e1b4b; color:#fff; font-size:12px; box-shadow:0 10px 24px -8px rgba(30,27,75,.5); white-space:nowrap; }
+  .E-float .btn { height:26px; border-color:transparent; background:rgba(255,255,255,.14); color:#fff; }
+  .E-float .btn.pri { background:var(--grape); }
+  /* F 整行提示条 */
+  .F-banner { display:flex; align-items:center; gap:8px; margin:-12px -12px 10px; padding:7px 14px; background:var(--amber-soft); color:#92400e; font-size:12px; border-bottom:1px solid #fde68a; }
+  .F-banner .btn { margin-left:auto; height:24px; }
+  /* G 编辑栏标题状态机 */
+  .G-head { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:12px; color:var(--muted); }
+  .G-head b { color:var(--ink); font-size:14px; }
+  .G-head .sp { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
+  /* H 返回按钮 + 离开确认 */
+  .H-back { display:inline-flex; align-items:center; gap:5px; }
+  .H-back .dot { margin-left:2px; }
+  .H-modal { position:absolute; inset:0; display:none; place-items:center; background:rgba(30,27,75,.35); }
+  .H-modal.on { display:grid; }
+  .H-box { background:#fff; border-radius:14px; padding:16px 18px; width:300px; box-shadow:0 20px 40px -12px rgba(0,0,0,.35); }
+  .H-box p { margin:0 0 4px; font-weight:700; } .H-box small { color:var(--muted); font-size:12px; }
+  .H-box .row { margin-top:14px; justify-content:flex-end; }
+</style>
+</head>
+<body>
+<h1>笔记编辑 · 「有未保存修改」提示候选（8 版）</h1>
+<p class="tip">每张卡片都可直接在文本框里打字，看「有修改」状态；点「保存」恢复。配色沿用站内 grape / amber，提示色用琥珀，已保存用灰绿。</p>
+
+<div class="grid">
+  <!-- A -->
+  <div class="cell"><h2>A · 顶栏文字状态<small>最轻，零干扰</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <span class="A-tag d"><i class="dot"></i>有未保存的修改</span>
+        <span class="A-tag c">已保存</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- B -->
+  <div class="cell"><h2>B · 状态胶囊<small>颜色区分，醒目</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <span class="B-pill d"><i class="dot"></i>未保存</span><span class="B-pill c"><i class="dot ok"></i>已保存</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- C -->
+  <div class="cell"><h2>C · 保存按钮角标<small>没改时按钮置灰，改了亮起并带小红点</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <div class="acts"><button class="btn">取消</button>
+          <button class="btn C-save" data-save><span class="C-badge d"></span>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- D -->
+  <div class="cell"><h2>D · 标题旁「已修改」+ 撤销<small>可一键还原</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <div class="D-wrap"><input class="title" value="最长上升子序列" />
+        <span class="D-chip d">已修改</span><button class="D-undo d" data-save>撤销</button></div>
+      <textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- E -->
+  <div class="cell"><h2>E · 底部悬浮条<small>类似 shadcn / sonner，不占顶栏</small></h2>
+    <div class="demo" data-dirty="0" style="padding-bottom:56px">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea>
+      <div class="E-float d"><span class="dot"></span>有未保存的修改<button class="btn" data-save>放弃</button><button class="btn pri" data-save>保存</button></div></div></div>
+
+  <!-- F -->
+  <div class="cell"><h2>F · 顶部整行提示条<small>最显眼，会推动内容</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="F-banner d"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>你修改了内容，还没保存<button class="btn pri" data-save>立即保存</button></div>
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- G -->
+  <div class="cell"><h2>G · 编辑栏标题行状态<small>贴着内容，随改随显</small></h2>
+    <div class="demo" data-dirty="0">
+      <div class="bar"><span class="back">← 返回笔记</span>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" />
+      <div class="G-head"><b>Markdown</b><span class="sp"><span class="d" style="color:var(--amber);display:inline-flex;align-items:center;gap:6px"><i class="dot"></i>已修改，未保存</span><span class="c" style="display:inline-flex;align-items:center;gap:6px"><i class="dot ok"></i>已保存 12:14</span></span></div>
+      <textarea class="ed" style="margin-top:6px">定义 dp[i] 为以 nums[i] 结尾的……</textarea></div></div>
+
+  <!-- H -->
+  <div class="cell"><h2>H · 返回按钮小点 + 离开确认弹窗<small>点「返回笔记」试试</small></h2>
+    <div class="demo" data-dirty="0" id="demoH">
+      <div class="bar"><button class="btn H-back" id="backH" style="border:0;padding:0;height:auto;font-weight:600">← 返回笔记<i class="dot d"></i></button>
+        <div class="acts"><button class="btn">取消</button><button class="btn pri" data-save>保存</button></div></div>
+      <input class="title" value="最长上升子序列" /><textarea class="ed">定义 dp[i] 为以 nums[i] 结尾的……</textarea>
+      <div class="H-modal" id="modalH"><div class="H-box"><p>有未保存的修改</p><small>离开后这些修改会丢失。</small>
+        <div class="row"><button class="btn" id="stayH">继续编辑</button><button class="btn" id="dropH">放弃修改</button><button class="btn pri" data-save>保存并离开</button></div></div></div></div></div>
+</div>
+
+<script>
+  document.querySelectorAll('.demo').forEach((demo) => {
+    demo.querySelector('.ed').addEventListener('input', () => { demo.dataset.dirty = '1' })
+    demo.querySelectorAll('.title').forEach((t) => t.addEventListener('input', () => { demo.dataset.dirty = '1' }))
+    demo.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => {
+      demo.dataset.dirty = '0'
+      demo.querySelector('.H-modal')?.classList.remove('on')
+    }))
+  })
+  const H = document.getElementById('demoH'), modal = document.getElementById('modalH')
+  document.getElementById('backH').addEventListener('click', () => { if (H.dataset.dirty === '1') modal.classList.add('on') })
+  document.getElementById('stayH').addEventListener('click', () => modal.classList.remove('on'))
+  document.getElementById('dropH').addEventListener('click', () => { H.dataset.dirty = '0'; modal.classList.remove('on') })
+</script>
+</body>
+</html>

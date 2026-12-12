@@ -182,6 +182,8 @@
 .tagToggle svg { width: 14px; height: 14px; transition: transform .18s ease; }
 .tagToggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 
+.tagRow button[aria-pressed='true'] { order: -1; }
+
 .tagRow button {
   flex: none;
   padding: 4px 9px;
@@ -196,6 +198,7 @@
 
 .tagRow button:hover { color: var(--grape); border-color: color-mix(in srgb, var(--grape) 40%, var(--j-line)); }
 .tagRow button[aria-pressed='true'] { background: var(--grape); border-color: var(--grape); color: #fff; }
+
 
 /* ---------- 工作区 ---------- */
 .page { container: diary-page / inline-size; }
@@ -789,14 +792,14 @@
 }
 
 .paperActions { display: flex; gap: 2px; flex: none; }
-.paperActions button {
+.paperTextAction {
   padding: 3px 8px;
   border-radius: 8px;
   color: var(--j-muted);
   font-size: var(--j-text-small);
   transition: background-color .18s ease, color .18s ease;
 }
-.paperActions button:hover { background: var(--j-tint); color: var(--j-ink); }
+.paperTextAction:hover { background: var(--j-tint); color: var(--j-ink); }
 
 .paperTitle {
   margin: 18px 0 0;
@@ -1180,7 +1183,8 @@
 .panes .paneHeading { border-bottom: 1px solid var(--j-line); }
 .paneHeading h2 { margin: 0; color: var(--j-ink); font-size: var(--j-text-body); font-weight: 750; }
 .previewSurface { overflow: auto; background: var(--paper-bg, var(--j-paper)); }
-.previewSurface:focus-within { box-shadow: inset 0 0 0 1px var(--grape); }
+.sourcePane:focus-within,
+.previewPane:focus-within { border-color: var(--grape); }
 
 .sourceEditor {
   min-height: 0;
@@ -1196,7 +1200,6 @@
 .sourceEditor :global(.cm-cursor) { border-left-color: var(--j-ink); }
 .sourceEditor :global(.cm-placeholder) { color: var(--j-muted); }
 .sourceEditor :global(.cm-editor.cm-focused) { outline: none; }
-.sourceEditor:focus-within { box-shadow: inset 0 0 0 1px var(--grape); }
 
 .count {
   font-variant-numeric: tabular-nums;
@@ -1309,12 +1312,15 @@ span.photoFrame { display: inline-block; }
   padding: 4px 0;
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--j-ink) 16%, var(--j-line));
+  border-radius: 0;
   outline: none;
   background: transparent;
   color: var(--j-ink);
   font-size: var(--j-text-small);
 }
-.moodCustom input:focus { border-bottom-color: color-mix(in srgb, var(--j-ink) 45%, var(--j-line)); }
+/* 全局 :focus-visible 会给元素加 4px 圆角，把下划线两端裁短，这里压回直角 */
+.moodCustom input:focus,
+.moodCustom input:focus-visible { border-radius: 0; border-bottom-color: color-mix(in srgb, var(--j-ink) 45%, var(--j-line)); }
 
 .toolRow {
   display: grid;
@@ -1337,10 +1343,11 @@ span.photoFrame { display: inline-block; }
   gap: 5px;
   min-height: 32px;
   padding: 1px 0 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--j-ink) 16%, var(--j-line));
+  border-bottom: 1px solid color-mix(in srgb, var(--j-ink, var(--ink)) 16%, var(--j-line, var(--line)));
 }
-.tagInput:focus-within { border-bottom-color: color-mix(in srgb, var(--j-ink) 45%, var(--j-line)); }
+.tagInput:focus-within { border-bottom-color: color-mix(in srgb, var(--j-ink, var(--ink)) 45%, var(--j-line, var(--line))); }
 .tools .tagInput input:focus,
+:global(.bh-modal) .tagInput input:focus,
 .sheet .titleInput:focus,
 .tools .moodCustom input:focus {
   outline: none;
@@ -1353,8 +1360,8 @@ span.photoFrame { display: inline-block; }
   border: 0;
   outline: none;
   background: transparent;
-  color: var(--j-ink);
-  font-size: var(--j-text-ui);
+  color: var(--j-ink, var(--ink));
+  font-size: var(--j-text-ui, 13px);
 }
 .tagChip {
   display: inline-flex;
@@ -1362,11 +1369,12 @@ span.photoFrame { display: inline-block; }
   gap: 4px;
   padding: 2px 6px 2px 9px;
   border-radius: 999px;
-  background: var(--j-tint);
-  color: var(--j-ink);
-  font-size: var(--j-text-small);
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font-size: var(--j-text-small, 12px);
+  font-weight: 600;
 }
-.tagChip button { color: var(--j-muted); font-size: var(--j-text-ui); line-height: 1; }
+.tagChip button { color: var(--grape-deep); opacity: .6; font-size: var(--j-text-ui, 13px); line-height: 1; }
 .tagChip button:hover { color: var(--err); }
 .tagMenu {
   position: absolute;
@@ -1379,9 +1387,9 @@ span.photoFrame { display: inline-block; }
   margin: 0;
   padding: 4px;
   list-style: none;
-  border: 1px solid var(--j-line);
+  border: 1px solid var(--j-line, var(--line));
   border-radius: 12px;
-  background: var(--j-paper);
+  background: var(--j-paper, var(--paper));
   box-shadow: var(--sh-4);
 }
 .tagMenu button {
@@ -1390,12 +1398,12 @@ span.photoFrame { display: inline-block; }
   width: 100%;
   padding: 7px 9px;
   border-radius: 8px;
-  color: var(--j-ink);
-  font-size: var(--j-text-ui);
+  color: var(--j-ink, var(--ink));
+  font-size: var(--j-text-ui, 13px);
   text-align: left;
 }
-.tagMenu b { color: var(--j-muted); font-weight: 600; }
-.tagOptionActive { background: var(--j-tint); }
+.tagMenu b { color: var(--j-muted, var(--ink-faint)); font-weight: 600; }
+.tagOptionActive { background: var(--j-tint, var(--cream)); }
 
 .paperPicker { padding-top: 7px; }
 .paperPicker button {

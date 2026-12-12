@@ -199,7 +199,7 @@ export function SchedulePage() {
       {editor?.type==='course'&&table&&<CourseEditor table={table} initial={editor.course} onClose={()=>setEditor(undefined)}
         onSave={course=>saveTable({...table,courses:editor.exists?table.courses.map(c=>c.id===course.id?course:c):[...table.courses,course]})}
         onDelete={editor.exists?()=>saveTable({...table,courses:table.courses.filter(c=>c.id!==editor.course.id)}):undefined}/>}
-      {editor?.type==='import'&&<Modal open title="预览导入" onClose={()=>{if(!busy)setEditor(undefined)}} footer={<>
+      {editor?.type==='import'&&<Modal open disablePointerDismissal title="预览导入" onClose={()=>{if(!busy)setEditor(undefined)}} footer={<>
         <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>setEditor(undefined)}>取消</button>
         <button className="bh-btn bh-btn-grape" disabled={busy||!editor.doc.tables.length||!data||data.document.tables.length+editor.doc.tables.length>20} onClick={async()=>{
           if(!data)return

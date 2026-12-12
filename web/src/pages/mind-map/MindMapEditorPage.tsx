@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
+import { UnsavedChangesDialog } from '../../components/UnsavedChangesDialog'
 import { TagInput } from '../diary/TagInput'
 import { diaryApi } from '../../api/diary'
 import { USE_MOCK } from '../../api/http'
@@ -181,9 +182,6 @@ export function MindMapEditorPage() {
   overviewParams.set('view', view === 'my' || (view !== 'official' && activeDetail?.isOfficial === false) ? 'my' : 'official')
   const overview = `/mind-map?${overviewParams}`
 
-  const [dirty, setDirty] = useState(false)
-  const dirtyRef = useRef(dirty)
-  dirtyRef.current = dirty
   const bypassGuardRef = useRef(false)
 
   const [renameOpen, setRenameOpen] = useState(false)
@@ -198,22 +196,8 @@ export function MindMapEditorPage() {
 
   useEffect(() => {
     bypassGuardRef.current = false
-    setDirty(false)
     setDeleted(false)
   }, [mapId])
-
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (bypassGuardRef.current) return false
-    if (!dirtyRef.current || !activeDetail) return false
-    return currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search
-  })
-
-  useBeforeUnload((event) => {
-    if (bypassGuardRef.current) return
-    if (!dirtyRef.current || !activeDetail) return
-    event.preventDefault()
-    event.returnValue = true
-  })
 
   function openRenameModal() {
     if (!activeDetail || activeDetail.isOfficial) return
@@ -260,7 +244,6 @@ export function MindMapEditorPage() {
       bypassGuardRef.current = true
       setDeleted(true)
       setConfirmDelete(false)
-      setDirty(false)
       queryClient.removeQueries({ queryKey: ['mind-map', userId, activeDetail.id] })
       await queryClient.invalidateQueries({ queryKey: ['mind-maps', userId] })
       toast('已删除导图', 'ok')
@@ -294,7 +277,7 @@ export function MindMapEditorPage() {
               detail={activeDetail}
               userId={userId}
               onBack={() => navigate(overview)}
-              onDirtyChange={setDirty}
+              bypassGuardRef={bypassGuardRef}
               onRename={openRenameModal}
               onDelete={() => setConfirmDelete(true)}
             />
@@ -311,6 +294,7 @@ export function MindMapEditorPage() {
 
       <Modal
         open={renameOpen}
+        disablePointerDismissal
         title="编辑导图信息"
         onClose={() => setRenameOpen(false)}
         footer={
@@ -385,31 +369,6 @@ export function MindMapEditorPage() {
         <p className="bh-modal-text">确定要删除「{activeDetail && displayMindMapTitle(activeDetail)}」吗？删除后无法恢复。</p>
       </Modal>
 
-      <Modal
-        open={blocker.state === 'blocked'}
-        title="当前导图有未保存修改"
-        onClose={() => blocker.reset?.()}
-        footer={
-          <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => blocker.reset?.()}>
-              留在这里
-            </button>
-            <button
-              type="button"
-              className="bh-btn bh-btn-grape"
-              onClick={() => {
-                bypassGuardRef.current = true
-                setDirty(false)
-                blocker.proceed?.()
-              }}
-            >
-              放弃修改并离开
-            </button>
-          </>
-        }
-      >
-        <p className="bh-modal-text">离开导图编辑页前请先点击「保存」，否则当前未保存的节点改动将丢失。</p>
-      </Modal>
     </main>
   )
 }
@@ -418,14 +377,14 @@ function MapEditor({
   detail,
   userId,
   onBack,
-  onDirtyChange,
+  bypassGuardRef,
   onRename,
   onDelete,
 }: {
   detail: MindMapDetail
   userId: number | undefined
   onBack: () => void
-  onDirtyChange: (dirty: boolean) => void
+  bypassGuardRef: React.MutableRefObject<boolean>
   onRename: () => void
   onDelete: () => void
 }) {
@@ -437,6 +396,7 @@ function MapEditor({
   const imageInputRef = useRef<HTMLInputElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const imageTargetRef = useRef<string | null>(null)
+  const saveTask = useRef(false)
 
   const [initialDoc] = useState<MindDoc>(() => readMindMapDocument(detail, userId))
   const [history, setHistory] = useState<{ past: MindDoc[]; present: MindDoc; future: MindDoc[] }>(() => ({
@@ -469,11 +429,26 @@ function MapEditor({
   const isDirty = readOnly
     ? canvasBg !== savedAppearance.canvasBg || canvasPattern !== savedAppearance.canvasPattern
     : doc !== savedDoc
+  const dirtyRef = useRef(isDirty)
+  dirtyRef.current = isDirty
   const isCustomBg = Boolean(canvasBg && !CANVAS_BG_PRESETS.some((preset) => preset.color === canvasBg))
 
-  useEffect(() => {
-    onDirtyChange(isDirty)
-  }, [isDirty, onDirtyChange])
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (bypassGuardRef.current || !dirtyRef.current) return false
+    return currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search
+  })
+
+  useBeforeUnload((event) => {
+    if (bypassGuardRef.current || !dirtyRef.current) return
+    event.preventDefault()
+    event.returnValue = true
+  })
+
+  const leaveBlockedPage = useCallback(() => {
+    if (!blocker.proceed) return
+    bypassGuardRef.current = true
+    blocker.proceed()
+  }, [blocker.proceed, bypassGuardRef])
 
   const outlineItems = useMemo(() => {
     const out: Array<{ node: MindNode; parent: MindNode | null }> = []
@@ -626,8 +601,8 @@ function MapEditor({
     else commitDoc(updater)
   }
 
-  const saveMap = useCallback(async () => {
-    if (saving) return
+  const saveMap = useCallback(async (onSaved?: () => void) => {
+    if (saveTask.current) return
     if (readOnly) {
       if (userId === undefined) return
       try {
@@ -638,9 +613,12 @@ function MapEditor({
       } catch {
         setSaveStatus('error')
         toast('无法保存背景，请检查浏览器存储设置', 'error')
+        return
       }
+      onSaved?.()
       return
     }
+    saveTask.current = true
     setSaving(true)
     try {
       const { item } = await mindMapApi.update(detail.id, {
@@ -658,10 +636,13 @@ function MapEditor({
     } catch (error) {
       setSaveStatus('error')
       toast(error instanceof Error ? error.message : '保存失败，请重试', 'error')
+      return
     } finally {
+      saveTask.current = false
       setSaving(false)
     }
-  }, [detail.chapter, detail.id, detail.subject, detail.title, doc, queryClient, readOnly, saving, userId])
+    onSaved?.()
+  }, [detail.chapter, detail.id, detail.subject, detail.title, detail.tags, doc, queryClient, readOnly, userId])
 
   const toggleFullscreen = useCallback(() => {
     setIsFullscreen((prev) => !prev)
@@ -669,6 +650,13 @@ function MapEditor({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (blocker.state === 'blocked') {
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's') {
+          event.preventDefault()
+          void saveMap(leaveBlockedPage)
+        }
+        return
+      }
       if (event.key === 'Escape' && isFullscreen && !shortcutsOpen && !searchOpen && dialog === null) {
         setIsFullscreen(false)
         return
@@ -710,7 +698,7 @@ function MapEditor({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [dialog, isFullscreen, readOnly, redo, saveMap, searchOpen, shortcutsOpen, undo])
+  }, [blocker.state, dialog, isFullscreen, leaveBlockedPage, readOnly, redo, saveMap, searchOpen, shortcutsOpen, undo])
 
   function jumpSearch(step: number) {
     if (!searchMatches.length) return
@@ -1201,6 +1189,7 @@ function MapEditor({
 
       <Modal
         open={dialog !== null}
+        disablePointerDismissal
         title={dialogTitle}
         onClose={() => setDialog(null)}
         footer={
@@ -1261,6 +1250,15 @@ function MapEditor({
           ))}
         </div>
       </Modal>
+      <UnsavedChangesDialog
+        open={blocker.state === 'blocked'}
+        description={readOnly ? '不保存的话，导图背景会保留上次保存的设置。' : '不保存的话，这张导图会保留上次保存的版本。'}
+        continueLabel="继续编辑"
+        saving={saving}
+        onContinue={() => { if (!saveTask.current) blocker.reset?.() }}
+        onDiscard={leaveBlockedPage}
+        onSave={() => void saveMap(leaveBlockedPage)}
+      />
     </div>
   )
 }

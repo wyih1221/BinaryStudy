@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>导图大纲 · PLANM 候选</title>
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    :root {
+      --ink: #202344;
+      --muted: #5e6580;
+      --line: #dfe4f2;
+      --surface: #f6f7fc;
+      --blue: #3d55c6;
+      --active: #e9edff;
+    }
+    body { background: var(--surface); color: var(--ink); font: 14px/1.5 "Microsoft YaHei", system-ui, sans-serif; }
+    main.container { width: 100%; max-width: 1360px; }
+    h1 { font-size: 30px; font-weight: 750; }
+    h2 { font-size: 18px; font-weight: 750; }
+    p { color: var(--muted); }
+    button { font: inherit; }
+    .candidate { border-color: var(--line); border-radius: 16px; }
+    .candidate > header { min-block-size: 92px; }
+    .candidate > header p { margin-bottom: 0; }
+    .preview {
+      height: 372px;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .panel-header, .location {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 12px;
+    }
+    .panel-header { border-bottom: 1px solid var(--line); }
+    .panel-header span, .location > span { color: var(--muted); white-space: nowrap; font-size: 12px; }
+    .location {
+      border-top: 1px solid var(--line);
+      justify-content: flex-start;
+      background: radial-gradient(circle, #dce3ff 1px, transparent 1px) 0 0 / 12px 12px, #f9faff;
+    }
+    .location output {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #fff;
+      background: var(--blue);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+    .body { min-height: 0; overflow: auto; padding: 8px; scrollbar-width: thin; scrollbar-color: #c6cdea transparent; }
+    .outline-list { display: grid; gap: 2px; padding: 0; margin: 0; list-style: none; }
+    .outline-list .outline-list { margin-inline-start: 14px; }
+    .node-row { display: flex; align-items: stretch; border-radius: 7px; margin: 0; min-width: 0; }
+    .node-row:hover, .nav-btn:hover { background: var(--surface); }
+    .node-row:has([aria-current]), .nav-btn[aria-current] { background: var(--active); color: #273d9f; }
+    .node-label, .toggle, .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border: 0;
+      min-width: 0;
+      min-height: 33px;
+      border-radius: 7px;
+      background: transparent;
+      color: inherit;
+      text-align: start;
+    }
+    .node-label { flex: 1; padding: 5px 6px; }
+    .node-label[aria-current] { font-weight: 700; }
+    .node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .node-label .kind { color: var(--muted); font-size: 12px; margin-inline-start: auto; }
+    .toggle, .toggle-space { flex: 0 0 26px; }
+    .toggle { justify-content: center; color: var(--blue); padding: 0; }
+    .toggle:hover { background: #dfe5fc; }
+    .toggle::before, .forward::after {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(-45deg);
+    }
+    .toggle[aria-expanded="true"]::before { transform: translateY(-2px) rotate(45deg); }
+    .forward::after { margin-left: auto; flex-shrink: 0; }
+    .node-row[data-kind="root"] { font-weight: 700; }
+    .guided .outline-list .outline-list { border-inline-start: 1px solid #ccd4ee; padding-inline-start: 7px; margin-inline-start: 12px; }
+    .guided .node-row:has([aria-current]) { box-shadow: inset 2px 0 var(--blue); }
+    .grouped .branch-card { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 7px; padding: 4px; }
+    .grouped .branch-card > .node-row { background: #f2f4fe; }
+    .grouped .branch-card > .node-row:has([aria-current]) { background: var(--active); }
+    .grouped .outline-list .outline-list { margin-inline-start: 9px; }
+    .crumbs { display: flex; align-items: center; gap: 3px; padding: 0 0 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+    .crumbs .nav-btn { min-height: 30px; color: var(--blue); overflow-wrap: anywhere; }
+    .nav-btn { width: 100%; padding: 5px 8px; }
+    .searchbox { color: var(--ink); font-size: 14px; border-color: var(--line); }
+    .search-path { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .search-result { display: grid; gap: 0; }
+    .workspace { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0, 36%) minmax(0, 1fr); gap: 5px; }
+    .branch-nav { min-width: 0; overflow: auto; border-inline-end: 1px solid var(--line); padding-inline-end: 4px; }
+    .branch-nav .nav-btn { font-size: 12px; }
+    .branch-view { min-width: 0; overflow: auto; }
+    .branch-view .outline-list .outline-list { margin-inline-start: 7px; }
+    .branch-view .toggle, .branch-view .toggle-space { flex-basis: 19px; }
+    .branch-view .node-label { padding-inline: 3px; }
+    .candidate button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+  </style>
+</head>
+<body>
+  <main class="container py-4">
+    <header class="mb-4">
+      <h1>导图大纲候选</h1>
+      <p class="mb-0">六版使用同一份示例导图。点节点可查看画布定位反馈，各版可独立操作。</p>
+    </header>
+    <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" id="designs"></div>
+  </main>
+  <template id="candidate">
+    <section class="col">
+      <article class="candidate card h-100 p-3">
+        <header>
+          <h2 class="mb-1"></h2>
+          <p></p>
+        </header>
+        <div class="preview">
+          <div class="panel-header"><strong>导图大纲</strong><span></span></div>
+          <div class="body"></div>
+          <div class="location"><span>定位到</span><output></output></div>
+        </div>
+      </article>
+    </section>
+  </template>
+  <script>
+    const roots = [
+      { id: 'root', title: '树与二叉树', short: '主导图', children: [
+        { id: 'binary', title: '二叉树性质', children: [
+          { id: 'full', title: '满二叉树与完全二叉树' },
+          { id: 'degree', title: '度数、叶子数与节点总数' },
+        ] },
+        { id: 'traversal', title: '遍历与线索化', children: [
+          { id: 'orders', title: '先序、中序、后序（递归与非递归）与层序遍历' },
+          { id: 'rebuild', title: '根据遍历序列重建二叉树', children: [
+            { id: 'example', title: '前序 + 中序示例', kind: '图片' },
+            { id: 'example-notes', title: '确定根节点与左右子树' },
+          ] },
+          { id: 'thread', title: '线索二叉树', kind: '链接' },
+        ] },
+        { id: 'coding', title: '哈夫曼树', children: [
+          { id: 'path', title: '带权路径长度' },
+          { id: 'code', title: '哈夫曼编码练习' },
+        ] },
+      ] },
+      { id: 'notes', title: '复习备忘', short: '复习备忘', children: [
+        { id: 'errors', title: '易错点整理' },
+        { id: 'practice', title: '本周复习顺序' },
+      ] },
+    ]
+    const branches = [...roots[0].children, roots[1]]
+    const entries = new Map()
+    function visit(node, parents = []) {
+      entries.set(node.id, { node, parents })
+      node.children?.forEach(child => visit(child, [...parents, node]))
+    }
+    roots.forEach(root => visit(root))
+
+    const options = [
+      ['经典缩进树', '用缩进和展开箭头表达层级，适合保留当前大纲的操作习惯。', 'classic'],
+      ['引导线树', '用连续竖线串起父子节点，深层分支更容易追溯。', 'guided'],
+      ['分支分组', '一级分支各有独立边框，适合对照章节、练习和备忘。', 'grouped'],
+      ['逐层浏览', '每次只显示当前层，顶部路径可以返回上一级。', 'drill'],
+      ['搜索优先', '按节点名或上级路径筛选，结果保留所属分支。', 'searched'],
+      ['分支索引', '左侧切换一级分支，右侧继续浏览对应子树。', 'split'],
+    ]
+
+    function make(tag, className, value) {
+      const el = document.createElement(tag)
+      if (className) el.className = className
+      if (value) el.textContent = value
+      if (tag === 'button') el.type = 'button'
+      return el
+    }
+
+    for (const [index, [name, description, mode]] of options.entries()) {
+      const candidate = document.querySelector('#candidate').content.firstElementChild.cloneNode(true)
+      const body = candidate.querySelector('.body')
+      const output = candidate.querySelector('output')
+      body.classList.add(mode)
+      candidate.querySelector('h2').textContent = `${index + 1}. ${name}`
+      candidate.querySelector('p').textContent = description
+      candidate.querySelector('.panel-header span').textContent = `${entries.size} 个节点`
+      const closed = new Set(['rebuild', 'coding'])
+      let active = 'orders'
+      let level = roots[0].children[1]
+      let branch = branches[1]
+      let listHost = body
+
+      function activate(node) {
+        active = node.id
+        output.textContent = node.title
+        output.title = node.title
+        for (const button of body.querySelectorAll('[data-id]')) {
+          if (button.dataset.id === active) button.setAttribute('aria-current', 'true')
+          else button.removeAttribute('aria-current')
+        }
+      }
+
+      function label(node, onClick, kind = 'node-label') {
+        const button = make('button', kind)
+        button.dataset.id = node.id
+        button.title = node.title
+        button.append(make('span', 'node-name', node.title))
+        if (node.kind) button.append(make('span', 'kind', node.kind))
+        button.addEventListener('click', onClick)
+        return button
+      }
+
+      function tree(nodes, depth = 0) {
+        const list = make('ul', 'outline-list')
+        for (const node of nodes) {
+          const item = make('li', mode === 'grouped' && depth === 1 ? 'branch-card' : '')
+          const row = make('div', 'node-row')
+          if (!depth) row.dataset.kind = 'root'
+          if (node.children) {
+            const children = tree(node.children, depth + 1)
+            const toggle = make('button', 'toggle')
+            function update() {
+              children.hidden = closed.has(node.id)
+              children.classList.toggle('d-none', children.hidden)
+              toggle.setAttribute('aria-expanded', String(!children.hidden))
+              toggle.setAttribute('aria-label', `${children.hidden ? '展开' : '收起'}${node.title}`)
+            }
+            toggle.addEventListener('click', () => {
+              if (closed.has(node.id)) closed.delete(node.id)
+              else closed.add(node.id)
+              update()
+            })
+            update()
+            row.append(toggle)
+            item.append(row, children)
+          } else {
+            row.append(make('span', 'toggle-space'))
+            item.append(row)
+          }
+          row.append(label(node, () => activate(node)))
+          list.append(item)
+        }
+        return list
+      }
+
+      function renderDrill() {
+        body.replaceChildren()
+        const crumbs = make('div', 'crumbs')
+        const home = make('button', 'nav-btn', '根节点')
+        home.addEventListener('click', () => { level = null; renderDrill() })
+        crumbs.append(home)
+        const path = level ? [...entries.get(level.id).parents, level] : []
+        for (const node of path) {
+          const link = make('button', 'nav-btn', node.title)
+          link.addEventListener('click', () => { level = node; activate(node); renderDrill() })
+          crumbs.append(link)
+        }
+        body.append(crumbs)
+        for (const node of level?.children ?? roots) {
+          const row = make('div', 'node-row')
+          row.append(label(node, () => {
+            activate(node)
+            if (node.children) { level = node; renderDrill() }
+          }, `node-label${node.children ? ' forward' : ''}`))
+          body.append(row)
+        }
+        activate(entries.get(active).node)
+      }
+
+      function renderSplit() {
+        const workspace = make('div', 'workspace')
+        const nav = make('nav', 'branch-nav')
+        nav.setAttribute('aria-label', '一级分支')
+        const view = make('div', 'branch-view')
+        for (const node of [{ ...roots[0], children: undefined }, ...branches]) {
+          const button = make('button', 'nav-btn', node.short ?? node.title)
+          if (node.id === branch.id) button.setAttribute('aria-current', 'true')
+          button.addEventListener('click', () => { branch = node; active = node.id; renderSplit() })
+          nav.append(button)
+        }
+        view.append(tree([branch]))
+        workspace.append(nav, view)
+        body.replaceChildren(workspace)
+        activate(entries.get(active).node)
+      }
+
+      function renderSearch(query) {
+        listHost.replaceChildren()
+        const term = query.trim().toLocaleLowerCase()
+        if (!term) listHost.append(tree(roots))
+        else {
+          for (const { node, parents } of entries.values()) {
+            const path = parents.map(parent => parent.title).join(' / ')
+            if (!`${path} ${node.title}`.toLocaleLowerCase().includes(term)) continue
+            const row = make('div', 'node-row')
+            const result = label(node, () => activate(node), 'node-label search-result')
+            if (path) result.append(make('span', 'search-path', path))
+            row.append(result)
+            listHost.append(row)
+          }
+          if (!listHost.childElementCount) listHost.append(make('p', 'm-2', '没有找到匹配的节点'))
+        }
+        activate(entries.get(active).node)
+      }
+
+      if (mode === 'drill') renderDrill()
+      else if (mode === 'split') renderSplit()
+      else if (mode === 'searched') {
+        const search = make('input', 'searchbox form-control mb-2')
+        search.type = 'search'
+        search.placeholder = '搜索节点或上级路径'
+        search.setAttribute('aria-label', search.placeholder)
+        listHost = make('div')
+        body.append(search, listHost)
+        search.addEventListener('input', () => renderSearch(search.value))
+        renderSearch('')
+      } else {
+        body.append(tree(roots))
+        activate(entries.get(active).node)
+      }
+      document.querySelector('#designs').append(candidate)
+    }
+  </script>
+</body>
+</html>

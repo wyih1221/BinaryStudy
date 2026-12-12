@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>笔记退出弹窗 · 行高与间距</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/fredoka.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    .comparison { max-width: 1480px; margin-inline: auto; padding: 26px clamp(12px, 3vw, 38px); }
+    .comparison h1 { font-size: 22px; font-weight: 800; color: var(--ink); }
+    .intro { margin-top: 5px; color: var(--ink-soft); }
+    .width-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block: 16px 20px; }
+    .width-control label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    .width-control input { accent-color: var(--primary); }
+    .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); gap: 16px; }
+    .sample { min-width: 0; }
+    .sample h2 { font-size: 15px; font-weight: 800; color: var(--ink); }
+    .sample p.detail { margin: 2px 0 7px; color: var(--ink-soft); font-size: 13px; }
+    .stage { display: grid; align-items: start; justify-items: center; min-height: 194px; padding: 16px 12px; border-radius: 12px; background: #e1e3f0; }
+    .comparison:has(#narrow:checked) .stage > .bh-modal { width: min(100%, 292px); }
+    .sample[data-variant] .bh-modal-title { line-height: var(--title-line, inherit); }
+    .sample[data-variant] .bh-modal-body { line-height: var(--body-line, 1.65); }
+    .sample[data-variant] .bh-modal.is-compact .bh-modal-head { padding-block: var(--head-top, 14px) var(--head-bottom, 4px); }
+    .sample[data-variant] .bh-modal.is-compact .bh-modal-foot { padding-block: var(--foot-top, 12px) var(--foot-bottom, 12px); }
+    .source { margin-top: 18px; color: var(--ink-soft); font-size: 13px; }
+    .source a { color: var(--primary); text-decoration: underline; }
+  </style>
+</head>
+<body class="font-sans antialiased">
+  <main class="comparison">
+    <h1>笔记退出弹窗 · 6 版行高与间距</h1>
+    <p class="intro">跟现版并排比较。切换到窄屏预览，可以看说明换行后的行距。</p>
+    <div class="width-control" role="group" aria-label="预览宽度">
+      <label><input type="radio" name="preview-width" checked> 常规宽度</label>
+      <label><input type="radio" name="preview-width" id="narrow"> 窄屏换行</label>
+    </div>
+    <div class="samples" id="samples"></div>
+    <p class="source">沿用 BinaryStudy 的弹窗和按钮样式。区块间距参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/alert-dialog.tsx">shadcn/ui Alert Dialog</a>。</p>
+  </main>
+
+  <template id="sample-template">
+    <article class="sample">
+      <h2></h2>
+      <p class="detail"></p>
+      <div class="stage">
+        <div class="bh-modal is-compact" inert>
+          <div class="bh-modal-head">
+            <div class="bh-modal-head-main"><h3 class="bh-modal-title">离开前要保存修改吗？</h3></div>
+            <button type="button" class="bh-modal-x" aria-label="关闭">×</button>
+          </div>
+          <div class="bh-modal-body"><p class="bh-modal-text">不保存的话，这篇笔记会保留上次保存的版本。</p></div>
+          <div class="bh-modal-foot">
+            <button type="button" class="bh-btn bh-btn-ghost">继续写</button>
+            <button type="button" class="bh-btn bh-btn-ghost">不保存</button>
+            <button type="button" class="bh-btn bh-btn-grape">保存</button>
+          </div>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script>
+    const samples = [
+      { name: '现版', detail: '对照 · 说明行高 1.65' },
+      { name: 'A · 略微收紧', detail: '说明行高 1.55 · 按钮区上方留 10 px', spacing: { 'body-line': 1.55, 'foot-top': '10px' } },
+      { name: 'B · 上下紧凑', detail: '说明行高 1.5 · 上下留白各减 2 px', spacing: { 'title-line': 1.3, 'body-line': 1.5, 'head-top': '12px', 'foot-top': '10px', 'foot-bottom': '10px' } },
+      { name: 'C · 标题和说明拉开', detail: '标题区底部留 8 px · 说明行高 1.55', spacing: { 'title-line': 1.4, 'body-line': 1.55, 'head-bottom': '8px' } },
+      { name: 'D · 换行更舒展', detail: '说明行高 1.85 · 标题区底部留 6 px', spacing: { 'body-line': 1.85, 'head-bottom': '6px' } },
+      { name: 'E · 按钮区呼吸感', detail: '说明行高 1.6 · 按钮区上下留 16 / 14 px', spacing: { 'title-line': 1.4, 'body-line': 1.6, 'foot-top': '16px', 'foot-bottom': '14px' } },
+      { name: 'F · 均匀留白', detail: '说明行高 1.7 · 两段之间留 6 / 14 px', spacing: { 'title-line': 1.4, 'body-line': 1.7, 'head-top': '16px', 'head-bottom': '6px', 'foot-top': '14px', 'foot-bottom': '16px' } },
+    ];
+    const list = document.querySelector('#samples');
+    const template = document.querySelector('#sample-template');
+    for (const { name, detail, spacing } of samples) {
+      const card = template.content.firstElementChild.cloneNode(true);
+      card.querySelector('h2').textContent = name;
+      card.querySelector('.detail').textContent = detail;
+      if (spacing) {
+        card.dataset.variant = '';
+        for (const [property, value] of Object.entries(spacing)) {
+          card.style.setProperty('--' + property, value);
+        }
+      }
+      list.append(card);
+    }
+  </script>
+</body>
+</html>

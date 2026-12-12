@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { DeleteIconButton } from '../../components/DeleteIconButton'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -78,7 +79,7 @@ export function FocusPage() {
 
   const {
     mode, minutes, custom, label, setLabel, left, totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
-    switchMode, pickPreset, applyCustom, toggle, resetTimer, finishEarly,
+    switchMode, pickPreset, applyCustom, toggle, endTimer,
   } = useFocusTimer()
 
   const [filters, setFilters] = useState<FocusListFilters>(initialFocusFilters)
@@ -127,7 +128,6 @@ export function FocusPage() {
     }
   }
 
-  const elapsedSeconds = Math.max(0, totalSeconds - left)
   const progress = totalSeconds > 0 ? Math.max(0, Math.min(1, left / totalSeconds)) : 0
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress)
   const isFocus = mode === 'focus'
@@ -164,7 +164,8 @@ export function FocusPage() {
                   type="button"
                   className={styles.pillBtn}
                   aria-pressed={isFocus}
-                  disabled={configurationLocked}
+                  aria-disabled={timerActive || undefined}
+                  disabled={saving}
                   onClick={() => switchMode('focus')}
                 >
                   专注
@@ -173,7 +174,8 @@ export function FocusPage() {
                   type="button"
                   className={styles.pillBtn}
                   aria-pressed={!isFocus}
-                  disabled={configurationLocked}
+                  aria-disabled={timerActive || undefined}
+                  disabled={saving}
                   onClick={() => switchMode('break')}
                 >
                   休息
@@ -212,7 +214,8 @@ export function FocusPage() {
                     type="button"
                     className={styles.presetCard}
                     aria-pressed={isFocus && p.mins === minutes && !custom}
-                    disabled={configurationLocked || !isFocus}
+                    aria-disabled={timerActive || undefined}
+                    disabled={saving || !isFocus}
                     onClick={() => pickPreset(p.mins)}
                   >
                     <span className={styles.presetMins}>{p.mins}</span>
@@ -233,7 +236,9 @@ export function FocusPage() {
                     max={maxMinutes}
                     placeholder={`1-${maxMinutes}`}
                     value={custom}
-                    disabled={configurationLocked}
+                    readOnly={configurationLocked}
+                    disabled={saving}
+                    onClick={() => { if (timerActive) toast('请先结束本轮计时，再修改时长') }}
                     onChange={(e) => applyCustom(e.target.value)}
                   />
                   <span className={styles.customUnit}>分钟</span>
@@ -266,22 +271,12 @@ export function FocusPage() {
               </button>
               <button
                 type="button"
-                onClick={resetTimer}
+                onClick={() => void endTimer()}
                 disabled={saving || !timerActive}
                 className="bh-btn bh-btn-ghost"
               >
-                重置
+                结束{modeLabel}
               </button>
-              {isFocus && timerActive && elapsedSeconds >= 60 && (
-                <button
-                  type="button"
-                  onClick={() => void finishEarly()}
-                  disabled={saving}
-                  className="bh-btn bh-btn-ghost"
-                >
-                  提前完成
-                </button>
-              )}
             </div>
           </section>
 
@@ -421,30 +416,23 @@ export function FocusPage() {
                 {items.map((item) => (
                   <li key={item.id} className={styles.historyCard}>
                     <div className={styles.cardTopRow}>
-                      <span className={styles.durationText}>{formatDuration(item.actualSeconds)}</span>
-                      <span
-                        className={`${styles.statusBadge} ${
-                          item.status === 'completed' ? styles.statusCompleted : styles.statusStopped
-                        }`}
-                      >
-                        {item.status === 'completed' ? '完整完成' : '提前结束'}
-                      </span>
+                      <div className={styles.cardSummary}>
+                        <span className={styles.durationText}>{formatDuration(item.actualSeconds)}</span>
+                        <span className={`${styles.statusBadge} ${item.status === 'completed' ? styles.statusCompleted : styles.statusStopped}`}>
+                          {item.status === 'completed' ? '完整完成' : '提前结束'}
+                        </span>
+                      </div>
+                      <time className={styles.cardTime} dateTime={item.finishedAt}>{formatFinishedAt(item.finishedAt)}</time>
                     </div>
                     <div className={styles.cardBottomRow}>
                       <span className={styles.cardLabel}>{item.label || '自由专注'}</span>
-                      <span className={styles.cardTime}>{formatFinishedAt(item.finishedAt)}</span>
-                    </div>
-                    <span className={styles.deleteAction}>
-                      <button
-                        type="button"
-                        className="bh-btn bh-btn-ghost"
+                      <DeleteIconButton
+                        title={deletingId === item.id ? '删除中' : '删除专注记录'}
                         aria-label={`删除 ${item.label || '自由专注'} 的专注记录`}
                         disabled={deletingId === item.id}
                         onClick={() => void removeRecord(item)}
-                      >
-                        {deletingId === item.id ? '删除中' : '删除'}
-                      </button>
-                    </span>
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>

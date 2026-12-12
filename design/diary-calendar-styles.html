@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>手账日期选择卡片重构 · 6 套候选方案</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fc;
+    --cream: #f1f3f9;
+    --line: #e4e7f0;
+    --ink: #1e1b4b;
+    --ink-soft: #5b5f86;
+    --ink-faint: #8b8fa8;
+    --grape: #4f46e5;
+    --grape-deep: #3730a3;
+    --grape-soft: #eef2ff;
+    --peach: #f97316;
+    --peach-deep: #ea580c;
+    --sh-card: 0 10px 30px -12px rgba(16, 24, 40, .18);
+    --sh-sm: 0 1px 2px rgba(16, 24, 40, .06);
+  }
+  html.dark {
+    --bg: #161629;
+    --paper: #262646;
+    --paper-2: #2c2c50;
+    --cream: #1e1e38;
+    --line: #36365e;
+    --ink: #e5e7eb;
+    --ink-soft: #a5b4fc;
+    --ink-faint: #7c82a0;
+    --grape: #818cf8;
+    --grape-deep: #c7d2fe;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --peach: #fb923c;
+    --peach-deep: #fdba74;
+    --sh-card: 0 10px 30px -12px rgba(0, 0, 0, .55);
+    --sh-sm: 0 1px 2px rgba(0, 0, 0, .35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    max-width: 1180px;
+    margin: 0 auto 24px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar p { margin: 6px 0 0; font-size: 13px; color: var(--ink-faint); max-width: 720px; line-height: 1.6; }
+  .toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--cream);
+  }
+  .toggle button {
+    border: 0;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-faint);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] {
+    background: var(--paper);
+    color: var(--grape);
+    box-shadow: var(--sh-sm);
+  }
+
+  .grid {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  @media (max-width: 1060px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 680px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .meta-top { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--grape-soft);
+    color: var(--grape);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .meta h2 { margin: 0; font-size: 14px; font-weight: 800; }
+  .meta p { margin: 0; font-size: 12px; color: var(--ink-faint); line-height: 1.5; }
+
+  /* 模拟站内 v3-card 侧栏日历卡（约 300px 宽） */
+  .cal-card {
+    border-radius: 16px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+  }
+  .weekdays, .days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .weekdays span {
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-faint);
+    padding-bottom: 2px;
+  }
+  .day {
+    position: relative;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+  }
+  .day:hover { background: var(--cream); }
+
+  .icon-btn {
+    width: 28px; height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper-2);
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--grape-soft); color: var(--grape); border-color: transparent; }
+
+  .today-pill {
+    border: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--grape-soft);
+    color: var(--grape);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .today-pill:hover { filter: brightness(.95); }
+
+  .select-pill {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+
+  .jump-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .jump-bar input[type="date"],
+  .jump-bar input[type="month"] {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+  }
+  .jump-btn {
+    border: 0;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: var(--grape);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* =====================================================
+     方案 1 · 对齐站内日历配色：顶部紫条今天 + 底部跳转条
+     ===================================================== */
+  .c1-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .c1-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+  .c1-nav { display: flex; align-items: center; gap: 5px; }
+  .c1 .day[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    box-shadow: inset 0 2.5px 0 var(--grape);
+    color: var(--grape);
+    font-weight: 800;
+    border-radius: 6px;
+  }
+  .c1 .day[data-selected] {
+    outline: 1.5px solid var(--grape);
+    outline-offset: -1.5px;
+  }
+  .c1 .day[data-mark]::after {
+    content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+    width: 10px; height: 2px; border-radius: 99px; background: var(--peach);
+  }
+
+  /* =====================================================
+     方案 2 · shadcn Calendar 年月下拉 + 今天胶囊（零额外底栏）
+     ===================================================== */
+  .c2-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .c2-selects { display: flex; align-items: center; gap: 4px; }
+  .c2-nav { display: flex; align-items: center; gap: 4px; }
+  .c2 .day[data-today] {
+    background: var(--grape-soft);
+    color: var(--grape);
+    font-weight: 800;
+  }
+  .c2 .day[data-selected] {
+    background: var(--grape);
+    color: #fff;
+    font-weight: 800;
+  }
+  .c2 .day[data-mark]::after {
+    content: ''; position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%; background: var(--peach);
+  }
+  .c2 .day[data-selected][data-mark]::after { background: #fff; }
+
+  /* =====================================================
+     方案 3 · 顶部直达日期栏 + 圆形徽章日期格
+     ===================================================== */
+  .c3-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .c3-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+  .c3-jump-top {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 8px; border-radius: 10px; background: var(--cream);
+  }
+  .c3-jump-top input {
+    flex: 1; min-width: 0; border: 0; background: transparent;
+    color: var(--ink); font: inherit; font-size: 12px; outline: 0;
+  }
+  .c3 .day { border-radius: 50%; width: 34px; height: 34px; margin: 0 auto; }
+  .c3 .day[data-today] {
+    box-shadow: inset 0 0 0 1.5px var(--grape);
+    color: var(--grape);
+    font-weight: 800;
+  }
+  .c3 .day[data-selected] {
+    background: var(--grape);
+    color: #fff;
+    font-weight: 800;
+  }
+  .c3 .day[data-mark]::after {
+    content: ''; position: absolute; top: 3px; right: 4px;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--peach);
+  }
+
+  /* =====================================================
+     方案 4 · 课表式居中翻月头 + 底部日期跳转与回到今天
+     ===================================================== */
+  .c4-head {
+    display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; text-align: center;
+  }
+  .c4-head h3 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .c4 .day[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    color: var(--grape);
+    font-weight: 800;
+  }
+  .c4 .day[data-selected] {
+    background: var(--grape);
+    color: #fff;
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--grape) 70%, transparent);
+  }
+  .c4 .day[data-mark]::after {
+    content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%; background: var(--peach);
+  }
+  .c4 .day[data-selected][data-mark]::after { background: #fff; }
+
+  /* =====================================================
+     方案 5 · 轻卡片内嵌年月直选 + 手账橙微点
+     ===================================================== */
+  .c5-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .c5-month-input {
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--cream); color: var(--ink);
+    font: inherit; font-size: 13px; font-weight: 800; padding: 4px 8px;
+  }
+  .c5 .day { border-radius: 8px; }
+  .c5 .day[data-today] {
+    background: color-mix(in srgb, var(--grape) 14%, var(--paper));
+    color: var(--grape);
+    font-weight: 800;
+  }
+  .c5 .day[data-selected] {
+    outline: 2px solid var(--grape);
+    outline-offset: -2px;
+    background: var(--grape-soft);
+    color: var(--grape-deep);
+    font-weight: 800;
+  }
+  .c5 .day[data-mark]::after {
+    content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+    width: 10px; height: 2px; border-radius: 99px; background: var(--peach);
+  }
+
+  /* =====================================================
+     方案 6 · 极简日历块 + 底部分体「今天 / 指定日期」工具条
+     ===================================================== */
+  .c6-head { display: flex; align-items: center; justify-content: space-between; }
+  .c6-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+  .c6-nav { display: flex; gap: 4px; }
+  .c6 .day[data-today] {
+    background: color-mix(in srgb, var(--grape) 12%, var(--paper));
+    box-shadow: inset 0 2.5px 0 var(--grape);
+    color: var(--grape);
+    font-weight: 800;
+  }
+  .c6 .day[data-selected] {
+    background: var(--grape);
+    color: #fff;
+    box-shadow: none;
+  }
+  .c6 .day[data-mark]::after {
+    content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+    width: 5px; height: 5px; border-radius: 50%; background: var(--peach);
+  }
+  .c6 .day[data-selected][data-mark]::after { background: var(--peach); box-shadow: 0 0 0 1.5px var(--grape); }
+  .c6-foot {
+    display: flex; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line);
+  }
+  .c6-foot input {
+    flex: 1; min-width: 0; height: 30px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 999px;
+    background: var(--paper-2); color: var(--ink); font: inherit; font-size: 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>手账日期选择卡片 · 6 套候选方案</h1>
+      <p>统一改用全站葡萄紫（<code>--grape</code>）+ 暖橙手账点（<code>--peach</code>）配色，去掉突兀的橄榄绿与黑框，并补齐日期跳转与「今天」直达功能。支持浅深色切换与点击日期预览。</p>
+    </div>
+    <div class="toggle" role="group" aria-label="主题切换">
+      <button type="button" id="btn-light" aria-pressed="true">浅色模式</button>
+      <button type="button" id="btn-dark" aria-pressed="false">深色模式</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+<script>
+const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+const MARKS = new Set([6, 7, 9]);
+const TODAY = 9;
+
+function renderDays(selected = 9) {
+  let html = '<span></span>'; // 2026-12-01 是周二
+  for (let d = 1; d <= 31; d++) {
+    html += `<button type="button" class="day" data-day="${d}"
+      ${d === TODAY ? 'data-today="true"' : ''}
+      ${d === selected ? 'data-selected="true"' : ''}
+      ${MARKS.has(d) ? 'data-mark="true"' : ''}>${d}</button>`;
+  }
+  return html;
+}
+
+const SCHEMES = [
+  {
+    cls: 'c1',
+    tag: '方案 1',
+    name: '对齐站内日历配色 + 底部跳转条',
+    desc: '今天与日历页/课表同款顶部紫条+浅紫底，有手账用暖橙微胶囊，底部带日期直达与今天按钮',
+    head: `
+      <div class="c1-head">
+        <h3>2026 年 12 月</h3>
+        <div class="c1-nav">
+          <button type="button" class="today-pill" data-jump-today>今天</button>
+          <button type="button" class="icon-btn" aria-label="上个月">‹</button>
+          <button type="button" class="icon-btn" aria-label="下个月">›</button>
+        </div>
+      </div>
+    `,
+    foot: `
+      <div class="jump-bar">
+        <input type="date" value="2026-12-09" aria-label="跳转到指定日期" />
+        <button type="button" class="jump-btn">跳转</button>
+      </div>
+    `
+  },
+  {
+    cls: 'c2',
+    tag: '方案 2',
+    name: 'shadcn 年月下拉 + 今天胶囊',
+    desc: '顶部直接提供年/月下拉菜单快速跨年跨月跳转，选中态为实心紫块，不占额外底部空间',
+    head: `
+      <div class="c2-head">
+        <div class="c2-selects">
+          <select class="select-pill" aria-label="年份"><option>2025 年</option><option selected>2026 年</option><option>2027 年</option></select>
+          <select class="select-pill" aria-label="月份"><option>11 月</option><option selected>12 月</option><option>1 月</option></select>
+        </div>
+        <div class="c2-nav">
+          <button type="button" class="today-pill" data-jump-today>今天</button>
+          <button type="button" class="icon-btn">‹</button>
+          <button type="button" class="icon-btn">›</button>
+        </div>
+      </div>
+    `,
+    foot: ''
+  },
+  {
+    cls: 'c3',
+    tag: '方案 3',
+    name: '顶部日期直达条 + 圆形徽章格',
+    desc: '日期直达框放在日历上方，配合实心紫圆选中态与右上角暖橙小点，轻量且现代',
+    head: `
+      <div class="c3-head">
+        <h3>2026 年 12 月</h3>
+        <div class="c1-nav"><button type="button" class="icon-btn">‹</button><button type="button" class="icon-btn">›</button></div>
+      </div>
+      <div class="c3-jump-top">
+        <input type="date" value="2026-12-09" />
+        <button type="button" class="today-pill" data-jump-today>今天</button>
+      </div>
+    `,
+    foot: ''
+  },
+  {
+    cls: 'c4',
+    tag: '方案 4',
+    name: '居中翻月头 + 底部跳转与今天',
+    desc: '延续课程表居中导航节奏，选中态为带柔和投影的葡萄紫方块，底部双操作收尾',
+    head: `
+      <div class="c4-head">
+        <button type="button" class="icon-btn">‹</button>
+        <h3>2026 年 12 月</h3>
+        <button type="button" class="icon-btn">›</button>
+      </div>
+    `,
+    foot: `
+      <div class="jump-bar">
+        <button type="button" class="today-pill" data-jump-today>今天</button>
+        <input type="date" value="2026-12-09" />
+        <button type="button" class="jump-btn">跳转</button>
+      </div>
+    `
+  },
+  {
+    cls: 'c5',
+    tag: '方案 5',
+    name: '内联年月直选 + 葡萄紫描边选中',
+    desc: '顶部直接内嵌年月选择器，一点切换任意年月；选中态保留浅紫底+2px 紫框，与今天区分清晰',
+    head: `
+      <div class="c5-head">
+        <input type="month" class="c5-month-input" value="2026-12" aria-label="选择年月" />
+        <div class="c1-nav">
+          <button type="button" class="today-pill" data-jump-today>今天</button>
+          <button type="button" class="icon-btn">‹</button>
+          <button type="button" class="icon-btn">›</button>
+        </div>
+      </div>
+    `,
+    foot: ''
+  },
+  {
+    cls: 'c6',
+    tag: '方案 6',
+    name: '虚线底栏胶囊直达 + 顶部紫条今天',
+    desc: '今天保持顶部紫条，选中变实心紫块；底部用虚线分隔「今天」胶囊与圆角日期跳转框',
+    head: `
+      <div class="c6-head">
+        <h3>2026 年 12 月</h3>
+        <div class="c6-nav"><button type="button" class="icon-btn">‹</button><button type="button" class="icon-btn">›</button></div>
+      </div>
+    `,
+    foot: `
+      <div class="c6-foot">
+        <button type="button" class="today-pill" data-jump-today>今天</button>
+        <input type="date" value="2026-12-09" />
+      </div>
+    `
+  }
+];
+
+const grid = document.getElementById('grid');
+grid.innerHTML = SCHEMES.map(s => `
+  <div class="wrap">
+    <div class="meta">
+      <div class="meta-top"><span class="badge">${s.tag}</span><h2>${s.name}</h2></div>
+      <p>${s.desc}</p>
+    </div>
+    <section class="cal-card ${s.cls}">
+      ${s.head}
+      <div class="weekdays">${WEEK.map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="days">${renderDays(9)}</div>
+      ${s.foot}
+    </section>
+  </div>
+`).join('');
+
+grid.addEventListener('click', (e) => {
+  const dayBtn = e.target.closest('.day');
+  if (dayBtn) {
+    const days = dayBtn.closest('.days');
+    days.querySelectorAll('.day').forEach(b => b.removeAttribute('data-selected'));
+    dayBtn.setAttribute('data-selected', 'true');
+    return;
+  }
+  const todayBtn = e.target.closest('[data-jump-today]');
+  if (todayBtn) {
+    const card = todayBtn.closest('.cal-card');
+    card.querySelectorAll('.day').forEach(b => {
+      if (b.dataset.day === String(TODAY)) b.setAttribute('data-selected', 'true');
+      else b.removeAttribute('data-selected');
+    });
+  }
+});
+
+const btnLight = document.getElementById('btn-light');
+const btnDark = document.getElementById('btn-dark');
+btnLight.onclick = () => {
+  document.documentElement.className = 'light';
+  btnLight.setAttribute('aria-pressed', 'true');
+  btnDark.setAttribute('aria-pressed', 'false');
+};
+btnDark.onclick = () => {
+  document.documentElement.className = 'dark';
+  btnLight.setAttribute('aria-pressed', 'false');
+  btnDark.setAttribute('aria-pressed', 'true');
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>思维导图编辑页菜单栏重构 · 6 套 PLANM 候选方案</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fd;
+    --cream: #f1f3fa;
+    --line: #e2e6f3;
+    --ink: #1e1b4b;
+    --ink-soft: #4e537d;
+    --ink-faint: #7d82a0;
+    --grape: #4f46e5;
+    --grape-2: #6366f1;
+    --grape-soft: #eef2ff;
+    --mint: #059669;
+    --mint-soft: #ecfdf5;
+    --canvas-bg: #ffffff;
+    --glass: rgba(255, 255, 255, .92);
+    --sh-card: 0 12px 32px -12px rgba(16, 24, 40, .14);
+    --sh-float: 0 8px 24px -6px rgba(16, 24, 40, .14), 0 0 0 1px var(--line);
+    --sh-pop: 0 16px 36px -8px rgba(16, 24, 40, .2), 0 0 0 1px var(--line);
+  }
+  html.dark {
+    --bg: #111122;
+    --paper: #1e1e38;
+    --paper-2: #252544;
+    --cream: #17172d;
+    --line: #34345e;
+    --ink: #eceeff;
+    --ink-soft: #b8bdfc;
+    --ink-faint: #8489ad;
+    --grape: #6366f1;
+    --grape-2: #818cf8;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --mint: #34d399;
+    --mint-soft: rgba(52, 211, 153, .16);
+    --canvas-bg: #ffffff;
+    --glass: rgba(30, 30, 56, .92);
+    --sh-card: 0 14px 36px -12px rgba(0, 0, 0, .6);
+    --sh-float: 0 10px 28px -6px rgba(0, 0, 0, .55), 0 0 0 1px var(--line);
+    --sh-pop: 0 18px 40px -8px rgba(0, 0, 0, .65), 0 0 0 1px var(--line);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 20px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 页面顶栏 */
+  .page-top {
+    max-width: 1360px;
+    margin: 0 auto 22px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .page-top h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .page-top p { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); max-width: 720px; line-height: 1.55; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--cream);
+  }
+  .seg button {
+    border: 0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-faint);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color .14s, color .14s;
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--paper);
+    color: var(--grape-2);
+    box-shadow: 0 2px 6px rgba(0,0,0,.08);
+  }
+
+  /* 方案网格 */
+  .grid {
+    max-width: 1360px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+  }
+  @media (max-width: 1060px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    body { padding: 14px 12px 48px; }
+  }
+
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .card-title h2 { margin: 0; font-size: 15px; font-weight: 800; }
+  .badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--grape-soft);
+    color: var(--grape-2);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .ref {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--cream);
+    color: var(--ink-soft);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .card-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-faint);
+    line-height: 1.5;
+  }
+
+  /* 模拟画布舞台 */
+  .stage {
+    position: relative;
+    height: 410px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--canvas-bg);
+    overflow: hidden;
+    user-select: none;
+  }
+  @media (max-width: 640px) {
+    .stage { height: 440px; }
+  }
+
+  /* 模拟导图 SVG + 节点 */
+  .map-layer {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .map-svg {
+    width: 100%;
+    height: 100%;
+  }
+  .edge-hit {
+    stroke: transparent;
+    stroke-width: 14;
+    fill: none;
+    cursor: pointer;
+  }
+  .edge-vis {
+    stroke: #94a3b8;
+    stroke-width: 2;
+    fill: none;
+    transition: stroke .14s, stroke-width .14s;
+    pointer-events: none;
+  }
+  .stage[data-sel="line"] .edge-vis.target {
+    stroke: #4f46e5;
+    stroke-width: 3;
+  }
+  .node-box {
+    position: absolute;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: box-shadow .14s, transform .14s;
+    white-space: nowrap;
+  }
+  .node-root {
+    left: 50%;
+    top: 56%;
+    transform: translate(-50%, -50%);
+    background: #3d5bd8;
+    color: #fff;
+    font-weight: 700;
+  }
+  .node-child {
+    left: 69%;
+    top: 44%;
+    transform: translate(-50%, -50%);
+    background: #ffffff;
+    color: #18181b;
+    border: 1.5px solid #cbd5e1;
+  }
+  .node-sibling {
+    left: 69%;
+    top: 68%;
+    transform: translate(-50%, -50%);
+    background: #ffffff;
+    color: #18181b;
+    border: 1.5px solid #cbd5e1;
+  }
+  .node-left {
+    left: 31%;
+    top: 56%;
+    transform: translate(-50%, -50%);
+    background: #ffffff;
+    color: #18181b;
+    border: 1.5px solid #cbd5e1;
+  }
+  .stage[data-sel="node"] .node-child {
+    box-shadow: 0 0 0 2.5px rgba(79, 70, 229, .55);
+    border-color: #4f46e5;
+  }
+
+  /* 通用小按钮/徽标 */
+  .btn-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-pill:hover { background: var(--cream); color: var(--ink); }
+  .btn-pill[aria-pressed="true"] { background: var(--grape-soft); color: var(--grape-2); }
+  .btn-primary {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--grape);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex: none;
+  }
+  .icon-btn:hover { background: var(--cream); color: var(--ink); }
+  .icon-btn[aria-pressed="true"] { background: var(--grape-soft); color: var(--grape-2); }
+  .map-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mine-tag {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--mint-soft);
+    color: var(--mint);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .sep-v { width: 1px; height: 16px; background: var(--line); flex: none; margin: 0 2px; }
+  .zoom-pill {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--glass);
+    box-shadow: var(--sh-float);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink-soft);
+  }
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(0,0,0,.15);
+    display: inline-block;
+    cursor: pointer;
+  }
+
+  /* 隐藏未选中时的上下文菜单 */
+  .ctx-node, .ctx-line { display: none; }
+  .stage[data-sel="node"] .ctx-node { display: flex; }
+  .stage[data-sel="line"] .ctx-line { display: flex; }
+  .stage[data-sel="node"] .ctx-node.block,
+  .stage[data-sel="line"] .ctx-line.block { display: grid; }
+
+  /* ========== 方案 1：顶部三段悬浮 + 左侧属性卡 (Excalidraw + shadcn) ========== */
+  .s1-top {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .s1-island {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 12px;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--sh-float);
+  }
+  .s1-panel {
+    position: absolute;
+    left: 12px;
+    top: 58px;
+    width: 204px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--sh-pop);
+    gap: 10px;
+    z-index: 10;
+  }
+  .s1-sec-label { font-size: 11px; font-weight: 800; color: var(--ink-faint); margin-bottom: 4px; }
+  .s1-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .s1-chip {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .s1-chip[aria-pressed="true"] { border-color: var(--grape); color: var(--grape-2); background: var(--grape-soft); }
+
+  /* ========== 方案 2：极简通栏顶栏 + 底部居中上下文胶囊 (FigJam + Base UI) ========== */
+  .s2-head {
+    position: relative;
+    z-index: 8;
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .s2-bottom-bar {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 12;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--sh-pop);
+    max-width: calc(100% - 24px);
+    overflow-x: auto;
+  }
+  .s2-pop {
+    position: absolute;
+    bottom: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--paper);
+    box-shadow: var(--sh-pop);
+    display: none;
+    gap: 8px;
+    align-items: center;
+    z-index: 15;
+  }
+  .s2-pop.open { display: flex; }
+
+  /* ========== 方案 3：一体式顶部双层 Ribbon 工具带 (Linear + shadcn) ========== */
+  .s3-dock {
+    position: relative;
+    z-index: 10;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }
+  .s3-row1 {
+    height: 44px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .s3-row2 {
+    min-height: 38px;
+    padding: 4px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--paper-2);
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .s3-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px;
+    border-radius: 8px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .s3-empty-tip {
+    font-size: 11px;
+    color: var(--ink-faint);
+    padding: 0 6px;
+  }
+  .stage[data-sel="none"] .s3-idle { display: flex; }
+  .s3-idle { display: none; min-height: 38px; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--paper-2); align-items: center; justify-content: space-between; }
+
+  /* ========== 方案 4：极简顶栏 + 右侧一体化 Inspector 抽屉 (XMind) ========== */
+  .s4-shell {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 216px;
+    grid-template-rows: 44px minmax(0, 1fr);
+  }
+  @media (max-width: 640px) {
+    .s4-shell { grid-template-columns: minmax(0, 1fr) 172px; }
+  }
+  .s4-head {
+    grid-column: 1 / -1;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .s4-canvas { position: relative; overflow: hidden; }
+  .s4-drawer {
+    border-left: 1px solid var(--line);
+    background: var(--paper-2);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  .s4-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--cream);
+    border: 1px solid var(--line);
+  }
+  .s4-tabs button {
+    border: 0;
+    border-radius: 6px;
+    padding: 4px 0;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    background: transparent;
+    color: var(--ink-faint);
+    cursor: pointer;
+  }
+  .s4-tabs button[aria-pressed="true"] {
+    background: var(--paper);
+    color: var(--grape-2);
+    box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .s4-outline { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+  .stage[data-sel="node"] .s4-outline,
+  .stage[data-sel="line"] .s4-outline { display: none; }
+
+  /* ========== 方案 5：顶部居中浅色分段胶囊条 (Miro + BeUI) ========== */
+  .s5-ctx {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 12;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 24px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .s5-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: 12px;
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--sh-float);
+  }
+  .s5-seg-tag {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--ink-faint);
+    padding: 0 4px;
+  }
+
+  /* ========== 方案 6：精简深色玻璃悬浮岛 + 折叠样式面板 (Apple Freeform + Rare UI) ========== */
+  .s6-bar {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 12;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: #1c1c1e;
+    color: #fff;
+    box-shadow: 0 16px 36px -10px rgba(9,9,11,.48), inset 0 0 0 1px rgba(255,255,255,.12);
+    max-width: calc(100% - 24px);
+  }
+  .s6-bar .icon-btn,
+  .s6-bar .btn-pill { color: rgba(255,255,255,.84); }
+  .s6-bar .icon-btn:hover,
+  .s6-bar .btn-pill:hover { background: rgba(255,255,255,.14); color: #fff; }
+  .s6-bar .sep-v { background: rgba(255,255,255,.16); }
+  .s6-sheet {
+    position: absolute;
+    top: 102px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 244px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #1c1c1e;
+    color: #fff;
+    box-shadow: 0 20px 44px -10px rgba(9,9,11,.6), inset 0 0 0 1px rgba(255,255,255,.14);
+    display: none;
+    gap: 10px;
+    z-index: 15;
+  }
+  .s6-sheet.open { display: grid; }
+</style>
+</head>
+<body>
+  <header class="page-top">
+    <div>
+      <h1>思维导图编辑页菜单栏重构 · 6 套 PLANM 候选方案</h1>
+      <p>
+        解决当前「顶部悬浮条偏挤、深色双行节点/连线菜单按钮堆积且位置易遮挡」的问题。每套方案的画布都支持直接点击<strong>根节点 / 子节点 / 连线</strong>或使用下方全局切换器对比三种状态。
+      </p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="全局选中状态">
+        <button type="button" data-global-sel="none" aria-pressed="false">未选中</button>
+        <button type="button" data-global-sel="node" aria-pressed="true">选中节点</button>
+        <button type="button" data-global-sel="line" aria-pressed="false">选中连线</button>
+      </div>
+      <div class="seg" role="group" aria-label="主题切换">
+        <button type="button" data-theme="light" aria-pressed="true">浅色</button>
+        <button type="button" data-theme="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- ==================== 方案 1 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 1</span>
+          <h2>顶部三段悬浮 + 左侧清爽属性卡</h2>
+          <span class="ref">Excalidraw + shadcn/ui</span>
+        </div>
+        <div class="seg" data-local-seg="s1">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">顶部只留导航与保存，节点/连线属性收纳到左侧 204px 浅色卡片并按「外观 / 排版 / 操作」分组，彻底告别双行拥挤与弹层遮挡。</p>
+      <div class="stage" id="s1" data-sel="node">
+        <div class="map-layer">
+          <svg class="map-svg" viewBox="0 0 600 410">
+            <path class="edge-vis" d="M 300 230 C 245 230, 235 230, 186 230" />
+            <path class="edge-vis target" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-hit" data-hit="line" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-vis" d="M 300 230 C 355 230, 365 278, 414 278" />
+          </svg>
+          <div class="node-box node-root" data-hit="node">树与二叉树</div>
+          <div class="node-box node-left" data-hit="node">基本性质</div>
+          <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+          <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+        </div>
+
+        <div class="s1-top">
+          <div class="s1-island">
+            <button type="button" class="btn-pill">← 返回</button>
+            <span class="sep-v"></span>
+            <span class="map-title">树与二叉树（笔记）</span>
+            <span class="mine-tag">我的</span>
+          </div>
+          <div class="s1-island">
+            <button type="button" class="btn-pill">大纲</button>
+            <button type="button" class="btn-primary">保存</button>
+            <button type="button" class="icon-btn" title="更多">⋯</button>
+          </div>
+        </div>
+
+        <aside class="s1-panel ctx-node block">
+          <div>
+            <div class="s1-sec-label">外观与填充</div>
+            <div class="s1-row">
+              <span class="swatch" style="background:#ffffff"></span>
+              <span class="swatch" style="background:#dbeafe"></span>
+              <span class="swatch" style="background:#dcfce7"></span>
+              <span class="swatch" style="background:#fef3c7"></span>
+              <span class="swatch" style="background:#1c1c1e"></span>
+              <button type="button" class="s1-chip">胶囊</button>
+              <button type="button" class="s1-chip">圆角</button>
+            </div>
+          </div>
+          <div>
+            <div class="s1-sec-label">文字排版</div>
+            <div class="s1-row">
+              <button type="button" class="s1-chip" aria-pressed="true">B</button>
+              <button type="button" class="s1-chip">I</button>
+              <button type="button" class="s1-chip">14px</button>
+              <button type="button" class="s1-chip">居中</button>
+            </div>
+          </div>
+          <div>
+            <div class="s1-sec-label">节点操作</div>
+            <div class="s1-row">
+              <button type="button" class="s1-chip">＋ 子节点</button>
+              <button type="button" class="s1-chip">备注</button>
+              <button type="button" class="s1-chip">链接</button>
+              <button type="button" class="s1-chip" style="color:#dc2626">删除</button>
+            </div>
+          </div>
+        </aside>
+
+        <aside class="s1-panel ctx-line block">
+          <div>
+            <div class="s1-sec-label">连线颜色</div>
+            <div class="s1-row">
+              <span class="swatch" style="background:#64748b"></span>
+              <span class="swatch" style="background:#4f46e5"></span>
+              <span class="swatch" style="background:#059669"></span>
+              <span class="swatch" style="background:#ea580c"></span>
+              <span class="swatch" style="background:#ef4444"></span>
+            </div>
+          </div>
+          <div>
+            <div class="s1-sec-label">线型与粗细</div>
+            <div class="s1-row">
+              <button type="button" class="s1-chip" aria-pressed="true">曲线</button>
+              <button type="button" class="s1-chip">折线</button>
+              <button type="button" class="s1-chip">实线</button>
+              <button type="button" class="s1-chip">虚线</button>
+              <button type="button" class="s1-chip">2px</button>
+            </div>
+          </div>
+          <div>
+            <div class="s1-sec-label">箭头方向</div>
+            <div class="s1-row">
+              <button type="button" class="s1-chip">无</button>
+              <button type="button" class="s1-chip" aria-pressed="true">终点 →</button>
+              <button type="button" class="s1-chip">双向</button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="zoom-pill">− 100% ＋ · 适应画布</div>
+      </div>
+    </article>
+
+    <!-- ==================== 方案 2 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 2</span>
+          <h2>极简通栏顶栏 + 底部居中上下文胶囊</h2>
+          <span class="ref">FigJam + Base UI</span>
+        </div>
+        <div class="seg" data-local-seg="s2">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">顶部回归清爽通栏；选中节点或连线时在画布底部居中浮出单行磨砂胶囊，与顶端彻底分离，弹层向上展开不挡中心导图。</p>
+      <div class="stage" id="s2" data-sel="node">
+        <div class="s2-head">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <button type="button" class="btn-pill">← 返回</button>
+            <span class="map-title">树与二叉树（笔记）</span>
+            <span class="mine-tag">我的</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="btn-pill">大纲</button>
+            <button type="button" class="btn-primary">保存</button>
+            <button type="button" class="icon-btn">⋯</button>
+          </div>
+        </div>
+
+        <div class="map-layer" style="top:44px">
+          <svg class="map-svg" viewBox="0 0 600 366">
+            <path class="edge-vis" d="M 300 205 C 245 205, 235 205, 186 205" />
+            <path class="edge-vis target" d="M 300 205 C 355 205, 365 161, 414 161" />
+            <path class="edge-hit" data-hit="line" d="M 300 205 C 355 205, 365 161, 414 161" />
+            <path class="edge-vis" d="M 300 205 C 355 205, 365 248, 414 248" />
+          </svg>
+          <div class="node-box node-root" data-hit="node">树与二叉树</div>
+          <div class="node-box node-left" data-hit="node">基本性质</div>
+          <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+          <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+        </div>
+
+        <div class="s2-pop" id="s2-pop">
+          <span class="swatch" style="background:#ffffff"></span>
+          <span class="swatch" style="background:#dbeafe"></span>
+          <span class="swatch" style="background:#dcfce7"></span>
+          <span class="swatch" style="background:#fef3c7"></span>
+          <span class="swatch" style="background:#fce7f3"></span>
+          <span class="swatch" style="background:#1c1c1e"></span>
+        </div>
+
+        <div class="s2-bottom-bar ctx-node">
+          <button type="button" class="btn-pill" data-toggle-pop="s2-pop">🎨 填充</button>
+          <button type="button" class="btn-pill">⬜ 形状</button>
+          <span class="sep-v"></span>
+          <button type="button" class="icon-btn" aria-pressed="true"><b>B</b></button>
+          <button type="button" class="icon-btn"><i>I</i></button>
+          <button type="button" class="btn-pill">14</button>
+          <span class="sep-v"></span>
+          <button type="button" class="btn-pill">＋ 子节点</button>
+          <button type="button" class="icon-btn" title="备注">📝</button>
+          <button type="button" class="icon-btn" title="链接">🔗</button>
+          <button type="button" class="icon-btn" title="删除" style="color:#dc2626">🗑</button>
+        </div>
+
+        <div class="s2-bottom-bar ctx-line">
+          <button type="button" class="btn-pill" data-toggle-pop="s2-pop">🎨 线色</button>
+          <span class="sep-v"></span>
+          <button type="button" class="btn-pill" aria-pressed="true">曲线</button>
+          <button type="button" class="btn-pill">折线</button>
+          <button type="button" class="btn-pill">实线</button>
+          <button type="button" class="btn-pill">虚线</button>
+          <span class="sep-v"></span>
+          <button type="button" class="btn-pill">2px</button>
+          <button type="button" class="btn-pill">箭头 →</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== 方案 3 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 3</span>
+          <h2>一体式顶部双层 Ribbon 工具带</h2>
+          <span class="ref">Linear + shadcn/ui</span>
+        </div>
+        <div class="seg" data-local-seg="s3">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">把零散悬浮顶栏与上下文菜单合并为固定顶部双层工具带：第一层放文档操作，第二层按选中对象切换分组胶囊，零漂移、零遮挡。</p>
+      <div class="stage" id="s3" data-sel="node">
+        <div class="s3-dock">
+          <div class="s3-row1">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              <button type="button" class="btn-pill">← 返回</button>
+              <span class="map-title">树与二叉树（笔记）</span>
+              <span class="mine-tag">我的</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="btn-pill">大纲</button>
+              <button type="button" class="btn-primary">保存</button>
+              <button type="button" class="icon-btn">⋯</button>
+            </div>
+          </div>
+
+          <div class="s3-idle">
+            <span class="s3-empty-tip">点击画布中的节点或连线，在此处快速调整样式</span>
+            <span class="s3-empty-tip">Tab 子节点 · Ctrl+Z 撤销</span>
+          </div>
+
+          <div class="s3-row2 ctx-node">
+            <div class="s3-group">
+              <button type="button" class="btn-pill">填充</button>
+              <button type="button" class="btn-pill">边框</button>
+              <button type="button" class="btn-pill">形状</button>
+            </div>
+            <div class="s3-group">
+              <button type="button" class="icon-btn" aria-pressed="true"><b>B</b></button>
+              <button type="button" class="icon-btn"><i>I</i></button>
+              <button type="button" class="btn-pill">14px</button>
+              <button type="button" class="icon-btn">≡</button>
+            </div>
+            <div class="s3-group">
+              <button type="button" class="btn-pill">＋ 子节点</button>
+              <button type="button" class="icon-btn" title="备注">📝</button>
+              <button type="button" class="icon-btn" title="链接">🔗</button>
+              <button type="button" class="icon-btn" title="删除" style="color:#dc2626">🗑</button>
+            </div>
+          </div>
+
+          <div class="s3-row2 ctx-line">
+            <div class="s3-group">
+              <span class="swatch" style="background:#4f46e5;margin:0 4px"></span>
+              <button type="button" class="btn-pill">线色</button>
+            </div>
+            <div class="s3-group">
+              <button type="button" class="btn-pill" aria-pressed="true">曲线</button>
+              <button type="button" class="btn-pill">折线</button>
+              <button type="button" class="btn-pill">直线</button>
+            </div>
+            <div class="s3-group">
+              <button type="button" class="btn-pill" aria-pressed="true">实线</button>
+              <button type="button" class="btn-pill">虚线</button>
+              <button type="button" class="btn-pill">2px</button>
+              <button type="button" class="btn-pill">箭头 →</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="map-layer" style="top:84px">
+          <svg class="map-svg" viewBox="0 0 600 326">
+            <path class="edge-vis" d="M 300 182 C 245 182, 235 182, 186 182" />
+            <path class="edge-vis target" d="M 300 182 C 355 182, 365 142, 414 142" />
+            <path class="edge-hit" data-hit="line" d="M 300 182 C 355 182, 365 142, 414 142" />
+            <path class="edge-vis" d="M 300 182 C 355 182, 365 220, 414 220" />
+          </svg>
+          <div class="node-box node-root" data-hit="node">树与二叉树</div>
+          <div class="node-box node-left" data-hit="node">基本性质</div>
+          <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+          <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+        </div>
+        <div class="zoom-pill">− 100% ＋ · 适应画布</div>
+      </div>
+    </article>
+
+    <!-- ==================== 方案 4 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 4</span>
+          <h2>极简顶栏 + 右侧一体化 Inspector 抽屉</h2>
+          <span class="ref">XMind + Radix</span>
+        </div>
+        <div class="seg" data-local-seg="s4">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">把「大纲」与「节点/连线样式」合一到右侧抽屉：未选中看大纲，选中自动切到「样式」面板，零悬浮遮挡、零二级弹层。</p>
+      <div class="stage" id="s4" data-sel="node">
+        <div class="s4-shell">
+          <div class="s4-head">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              <button type="button" class="btn-pill">← 返回</button>
+              <span class="map-title">树与二叉树（笔记）</span>
+              <span class="mine-tag">我的</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="btn-primary">保存</button>
+              <button type="button" class="icon-btn">⋯</button>
+            </div>
+          </div>
+
+          <div class="s4-canvas">
+            <div class="map-layer">
+              <svg class="map-svg" viewBox="0 0 384 366">
+                <path class="edge-vis" d="M 192 205 C 156 205, 148 205, 118 205" />
+                <path class="edge-vis target" d="M 192 205 C 228 205, 236 161, 266 161" />
+                <path class="edge-hit" data-hit="line" d="M 192 205 C 228 205, 236 161, 266 161" />
+                <path class="edge-vis" d="M 192 205 C 228 205, 236 248, 266 248" />
+              </svg>
+              <div class="node-box node-root" data-hit="node">树与二叉树</div>
+              <div class="node-box node-left" data-hit="node">基本性质</div>
+              <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+              <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+            </div>
+            <div class="zoom-pill">− 100% ＋</div>
+          </div>
+
+          <aside class="s4-drawer">
+            <div class="s4-tabs">
+              <button type="button" aria-pressed="true">样式</button>
+              <button type="button" aria-pressed="false">大纲</button>
+            </div>
+
+            <div class="s4-outline">
+              <div style="font-weight:700;color:var(--ink)">• 树与二叉树</div>
+              <div style="padding-left:10px">└ 基本性质</div>
+              <div style="padding-left:10px">└ 遍历与线索化</div>
+              <div style="padding-left:10px">└ 哈夫曼树</div>
+            </div>
+
+            <div class="ctx-node block" style="gap:10px">
+              <div>
+                <div class="s1-sec-label">节点填充</div>
+                <div class="s1-row">
+                  <span class="swatch" style="background:#ffffff"></span>
+                  <span class="swatch" style="background:#dbeafe"></span>
+                  <span class="swatch" style="background:#dcfce7"></span>
+                  <span class="swatch" style="background:#fef3c7"></span>
+                  <span class="swatch" style="background:#1c1c1e"></span>
+                </div>
+              </div>
+              <div>
+                <div class="s1-sec-label">形状与字体</div>
+                <div class="s1-row">
+                  <button type="button" class="s1-chip" aria-pressed="true">胶囊</button>
+                  <button type="button" class="s1-chip">云朵</button>
+                  <button type="button" class="s1-chip"><b>B</b></button>
+                  <button type="button" class="s1-chip">14px</button>
+                </div>
+              </div>
+              <div>
+                <div class="s1-sec-label">内容与操作</div>
+                <div class="s1-row">
+                  <button type="button" class="s1-chip">＋ 子节点</button>
+                  <button type="button" class="s1-chip">备注</button>
+                  <button type="button" class="s1-chip" style="color:#dc2626">删除</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ctx-line block" style="gap:10px">
+              <div>
+                <div class="s1-sec-label">连线颜色</div>
+                <div class="s1-row">
+                  <span class="swatch" style="background:#64748b"></span>
+                  <span class="swatch" style="background:#4f46e5"></span>
+                  <span class="swatch" style="background:#059669"></span>
+                  <span class="swatch" style="background:#ef4444"></span>
+                </div>
+              </div>
+              <div>
+                <div class="s1-sec-label">线型 / 箭头</div>
+                <div class="s1-row">
+                  <button type="button" class="s1-chip" aria-pressed="true">曲线</button>
+                  <button type="button" class="s1-chip">折线</button>
+                  <button type="button" class="s1-chip">虚线</button>
+                  <button type="button" class="s1-chip">箭头 →</button>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== 方案 5 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 5</span>
+          <h2>顶部居中浅色分段胶囊条</h2>
+          <span class="ref">Miro + BeUI</span>
+        </div>
+        <div class="seg" data-local-seg="s5">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">保留「顶端弹出」习惯，但改用与页面统一的浅色磨砂视觉，把工具拆成「外观 | 排版 | 操作」三组独立胶囊，层次一目了然。</p>
+      <div class="stage" id="s5" data-sel="node">
+        <div class="map-layer">
+          <svg class="map-svg" viewBox="0 0 600 410">
+            <path class="edge-vis" d="M 300 230 C 245 230, 235 230, 186 230" />
+            <path class="edge-vis target" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-hit" data-hit="line" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-vis" d="M 300 230 C 355 230, 365 278, 414 278" />
+          </svg>
+          <div class="node-box node-root" data-hit="node">树与二叉树</div>
+          <div class="node-box node-left" data-hit="node">基本性质</div>
+          <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+          <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+        </div>
+
+        <div class="s1-top">
+          <div class="s1-island">
+            <button type="button" class="btn-pill">← 返回</button>
+            <span class="map-title">树与二叉树</span>
+          </div>
+          <div class="s1-island">
+            <button type="button" class="btn-pill">大纲</button>
+            <button type="button" class="btn-primary">保存</button>
+            <button type="button" class="icon-btn">⋯</button>
+          </div>
+        </div>
+
+        <div class="s5-ctx ctx-node">
+          <div class="s5-seg">
+            <span class="s5-seg-tag">外观</span>
+            <button type="button" class="btn-pill">填充</button>
+            <button type="button" class="btn-pill">边框</button>
+            <button type="button" class="btn-pill">形状</button>
+          </div>
+          <div class="s5-seg">
+            <span class="s5-seg-tag">排版</span>
+            <button type="button" class="icon-btn" aria-pressed="true"><b>B</b></button>
+            <button type="button" class="icon-btn"><i>I</i></button>
+            <button type="button" class="btn-pill">14</button>
+          </div>
+          <div class="s5-seg">
+            <span class="s5-seg-tag">操作</span>
+            <button type="button" class="btn-pill">＋</button>
+            <button type="button" class="icon-btn">📝</button>
+            <button type="button" class="icon-btn" style="color:#dc2626">🗑</button>
+          </div>
+        </div>
+
+        <div class="s5-ctx ctx-line">
+          <div class="s5-seg">
+            <span class="s5-seg-tag">颜色</span>
+            <span class="swatch" style="background:#4f46e5;margin:0 4px"></span>
+            <span class="swatch" style="background:#059669;margin-right:4px"></span>
+          </div>
+          <div class="s5-seg">
+            <span class="s5-seg-tag">线型</span>
+            <button type="button" class="btn-pill" aria-pressed="true">曲线</button>
+            <button type="button" class="btn-pill">折线</button>
+            <button type="button" class="btn-pill">虚线</button>
+          </div>
+          <div class="s5-seg">
+            <span class="s5-seg-tag">箭头</span>
+            <button type="button" class="btn-pill">2px</button>
+            <button type="button" class="btn-pill">终点 →</button>
+          </div>
+        </div>
+
+        <div class="zoom-pill">− 100% ＋ · 适应画布</div>
+      </div>
+    </article>
+
+    <!-- ==================== 方案 6 ==================== -->
+    <article class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="badge">方案 6</span>
+          <h2>精简深色玻璃悬浮岛 + 折叠样式面板</h2>
+          <span class="ref">Apple Freeform + Rare UI</span>
+        </div>
+        <div class="seg" data-local-seg="s6">
+          <button type="button" data-sel="none" aria-pressed="false">空</button>
+          <button type="button" data-sel="node" aria-pressed="true">节点</button>
+          <button type="button" data-sel="line" aria-pressed="false">连线</button>
+        </div>
+      </div>
+      <p class="card-desc">延续深色胶囊质感但做大减法：主条只保留 6 个高频动作（加节点、加粗、色板、样式面板、备注、删除），低频设置收进「样式」弹层。</p>
+      <div class="stage" id="s6" data-sel="node">
+        <div class="map-layer">
+          <svg class="map-svg" viewBox="0 0 600 410">
+            <path class="edge-vis" d="M 300 230 C 245 230, 235 230, 186 230" />
+            <path class="edge-vis target" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-hit" data-hit="line" d="M 300 230 C 355 230, 365 180, 414 180" />
+            <path class="edge-vis" d="M 300 230 C 355 230, 365 278, 414 278" />
+          </svg>
+          <div class="node-box node-root" data-hit="node">树与二叉树</div>
+          <div class="node-box node-left" data-hit="node">基本性质</div>
+          <div class="node-box node-child" data-hit="node">遍历与线索化</div>
+          <div class="node-box node-sibling" data-hit="node">哈夫曼树</div>
+        </div>
+
+        <div class="s1-top">
+          <div class="s1-island">
+            <button type="button" class="btn-pill">← 返回</button>
+            <span class="map-title">树与二叉树</span>
+          </div>
+          <div class="s1-island">
+            <button type="button" class="btn-pill">大纲</button>
+            <button type="button" class="btn-primary">保存</button>
+            <button type="button" class="icon-btn">⋯</button>
+          </div>
+        </div>
+
+        <div class="s6-bar ctx-node">
+          <button type="button" class="btn-pill">＋ 子节点</button>
+          <span class="sep-v"></span>
+          <span class="swatch" style="background:#dbeafe"></span>
+          <button type="button" class="icon-btn"><b>B</b></button>
+          <button type="button" class="btn-pill" data-toggle-pop="s6-sheet">样式 ▾</button>
+          <span class="sep-v"></span>
+          <button type="button" class="icon-btn" title="备注">📝</button>
+          <button type="button" class="icon-btn" title="删除" style="color:#f87171">🗑</button>
+        </div>
+
+        <div class="s6-bar ctx-line">
+          <span class="swatch" style="background:#4f46e5;margin:0 4px"></span>
+          <button type="button" class="btn-pill" aria-pressed="true">曲线</button>
+          <button type="button" class="btn-pill">折线</button>
+          <button type="button" class="btn-pill" data-toggle-pop="s6-sheet">更多 ▾</button>
+        </div>
+
+        <div class="s6-sheet" id="s6-sheet">
+          <div style="font-size:11px;color:rgba(255,255,255,.6);font-weight:700">节点样式面板</div>
+          <div class="s1-row">
+            <span class="swatch" style="background:#ffffff"></span>
+            <span class="swatch" style="background:#dbeafe"></span>
+            <span class="swatch" style="background:#dcfce7"></span>
+            <span class="swatch" style="background:#fef3c7"></span>
+            <span class="swatch" style="background:#fce7f3"></span>
+            <span class="swatch" style="background:#1c1c1e"></span>
+          </div>
+          <div class="s1-row">
+            <button type="button" class="s1-chip">圆角 12</button>
+            <button type="button" class="s1-chip">云朵</button>
+            <button type="button" class="s1-chip">字号 16</button>
+            <button type="button" class="s1-chip">链接</button>
+          </div>
+        </div>
+
+        <div class="zoom-pill">− 100% ＋ · 适应画布</div>
+      </div>
+    </article>
+  </main>
+
+<script>
+  function setStageSel(stage, sel) {
+    stage.setAttribute('data-sel', sel)
+    const seg = document.querySelector(`[data-local-seg="${stage.id}"]`)
+    if (seg) {
+      seg.querySelectorAll('button').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.sel === sel))
+      })
+    }
+    stage.querySelectorAll('.open').forEach((el) => el.classList.remove('open'))
+  }
+
+  document.querySelectorAll('[data-global-sel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = btn.dataset.globalSel
+      document.querySelectorAll('[data-global-sel]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+      document.querySelectorAll('.stage').forEach((stage) => setStageSel(stage, sel))
+    })
+  })
+
+  document.querySelectorAll('[data-local-seg]').forEach((seg) => {
+    const stage = document.getElementById(seg.dataset.localSeg)
+    seg.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => setStageSel(stage, btn.dataset.sel))
+    })
+  })
+
+  document.querySelectorAll('.stage').forEach((stage) => {
+    stage.addEventListener('click', (e) => {
+      const toggle = e.target.closest('[data-toggle-pop]')
+      if (toggle) {
+        const pop = document.getElementById(toggle.dataset.togglePop)
+        if (pop) pop.classList.toggle('open')
+        return
+      }
+      if (e.target.closest('button, .swatch, aside, .s1-top, .s2-head, .s3-dock, .s4-head, .s4-drawer, .s2-bottom-bar, .s5-ctx, .s6-bar, .s2-pop, .s6-sheet')) {
+        return
+      }
+      const hit = e.target.closest('[data-hit]')
+      if (hit) {
+        setStageSel(stage, hit.dataset.hit)
+      } else {
+        setStageSel(stage, 'none')
+      }
+    })
+  })
+
+  document.querySelectorAll('[data-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const theme = btn.dataset.theme
+      document.documentElement.className = theme
+      document.querySelectorAll('[data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)))
+    })
+  })
+</script>
+</body>
+</html>

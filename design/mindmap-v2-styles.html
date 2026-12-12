@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>思维导图总览 + 查看编辑边界 · 6 套成对重构方案</title>
+<style>
+  :root {
+    --bg: #eef2ff;
+    --paper: #ffffff;
+    --paper-2: #f8f9fd;
+    --cream: #f1f3fa;
+    --line: #e2e6f3;
+    --ink: #1e1b4b;
+    --ink-soft: #4e537d;
+    --ink-faint: #7d82a0;
+    --grape: #4f46e5;
+    --grape-2: #6366f1;
+    --grape-soft: #eef2ff;
+    --mint: #059669;
+    --mint-soft: #ecfdf5;
+    --peach: #ea580c;
+    --peach-soft: #fff7ed;
+    --sky: #0284c7;
+    --sky-soft: #f0f9ff;
+    --plum: #9333ea;
+    --plum-soft: #faf5ff;
+    --dot: rgba(79, 70, 229, .14);
+    --canvas-bg: #fafbff;
+    --glass: rgba(255, 255, 255, .90);
+    --sh-card: 0 12px 32px -12px rgba(16, 24, 40, .16);
+    --sh-float: 0 8px 24px -6px rgba(16, 24, 40, .18), 0 0 0 1px var(--line);
+  }
+  html.dark {
+    --bg: #111122;
+    --paper: #1e1e38;
+    --paper-2: #252544;
+    --cream: #17172d;
+    --line: #34345e;
+    --ink: #eceeff;
+    --ink-soft: #b8bdfc;
+    --ink-faint: #8489ad;
+    --grape: #6366f1;
+    --grape-2: #818cf8;
+    --grape-soft: rgba(129, 140, 248, .18);
+    --mint: #34d399;
+    --mint-soft: rgba(52, 211, 153, .16);
+    --peach: #fb923c;
+    --peach-soft: rgba(251, 146, 60, .16);
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, .16);
+    --plum: #c084fc;
+    --plum-soft: rgba(192, 132, 252, .16);
+    --dot: rgba(165, 180, 252, .14);
+    --canvas-bg: #16162a;
+    --glass: rgba(30, 30, 56, .90);
+    --sh-card: 0 14px 36px -12px rgba(0, 0, 0, .6);
+    --sh-float: 0 10px 28px -6px rgba(0, 0, 0, .55), 0 0 0 1px var(--line);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 26px 24px 72px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    max-width: 1320px;
+    margin: 0 auto 22px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar p { margin: 6px 0 0; font-size: 13px; color: var(--ink-faint); max-width: 720px; line-height: 1.6; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  .toggle {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--cream);
+  }
+  .toggle button {
+    border: 0; padding: 5px 12px; border-radius: 999px; background: transparent;
+    color: var(--ink-faint); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .toggle button[aria-pressed="true"] {
+    background: var(--paper); color: var(--grape-2);
+    box-shadow: 0 2px 6px rgba(0,0,0,.08);
+  }
+
+  .stack { max-width: 1320px; margin: 0 auto; display: grid; gap: 26px; }
+  .scheme {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--paper);
+    box-shadow: var(--sh-card);
+    padding: 18px 20px 20px;
+    display: grid;
+    gap: 14px;
+  }
+  .scheme-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .scheme-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge { padding: 2px 9px; border-radius: 999px; background: var(--grape-soft); color: var(--grape-2); font-size: 11px; font-weight: 800; }
+  .ref-tag { padding: 2px 8px; border-radius: 6px; background: var(--cream); color: var(--ink-soft); font-size: 11px; font-weight: 700; }
+  .scheme-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+  .scheme-head p { margin: 0; font-size: 12px; color: var(--ink-faint); }
+
+  .pair-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  body.view-overview .pair-grid,
+  body.view-canvas .pair-grid { grid-template-columns: minmax(0, 1fr); }
+  body.view-overview .pane-canvas { display: none; }
+  body.view-canvas .pane-overview { display: none; }
+  @media (max-width: 1080px) { .pair-grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .pane { display: grid; gap: 6px; align-content: start; }
+  .pane-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 800; color: var(--ink-faint);
+  }
+  .frame {
+    position: relative;
+    height: 410px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .dot-bg {
+    background-color: var(--canvas-bg);
+    background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
+    background-size: 18px 18px;
+  }
+  .glass { background: var(--glass); backdrop-filter: blur(12px); box-shadow: var(--sh-float); }
+
+  /* 公共小控件 */
+  .btn {
+    border: 0; border-radius: 8px; padding: 5px 10px;
+    font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    background: transparent; color: var(--ink-soft);
+    transition: background .15s ease, color .15s ease;
+  }
+  .btn:hover { background: var(--cream); color: var(--ink); }
+  .btn-pri { background: var(--grape); color: #fff; }
+  .btn-pri:hover { background: var(--grape-2); color: #fff; }
+  .btn-soft { background: var(--grape-soft); color: var(--grape-2); }
+  .btn-out { border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+  .btn-out:hover { border-color: var(--grape-2); color: var(--grape-2); }
+  .pill { border-radius: 999px; }
+
+  .tag-off { padding: 1px 7px; border-radius: 999px; background: var(--grape-soft); color: var(--grape-2); font-size: 10.5px; font-weight: 800; }
+  .tag-mine { padding: 1px 7px; border-radius: 999px; background: var(--mint-soft); color: var(--mint); font-size: 10.5px; font-weight: 800; }
+  .inp {
+    height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; outline: 0; min-width: 0;
+  }
+  .inp:focus { border-color: var(--grape-2); }
+  .sel {
+    height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700;
+  }
+
+  /* 精致 SVG 工具栏图标 */
+  .svg-ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .vrail {
+    position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 6;
+    display: grid; gap: 3px; padding: 5px; border-radius: 12px;
+  }
+  .vrail button {
+    position: relative; width: 32px; height: 32px; padding: 0; border-radius: 8px;
+    justify-content: center;
+  }
+  .vrail button[data-pri] { background: var(--grape-soft); color: var(--grape-2); }
+  .vrail button[data-pri]:hover { background: var(--grape); color: #fff; }
+  .vrail .sep { height: 1px; background: var(--line); margin: 2px 4px; }
+
+  .zoom-hud {
+    position: absolute; right: 12px; bottom: 12px; z-index: 6;
+    display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 10px;
+  }
+  .zoom-hud span { font-size: 11px; font-weight: 700; padding: 0 5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+  .map-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  /* Popover */
+  .menu-wrap { position: relative; }
+  .popover {
+    position: absolute; top: calc(100% + 5px); right: 0; z-index: 20;
+    min-width: 146px; padding: 5px; border-radius: 11px; display: none; gap: 2px;
+  }
+  .popover.open { display: grid; }
+  .popover button { width: 100%; justify-content: flex-start; padding: 6px 9px; border-radius: 7px; }
+
+  /* 各种总览布局辅助 */
+  .ov-scroll { height: 100%; overflow: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
+  .card-mini {
+    border: 1px solid var(--line); border-radius: 11px; background: var(--paper);
+    padding: 10px 11px; display: grid; gap: 5px; text-align: left; cursor: pointer;
+    transition: border-color .15s ease, transform .15s ease;
+  }
+  .card-mini:hover { border-color: var(--grape-2); transform: translateY(-1px); }
+  .card-mini b { font-size: 12.5px; color: var(--ink); }
+  .card-mini small { font-size: 11px; color: var(--ink-faint); }
+
+  /* 方案 A 学科书架 */
+  .a-shelves { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .a-shelf {
+    border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; background: var(--paper);
+    display: grid; gap: 3px; cursor: pointer; text-align: left;
+  }
+  .a-shelf strong { font-size: 12px; }
+  .a-shelf span { font-size: 11px; color: var(--ink-faint); }
+  .a-shelf[data-active="true"] { box-shadow: inset 0 0 0 1.5px var(--grape); background: var(--grape-soft); }
+
+  /* 方案 C 右侧大纲抽屉 */
+  .c-body { position: relative; height: 100%; display: grid; grid-template-columns: 1fr 0px; transition: grid-template-columns .2s ease; }
+  .c-body.with-outline { grid-template-columns: 1fr 196px; }
+  .c-outline { background: var(--paper); border-left: 1px solid var(--line); overflow: hidden; padding: 0; display: grid; align-content: start; gap: 6px; }
+  .c-body.with-outline .c-outline { padding: 12px; }
+  .outline-list { font-size: 11.5px; color: var(--ink-soft); display: grid; gap: 5px; }
+
+  /* 方案 D 左侧索引 */
+  .d-shell { display: grid; grid-template-columns: 164px 1fr; height: 100%; }
+  .d-nav { background: var(--paper); border-right: 1px solid var(--line); padding: 10px 8px; display: grid; align-content: start; gap: 3px; }
+  .d-nav button {
+    border: 0; border-radius: 8px; padding: 6px 8px; background: transparent; color: var(--ink-soft);
+    font: inherit; font-size: 11.5px; font-weight: 700; display: flex; justify-content: space-between; cursor: pointer; text-align: left;
+  }
+  .d-nav button[aria-pressed="true"] { background: var(--grape-soft); color: var(--grape-2); }
+
+  /* 方案 E 渐变封面 */
+  .e-cover {
+    height: 46px; border-radius: 8px; padding: 6px 8px;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    font-size: 11px; font-weight: 800; color: #fff;
+  }
+
+  /* 方案 F 横向卡片 */
+  .f-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .f-card {
+    border: 1px solid var(--line); border-radius: 11px; background: var(--paper);
+    padding: 9px 10px; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  }
+  .f-card:hover { border-color: var(--grape-2); }
+  .f-icon {
+    width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 13px; font-weight: 800; flex: none;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>思维导图 · 总览页 + 查看/编辑边界 · 6 套成对重构方案</h1>
+      <p>把「总览页（如何找图、管理 25+ 份 408 章节与个人导图）」和「查看/编辑页（画布边界、顶部操作、导出与左侧 SVG 工具轨）」作为整体成对设计。可切换查看模式与浅深主题，并点击各方案内的切换/大纲/导出交互体验。</p>
+    </div>
+    <div class="controls">
+      <div class="toggle" role="group" aria-label="视图切换">
+        <button type="button" id="v-both" aria-pressed="true">同时对比</button>
+        <button type="button" id="v-ov" aria-pressed="false">只看总览</button>
+        <button type="button" id="v-cv" aria-pressed="false">只看画布</button>
+      </div>
+      <div class="toggle" role="group" aria-label="导图权限">
+        <button type="button" id="m-mine" aria-pressed="true">我的导图 · 可编辑</button>
+        <button type="button" id="m-off" aria-pressed="false">官方 408 · 只读</button>
+      </div>
+      <div class="toggle" role="group" aria-label="主题切换">
+        <button type="button" id="t-light" aria-pressed="true">浅色</button>
+        <button type="button" id="t-dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stack" id="stack"></div>
+
+<script>
+let isOfficial = false;
+
+const ICO = {
+  plus: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
+  edit: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  trash: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>`,
+  undo: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`,
+  redo: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>`,
+  back: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>`,
+  more: `<svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`,
+  list: `<svg class="svg-ico" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>`,
+};
+
+const SVG_VRAIL = () => isOfficial ? '' : `
+  <div class="vrail glass" title="左侧竖向工具轨">
+    <button type="button" class="btn" data-pri title="添加子节点 (Tab)">${ICO.plus}</button>
+    <button type="button" class="btn" title="编辑节点 (双击)">${ICO.edit}</button>
+    <button type="button" class="btn" title="删除节点 (Del)">${ICO.trash}</button>
+    <span class="sep"></span>
+    <button type="button" class="btn" title="撤销 (Ctrl+Z)">${ICO.undo}</button>
+    <button type="button" class="btn" title="重做 (Ctrl+Y)">${ICO.redo}</button>
+  </div>
+`;
+
+const ZOOM_HUD = `
+  <div class="zoom-hud glass">
+    <button type="button" class="btn" style="padding:3px 7px">−</button>
+    <span>100%</span>
+    <button type="button" class="btn" style="padding:3px 7px">＋</button>
+    <button type="button" class="btn" style="padding:3px 7px">适应</button>
+  </div>
+`;
+
+const MAP_SVG = (title) => `
+<svg class="map-svg" viewBox="0 0 640 340" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <g fill="none" stroke-width="2" stroke-linecap="round">
+    <path d="M320 170 C 260 170, 245 108, 190 108" stroke="#8165e6"/>
+    <path d="M320 170 C 260 170, 245 232, 190 232" stroke="#0eaa98"/>
+    <path d="M320 170 C 380 170, 395 108, 450 108" stroke="#e7785f"/>
+    <path d="M320 170 C 380 170, 395 232, 450 232" stroke="#398dec"/>
+  </g>
+  <g font-family="PingFang SC, Microsoft YaHei, sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central">
+    <rect x="260" y="150" width="120" height="40" rx="11" fill="var(--grape)"/>
+    <text x="320" y="170" fill="#fff" font-size="13">${title}</text>
+    <rect x="122" y="94" width="84" height="28" rx="8" fill="var(--paper)" stroke="#8165e6" stroke-width="1.6"/>
+    <text x="164" y="108" fill="var(--ink)" font-size="11">核心概念</text>
+    <rect x="122" y="218" width="84" height="28" rx="8" fill="var(--paper)" stroke="#0eaa98" stroke-width="1.6"/>
+    <text x="164" y="232" fill="var(--ink)" font-size="11">典型应用</text>
+    <rect x="434" y="94" width="84" height="28" rx="8" fill="var(--paper)" stroke="#e7785f" stroke-width="1.6"/>
+    <text x="476" y="108" fill="var(--ink)" font-size="11">高频考点</text>
+    <rect x="434" y="218" width="84" height="28" rx="8" fill="var(--paper)" stroke="#398dec" stroke-width="1.6"/>
+    <text x="476" y="232" fill="var(--ink)" font-size="11">易错辨析</text>
+  </g>
+</svg>`;
+
+const OVERFLOW_POP = () => `
+  <div class="menu-wrap">
+    <button type="button" class="btn btn-out" data-pop-btn>${ICO.more}</button>
+    <div class="popover glass">
+      ${!isOfficial ? `<button type="button" class="btn">重命名导图</button>` : ''}
+      <button type="button" class="btn">导出 PNG 图片</button>
+      <button type="button" class="btn">导出 Markdown</button>
+      <button type="button" class="btn">导出 JSON</button>
+      ${!isOfficial ? `<button type="button" class="btn" style="color:var(--peach)">删除导图</button>` : ''}
+    </div>
+  </div>
+`;
+
+const EXPORT_POP = `
+  <div class="menu-wrap">
+    <button type="button" class="btn btn-out" data-pop-btn>导出 ▾</button>
+    <div class="popover glass">
+      <button type="button" class="btn">导出 PNG 图片</button>
+      <button type="button" class="btn">导出 Markdown</button>
+      <button type="button" class="btn">导出 JSON</button>
+    </div>
+  </div>
+`;
+
+function renderAll() {
+  const title = isOfficial ? '树与二叉树' : '红黑树错题笔记';
+  const badge = isOfficial ? `<span class="tag-off">官方 408</span>` : `<span class="tag-mine">我的</span>`;
+  const priBtn = isOfficial
+    ? `<button type="button" class="btn btn-pri">复制为我的导图</button>`
+    : `<button type="button" class="btn btn-pri">保存</button>`;
+
+  const schemes = [
+    {
+      tag: '方案 A',
+      ref: 'Craft / Apple Notes',
+      name: '学科书架总览 + 极简面包屑全屏画布',
+      desc: '总览顶部放 4 张彩色 408 学科入口卡，下面分「我的导图」与「官方章节」；画布用 44px 面包屑栏内嵌快速切章下拉，零遮挡',
+      overview: `
+        <div class="ov-scroll">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <strong style="font-size:15px">思维导图</strong>
+            <div style="display:flex;gap:6px"><input class="inp" style="width:150px" placeholder="搜索导图…" /><button class="btn btn-pri">＋ 新建</button></div>
+          </div>
+          <div class="a-shelves">
+            <button class="a-shelf" data-active="true" style="border-top:3px solid var(--grape)"><strong>数据结构</strong><span>7 份 · 408</span></button>
+            <button class="a-shelf" style="border-top:3px solid var(--mint)"><strong>计组</strong><span>6 份 · 408</span></button>
+            <button class="a-shelf" style="border-top:3px solid var(--peach)"><strong>操作系统</strong><span>6 份 · 408</span></button>
+            <button class="a-shelf" style="border-top:3px solid var(--sky)"><strong>计算机网络</strong><span>6 份 · 408</span></button>
+          </div>
+          <div>
+            <div style="font-size:11.5px;font-weight:800;color:var(--ink-faint);margin-bottom:6px">我的导图 (2)</div>
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+              <div class="card-mini"><b>红黑树错题笔记</b><small>数据结构 · 16 节点 · 刚刚</small></div>
+              <div class="card-mini"><b>模拟卷复盘导图</b><small>自定义 · 12 节点 · 昨天</small></div>
+            </div>
+          </div>
+          <div>
+            <div style="font-size:11.5px;font-weight:800;color:var(--ink-faint);margin-bottom:6px">数据结构 · 官方 408 章节 (7)</div>
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+              <div class="card-mini"><b>第5章 树与二叉树</b><small>42 节点 · 点击只读浏览</small></div>
+              <div class="card-mini"><b>第6章 图与最短路径</b><small>36 节点 · 点击只读浏览</small></div>
+            </div>
+          </div>
+        </div>`,
+      canvas: `
+        <div style="display:grid;grid-template-rows:44px 1fr;height:100%">
+          <div style="background:var(--paper);border-bottom:1px solid var(--line);padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              <button class="btn">${ICO.back} 总览</button>
+              <span style="color:var(--line)">/</span>
+              <select class="sel" style="height:26px;font-size:12px"><option>${title}</option><option>图与最短路径</option><option>排序算法</option></select>
+              ${badge}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <small style="font-size:11px;color:var(--mint)">${isOfficial ? '只读' : '已保存'}</small>
+              ${priBtn}
+              ${OVERFLOW_POP()}
+            </div>
+          </div>
+          <div class="dot-bg" style="position:relative">
+            ${MAP_SVG(title)}
+            ${SVG_VRAIL()}
+            ${ZOOM_HUD}
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 B',
+      ref: 'Whimsical / Linear',
+      name: '单行筛选工具条总览 + 毛玻璃四角收拢画布',
+      desc: '总览把来源、科目下拉、搜索压进单行控制栏；画布右上只保留主按钮 +「导出 ▾」+「⋯」收纳重命名与删除，顶部不再拥挤',
+      overview: `
+        <div class="ov-scroll">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:11px;background:var(--paper);border:1px solid var(--line)">
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-pri pill">全部 (27)</button>
+              <button class="btn pill">408</button>
+              <button class="btn pill">我的</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <select class="sel"><option>全部科目</option><option>数据结构</option><option>操作系统</option></select>
+              <input class="inp" style="width:120px" placeholder="搜索…" />
+              <button class="btn btn-pri">＋ 新建</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+            ${['树与二叉树', '红黑树笔记', '进程与死锁', 'Cache 映射', 'TCP 拥塞', '模拟卷复盘'].map((t, i) => `
+              <div class="card-mini">
+                <div class="dot-bg" style="height:56px;border-radius:7px;border:1px solid var(--line);display:grid;place-items:center;font-size:11px;font-weight:800;color:var(--grape-2)">◈ ${24 + i * 3} 节点</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><b>${t}</b><span class="${i % 2 ? 'tag-mine' : 'tag-off'}">${i % 2 ? '我的' : '408'}</span></div>
+              </div>
+            `).join('')}
+          </div>
+        </div>`,
+      canvas: `
+        <div class="dot-bg" style="position:relative;height:100%">
+          ${MAP_SVG(title)}
+          <div class="glass" style="position:absolute;top:12px;left:12px;padding:5px 9px;border-radius:11px;display:flex;align-items:center;gap:6px;z-index:8">
+            <button class="btn" style="padding:4px 7px">${ICO.back} 返回</button>
+            <strong style="font-size:13px">${title}</strong>
+            ${badge}
+          </div>
+          <div class="glass" style="position:absolute;top:12px;right:12px;padding:5px 8px;border-radius:11px;display:flex;align-items:center;gap:6px;z-index:8">
+            ${priBtn}
+            ${EXPORT_POP}
+            ${OVERFLOW_POP()}
+          </div>
+          ${SVG_VRAIL()}
+          ${ZOOM_HUD}
+        </div>`
+    },
+    {
+      tag: '方案 C',
+      ref: 'XMind / Heptabase',
+      name: '最近我的 + 分科标签总览 + 带可收起大纲的专注画布',
+      desc: '总览上方置顶「我的导图」，下方用科目标签分页避免 25 张图铺满屏；画布右上可随时展开「大纲速览」文字树',
+      overview: `
+        <div class="ov-scroll">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b style="font-size:13px">我的笔记导图 (2)</b>
+            <button class="btn btn-pri">＋ 新建导图</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+            <div class="card-mini" style="border-left:3px solid var(--mint)"><b>红黑树错题笔记</b><small>数据结构 · 更新于 今天</small></div>
+            <div class="card-mini" style="border-left:3px solid var(--mint)"><b>模拟卷错题导图</b><small>自定义 · 更新于 昨天</small></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid var(--line);padding-bottom:6px;margin-top:4px">
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-soft">数据结构</button>
+              <button class="btn">计组</button>
+              <button class="btn">操作系统</button>
+              <button class="btn">计网</button>
+            </div>
+            <input class="inp" style="width:120px;height:26px" placeholder="筛章节…" />
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+            <div class="card-mini"><b>第1章 绪论与复杂度</b><small>408 官方 · 22 节点</small></div>
+            <div class="card-mini"><b>第5章 树与二叉树</b><small>408 官方 · 42 节点</small></div>
+          </div>
+        </div>`,
+      canvas: `
+        <div style="display:grid;grid-template-rows:44px 1fr;height:100%">
+          <div style="background:var(--paper);border-bottom:1px solid var(--line);padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <button class="btn btn-out">${ICO.back} 导图库</button>
+              <strong style="font-size:13px">${title}</strong>
+              ${badge}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="btn btn-out" data-c-outline>${ICO.list} 大纲</button>
+              ${priBtn}
+              ${OVERFLOW_POP()}
+            </div>
+          </div>
+          <div class="c-body" data-c-body>
+            <div class="dot-bg" style="position:relative">
+              ${MAP_SVG(title)}
+              ${SVG_VRAIL()}
+              ${ZOOM_HUD}
+            </div>
+            <aside class="c-outline">
+              <b style="font-size:12.5px">导图大纲</b>
+              <div class="outline-list">
+                <div>• <b>${title}</b></div>
+                <div style="padding-left:10px">├─ 核心概念</div>
+                <div style="padding-left:10px">├─ 典型应用</div>
+                <div style="padding-left:10px">├─ 高频考点</div>
+                <div style="padding-left:10px">└─ 易错辨析</div>
+              </div>
+            </aside>
+          </div>
+        </div>`
+    },
+    {
+      tag: '方案 D',
+      ref: 'Notion / Raycast',
+      name: '左侧学科索引总览 + 顶部居中胶囊全屏画布',
+      desc: '总览左侧只做轻量目录索引（零双排药丸），右侧纯享导图卡片；进入画布后索引自动隐藏，顶部居中一枚悬浮胶囊条',
+      overview: `
+        <div class="d-shell">
+          <aside class="d-nav">
+            <button class="btn btn-pri" style="justify-content:center;margin-bottom:6px">＋ 新建导图</button>
+            <button aria-pressed="true"><span>全部导图</span><small>27</small></button>
+            <button aria-pressed="false"><span>我的导图</span><small>2</small></button>
+            <div style="height:1px;background:var(--line);margin:4px 0"></div>
+            <button aria-pressed="false"><span>数据结构</span><small>7</small></button>
+            <button aria-pressed="false"><span>计算机组成</span><small>6</small></button>
+            <button aria-pressed="false"><span>操作系统</span><small>6</small></button>
+            <button aria-pressed="false"><span>计算机网络</span><small>6</small></button>
+          </aside>
+          <div class="ov-scroll">
+            <input class="inp" placeholder="快速搜索标题或章节…" />
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+              ${['树与二叉树', '图与最短路径', '红黑树笔记', '进程与死锁'].map((t, i) => `
+                <div class="card-mini">
+                  <div style="display:flex;justify-content:space-between;align-items:center"><b>${t}</b><span class="${i === 2 ? 'tag-mine' : 'tag-off'}">${i === 2 ? '我的' : '408'}</span></div>
+                  <small>32 节点 · 点击进入</small>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>`,
+      canvas: `
+        <div class="dot-bg" style="position:relative;height:100%">
+          ${MAP_SVG(title)}
+          <div class="glass" style="position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:5px 10px;border-radius:999px;display:flex;align-items:center;gap:8px;z-index:8;max-width:calc(100% - 24px)">
+            <button class="btn pill">${ICO.back}</button>
+            <strong style="font-size:13px;white-space:nowrap">${title}</strong>
+            ${badge}
+            <span style="width:1px;height:16px;background:var(--line)"></span>
+            ${priBtn}
+            ${OVERFLOW_POP()}
+          </div>
+          ${SVG_VRAIL()}
+          ${ZOOM_HUD}
+        </div>`
+    },
+    {
+      tag: '方案 E',
+      ref: 'FigJam Cover Gallery',
+      name: '渐变学科封面画廊 + 极简双键画布',
+      desc: '总览每张卡片带对应学科的渐变封面与章节编号，辨识度高；画布右上收敛成「主按钮 + ⋯」两个按钮，画面极度干净',
+      overview: `
+        <div class="ov-scroll">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div style="display:flex;gap:6px"><button class="btn btn-pri pill">全部</button><button class="btn btn-out pill">官方 408</button><button class="btn btn-out pill">我的</button></div>
+            <button class="btn btn-pri">＋ 新建导图</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+            <div class="card-mini" style="padding:8px">
+              <div class="e-cover" style="background:linear-gradient(135deg,#4f46e5,#818cf8)"><span>05</span><span>408</span></div>
+              <b>树与二叉树</b><small>数据结构 · 42 节点</small>
+            </div>
+            <div class="card-mini" style="padding:8px">
+              <div class="e-cover" style="background:linear-gradient(135deg,#059669,#34d399)"><span>MY</span><span>笔记</span></div>
+              <b>红黑树笔记</b><small>数据结构 · 16 节点</small>
+            </div>
+            <div class="card-mini" style="padding:8px">
+              <div class="e-cover" style="background:linear-gradient(135deg,#ea580c,#fb923c)"><span>02</span><span>408</span></div>
+              <b>进程与死锁</b><small>操作系统 · 31 节点</small>
+            </div>
+          </div>
+        </div>`,
+      canvas: `
+        <div class="dot-bg" style="position:relative;height:100%">
+          ${MAP_SVG(title)}
+          <div class="glass" style="position:absolute;top:12px;left:12px;padding:5px 9px;border-radius:12px;display:flex;align-items:center;gap:7px;z-index:8">
+            <button class="btn btn-soft">${ICO.back} 导图库</button>
+            <strong style="font-size:13px">${title}</strong>
+            ${badge}
+          </div>
+          <div class="glass" style="position:absolute;top:12px;right:12px;padding:5px 8px;border-radius:12px;display:flex;align-items:center;gap:6px;z-index:8">
+            ${priBtn}
+            ${OVERFLOW_POP()}
+          </div>
+          ${SVG_VRAIL()}
+          ${ZOOM_HUD}
+        </div>`
+    },
+    {
+      tag: '方案 F',
+      ref: 'Raycast / Linear Cards',
+      name: '横向知识卡片库 + 紧凑顶部切换条编辑台',
+      desc: '总览改为 2 列横向知识卡片（左侧学科色标块，信息扫视效率最高）；画布采用极简顶栏 + 左侧 SVG 竖轨 + 底部快捷提示',
+      overview: `
+        <div class="ov-scroll">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;gap:5px"><button class="btn btn-pri">全部</button><button class="btn btn-out">官方 408</button><button class="btn btn-out">我的</button></div>
+            <div style="display:flex;gap:6px"><input class="inp" style="width:140px" placeholder="搜索章节…" /><button class="btn btn-pri">＋ 新建</button></div>
+          </div>
+          <div class="f-grid">
+            <div class="f-card"><div class="f-icon" style="background:var(--grape-soft);color:var(--grape-2)">树</div><div style="min-width:0;flex:1"><b style="font-size:12.5px;display:block">树与二叉树</b><small style="font-size:11px;color:var(--ink-faint)">数据结构 · 第5章 · 42 节点</small></div><span class="tag-off">408</span></div>
+            <div class="f-card"><div class="f-icon" style="background:var(--mint-soft);color:var(--mint)">笔</div><div style="min-width:0;flex:1"><b style="font-size:12.5px;display:block">红黑树错题笔记</b><small style="font-size:11px;color:var(--ink-faint)">数据结构 · 16 节点</small></div><span class="tag-mine">我的</span></div>
+            <div class="f-card"><div class="f-icon" style="background:var(--peach-soft);color:var(--peach)">进</div><div style="min-width:0;flex:1"><b style="font-size:12.5px;display:block">进程与死锁</b><small style="font-size:11px;color:var(--ink-faint)">操作系统 · 第2章 · 31 节点</small></div><span class="tag-off">408</span></div>
+            <div class="f-card"><div class="f-icon" style="background:var(--sky-soft);color:var(--sky)">网</div><div style="min-width:0;flex:1"><b style="font-size:12.5px;display:block">TCP 拥塞控制</b><small style="font-size:11px;color:var(--ink-faint)">计算机网络 · 第5章 · 28 节点</small></div><span class="tag-off">408</span></div>
+          </div>
+        </div>`,
+      canvas: `
+        <div style="display:grid;grid-template-rows:44px 1fr;height:100%">
+          <div style="background:var(--paper);border-bottom:1px solid var(--line);padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <button class="btn btn-out">${ICO.back} 返回</button>
+              <strong style="font-size:13.5px">${title}</strong>
+              ${badge}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              ${priBtn}
+              ${EXPORT_POP}
+              ${!isOfficial ? `<button class="btn btn-out">重命名</button><button class="btn" style="color:var(--peach)">删除</button>` : ''}
+            </div>
+          </div>
+          <div class="dot-bg" style="position:relative">
+            ${MAP_SVG(title)}
+            ${SVG_VRAIL()}
+            ${ZOOM_HUD}
+          </div>
+        </div>`
+    }
+  ];
+
+  document.getElementById('stack').innerHTML = schemes.map(s => `
+    <section class="scheme">
+      <header class="scheme-head">
+        <div class="scheme-title">
+          <span class="badge">${s.tag}</span>
+          <span class="ref-tag">参考 ${s.ref}</span>
+          <h2>${s.name}</h2>
+        </div>
+        <p>${s.desc}</p>
+      </header>
+      <div class="pair-grid">
+        <div class="pane pane-overview">
+          <div class="pane-label"><span>总览页（Overview）</span><span>找图 · 筛选 · 新建</span></div>
+          <div class="frame">${s.overview}</div>
+        </div>
+        <div class="pane pane-canvas">
+          <div class="pane-label"><span>查看 / 编辑页（Canvas）</span><span>${isOfficial ? '官方只读 · 复制编辑' : 'SVG 竖向工具轨 · 导出'}</span></div>
+          <div class="frame">${s.canvas}</div>
+        </div>
+      </div>
+    </section>
+  `).join('');
+}
+
+renderAll();
+
+document.addEventListener('click', (e) => {
+  const popBtn = e.target.closest('[data-pop-btn]');
+  if (popBtn) {
+    const pop = popBtn.nextElementSibling;
+    const open = pop.classList.contains('open');
+    document.querySelectorAll('.popover.open').forEach(p => p.classList.remove('open'));
+    if (!open) pop.classList.add('open');
+    return;
+  }
+  if (!e.target.closest('.popover')) {
+    document.querySelectorAll('.popover.open').forEach(p => p.classList.remove('open'));
+  }
+  const cBtn = e.target.closest('[data-c-outline]');
+  if (cBtn) {
+    cBtn.closest('.scheme').querySelector('[data-c-body]').classList.toggle('with-outline');
+  }
+});
+
+const bindGroup = (ids, cb) => {
+  ids.forEach((id, idx) => {
+    document.getElementById(id).onclick = () => {
+      ids.forEach((x, j) => document.getElementById(x).setAttribute('aria-pressed', String(j === idx)));
+      cb(id);
+    };
+  });
+};
+
+bindGroup(['v-both', 'v-ov', 'v-cv'], (id) => {
+  document.body.classList.remove('view-overview', 'view-canvas');
+  if (id === 'v-ov') document.body.classList.add('view-overview');
+  if (id === 'v-cv') document.body.classList.add('view-canvas');
+});
+bindGroup(['m-mine', 'm-off'], (id) => {
+  isOfficial = id === 'm-off';
+  renderAll();
+});
+bindGroup(['t-light', 't-dark'], (id) => {
+  document.documentElement.className = id === 't-dark' ? 'dark' : 'light';
+});
+</script>
+</body>
+</html>

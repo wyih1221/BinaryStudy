@@ -447,15 +447,23 @@
 
 .cardTrigger {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  padding: 14px 66px 14px 16px;
+  padding: 14px 16px;
   text-align: left;
   background: transparent;
 }
 
 .cardTopRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.cardSummary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -469,11 +477,11 @@
 }
 
 .cardBottomRow {
+  min-height: 28px;
+  margin-top: auto;
+  padding-inline-end: 36px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
 }
 
 .cardWish {
@@ -486,11 +494,15 @@
 
 .cardSubject {
   display: inline-block;
+  max-width: calc(100% - 6px);
   margin-left: 6px;
   border-radius: 999px;
   padding: 1px 8px;
   font-size: 12px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   white-space: nowrap;
   background: var(--card);
   color: var(--ink-soft);
@@ -501,18 +513,14 @@
   font-size: 12px;
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .deleteAction {
   position: absolute;
-  top: 12px;
-  right: 12px;
-}
-
-.deleteAction > button {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+  display: flex;
+  bottom: 14px;
+  right: 16px;
 }
 
 .emptyBox {

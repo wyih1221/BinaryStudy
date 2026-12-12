@@ -90,7 +90,7 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
     <div className={styles.tagInput} ref={wrapRef}>
       {value.map((tag) => (
         <span key={tag} className={styles.tagChip}>
-          #{tag}
+          {tag}
           <button type="button" aria-label={`移除标签 ${tag}`} onClick={() => onChange(value.filter((item) => item !== tag))}>×</button>
         </span>
       ))}

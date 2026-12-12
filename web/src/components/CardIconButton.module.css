@@ -1,0 +1,21 @@
+.button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-faint);
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--grape-soft);
+  color: var(--grape);
+}
+
+.button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

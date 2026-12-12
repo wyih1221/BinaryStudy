@@ -148,7 +148,7 @@ export function CalendarPage() {
       return
     }
     const { at, date } = info.event.extendedProps as { at: number; date: string }
-    navigate(`/diary/${at}?day=${date}`)
+    navigate(`/notes/${at}?day=${date}`)
   }
 
   function openAlmanac(date: Date, tab: AlmanacTab) {
@@ -198,7 +198,7 @@ export function CalendarPage() {
   function openAgendaItem(item: DayAgendaItem) {
     setAlmanacDate(undefined)
     if (item.kind === 'course') navigate('/schedule?view=primary&day=' + item.date)
-    else navigate(`/diary/${item.at}?day=${item.date}`)
+    else navigate(`/notes/${item.at}?day=${item.date}`)
   }
 
   const year = anchor.getFullYear()

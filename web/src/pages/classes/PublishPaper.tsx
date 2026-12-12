@@ -77,7 +77,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
     }
   }
 
-  return <Modal open wide title="布置作业或考试" onClose={() => { if (!busy) onClose() }}
+  return <Modal open wide disablePointerDismissal title="布置作业或考试" onClose={() => { if (!busy) onClose() }}
     footer={<>
       <button className="bh-btn bh-btn-ghost" type="button" disabled={busy} onClick={onClose}>取消</button>
       <button className="bh-btn bh-btn-grape" type="submit" disabled={busy} form="publish-paper">发布任务</button>

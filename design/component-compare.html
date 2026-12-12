@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>组件库对比 · 卡片 / 按钮 / 分段控件</title>
+<style>
+  :root{
+    --page:#eef1f7;--surface:#fff;--surface-2:#f7f8fb;--ink:#1b1c2b;--ink-2:#4b4f63;--ink-3:#6f7488;
+    --line:#e6e8ef;--brand:#4f46e5;--shadow:0 1px 2px rgba(16,24,40,.06),0 10px 30px -18px rgba(16,24,40,.3);
+  }
+  [data-theme="dark"]{
+    --page:#12131c;--surface:#1d1e2b;--surface-2:#242636;--ink:#e8e9f3;--ink-2:#b3b6c6;--ink-3:#9195aa;
+    --line:#2e3041;--brand:#818cf8;--shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px -18px rgba(0,0,0,.7);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);color:var(--ink);font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;font-size:13px;line-height:1.5;transition:background-color .25s ease,color .25s ease}
+  .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;padding:14px 24px;background:color-mix(in srgb,var(--page) 84%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .topbar h1{margin:0;font-size:16px;font-weight:800}
+  .topbar p{margin:2px 0 0;font-size:12px;color:var(--ink-3)}
+  .topbar .spacer{flex:1}
+  .switch{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line)}
+  .switch button{border:0;background:transparent;color:var(--ink-3);font:inherit;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer}
+  .switch button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.12)}
+
+  .wrap{max-width:1180px;margin:0 auto;padding:26px 24px 70px}
+  .intro{margin-bottom:22px;max-width:760px}
+  .intro h2{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.3px}
+  .intro p{margin:0;font-size:13px;color:var(--ink-2)}
+
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  .panel{display:flex;flex-direction:column;overflow:hidden;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+  .panel header{padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+  .panel .name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .panel h3{margin:0;font-size:14px;font-weight:800}
+  .panel .src{font-size:11px;font-weight:700;color:var(--ink-3);padding:2px 7px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line)}
+  .panel p{margin:4px 0 0;font-size:12px;color:var(--ink-3)}
+  .panel iframe{display:block;width:100%;height:366px;border:0;background:transparent}
+
+  .foot{margin-top:26px;font-size:12px;color:var(--ink-3);line-height:1.8}
+  .foot b{color:var(--ink-2)}
+
+  @media(max-width:900px){.grid{grid-template-columns:1fr}.wrap{padding:18px 16px 56px}.panel iframe{height:372px}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>组件库对比</h1>
+    <p>卡片 · 按钮 · 分段控件　内容一致，只有库的默认风格不同</p>
+  </div>
+  <div class="spacer"></div>
+  <div class="switch" role="group" aria-label="外观">
+    <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="intro">
+    <h2>四个真实组件库，加一个现状对照</h2>
+    <p>下面每个面板都是该库的原始写法（版本号见标签），只把文字换成了你的题库内容。切到深色看各家的暗色表现。</p>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <header>
+        <div class="name"><h3>现状 · 二进制书房</h3><span class="src">当前代码</span></div>
+        <p>16px 圆角、单层扩散阴影、胶囊按钮；分段控件灰底白滑块。</p>
+      </header>
+      <iframe src="lib/current.html?theme=light" title="现状"></iframe>
+    </section>
+
+    <section class="panel">
+      <header>
+        <div class="name"><h3>shadcn/ui</h3><span class="src">New York · neutral</span></div>
+        <p>描边 + 极小阴影，10px 圆角；按钮方角，悬停只换底色。</p>
+      </header>
+      <iframe src="lib/shadcn.html?theme=light" title="shadcn/ui"></iframe>
+    </section>
+
+    <section class="panel">
+      <header>
+        <div class="name"><h3>DaisyUI</h3><span class="src">4.12 · light/dark</span></div>
+        <p>圆润卡片 + 柔和阴影，主色默认偏紫；按钮与分段控件都自带完整状态。</p>
+      </header>
+      <iframe src="lib/daisy.html?theme=light" title="DaisyUI"></iframe>
+    </section>
+
+    <section class="panel">
+      <header>
+        <div class="name"><h3>Bulma</h3><span class="src">1.0.3</span></div>
+        <p>极简、近乎无装饰：4px 圆角、卡片只有一层浅影，靠字号和留白分层。</p>
+      </header>
+      <iframe src="lib/bulma.html?theme=light" title="Bulma"></iframe>
+    </section>
+
+    <section class="panel">
+      <header>
+        <div class="name"><h3>Bootstrap</h3><span class="src">5.3.3</span></div>
+        <p>最常见的方案：8px 圆角、卡片描边 + 细影，按钮方角，分段用 nav-pills。</p>
+      </header>
+      <iframe src="lib/bootstrap.html?theme=light" title="Bootstrap"></iframe>
+    </section>
+  </div>
+
+  <p class="foot">
+    <b>关于还原度：</b>每个 iframe 里加载的是该库自己的 CSS（已下载到本地，不依赖网络），结构也按它文档的写法，没有手改组件样式；只有卡片内边距和页面底色做了统一，避免各家留白差异影响判断。<br>
+    <b>我的建议：</b>你的页面介于 shadcn 和 iOS 之间——想要更利落选 shadcn，想保留圆润手感就把 DaisyUI 的圆角和阴影收敛一点。Bulma 太素、Bootstrap 偏旧，只适合当对照组。
+  </p>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const btns = [...document.querySelectorAll('[data-theme-btn]')];
+  const frames = [...document.querySelectorAll('iframe')];
+  let theme = localStorage.getItem('cmp-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+  function apply(next, persist = true) {
+    theme = next;
+    root.dataset.theme = next;
+    btns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === next)));
+    if (persist) localStorage.setItem('cmp-theme', next);
+    frames.forEach(f => f.contentWindow?.postMessage({ type: 'theme', theme: next }, '*'));
+  }
+
+  frames.forEach(f => f.addEventListener('load', () => {
+    f.contentWindow?.postMessage({ type: 'theme', theme }, '*');
+  }));
+
+  btns.forEach(b => b.addEventListener('click', () => apply(b.dataset.themeBtn)));
+  apply(theme, false);
+</script>
+</body>
+</html>

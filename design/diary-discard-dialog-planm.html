@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BinaryStudy · 离开笔记前的保存提示候选</title>
+  <style>
+    :root {
+      --page: #f3f4fc;
+      --paper: #fff;
+      --ink: #1e1b4b;
+      --muted: #585972;
+      --line: #dddfeb;
+      --soft: #eef2ff;
+      --primary: #4f46e5;
+      --danger: #a52538;
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.6 "PingFang SC", "Microsoft YaHei", sans-serif; }
+    h1, h2, h3, p { margin: 0; }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    main { width: min(100%, 1440px); margin: auto; padding: 28px clamp(12px, 3vw, 36px); }
+    h1 { font-size: 22px; }
+    .intro { margin: 4px 0 22px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 18px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .card-head h2 { font-size: 14px; }
+    .preview { border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); padding: 4px 10px; }
+    .preview:hover { border-color: var(--primary); }
+
+    .stage { display: grid; place-items: center; min-height: 316px; padding: 14px; border-radius: 15px; background: #dfe0eb; }
+    .panel { width: 100%; max-width: 412px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 12px 26px #21204820; }
+    .copy { position: relative; padding: 22px 42px 0 20px; }
+    .copy h3 { font-size: 18px; line-height: 1.45; }
+    .copy p { margin-top: 7px; color: var(--muted); }
+    .close { position: absolute; inset: 12px 12px auto auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; }
+    .close:hover { background: var(--soft); color: var(--ink); }
+    .media { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--soft); color: var(--primary); font-size: 18px; font-weight: 700; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 18px 20px; }
+    .action { min-height: 38px; padding: 0 8px; white-space: nowrap; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font-weight: 650; }
+    .action:hover { box-shadow: inset 0 0 0 40px #1e1b4b0b; }
+    .save { border-color: var(--primary); background: var(--primary); color: #fff; }
+
+    .compact .copy { padding-top: 19px; }
+    .compact .actions { padding-top: 15px; }
+    .footer .copy { padding-bottom: 17px; }
+    .footer .actions { padding-block: 12px; border-top: 1px solid var(--line); background: #f7f7fd; }
+    .footer .discard { border-color: #efd1d7; background: #fff1f3; color: var(--danger); }
+    .icon-left .copy { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+    .icon-left .media { grid-row: span 2; }
+    .icon-left .discard { border-color: transparent; color: var(--danger); }
+    .center .copy { padding-inline: 38px; text-align: center; }
+    .center .media { margin: 0 auto 9px; }
+    .center .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .center .save { grid-column: 1 / -1; }
+    .notice .copy { padding: 20px 18px 0; }
+    .notice .copy h3 { padding-right: 27px; }
+    .notice .copy p { padding: 9px 11px; border-radius: 8px; background: var(--soft); color: #373580; }
+    .notice .actions { padding-inline: 18px; }
+    .notice .discard { border-color: transparent; }
+    .stack .copy { padding-top: 17px; }
+    .stack .actions { display: grid; grid-template-columns: 1fr; gap: 5px; padding-block: 12px; }
+    .stack .discard { border-color: transparent; color: var(--danger); }
+
+    dialog { width: min(412px, calc(100% - 24px)); max-width: none; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--ink); }
+    dialog::backdrop { background: #1e1b4b66; }
+    output { display: block; margin-top: 16px; color: var(--muted); min-height: 1.6em; }
+    .source { margin-top: 8px; color: var(--muted); }
+    .source a { color: #3730a3; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>离开笔记前的保存提示 · 6 版候选</h1>
+    <p class="intro">打开任一方案可试用三个操作，预览仅模拟按钮结果。</p>
+    <div class="grid" id="candidates"></div>
+    <output id="result" aria-live="polite"></output>
+    <p class="source">组件参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/alert-dialog.tsx">shadcn/ui Alert Dialog（Base UI）</a> · 交互参考 <a href="https://github.com/jupyterlab/jupyterlab/blob/main/packages/docmanager/src/dialogs.ts#L93-L164">JupyterLab 关闭确认</a></p>
+  </main>
+
+  <template id="card-template">
+    <article aria-labelledby="">
+      <div class="card-head">
+        <h2></h2>
+        <button class="preview" type="button">打开预览</button>
+      </div>
+      <div class="stage" aria-hidden="true" inert></div>
+    </article>
+  </template>
+  <template id="panel-template">
+    <div class="panel">
+      <form method="dialog">
+        <div class="copy">
+          <button class="close" value="keep" aria-label="关闭并继续写">×</button>
+          <span class="media" aria-hidden="true" hidden></span>
+          <h3>离开前要保存修改吗？</h3>
+          <p>不保存的话，这篇笔记会保留上次保存的版本。</p>
+        </div>
+        <div class="actions">
+          <button class="action keep" value="keep">继续写</button>
+          <button class="action discard" value="discard">不保存并离开</button>
+          <button class="action save" value="save">保存并离开</button>
+        </div>
+      </form>
+    </div>
+  </template>
+  <dialog id="preview-dialog" role="alertdialog" aria-labelledby="preview-title" aria-describedby="preview-description"></dialog>
+  <script>
+    const variants = [
+      { id: 'A', name: '紧凑三按钮', style: 'compact' },
+      { id: 'B', name: '分区底栏', style: 'footer' },
+      { id: 'C', name: '左侧提示图标', style: 'icon-left', mark: '!' },
+      { id: 'D', name: '居中对称', style: 'center', mark: '↶' },
+      { id: 'E', name: '说明高亮', style: 'notice' },
+      { id: 'F', name: '全宽纵排', style: 'stack' },
+    ];
+    const grid = document.querySelector('#candidates');
+    const cardTemplate = document.querySelector('#card-template');
+    const panelTemplate = document.querySelector('#panel-template');
+    const dialog = document.querySelector('#preview-dialog');
+    const result = document.querySelector('#result');
+
+    function createPanel(variant) {
+      const panel = panelTemplate.content.firstElementChild.cloneNode(true);
+      panel.classList.add(variant.style);
+      if (variant.mark) {
+        const media = panel.querySelector('.media');
+        media.textContent = variant.mark;
+        media.hidden = false;
+      }
+      return panel;
+    }
+
+    for (const variant of variants) {
+      const card = cardTemplate.content.firstElementChild.cloneNode(true);
+      const heading = card.querySelector('h2');
+      heading.id = `candidate-${variant.id}`;
+      heading.textContent = `${variant.id} · ${variant.name}`;
+      card.setAttribute('aria-labelledby', heading.id);
+      card.querySelector('.stage').append(createPanel(variant));
+      const trigger = card.querySelector('.preview');
+      trigger.setAttribute('aria-label', `打开方案 ${variant.id} · ${variant.name}`);
+      trigger.setAttribute('aria-haspopup', 'dialog');
+      trigger.addEventListener('click', () => {
+        const panel = createPanel(variant);
+        panel.querySelector('h3').id = 'preview-title';
+        panel.querySelector('.copy p').id = 'preview-description';
+        const keep = panel.querySelector('.keep');
+        keep.autofocus = true;
+        dialog.replaceChildren(panel);
+        dialog.returnValue = 'keep';
+        result.textContent = '';
+        dialog.showModal();
+      });
+      grid.append(card);
+    }
+
+    const results = {
+      keep: '预览操作：返回继续写。',
+      discard: '预览操作：不保存并离开。',
+      save: '预览操作：保存成功后离开。',
+    };
+    dialog.addEventListener('close', () => {
+      result.textContent = results[dialog.returnValue];
+    });
+  </script>
+</body>
+</html>

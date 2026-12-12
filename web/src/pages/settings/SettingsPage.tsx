@@ -319,6 +319,7 @@ export function SettingsPage() {
 
       <Modal
         open={dialog === 'password'}
+        disablePointerDismissal
         title="修改密码"
         onClose={() => setDialog(null)}
         footer={
@@ -358,6 +359,7 @@ export function SettingsPage() {
 
       <Modal
         open={dialog === 'aiKey'}
+        disablePointerDismissal
         title="AI 服务商 Key"
         onClose={() => setDialog(null)}
         footer={
@@ -404,6 +406,7 @@ export function SettingsPage() {
 
       <Modal
         open={dialog === 'destroy'}
+        disablePointerDismissal
         title="确认操作"
         onClose={() => setDialog(null)}
         footer={

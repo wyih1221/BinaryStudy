@@ -176,7 +176,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           </Link>
         </div>
 
-        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 v41-scroll-thin scroll-fade-y">
+        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 v41-scroll-thin">
           <span ref={pillRef} className="v41-nav-pill" aria-hidden="true" />
 
           <div className="v41-sidebar-group">
