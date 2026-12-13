@@ -5,6 +5,7 @@ const SKIP = '[data-reveal="off"]'
 
 /** 容器不整块渐显，改成按里面的条目逐个渐显：透明列表 + 统计卡一行 */
 const SPLIT = '.bh-lib-list, .bh-mis-list, .v3-stats, .bh-rec-stats, [data-reveal="split"]'
+const TARGET = `${SPLIT}, [data-reveal="item"]`
 
 function rowsOf(list: Element): HTMLElement[] {
   return Array.from(list.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
@@ -15,6 +16,7 @@ function rowsOf(list: Element): HTMLElement[] {
  *
  * 用法：拿到 ref 挂在页面内容容器上，容器里的「区块」逐块淡入上浮：
  * - 直接子元素算一个区块
+ * - data-reveal="item" 将嵌套元素整块渐显
  * - .bh-lib-list / .bh-mis-list 这类透明列表容器拆开，按行逐个渐显（长列表滚动时才出现）
  * - .v3-stats / .bh-rec-stats 拆开，四张统计卡各算一块，按视觉顺序错峰渐显
  * - 偏好减弱动效 / 不支持 IntersectionObserver 时整体不接管，内容直接可见
@@ -63,8 +65,9 @@ export function useReveal<T extends HTMLElement = HTMLDivElement>() {
       }
       for (const el of rowsOf(container)) {
         if (el.matches(SKIP)) continue
-        const groups = el.matches(SPLIT) ? [el] : [...el.querySelectorAll(SPLIT)]
-        for (const block of groups.length ? groups.flatMap(rowsOf) : [el]) {
+        const targets = el.matches(TARGET) ? [el] : [...el.querySelectorAll<HTMLElement>(TARGET)]
+        const blocks = targets.length ? targets.flatMap((target) => target.matches(SPLIT) ? rowsOf(target) : [target]) : [el]
+        for (const block of blocks) {
           if (items.has(block) || block.closest(SKIP)) continue
           items.add(block)
           block.classList.add('bh-reveal')

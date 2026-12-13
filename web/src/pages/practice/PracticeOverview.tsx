@@ -104,7 +104,8 @@ export function PracticeOverview({ section }: { section: string | null }) {
     const buttonStyle = featured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
     return (
-      <article key={paper.key} className={featured ? styles.featured : styles.paper} data-in-progress={inProgress ? '' : undefined}>
+      <article key={paper.key} className={featured ? styles.featured : styles.paper}
+        data-reveal={featured ? 'item' : undefined} data-in-progress={inProgress ? '' : undefined}>
         <div className={styles.paperContent}>
           <div className={styles.paperHead}>
             <div className={styles.label}>
