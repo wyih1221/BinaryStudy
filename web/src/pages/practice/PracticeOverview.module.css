@@ -1,4 +1,5 @@
 .officialList:global(.v3-card) {
+  --timeline-bottom-inset: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow: clip;
@@ -68,7 +69,7 @@
   --paper-block-padding: 10px;
   --title-line-height: 24px;
   --marker-center: calc(1px + var(--paper-block-padding) + var(--title-line-height) / 2);
-  padding: 16px 16px 16px 22px;
+  padding: 16px 16px var(--timeline-bottom-inset) 22px;
 }
 
 .timeline > h2 {
@@ -405,6 +406,7 @@
     position: sticky;
     top: var(--sticky-top);
     align-self: start;
+    margin-block-end: var(--timeline-bottom-inset);
     height: calc(100dvh - var(--sticky-top) - 8px);
     overflow-y: auto;
   }
