@@ -13,6 +13,7 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
 import { dateKey, slots, useActiveSchedule, weekAt } from '../schedule/schedule'
+import { schedulePath, withSearch } from '../../lib/studyRoutes'
 import { DashboardLeaderboard } from './DashboardLeaderboard'
 
 const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
@@ -66,6 +67,7 @@ export function DashboardPage() {
   const { data: timetable } = useActiveSchedule()
   const today = new Date()
   const todayKey = dateKey(today)
+  const todaySchedulePath = withSearch(timetable ? schedulePath(timetable.id) : '/schedule', new URLSearchParams({ day: todayKey }))
   const todayCourses = timetable ? slots(timetable, weekAt(timetable, today)).filter(item => item.day === todayKey) : []
 
   const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
@@ -207,7 +209,7 @@ export function DashboardPage() {
           <section className={`v3-card ${styles.panelCard} ${styles.courses}`}>
             <div className={styles.panelHeader}>
               <h2>📅 今日课程</h2>
-              <Link to={'/schedule?day=' + todayKey} className={styles.panelLink}>查看课表 ›</Link>
+              <Link to={todaySchedulePath} className={styles.panelLink}>查看课表 ›</Link>
             </div>
             {todayCourses.length ? (
               <ul className={styles.courseList}>
@@ -222,7 +224,7 @@ export function DashboardPage() {
             ) : (
               <div className={styles.emptyInline}>
                 <span>{timetable ? '今天没有安排课程，适合集中刷题或复盘' : '设置课表后可在这里查看今日课程安排'}</span>
-                <Link to={'/schedule?day=' + todayKey} className="bh-btn bh-btn-ghost">去课表看看</Link>
+                <Link to={todaySchedulePath} className="bh-btn bh-btn-ghost">去课表看看</Link>
               </div>
             )}
           </section>

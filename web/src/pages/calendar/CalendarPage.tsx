@@ -21,6 +21,7 @@ import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
 import { Almanac, type AlmanacTab, type DayAgendaItem } from './Almanac'
 import { courseBackground, slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
+import { schedulePath, withSearch } from '../../lib/studyRoutes'
 import styles from './CalendarPage.module.css'
 
 type Mode = 'month' | 'list' | 'year'
@@ -142,9 +143,15 @@ export function CalendarPage() {
     calendarRef.current?.getApi().gotoDate(date)
   }
 
+  function openSchedule(day: string) {
+    const params = new URLSearchParams({ day })
+    if (!timetable) params.set('view', 'primary')
+    navigate(withSearch(timetable ? schedulePath(timetable.id) : '/schedule', params))
+  }
+
   function openEntry(info: EventClickArg) {
     if (info.event.extendedProps.schedule) {
-      navigate('/schedule?view=primary&day=' + info.event.extendedProps.date)
+      openSchedule(info.event.extendedProps.date)
       return
     }
     const { at, date } = info.event.extendedProps as { at: number; date: string }
@@ -197,7 +204,7 @@ export function CalendarPage() {
 
   function openAgendaItem(item: DayAgendaItem) {
     setAlmanacDate(undefined)
-    if (item.kind === 'course') navigate('/schedule?view=primary&day=' + item.date)
+    if (item.kind === 'course') openSchedule(item.date)
     else navigate(`/notes/${item.at}?day=${item.date}`)
   }
 

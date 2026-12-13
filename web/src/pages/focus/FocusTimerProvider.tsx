@@ -1,12 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
-import { libraryMinePath, mindMapMinePath, practiceMinePath } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialPath, notesDeletedPath, notesDraftsPath, practiceMinePath, practiceOfficialPath } from '../../lib/studyRoutes'
 import { focusApi, type FocusStatus } from '../../api/focus'
 import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
 
 const studyPageTitles: Record<string, string> = {
+  [libraryOfficialPath]: '官方题库',
+  [mindMapOfficialPath]: '官方导图',
+  [practiceOfficialPath]: '官方试卷',
+  [notesDraftsPath]: '草稿',
+  [notesDeletedPath]: '最近删除',
   [libraryMinePath]: '我的题库',
   [mindMapMinePath]: '我的导图',
   [practiceMinePath]: '我的试卷',

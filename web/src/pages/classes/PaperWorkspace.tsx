@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { studyApi } from '../../api/study'
 import type { Paper, Submission } from '../../api/study'
 import { Modal } from '../../components/Modal'
 import { useAuth } from '../../stores/auth'
 import { toast } from '../../lib/toast'
+import { classAttemptPath, classPaperPath, withSearch } from '../../lib/studyRoutes'
 import styles from './Study.module.css'
 
 export const studyDate = (value: string) => new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
-export function PaperWorkspace({ paperId, manager }: { paperId: number; manager: boolean }) {
+export function PaperWorkspace({ classId, paperId, manager }: { classId: number; paperId: number; manager: boolean }) {
   const userId = useAuth(s => s.user?.id)
-  const [params, setParams] = useSearchParams()
-  const id = Number(params.get('attempt')) || null
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const { attemptId } = useParams()
+  const id = Number(attemptId) || null
   const client = useQueryClient()
   const [rosterPage, setRosterPage] = useState(1)
   const [starting, setStarting] = useState(false)
@@ -22,11 +25,8 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
   const roster = useQuery({ queryKey: ['study', userId, 'roster', paperId, rosterPage], queryFn: () => studyApi.roster(paperId, rosterPage), enabled: manager })
   const submission = useQuery({ queryKey: ['study', userId, 'submission', id], queryFn: () => studyApi.submission(id!), enabled: id !== null, staleTime: 0 })
 
-  function openAttempt(value: number | null) {
-    const next = new URLSearchParams(params)
-    if (value) next.set('attempt', String(value))
-    else next.delete('attempt')
-    setParams(next)
+  function openAttempt(value: number) {
+    navigate(withSearch(classAttemptPath(classId, paperId, value), params))
   }
 
   function update(row: Submission) {
@@ -50,6 +50,7 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
   if (paper.isError) return <p role="alert">{paper.error.message}</p>
   if (!paper.data) return null
   const data = paper.data
+  if (data.classId !== classId) return <p role="alert">这份试卷不属于当前班级。</p>
   const unfinished = attempts.data?.find(a => !a.submittedAt)
   const canStart = !manager && !attempts.isPending && !attempts.isError &&
     (Boolean(unfinished) || (Date.parse(data.dueAt) > Date.now() && (attempts.data?.length ?? 0) < data.attemptLimit))
@@ -59,7 +60,8 @@ export function PaperWorkspace({ paperId, manager }: { paperId: number; manager:
       <h2>{data.title}</h2>
       <p>{data.kind === 'exam' ? '考试' : '作业'} · {data.questions?.length ?? 0} 题 · 满分 {data.totalPoints} · 截止 {studyDate(data.dueAt)}</p>
       {data.kind === 'exam' && <p>限时 {data.durationMinutes} 分钟</p>}
-    </div></div>
+    </div>{id !== null && <button type="button" className="bh-btn bh-btn-ghost"
+      onClick={() => navigate(withSearch(classPaperPath(classId, paperId), params))}>返回试卷</button>}</div>
     {canStart && id !== unfinished?.id && <button type="button" className="bh-btn bh-btn-grape" disabled={starting} onClick={() => void start()}>
       {unfinished ? '继续作答' : '开始作答'}
     </button>}

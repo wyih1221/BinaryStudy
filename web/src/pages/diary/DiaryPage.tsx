@@ -11,7 +11,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { notesDeletedPath, notesDraftsPath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -66,15 +67,15 @@ export function DiaryPage() {
   const contentRef = useReveal()
   const navigate = useNavigate()
   const location = useLocation()
-  const { noteId } = useParams()
+  const { noteId, draftId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const day = searchParams.get('day')
   const invalidLink = searchParams.has('at')
-  const view = searchParams.get('view')
-  const scope = view === 'drafts' || view === 'deleted' ? view : 'all'
-  const showDrafts = scope === 'drafts'
-  const showDeleted = scope === 'deleted'
-  const at = noteId ?? (showDrafts ? searchParams.get('draft') : null)
+  const showDrafts = useMatch(notesDraftsPath + '/:draftId?') !== null
+  const showDeleted = useMatch(notesDeletedPath + '/:noteId?') !== null
+  const scope = showDrafts ? 'drafts' : showDeleted ? 'deleted' : 'all'
+  const scopePath = showDrafts ? notesDraftsPath : showDeleted ? notesDeletedPath : '/notes'
+  const at = noteId ?? draftId
   const viewMode = at || invalidLink ? 'read' : 'grid'
   const openedFromList = (location.state as { diaryFromList?: boolean } | null)?.diaryFromList === true
 
@@ -259,13 +260,6 @@ export function DiaryPage() {
     return () => observer.disconnect()
   }, [tagKey, tagsOpen, showDrafts, viewMode, current?.at])
 
-  useEffect(() => {
-    if (at || invalidLink || view === scope) return
-    const params = new URLSearchParams(searchParams)
-    params.set('view', scope)
-    setSearchParams(params, { replace: true })
-  }, [at, invalidLink, scope, searchParams, setSearchParams, view])
-
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
   useEffect(() => {
     if (!day) return
@@ -286,8 +280,7 @@ export function DiaryPage() {
     if (next.at === null) {
       params.delete('at')
       params.delete('draft')
-      params.set('view', scope)
-      navigate({ pathname: '/notes', search: params.toString() }, { replace: true })
+      navigate({ pathname: scopePath, search: params.toString() }, { replace: true })
       return
     }
     setSearchParams(params, { replace: true, state: location.state })
@@ -297,13 +290,10 @@ export function DiaryPage() {
     const params = new URLSearchParams(searchParams)
     params.delete('at')
     params.delete('draft')
-    let pathname = '/notes'
-    if ('savedAt' in entry) {
-      params.set('draft', entry.id)
-    } else {
-      pathname = `/notes/${entry.at}`
-      if (scope === 'all') params.delete('view')
-    }
+    params.delete('view')
+    const pathname = 'savedAt' in entry
+      ? `${notesDraftsPath}/${encodeURIComponent(entry.id)}`
+      : `${scopePath}/${entry.at}`
     navigate({ pathname, search: params.toString() }, { replace, state: { diaryFromList: !replace || openedFromList } })
   }
 
@@ -390,8 +380,9 @@ export function DiaryPage() {
     params.delete('day')
     params.delete('at')
     params.delete('draft')
-    params.set('view', nextScope)
-    navigate({ pathname: '/notes', search: params.toString() })
+    params.delete('view')
+    const pathname = nextScope === 'drafts' ? notesDraftsPath : nextScope === 'deleted' ? notesDeletedPath : '/notes'
+    navigate({ pathname, search: params.toString() })
   }
 
   function shiftMonth(offset: number) {
@@ -413,7 +404,7 @@ export function DiaryPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
-          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />笔记</h1>
+          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />{showDrafts ? '草稿' : showDeleted ? '最近删除' : '笔记'}</h1>
         </header>
 
         <section className={`v3-card ${toolbar.toolbar}`} aria-label="笔记筛选与操作">

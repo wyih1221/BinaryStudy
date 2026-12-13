@@ -3,7 +3,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMatch, useNavigate, useSearchParams } from 'react-router-dom'
-import { mindMapMinePath, withSearch } from '../../lib/studyRoutes'
+import { mindMapMinePath, mindMapOfficialPath, withSearch } from '../../lib/studyRoutes'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
@@ -252,7 +252,7 @@ export function MindMapPage() {
       <div ref={contentRef} className={`app-page-content ${styles.hubPage}`}>
         <header className="v3-page-head">
           <h1 className="v41-page-title flex items-center gap-2">
-            <PageTitleIcon route="/mind-map" />{scope === 'mine' ? '我的导图' : '思维导图'}
+            <PageTitleIcon route="/mind-map" />{scope === 'mine' ? '我的导图' : '官方导图'}
           </h1>
           <button type="button" className="bh-btn bh-btn-grape" onClick={openCreateModal}>
             ＋ 新建导图
@@ -287,7 +287,7 @@ export function MindMapPage() {
                   aria-pressed={scope === value}
                   onClick={() => {
                     if (scope === value) return
-                    navigate(withSearch(value === 'mine' ? mindMapMinePath : '/mind-map', searchParams))
+                    navigate(withSearch(value === 'mine' ? mindMapMinePath : mindMapOfficialPath, searchParams))
                   }}
                 >
                   <span>{text}</span>

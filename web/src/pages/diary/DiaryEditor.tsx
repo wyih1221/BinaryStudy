@@ -148,7 +148,7 @@ function DiaryEditorForm() {
   const latest = useRef(form)
   const finished = useRef(false)
   const origin = location.state as { from?: string; fromDiaryPage?: boolean } | null
-  const from = origin?.from ?? (atParam ? `/notes/${atParam}` : '/notes?view=all')
+  const from = origin?.from ?? (atParam ? `/notes/${atParam}` : '/notes')
 
   useEffect(() => {
     if (!initial.needsLoad || !atParam) return

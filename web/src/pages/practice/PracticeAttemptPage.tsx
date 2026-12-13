@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { request } from '../../api/http'
 import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
+import { practiceOfficialPath } from '../../lib/studyRoutes'
 import type { Question } from '../../data/types'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
@@ -32,7 +33,7 @@ function AttemptContent({ id }: { id: string }) {
       <div className="app-page-content">
         <div className="bh-empty" role={query.isError ? 'alert' : 'status'}>
           {query.isError ? query.error.message : '正在加载本轮练习…'}
-          {query.isError && <Link className="bh-btn bh-btn-ghost" to="/practice">返回练习</Link>}
+          {query.isError && <Link className="bh-btn bh-btn-ghost" to={practiceOfficialPath}>返回练习</Link>}
         </div>
       </div>
     </main>

@@ -4,7 +4,7 @@ import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { classPath } from '../../lib/studyRoutes'
+import { classPaperPath, classPath } from '../../lib/studyRoutes'
 import { studyApi, roleName, type Paper, type PaperStatus } from '../../api/study'
 import { Modal } from '../../components/Modal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -31,10 +31,10 @@ function copyText(value: string, successMessage: string) {
 function ClassContent({ userId }: { userId?: number }) {
   const contentRef = useReveal()
   const navigate = useNavigate()
-  const { classId: routeClassId } = useParams()
+  const { classId: routeClassId, paperId: routePaperId } = useParams()
   const [params, setParams] = useSearchParams()
   const classId = Number(routeClassId) || null
-  const paperId = Number(params.get('paper')) || null
+  const paperId = Number(routePaperId) || null
   const token = params.get('invite')
   const section = params.get('tab') === 'members' ? 'members' : params.get('tab') === 'requests' ? 'requests' : 'tasks'
   const [mine, setMine] = useState(!token)
@@ -57,6 +57,14 @@ function ClassContent({ userId }: { userId?: number }) {
     queryFn: () => studyApi.classDetail(classId!),
     enabled: classId !== null && !token,
   })
+  const paper = useQuery({
+    queryKey: ['study', userId, 'paper', paperId],
+    queryFn: () => studyApi.paper(paperId!),
+    enabled: paperId !== null && Boolean(detail.data) && !token,
+  })
+  const pageTitle = paperId !== null
+    ? (paper.data && paper.data.classId === classId ? paper.data.title : '班级试卷')
+    : detail.data?.name ?? '班级'
   const inbox = useQuery({
     queryKey: ['study', userId, 'invitations'],
     queryFn: () => studyApi.invitations(1),
@@ -64,7 +72,9 @@ function ClassContent({ userId }: { userId?: number }) {
   })
 
   function openClass(id: number) { navigate(classPath(id)) }
-  function openPaper(id: number) { setParams({ paper: String(id) }) }
+  function openPaper(id: number) {
+    if (classId !== null) navigate(classPaperPath(classId, id))
+  }
 
   async function act(action: () => Promise<unknown>, message: string) {
     if (busy) return
@@ -83,7 +93,7 @@ function ClassContent({ userId }: { userId?: number }) {
         <header className="v3-page-head">
           <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
             <PageTitleIcon route="/classes" />
-            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{detail.data?.name ?? '班级'}</span>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{pageTitle}</span>
           </h1>
           <div className={styles.actions}>
             {classId !== null && (
@@ -275,7 +285,7 @@ function ClassContent({ userId }: { userId?: number }) {
         {classId !== null && !token && detail.isError && <p role="alert" className={styles.error}>{detail.error.message}</p>}
         {classId !== null && !token && detail.data && (
           paperId
-            ? <PaperWorkspace key={paperId} paperId={paperId} manager={detail.data.role !== 'member'} />
+            ? <PaperWorkspace key={paperId} classId={classId} paperId={paperId} manager={detail.data.role !== 'member'} />
             : (
               <ClassWorkspace
                 key={classId}

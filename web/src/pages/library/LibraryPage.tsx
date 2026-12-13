@@ -8,7 +8,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { libraryMinePath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import type { Question } from '../../data/types'
 import { useReveal } from '../../lib/useReveal'
@@ -161,7 +161,7 @@ export function LibraryPage() {
     navigate(SELECTION_PATH, { state: { selectionEntry: entry } })
   }
 
-  if (selecting && !hasSelectionEntry) return <Navigate to="/library" replace />
+  if (selecting && !hasSelectionEntry) return <Navigate to={libraryOfficialPath} replace />
 
   return (
     <main
@@ -173,7 +173,7 @@ export function LibraryPage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/library" />
-              {selecting ? '手动选题组卷' : mine ? '我的题库' : '题库'}
+              {selecting ? '手动选题组卷' : active}
             </h1>
             {!selecting && <p className="bh-lib-sub">
               {isOfficial
@@ -182,7 +182,7 @@ export function LibraryPage() {
             </p>}
           </div>
           {selecting ? (
-            <Link to="/library" replace className="bh-btn bh-btn-ghost">返回题库</Link>
+            <Link to={libraryOfficialPath} replace className="bh-btn bh-btn-ghost">返回题库</Link>
           ) : isOfficial && (
             <div className="bh-lib-actions">
               <Link to="/focus" className="bh-lib-quiet" title="进入专注模式">
@@ -210,7 +210,7 @@ export function LibraryPage() {
                   role="tab"
                   aria-selected={on}
                   onClick={() => {
-                    if (!on) navigate(withSearch(tab === '我的题库' ? libraryMinePath : '/library', new URLSearchParams(location.search)))
+                    if (!on) navigate(withSearch(tab === '我的题库' ? libraryMinePath : libraryOfficialPath, new URLSearchParams(location.search)))
                   }}
                 >
                   {tab}

@@ -1,12 +1,13 @@
 import { useReveal } from '../../lib/useReveal'
 import { useRef, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../stores/auth'
 import { addDays, format, getISODay, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
+import { schedulePath, withSearch } from '../../lib/studyRoutes'
 import { CourseEditor, TermEditor } from './ScheduleEditors'
 import { courseBackground, courseColors, dateKey, exportCalendar, newTable, placeDay, scheduleApi, scheduleQuery, scheduleSchema, slots, weekAt, weekdays, weeksOf, weekStart, type Course, type ScheduleDocument, type Table } from './schedule'
 import styles from './SchedulePage.module.css'
@@ -52,26 +53,42 @@ export function SchedulePage() {
   const [toolsOpen, setToolsOpen] = useState(false)
   const drag = useRef<{ day: number; start: number }>()
   const skipClick = useRef(false)
-  const query = new URLSearchParams(useLocation().search)
+  const navigate = useNavigate()
+  const { tableId } = useParams()
+  const [query, setQuery] = useSearchParams()
   const requested = query.get('day')
+  const weekParam = Number(query.get('week'))
   const showPrimary = query.get('view') === 'primary'
   const initialDay = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && Number.isFinite(+parseISO(requested)) ? parseISO(requested) : new Date()
-  const [selectedWeek,setWeek] = useState<number>()
-  const [viewedId, setViewedId] = useState<string>()
   const primaryId = data?.document.primary === undefined ? data?.document.tables[0]?.id : data.document.primary
-  const table = data?.document.tables.find(t => t.id === (viewedId ?? (showPrimary ? primaryId : data.document.active)))
-  const week = table ? clamp(selectedWeek ?? weekAt(table, initialDay), table.weeks) : 1
+  const table = data?.document.tables.find(t => t.id === (tableId ?? (showPrimary ? primaryId : data.document.active)))
+  const week = table ? clamp(Number.isSafeInteger(weekParam) && weekParam > 0 ? weekParam : weekAt(table, initialDay), table.weeks) : 1
 
-  async function save(doc:ScheduleDocument) {
+  function tableParams(nextWeek?: number) {
+    const params = new URLSearchParams(query)
+    params.delete('view')
+    if (nextWeek !== undefined) params.set('week', String(nextWeek))
+    return params
+  }
+
+  function setWeek(nextWeek: number) {
+    setQuery(tableParams(nextWeek))
+  }
+
+  async function save(doc:ScheduleDocument, nextWeek?: number) {
     if(!data||busy)return false
     const validated=scheduleSchema.safeParse(doc)
     if(!validated.success){toast('请检查课表名称、学期日期、节次时间和上课周次。','error');return false}
     setBusy(true)
     try {
       const saved = await scheduleApi.save({ revision:data.revision,document:validated.data })
-      setViewedId(saved.document.active)
       queryClient.setQueryData(['schedule', owner], saved)
       setEditor(undefined)
+      if (saved.document.active !== tableId) {
+        navigate(saved.document.active ? withSearch(schedulePath(saved.document.active), tableParams(nextWeek)) : '/schedule')
+      } else if (nextWeek !== undefined && nextWeek !== week) {
+        setWeek(nextWeek)
+      }
       return true
     }
     catch(reason){toast(failure(reason),'error');return false}
@@ -80,8 +97,8 @@ export function SchedulePage() {
   async function saveTable(value:Table) {
     if(!data)return
     const exists=data.document.tables.some(t=>t.id===value.id)
-    const saved=await save({active:value.id,primary:primaryId ?? value.id,tables:exists?data.document.tables.map(t=>t.id===value.id?value:t):[...data.document.tables,value]})
-    if(saved)setWeek(exists?clamp(week,value.weeks):clamp(weekAt(value,new Date()),value.weeks))
+    await save({active:value.id,primary:primaryId ?? value.id,tables:exists?data.document.tables.map(t=>t.id===value.id?value:t):[...data.document.tables,value]},
+      exists?clamp(week,value.weeks):clamp(weekAt(value,new Date()),value.weeks))
   }
   function addCourse(selectedDay=getISODay(initialDay), start=1, end=start) {
     if(!table)return
@@ -108,10 +125,12 @@ export function SchedulePage() {
     {item.course.teacher&&<span>{item.course.teacher}</span>}
   </button>
 
+  if (!tableId && table) return <Navigate to={withSearch(schedulePath(table.id), tableParams())} replace />
+
   return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{background:'var(--color-bg)'}}>
     <div ref={contentRef} className={'app-page-content '+styles.page}>
       <header className="v3-page-head">
-        <h1 className="v41-page-title flex items-center gap-2"><PageTitleIcon route="/schedule"/>课程表</h1>
+        <h1 className="v41-page-title flex min-w-0 items-center gap-2"><PageTitleIcon route="/schedule"/><span style={{ overflowWrap: 'anywhere' }}>{table?.name ?? '课程表'}</span></h1>
         <div className={styles.actions}>
           {data&&<>
           <button className="bh-btn bh-btn-ghost" onClick={()=>setToolsOpen(true)}>课表管理</button>
@@ -120,7 +139,10 @@ export function SchedulePage() {
         </div>
       </header>
       {error?<section className="v3-card"><p role="alert">{error}</p><button className="bh-btn bh-btn-ghost" onClick={()=>void schedule.refetch()}>重试</button></section>:
-      !data ? null : !table?<section className={'v3-card '+styles.empty}>
+      !data ? null : tableId && !table ? <section className={'v3-card '+styles.empty}>
+        <p role="alert">找不到这张课表。</p>
+        <Link className="bh-btn bh-btn-ghost" to="/schedule">返回课程表</Link>
+      </section> : !table?<section className={'v3-card '+styles.empty}>
         <h2>开始安排你的学期</h2><p>设置开学日期和节次时间，即可添加第一门课。</p>
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">
@@ -128,7 +150,7 @@ export function SchedulePage() {
           <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
               const id=e.target.value
               const next=data.document.tables.find(t=>t.id===id)
-              if(next&&await save({...data.document,active:id}))setWeek(clamp(weekAt(next,new Date()),next.weeks))
+              if(next) await save({...data.document,active:id},clamp(weekAt(next,new Date()),next.weeks))
             }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' ☆':''}</option>)}</select>
           <div className={styles.weekNav}>
             <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
@@ -204,7 +226,7 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-grape" disabled={busy||!editor.doc.tables.length||!data||data.document.tables.length+editor.doc.tables.length>20} onClick={async()=>{
           if(!data)return
           const imported=editor.doc.tables.map(t=>({...t,id:crypto.randomUUID()}))
-          if(await save({active:imported[0].id,primary:primaryId ?? imported[0].id,tables:[...data.document.tables,...imported]}))setWeek(1)
+          await save({active:imported[0].id,primary:primaryId ?? imported[0].id,tables:[...data.document.tables,...imported]},1)
         }}>确认导入</button></>}>
         <p>导入内容会另存为新课表，当前课表不受影响。账号最多保存 20 张课表。</p>
         <ul>{editor.doc.tables.map(t=><li key={t.id}>{t.name} · {t.courses.length} 门课 · {t.weeks} 周{data?.document.tables.some(old=>old.name===t.name)&&' · 与已有课表同名'}</li>)}</ul>
@@ -213,7 +235,7 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={()=>setEditor(undefined)}>取消</button>
         <button className="bh-btn bh-btn-grape" disabled={busy} onClick={async()=>{
           const tables=data.document.tables.filter(t=>t.id!==table.id)
-          if(await save({active:tables[0]?.id??'',primary:primaryId===table.id?tables[0]?.id:primaryId,tables}))setWeek(1)
+          await save({active:tables[0]?.id??'',primary:primaryId===table.id?tables[0]?.id:primaryId,tables},1)
         }}>确认删除</button></>}><p>将删除「{table.name}」及其课程安排。</p></Modal>}
     </div>
   </main>

@@ -9,7 +9,7 @@ import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { practiceMinePath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
+import { practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 
@@ -177,7 +177,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
-  const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : '/practice'
+  const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
   const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 

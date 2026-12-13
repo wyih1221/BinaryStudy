@@ -12,7 +12,7 @@ import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
 import { queryClient } from './lib/queryClient'
 import { runWithNativeLoading } from './lib/nativeLoading'
-import { legacyStudyPath, libraryMinePath, mindMapMinePath, practiceMinePath } from './lib/studyRoutes'
+import { classAttemptPattern, classPaperPattern, legacyStudyPath, libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialPath, notesDeletedPath, notesDraftsPath, practiceMinePath, practiceOfficialPath } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
 function lazyPage(load: () => Promise<{ default: ComponentType }>) {
@@ -44,6 +44,7 @@ const MindMapEditorPage = lazyPage(() => import('./pages/mind-map/MindMapEditorP
 const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
 const PracticeAttemptPage = lazyPage(() => import('./pages/practice/PracticeAttemptPage').then((module) => ({ default: module.PracticeAttemptPage })))
 const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQuestionPage').then((module) => ({ default: module.PracticeQuestionPage })))
+const PracticePaperPage = lazyPage(() => import('./pages/practice/PracticePaperPage').then((module) => ({ default: module.PracticePaperPage })))
 const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
 const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
@@ -63,14 +64,19 @@ const UsersPage = lazyPage(() => import('./pages/ported/UsersPage').then((module
 const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; practice?: boolean }> = [
   { path: '/dashboard', Page: DashboardPage, practice: true },
   { path: '/library', Page: LibraryPage, practice: true },
+  { path: libraryOfficialPath, Page: LibraryPage, practice: true },
   { path: libraryMinePath, Page: LibraryPage, practice: true },
   { path: '/library/select', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
   { path: '/classes/:classId', Page: ClassesPage },
+  { path: classPaperPattern, Page: ClassesPage },
+  { path: classAttemptPattern, Page: ClassesPage },
   { path: '/assistant', Page: AssistantPage },
   { path: '/practice', Page: PracticePage, practice: true },
+  { path: practiceOfficialPath, Page: PracticePage, practice: true },
   { path: practiceMinePath, Page: PracticePage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
+  { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },
   { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },
   { path: '/mistakes', Page: MistakesPage, practice: true },
   { path: '/records', Page: RecordsPage, practice: true },
@@ -79,11 +85,15 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/fortune', Page: FortunePage },
   { path: '/notes/write', Page: DiaryEditor },
   { path: '/notes/write/:at', Page: DiaryEditor },
+  { path: notesDraftsPath + '/:draftId?', Page: DiaryPage },
+  { path: notesDeletedPath + '/:noteId?', Page: DiaryPage },
   { path: '/notes/:noteId?', Page: DiaryPage },
   { path: '/mind-map', Page: MindMapPage },
+  { path: mindMapOfficialPath, Page: MindMapPage },
   { path: mindMapMinePath, Page: MindMapPage },
   { path: '/mind-map/:id', Page: MindMapEditorPage },
   { path: '/schedule', Page: SchedulePage },
+  { path: '/schedule/:tableId', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
   { path: '/profile', Page: ProfilePage },
   { path: '/demo', Page: DemoPage },
@@ -173,8 +183,9 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
         Number.isFinite(editAt) ? queryClient.ensureQueryData(diaryDetailQuery(user.id, editAt)) : Promise.resolve(),
       ])))
     } else if (page.Page === ClassesPage) {
-      const classId = Number(matchPath('/classes/:classId', effectivePath)?.params.classId) || null
-      const paperId = Number(url.searchParams.get('paper')) || null
+      const paperMatch = matchPath(classAttemptPattern, effectivePath) ?? matchPath(classPaperPattern, effectivePath)
+      const classId = Number(paperMatch?.params.classId ?? matchPath('/classes/:classId', effectivePath)?.params.classId) || null
+      const paperId = Number(paperMatch?.params.paperId) || null
       const invite = url.searchParams.get('invite')
       pushData(import('./api/study').then(({ studyApi }) => {
         if (classId === null) {
@@ -237,9 +248,8 @@ export function shouldRevalidateRoute({ currentUrl, nextUrl }: { currentUrl: URL
   if (currentUrl.pathname !== nextUrl.pathname) return true
   if (legacyStudyPath(nextUrl.pathname, nextUrl.search)) return true
   if (
-    matchPath('/classes/:classId', nextUrl.pathname) &&
-    (currentUrl.searchParams.get('paper') !== nextUrl.searchParams.get('paper') ||
-      currentUrl.searchParams.get('invite') !== nextUrl.searchParams.get('invite'))
+    matchPath({ path: '/classes/:classId', end: false }, nextUrl.pathname) &&
+    currentUrl.searchParams.get('invite') !== nextUrl.searchParams.get('invite')
   ) {
     return true
   }

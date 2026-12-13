@@ -3,7 +3,7 @@ import { BackButton } from '../../components/BackButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBeforeUnload, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { mindMapMinePath, withSearch } from '../../lib/studyRoutes'
+import { mindMapMinePath, mindMapOfficialPath, withSearch } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { UnsavedChangesDialog } from '../../components/UnsavedChangesDialog'
 import { TagInput } from '../diary/TagInput'
@@ -182,7 +182,7 @@ export function MindMapEditorPage() {
   const overviewParams = new URLSearchParams(searchParams)
   overviewParams.delete('view')
   const mine = activeDetail ? !activeDetail.isOfficial : view === 'my'
-  const overview = withSearch(mine ? mindMapMinePath : '/mind-map', overviewParams)
+  const overview = withSearch(mine ? mindMapMinePath : mindMapOfficialPath, overviewParams)
 
   const bypassGuardRef = useRef(false)
 

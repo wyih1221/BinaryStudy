@@ -10,7 +10,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
-import { practiceMinePath, withSearch } from '../../lib/studyRoutes'
+import { practiceMinePath, practiceOfficialPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
@@ -38,7 +38,7 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
   )
 }
 
-export function PracticeOverview({ section }: { section: string | null }) {
+export function PracticeOverview({ section, paperId }: { section: string | null; paperId?: string }) {
   const contentRef = useReveal<HTMLDivElement>()
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
@@ -64,8 +64,9 @@ export function PracticeOverview({ section }: { section: string | null }) {
     onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
   })
   const official = active.key === 'official'
-  const all = official ? papers.data?.all : undefined
+  const all = official && !paperId ? papers.data?.all : undefined
   const items = papers.data ? (official ? papers.data.years : papers.data.mine) : []
+  const detail = paperId === papers.data?.all.key ? papers.data?.all : items.find((item) => item.key === paperId)
   const query = searchText(search)
   const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
   const listTitle = official ? '历年真题' : active.label
@@ -111,11 +112,13 @@ export function PracticeOverview({ section }: { section: string | null }) {
         <div className={styles.paperContent}>
           <div className={styles.paperHead}>
             <div className={styles.label}>
-              <Title className={styles.paperTitle}>
-                {yearPrefix && paper.title.startsWith(yearPrefix) ? (
-                  <><span className={styles.year}>{yearPrefix}</span><span className={styles.paperKind}>{paper.title.slice(yearPrefix.length)}</span></>
-                ) : paper.title}
-              </Title>
+              {!paperId && <Title className={styles.paperTitle}>
+                <Link to={practicePaperPath(paper.key)}>
+                  {yearPrefix && paper.title.startsWith(yearPrefix) ? (
+                    <><span className={styles.year}>{yearPrefix}</span><span className={styles.paperKind}>{paper.title.slice(yearPrefix.length)}</span></>
+                  ) : paper.title}
+                </Link>
+              </Title>}
               <p className={styles.paperMeta}>
                 {featured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
                 {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
@@ -176,16 +179,20 @@ export function PracticeOverview({ section }: { section: string | null }) {
       style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
-          <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />{official ? '练习' : '我的试卷'}</h1>
+          <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
+            <PageTitleIcon route="/practice" />
+            <span style={{ overflowWrap: 'anywhere' }}>{paperId ? detail?.title ?? '试卷详情' : active.label}</span>
+          </h1>
+          {paperId && <Link className="bh-btn bh-btn-ghost" to={official ? practiceOfficialPath : practiceMinePath}>返回{active.label}</Link>}
         </div>
-        <section className={`v3-card ${toolbar.toolbar}`} aria-label="试卷筛选与操作">
+        {!paperId && <section className={`v3-card ${toolbar.toolbar}`} aria-label="试卷筛选与操作">
           <div className={toolbar.toolbarRow}>
             <div className={toolbar.toolbarLeft}>
               <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="试卷来源">
                 {sections.map(({ key, label }) => (
                   <button key={key} type="button" aria-pressed={key === active.key}
                     onClick={() => {
-                      if (key !== active.key) navigate(withSearch(key === 'official' ? '/practice' : practiceMinePath, searchParams))
+                      if (key !== active.key) navigate(withSearch(key === 'official' ? practiceOfficialPath : practiceMinePath, searchParams))
                     }}>{label}</button>
                 ))}
               </SegmentedSlider>
@@ -197,13 +204,18 @@ export function PracticeOverview({ section }: { section: string | null }) {
               <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
             </div>
           </div>
-        </section>
+        </section>}
         {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
         {papers.isError && <div className="bh-empty" role="alert">
           {papers.error.message}
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
         </div>}
-        {papers.data && (
+        {papers.data && paperId && (
+          <section className={`v3-card ${styles.paperList}`} aria-label="试卷详情">
+            {detail ? <div className={styles.timeline}>{renderPaper(detail)}</div> : <div className="bh-empty" role="status">找不到这份试卷</div>}
+          </section>
+        )}
+        {papers.data && !paperId && (
           <section className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`} aria-label={active.label}>
             {all && renderPaper(all)}
             <div className={official ? styles.timeline : `${styles.timeline} ${styles.mineGrid}`} data-reveal="split">
