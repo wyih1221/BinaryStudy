@@ -7,7 +7,8 @@ import tagChipStyles from '../../components/TagChip.module.css'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate } from 'react-router-dom'
+import { libraryMinePath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import type { Question } from '../../data/types'
 import { useReveal } from '../../lib/useReveal'
@@ -61,8 +62,8 @@ export function LibraryPage() {
   const selectionEntry = useRef<string>()
   const selecting = useMatch(SELECTION_PATH) !== null
   const hasSelectionEntry = selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current
-  const [searchParams, setSearchParams] = useSearchParams()
-  const active: Tab = !selecting && searchParams.get('tab') === 'mine' ? '我的题库' : '官方题库'
+  const mine = useMatch(libraryMinePath) !== null
+  const active: Tab = mine ? '我的题库' : '官方题库'
   const [subject, setSubject] = useState('全部')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [topic, setTopic] = useState('')
@@ -172,7 +173,7 @@ export function LibraryPage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/library" />
-              {selecting ? '手动选题组卷' : '题库'}
+              {selecting ? '手动选题组卷' : mine ? '我的题库' : '题库'}
             </h1>
             {!selecting && <p className="bh-lib-sub">
               {isOfficial
@@ -193,7 +194,7 @@ export function LibraryPage() {
                 </svg>
                 专注模式
               </Link>
-              <Link to="/practice?tab=mine" className="bh-btn bh-btn-ghost">我的试卷</Link>
+              <Link to={practiceMinePath} className="bh-btn bh-btn-ghost">我的试卷</Link>
             </div>
           )}
         </div>
@@ -208,7 +209,9 @@ export function LibraryPage() {
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  onClick={() => setSearchParams(tab === '我的题库' ? { tab: 'mine' } : {})}
+                  onClick={() => {
+                    if (!on) navigate(withSearch(tab === '我的题库' ? libraryMinePath : '/library', new URLSearchParams(location.search)))
+                  }}
                 >
                   {tab}
                 </button>

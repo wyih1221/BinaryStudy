@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { practiceQuestionPath } from '../../lib/studyRoutes'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { levelLabel } from '../../components/LevelTag'
@@ -123,7 +124,7 @@ export function MistakesPage() {
           </div>
           {firstId ? (
             <Link
-              to={`/practice?q=${encodeURIComponent(firstId)}&redo=1`}
+              to={`${practiceQuestionPath(firstId)}?redo=1`}
               className="inline-flex shrink-0 items-center justify-center gap-2 h-9 px-4 text-sm font-semibold rounded-full v41-btn-grape"
             >
               开始复习 →
@@ -355,7 +356,7 @@ export function MistakesPage() {
                     <div className="bh-mis-foot">
                       <Link
                         className="bh-mis-act is-main"
-                        to={`/practice?q=${encodeURIComponent(question.id)}&redo=1`}
+                        to={`${practiceQuestionPath(question.id)}?redo=1`}
                       >
                         重做这题
                       </Link>

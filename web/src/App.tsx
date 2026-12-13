@@ -12,6 +12,7 @@ import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
 import { queryClient } from './lib/queryClient'
 import { runWithNativeLoading } from './lib/nativeLoading'
+import { legacyStudyPath, libraryMinePath, mindMapMinePath, practiceMinePath } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
 function lazyPage(load: () => Promise<{ default: ComponentType }>) {
@@ -41,6 +42,8 @@ const MistakesPage = lazyPage(() => import('./pages/mistakes/MistakesPage').then
 const MindMapPage = lazyPage(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
 const MindMapEditorPage = lazyPage(() => import('./pages/mind-map/MindMapEditorPage').then((module) => ({ default: module.MindMapEditorPage })))
 const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then((module) => ({ default: module.PracticePage })))
+const PracticeAttemptPage = lazyPage(() => import('./pages/practice/PracticeAttemptPage').then((module) => ({ default: module.PracticeAttemptPage })))
+const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQuestionPage').then((module) => ({ default: module.PracticeQuestionPage })))
 const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
 const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
@@ -60,10 +63,15 @@ const UsersPage = lazyPage(() => import('./pages/ported/UsersPage').then((module
 const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; practice?: boolean }> = [
   { path: '/dashboard', Page: DashboardPage, practice: true },
   { path: '/library', Page: LibraryPage, practice: true },
+  { path: libraryMinePath, Page: LibraryPage, practice: true },
   { path: '/library/select', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
+  { path: '/classes/:classId', Page: ClassesPage },
   { path: '/assistant', Page: AssistantPage },
   { path: '/practice', Page: PracticePage, practice: true },
+  { path: practiceMinePath, Page: PracticePage, practice: true },
+  { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
+  { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },
   { path: '/mistakes', Page: MistakesPage, practice: true },
   { path: '/records', Page: RecordsPage, practice: true },
   { path: '/calendar', Page: CalendarPage },
@@ -73,6 +81,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/notes/write/:at', Page: DiaryEditor },
   { path: '/notes/:noteId?', Page: DiaryPage },
   { path: '/mind-map', Page: MindMapPage },
+  { path: mindMapMinePath, Page: MindMapPage },
   { path: '/mind-map/:id', Page: MindMapEditorPage },
   { path: '/schedule', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
@@ -119,6 +128,8 @@ function preloadPage(pathname: string) {
 }
 
 async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) {
+  const canonical = legacyStudyPath(url.pathname, url.search)
+  if (canonical) url = new URL(canonical, url)
   const { user, token } = useAuth.getState()
   const authenticated = Boolean(user)
   const effectivePath = resolveEffectivePath(url.pathname, authenticated)
@@ -162,7 +173,7 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
         Number.isFinite(editAt) ? queryClient.ensureQueryData(diaryDetailQuery(user.id, editAt)) : Promise.resolve(),
       ])))
     } else if (page.Page === ClassesPage) {
-      const classId = Number(url.searchParams.get('class')) || null
+      const classId = Number(matchPath('/classes/:classId', effectivePath)?.params.classId) || null
       const paperId = Number(url.searchParams.get('paper')) || null
       const invite = url.searchParams.get('invite')
       pushData(import('./api/study').then(({ studyApi }) => {
@@ -193,7 +204,7 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
         }
         return Promise.all(list)
       }))
-    } else if (page.Page === LibraryPage && url.searchParams.get('tab') === 'mine') {
+    } else if (page.Page === LibraryPage && matchPath(libraryMinePath, effectivePath)) {
       pushData(import('./api/customQuestions').then(({ customQuestionListQuery }) => queryClient.ensureQueryData(customQuestionListQuery(user.id))))
     } else if (page.Page === FortunePage) {
       pushData(import('./api/fortune').then(({ fortuneListQuery }) => queryClient.ensureQueryData(fortuneListQuery(user.id))))
@@ -224,17 +235,11 @@ export function shouldRevalidateRoute({ currentUrl, nextUrl }: { currentUrl: URL
     return false
   }
   if (currentUrl.pathname !== nextUrl.pathname) return true
+  if (legacyStudyPath(nextUrl.pathname, nextUrl.search)) return true
   if (
-    nextUrl.pathname === '/classes' &&
-    (currentUrl.searchParams.get('class') !== nextUrl.searchParams.get('class') ||
-      currentUrl.searchParams.get('paper') !== nextUrl.searchParams.get('paper'))
-  ) {
-    return true
-  }
-  if (
-    nextUrl.pathname === '/library' &&
-    nextUrl.searchParams.get('tab') === 'mine' &&
-    currentUrl.searchParams.get('tab') !== 'mine'
+    matchPath('/classes/:classId', nextUrl.pathname) &&
+    (currentUrl.searchParams.get('paper') !== nextUrl.searchParams.get('paper') ||
+      currentUrl.searchParams.get('invite') !== nextUrl.searchParams.get('invite'))
   ) {
     return true
   }
@@ -268,6 +273,12 @@ export function createAppRouteLoader(cancelTo: (to: string, state: unknown) => v
 function RequireAuth({ children }: { children: ReactNode }) {
   const user = useAuth((s) => s.user)
   return user ? <>{children}</> : <Navigate to="/login" replace />
+}
+
+function StudyRouteContent({ children }: { children: ReactNode }) {
+  const { pathname, search, hash, state } = useLocation()
+  const canonical = legacyStudyPath(pathname, search)
+  return canonical ? <Navigate to={canonical + hash} state={state} replace /> : <>{children}</>
 }
 
 function PracticeGate({ children }: { children: ReactNode }) {
@@ -469,7 +480,9 @@ function AppRoutes() {
         <Route element={<RequireAuth><AppShell><Outlet /></AppShell></RequireAuth>}>
           {SHELL_ROUTES.map(({ path, Page, practice }) => {
             const content = <RouteContent><Page /></RouteContent>
-            return <Route key={path} path={path} element={practice ? <PracticeGate>{content}</PracticeGate> : content} />
+            return <Route key={path} path={path} element={
+              <StudyRouteContent>{practice ? <PracticeGate>{content}</PracticeGate> : content}</StudyRouteContent>
+            } />
           })}
         </Route>
 

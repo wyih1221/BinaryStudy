@@ -2,16 +2,14 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { ExamFigures } from '../../components/ExamFigures'
 import { LevelTag } from '../../components/LevelTag'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { request } from '../../api/http'
-import { practicePapersApi, practicePapersKey, saveDemoPracticeAnswer } from '../../api/practicePapers'
+import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
 import type { PracticeAttempt } from '../../api/practicePapers'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { useAuth } from '../../stores/auth'
+import { practiceMinePath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 
@@ -102,53 +100,21 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
 
 export function PracticePage() {
   const [params] = useSearchParams()
-  const attemptID = params.get('attempt')
-  if (attemptID) return <PracticeAttemptPage key={attemptID} id={attemptID} />
-  if (params.has('q') || params.get('mode') === 'redo-all') return <PracticeQuestions />
-  return <PracticeOverview section={params.get('tab')} />
+  const mine = useMatch(practiceMinePath) !== null
+  if (!mine && params.get('mode') === 'redo-all') return <PracticeQuestions />
+  return <PracticeOverview section={mine ? 'mine' : 'official'} />
 }
 
-function PracticeAttemptPage({ id }: { id: string }) {
-  const userId = useAuth((state) => state.user?.id)
-  const catalog = usePracticeStore((state) => state.questions)
-  const client = useQueryClient()
-  const key = ['practice-attempt', userId, id]
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const attempt = await practicePapersApi.get(id)
-      const byID = new Map(catalog.map((question) => [question.id, question]))
-      const questions = await Promise.all(attempt.questionIds.map((questionID) =>
-        byID.get(questionID) ?? request<Question>('GET', '/api/questions/' + encodeURIComponent(questionID))))
-      return { ...attempt, questions }
-    },
-  })
-  if (!query.data) {
-    return <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
-      <div className="app-page-content">
-        <div className="bh-empty" role={query.isError ? 'alert' : 'status'}>
-          {query.isError ? query.error.message : '正在加载本轮练习…'}
-          {query.isError && <Link className="bh-btn bh-btn-ghost" to="/practice">返回练习</Link>}
-        </div>
-      </div>
-    </main>
-  }
-  return <PracticeQuestions attempt={query.data} updateAttempt={(changes) => {
-    client.setQueryData<typeof query.data>(key, (previous) => previous && ({ ...previous, ...changes }))
-    void client.invalidateQueries({ queryKey: practicePapersKey })
-  }} />
-}
-
-function PracticeQuestions({ attempt, updateAttempt }: {
+export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   attempt?: PracticeAttempt & { questions: Question[] }
+  questionId?: string
   updateAttempt?: (changes: Partial<PracticeAttempt>) => void
 }) {
   const catalog = usePracticeStore((state) => state.questions)
   const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const redoAll = searchParams.get('mode') === 'redo-all'
-  const questionId = searchParams.get('q')
+  const redoAll = !attempt && !questionId && searchParams.get('mode') === 'redo-all'
   const legacyQuestion = catalog.some((question) => question.id === questionId)
     ? undefined
     : historicalQuestions.find((question) => question.id === questionId)
@@ -167,8 +133,11 @@ function PracticeQuestions({ attempt, updateAttempt }: {
   const addWrong = usePracticeStore((s) => s.addWrong)
   const toggleFavorite = usePracticeStore((s) => s.toggleFavorite)
 
-  const [subject, setSubject] = useState(() => searchParams.get('subject') ?? '全部')
-  const [cur, setCur] = useState(() => {
+  const [localSubject, setSubject] = useState(() => searchParams.get('subject') ?? '全部')
+  const requestedSubject = searchParams.get('subject')
+  const routeQuestion = questionId ? questions.find((question) => question.id === questionId) : undefined
+  const subject = questionId ? (routeQuestion?.subject === requestedSubject ? requestedSubject : '全部') : localSubject
+  const [localCur, setCur] = useState(() => {
     if (attempt) return attempt.position
     if (!redoAll || !round) return 0
     const next = questions.findIndex((question) => !round.answers[question.id])
@@ -184,38 +153,31 @@ function PracticeQuestions({ attempt, updateAttempt }: {
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
 
-  // 支持从题库页带 ?q=<id> 直接跳到指定题
   useEffect(() => {
-    const id = searchParams.get('q')
-    if (!id) return
-    const index = questions.findIndex((q) => q.id === id)
-    if (index >= 0) {
-      setSubject('全部')
-      setCur(index)
-      setRedoId(searchParams.get('redo') === '1' ? id : null)
-    }
-  }, [questions, searchParams])
+    setRedoId(questionId && searchParams.get('redo') === '1' ? questionId : null)
+  }, [questionId, searchParams])
 
   const list = useMemo(() => (attempt || subject === '全部' ? questions : questions.filter((q) => q.subject === subject)),
     [attempt, questions, subject])
+  const cur = questionId ? list.findIndex((question) => question.id === questionId) : localCur
 
   // 换科目后把当前题号收进范围内
   useEffect(() => {
     setCur((prev) => Math.min(prev, Math.max(0, list.length - 1)))
   }, [list.length])
 
-  const [cardPage, setCardPage] = useState(() => Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
+  const [cardPage, setCardPage] = useState(() => Math.floor(Math.max(cur, 0) / ANSWER_CARD_PAGE_SIZE) + 1)
   const cardPageCount = Math.max(1, Math.ceil(list.length / ANSWER_CARD_PAGE_SIZE))
 
   useEffect(() => {
-    setCardPage(Math.floor(cur / ANSWER_CARD_PAGE_SIZE) + 1)
+    setCardPage(Math.floor(Math.max(cur, 0) / ANSWER_CARD_PAGE_SIZE) + 1)
   }, [cur, subject])
 
   const question = list[cur]
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
-  const practiceHome = attempt?.paper.key.startsWith('mine-') ? '/practice?tab=mine' : '/practice'
+  const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : '/practice'
   const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
@@ -323,8 +285,17 @@ function PracticeQuestions({ attempt, updateAttempt }: {
         setSavingPosition(false)
       }
     }
-    setCur(index)
+    if (questionId) openQuestion(list[index].id, subject)
+    else setCur(index)
     if (scroll) questionRef.current?.scrollIntoView({ block: 'start' })
+  }
+
+  function openQuestion(id: string, nextSubject: string) {
+    const params = new URLSearchParams(searchParams)
+    if (id !== questionId) params.delete('redo')
+    if (nextSubject === '全部') params.delete('subject')
+    else params.set('subject', nextSubject)
+    navigate(withSearch(practiceQuestionPath(id), params))
   }
 
   async function submitAttempt() {
@@ -346,6 +317,13 @@ function PracticeQuestions({ attempt, updateAttempt }: {
   const inWrong = question ? wrong.some((item) => item.id === question.id) : false
 
   if (redoAll && !round) return <Navigate to="/library" replace />
+  if (questionId && !routeQuestion) return (
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
+      <div className="app-page-content">
+        <div className="bh-empty" role="alert">找不到这道题。<Link to="/library">返回题库</Link></div>
+      </div>
+    </main>
+  )
 
   return (
     <main
@@ -357,7 +335,7 @@ function PracticeQuestions({ attempt, updateAttempt }: {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
-              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? '练习'}</span>
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? (questionId ? '单题练习' : '练习')}</span>
             </h1>
             <p className="bh-prac-sub">
               {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
@@ -377,8 +355,13 @@ function PracticeQuestions({ attempt, updateAttempt }: {
                 type="button"
                 className={`bh-chip${s === subject ? ' is-on' : ''}`}
                 onClick={() => {
-                  setSubject(s)
-                  setCur(0)
+                  if (questionId) {
+                    const first = questions.find((item) => s === '全部' || item.subject === s)
+                    if (first) openQuestion(first.id, s)
+                  } else {
+                    setSubject(s)
+                    setCur(0)
+                  }
                 }}
               >
                 {s}

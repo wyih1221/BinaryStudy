@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
 import toolbar from '../../components/ListToolbar.module.css'
@@ -10,6 +10,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
+import { practiceMinePath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
@@ -42,6 +43,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -174,7 +176,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
       style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
-          <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />练习</h1>
+          <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />{official ? '练习' : '我的试卷'}</h1>
         </div>
         <section className={`v3-card ${toolbar.toolbar}`} aria-label="试卷筛选与操作">
           <div className={toolbar.toolbarRow}>
@@ -182,7 +184,9 @@ export function PracticeOverview({ section }: { section: string | null }) {
               <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="试卷来源">
                 {sections.map(({ key, label }) => (
                   <button key={key} type="button" aria-pressed={key === active.key}
-                    onClick={() => navigate(key === 'official' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
+                    onClick={() => {
+                      if (key !== active.key) navigate(withSearch(key === 'official' ? '/practice' : practiceMinePath, searchParams))
+                    }}>{label}</button>
                 ))}
               </SegmentedSlider>
             </div>

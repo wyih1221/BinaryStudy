@@ -3,6 +3,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { fromNow } from '../../lib/time'
+import { practiceQuestionPath } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 
@@ -206,7 +207,7 @@ export function RecordsPage() {
                 {pagination.items.map(({ question, rec }, i) => (
                   <Link
                     key={question.id}
-                    to={`/practice?q=${encodeURIComponent(question.id)}`}
+                    to={practiceQuestionPath(question.id)}
                     className="flex items-center gap-3 px-4 py-3 transition-colors"
                     style={{
                       borderTop: i === 0 ? 'none' : '1px solid var(--line)',

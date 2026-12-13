@@ -2,7 +2,8 @@ import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { mindMapMinePath, withSearch } from '../../lib/studyRoutes'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
 import { TagInput } from '../diary/TagInput'
@@ -53,7 +54,7 @@ export function MindMapPage() {
   const queryClient = useQueryClient()
 
   const [searchParams, setSearchParams] = useSearchParams()
-  const scope: ScopeFilter = searchParams.get('view') === 'my' ? 'mine' : 'official'
+  const scope: ScopeFilter = useMatch(mindMapMinePath) ? 'mine' : 'official'
   const subjectFilter = MINDMAP_SUBJECTS.find((subject) => SUBJECT_PARAM[subject] === searchParams.get('subject')) ?? ''
 
   function setSubjectFilter(subject: SubjectFilter | '') {
@@ -64,10 +65,10 @@ export function MindMapPage() {
     setSearchParams(params)
   }
 
-  function editorPath(id: number, view: 'my' | 'official') {
-    const params = new URLSearchParams({ view })
+  function editorPath(id: number) {
+    const params = new URLSearchParams()
     if (subjectFilter) params.set('subject', SUBJECT_PARAM[subjectFilter])
-    return `/mind-map/${id}?${params}`
+    return withSearch(`/mind-map/${id}`, params)
   }
   const [keyword, setKeyword] = useState('')
 
@@ -201,7 +202,7 @@ export function MindMapPage() {
       queryClient.setQueryData(['mind-map', userId, item.id], item)
       setCreateOpen(false)
       toast('已创建新导图', 'ok')
-      navigate(editorPath(item.id, 'my'))
+      navigate(editorPath(item.id))
     } catch (error) {
       toast(error instanceof Error ? error.message : '操作失败，请重试', 'error')
     } finally {
@@ -251,7 +252,7 @@ export function MindMapPage() {
       <div ref={contentRef} className={`app-page-content ${styles.hubPage}`}>
         <header className="v3-page-head">
           <h1 className="v41-page-title flex items-center gap-2">
-            <PageTitleIcon route="/mind-map" />思维导图
+            <PageTitleIcon route="/mind-map" />{scope === 'mine' ? '我的导图' : '思维导图'}
           </h1>
           <button type="button" className="bh-btn bh-btn-grape" onClick={openCreateModal}>
             ＋ 新建导图
@@ -286,9 +287,7 @@ export function MindMapPage() {
                   aria-pressed={scope === value}
                   onClick={() => {
                     if (scope === value) return
-                    const params = new URLSearchParams(searchParams)
-                    params.set('view', value === 'mine' ? 'my' : 'official')
-                    setSearchParams(params)
+                    navigate(withSearch(value === 'mine' ? mindMapMinePath : '/mind-map', searchParams))
                   }}
                 >
                   <span>{text}</span>
@@ -356,7 +355,7 @@ export function MindMapPage() {
                   const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
                   const visibleTags = tags.slice(0, 2)
                   const extraCount = tags.length - visibleTags.length
-                  const targetPath = editorPath(item.id, scope === 'mine' ? 'my' : 'official')
+                  const targetPath = editorPath(item.id)
                   return (
                     <article
                       key={item.id}

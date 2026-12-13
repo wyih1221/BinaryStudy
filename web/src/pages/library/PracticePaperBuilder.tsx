@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticePaper } from '../../api/practicePapers'
+import { practiceMinePath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 
@@ -67,7 +68,7 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
     <Modal open title={saved ? '试卷已保存' : practicePaperModes[mode]} onClose={() => !pending && onClose()} footer={
       saved ? <>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={pending}
-          onClick={() => navigate('/practice?tab=mine')}>我的试卷</button>
+          onClick={() => navigate(practiceMinePath)}>我的试卷</button>
         <button type="button" className="bh-btn bh-btn-grape" disabled={pending}
           onClick={() => void start()}>{pending ? '正在开启…' : '开始练习'}</button>
       </> : <>

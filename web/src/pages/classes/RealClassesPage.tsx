@@ -3,7 +3,8 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { classPath } from '../../lib/studyRoutes'
 import { studyApi, roleName, type Paper, type PaperStatus } from '../../api/study'
 import { Modal } from '../../components/Modal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -29,8 +30,10 @@ function copyText(value: string, successMessage: string) {
 
 function ClassContent({ userId }: { userId?: number }) {
   const contentRef = useReveal()
+  const navigate = useNavigate()
+  const { classId: routeClassId } = useParams()
   const [params, setParams] = useSearchParams()
-  const classId = Number(params.get('class')) || null
+  const classId = Number(routeClassId) || null
   const paperId = Number(params.get('paper')) || null
   const token = params.get('invite')
   const section = params.get('tab') === 'members' ? 'members' : params.get('tab') === 'requests' ? 'requests' : 'tasks'
@@ -60,8 +63,8 @@ function ClassContent({ userId }: { userId?: number }) {
     enabled: classId === null,
   })
 
-  function openClass(id: number) { setParams({ class: String(id) }) }
-  function openPaper(id: number) { setParams({ class: String(classId), paper: String(id) }) }
+  function openClass(id: number) { navigate(classPath(id)) }
+  function openPaper(id: number) { setParams({ paper: String(id) }) }
 
   async function act(action: () => Promise<unknown>, message: string) {
     if (busy) return
@@ -78,13 +81,16 @@ function ClassContent({ userId }: { userId?: number }) {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
         <header className="v3-page-head">
-          <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/classes" />班级</h1>
+          <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
+            <PageTitleIcon route="/classes" />
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{detail.data?.name ?? '班级'}</span>
+          </h1>
           <div className={styles.actions}>
             {classId !== null && (
               <button
                 type="button"
                 className="bh-btn bh-btn-ghost"
-                onClick={() => (paperId ? openClass(classId) : setParams({}))}
+                onClick={() => (paperId ? openClass(classId) : navigate('/classes'))}
               >
                 {paperId ? '‹ 返回任务列表' : '‹ 返回班级列表'}
               </button>
@@ -113,7 +119,7 @@ function ClassContent({ userId }: { userId?: number }) {
                 onClick={() => void act(async () => {
                   const result = await studyApi.join(classId, token)
                   if (result.status === 'member') openClass(classId)
-                  else setParams({})
+                  else navigate('/classes')
                 }, '入班申请已处理')}
               >
                 申请加入班级
@@ -277,10 +283,15 @@ function ClassContent({ userId }: { userId?: number }) {
                 userId={userId}
                 openPaper={openPaper}
                 section={section}
-                onSection={(tab) => setParams({ class: String(classId), ...(tab === 'tasks' ? {} : { tab }) })}
+                onSection={(tab) => {
+                  const next = new URLSearchParams(params)
+                  if (tab === 'tasks') next.delete('tab')
+                  else next.set('tab', tab)
+                  setParams(next)
+                }}
                 act={act}
                 busy={busy}
-                onLeave={() => setParams({})}
+                onLeave={() => navigate('/classes')}
               />
             )
         )}
@@ -469,8 +480,8 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
                   disabled={busy}
                   onClick={() => void act(async () => {
                     const result = await studyApi.link(data.id)
-                    const url = new URL('/classes', location.origin)
-                    url.search = new URLSearchParams({ class: String(data.id), invite: result.token }).toString()
+                    const url = new URL(classPath(data.id), location.origin)
+                    url.search = new URLSearchParams({ invite: result.token }).toString()
                     setInviteLink(url.href)
                   }, '邀请链接已生成')}
                 >

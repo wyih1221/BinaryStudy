@@ -1,8 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useLocation } from 'react-router-dom'
+import { libraryMinePath, mindMapMinePath, practiceMinePath } from '../../lib/studyRoutes'
 import { focusApi, type FocusStatus } from '../../api/focus'
 import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
+
+const studyPageTitles: Record<string, string> = {
+  [libraryMinePath]: '我的题库',
+  [mindMapMinePath]: '我的导图',
+  [practiceMinePath]: '我的试卷',
+}
 
 type TimerMode = 'focus' | 'break'
 
@@ -12,6 +20,7 @@ export const MAX_FOCUS_MINUTES = 180
 export const MAX_BREAK_MINUTES = 30
 
 function useFocusTimerState(userId: number | undefined) {
+  const { pathname } = useLocation()
   const queryClient = useQueryClient()
   const [mode, setMode] = useState<TimerMode>('focus')
   const [focusMins, setFocusMins] = useState(DEFAULT_FOCUS_MINUTES)
@@ -52,11 +61,12 @@ function useFocusTimerState(userId: number | undefined) {
     return () => { document.title = baseTitle }
   }, [])
 
+  const pageTitle = studyPageTitles[pathname.replace(/\/$/, '')]
   useEffect(() => {
     document.title = running
       ? `${mmss(left)} · ${mode === 'focus' ? '专注中' : '休息中'} - 二进制书房`
-      : baseTitleRef.current
-  }, [left, mode, running])
+      : pageTitle ? `${pageTitle} - ${baseTitleRef.current}` : baseTitleRef.current
+  }, [left, mode, running, pageTitle])
 
   useEffect(() => {
     if (!running) return

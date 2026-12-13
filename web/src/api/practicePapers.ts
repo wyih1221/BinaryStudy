@@ -1,6 +1,7 @@
 import { questions } from '../data/questions'
 import type { AnswerRecord } from '../data/types'
 import { useAuth } from '../stores/auth'
+import { practiceAttemptPath } from '../lib/studyRoutes'
 import { request, USE_MOCK } from './http'
 
 export interface PracticePaper {
@@ -168,5 +169,5 @@ export function saveDemoPracticeAnswer(id: string, questionId: string, answer: A
   saveDemo(data)
 }
 
-export const practiceAttemptUrl = (id: string) => '/practice?attempt=' + encodeURIComponent(id)
+export const practiceAttemptUrl = practiceAttemptPath
 export const practicePapersKey = ['practice-papers']
