@@ -16,6 +16,7 @@
   border-radius: 18px;
   color: #fff;
   background: linear-gradient(140deg, #4b68ea, #3d5bd8);
+  background-blend-mode: screen;
 }
 
 .featured .paperTitle {
@@ -133,6 +134,24 @@
   border-color: var(--grape-soft2);
   border-inline-start-color: #536ce8;
   background: color-mix(in srgb, var(--paper), var(--grape-soft) 22%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .featured:hover {
+    background-color: #0f0f0f;
+  }
+
+  .timeline .paperContent:hover,
+  .timeline .paper[data-in-progress] .paperContent:hover {
+    background-color: color-mix(in srgb, var(--paper), var(--grape) 6%);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .featured,
+  .timeline .paperContent {
+    transition: background-color 160ms ease;
+  }
 }
 
 .timeline .paperHead {
