@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方试卷悬停 · PM</title>
+  <link rel="stylesheet" href="../web/src/styles/tokens.css">
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    body { color: var(--ink); background: var(--cream); font: 14px/1.5 var(--font-cn); }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1 { font-size: 30px; font-weight: 800; }
+    h2, h3 { font-size: 20px; font-weight: 800; }
+    h4 { font-size: 16px; font-weight: 800; }
+    small, .fine { font-size: 12px; }
+    .board { width: min(calc(100% - 36px), 1410px); margin: 0 auto; padding: 24px 0; }
+    .intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+    .intro p, .option-head p, .sources { color: var(--ink-faint); margin-top: 4px; }
+    .preview-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
+    .preview-toggle input { accent-color: #4f46e5; }
+    .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
+    .option { min-width: 0; }
+    .option-head { padding: 0 3px 8px; }
+    .option-code, .year { color: var(--grape-deep); }
+    .option-code { margin-right: 8px; }
+    .paper-overview {
+      display: grid; grid-template-columns: minmax(122px, .67fr) minmax(0, 1.75fr); align-items: stretch;
+      border-radius: 24px; background: #fff; box-shadow: 0 10px 30px -12px #10182833;
+    }
+    .demo-tile {
+      --accent: #536ce8;
+      --tile-bg: #fff;
+      --tile-border: #e2e6f0;
+      --tone: #eef2ff;
+      position: relative; isolation: isolate; min-width: 0; overflow: hidden;
+      border: 1px solid var(--tile-border); border-inline-start-width: 3px; border-radius: 13px;
+      background: var(--tile-bg); transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+    }
+    .year-card { padding: 9px 10px; }
+    .year-card.in-progress { --tile-bg: #fbfcff; --tile-border: #dbe3ff; border-inline-start-color: var(--accent); }
+    .featured {
+      --accent: #fff;
+      --tile-border: transparent;
+      display: grid; align-content: center; gap: 9px; margin: 8px 0 13px 8px; padding: 14px;
+      border: 0; border-radius: 18px; color: #fff; background: linear-gradient(140deg,#4b68ea,#3d5bd8);
+    }
+    .count { font-size: 30px; line-height: 1.1; font-weight: 800; }
+    .count small { margin-inline-start: 3px; }
+    .featured .demo-button { justify-self: start; }
+    .demo-tile::before, .demo-tile::after { position: absolute; pointer-events: none; content: ''; }
+    .demo-tile::before {
+      z-index: -1; inset: 0; opacity: 0; background: var(--hover-wash, #eef2ff);
+      transition: opacity .16s ease;
+    }
+    .featured::before { background: var(--hover-wash, #ffffff16); }
+    .demo-tile::after {
+      inset: 5px auto 5px 0; width: 3px; border-radius: 999px; background: var(--accent);
+      opacity: 0; transform: scaleY(.35); transition: opacity .16s ease, transform .16s ease;
+    }
+    .featured::after { inset-inline-start: 5px; width: 2px; }
+    .timeline { min-width: 0; padding: 12px 12px 13px 15px; }
+    .timeline > h3 { margin-bottom: 6px; }
+    .stop { position: relative; padding-inline-start: 11px; }
+    .stop + .stop { margin-top: 6px; }
+    .stop::before { position: absolute; inset: -3px auto -3px 0; width: 2px; background: #dbe3ff; content: ''; }
+    .stop:first-of-type::before { top: 21px; }
+    .stop:last-of-type::before { bottom: calc(100% - 21px); }
+    .stop::after { position: absolute; inset: 17px auto auto -3px; width: 8px; height: 8px; border: 2px solid #4f46e5; border-radius: 50%; background: #fff; content: ''; }
+    .stop:has(.in-progress)::after { background: #4f46e5; }
+    .paper-main { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+    .paper-main > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .paper-main small { color: var(--ink-faint); font-weight: 500; }
+    .meta { margin-top: 2px; color: var(--ink-faint); }
+    .meta b { color: #4338ca; margin-inline-start: 5px; }
+    .featured .meta { color: #eef2ff; }
+    progress { display: block; width: 100%; height: 4px; margin-top: 5px; border: 0; border-radius: 999px; overflow: hidden; appearance: none; background: #e0e5f0; }
+    progress::-webkit-progress-bar { background: #e0e5f0; }
+    progress::-webkit-progress-value { background: #536ce8; }
+    progress::-moz-progress-bar { background: #536ce8; }
+    .demo-button {
+      --bs-btn-color: #4338ca; --bs-btn-bg: #f7f9fd; --bs-btn-border-color: #e1e7f5;
+      --bs-btn-hover-color: #372bb2; --bs-btn-hover-bg: #eef2ff; --bs-btn-hover-border-color: #ced9f9;
+      --bs-btn-padding-x: .66rem; --bs-btn-padding-y: .28rem; --bs-btn-border-radius: 999px;
+      position: relative; flex: none; white-space: nowrap; font-weight: 800; font-size: 12px;
+      transition: background-color .16s ease, box-shadow .16s ease, color .16s ease;
+    }
+    .featured .demo-button { --bs-btn-bg: #fff; --bs-btn-border-color: #fff; --bs-btn-color: #3149b9; }
+    .in-progress .demo-button { --bs-btn-bg: #405de0; --bs-btn-border-color: transparent; --bs-btn-color: #fff; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #324dc4; }
+    .title-response .demo-button { padding-inline-end: 22px; }
+    .title-response .demo-button::after { position: absolute; right: 7px; opacity: 0; transform: translateX(-3px); transition: opacity .16s ease, transform .16s ease; content: '›'; }
+    .outline .demo-tile:is(:hover, :focus-within, [data-preview-hover]) { border-color: #9aaff6; box-shadow: inset 0 0 0 1px #9aaff66b; }
+    .outline .featured:is(:hover, :focus-within, [data-preview-hover]) { box-shadow: inset 0 0 0 2px #ffffff70; }
+    .lift .demo-tile:is(:hover, :focus-within, [data-preview-hover]) { transform: translateY(-2px); box-shadow: 0 9px 18px -9px #283b874d; }
+    .lift .featured:is(:hover, :focus-within, [data-preview-hover]) { box-shadow: 0 11px 22px -10px #3d5bd86b; }
+    .title-response .demo-tile:is(:hover, :focus-within, [data-preview-hover]) .year { color: #304fc0; }
+    .title-response .demo-tile:is(:hover, :focus-within, [data-preview-hover]) .demo-button::after { opacity: 1; transform: translateX(0); }
+    .edge .demo-tile:is(:hover, :focus-within, [data-preview-hover])::after { opacity: 1; transform: scaleY(1); }
+    .edge .year-card:is(:hover, :focus-within, [data-preview-hover]) { border-inline-start-color: #536ce8; }
+    .wash .demo-tile { --hover-wash: radial-gradient(ellipse at 100% 0, #dbe6fe, #f2f5ff 66%); }
+    .wash .featured { --hover-wash: radial-gradient(ellipse at 85% 4%, #a8c3ff6b, #ffffff00 78%); }
+    .wash .demo-tile:is(:hover, :focus-within, [data-preview-hover])::before { opacity: 1; }
+    .button-response .demo-tile:is(:hover, :focus-within, [data-preview-hover]) { --hover-wash: #f3f6ff; }
+    .button-response .featured:is(:hover, :focus-within, [data-preview-hover]) { --hover-wash: #ffffff0f; }
+    .button-response .demo-tile:is(:hover, :focus-within, [data-preview-hover])::before { opacity: 1; }
+    .button-response .demo-tile:is(:hover, :focus-within, [data-preview-hover]) .demo-button { box-shadow: 0 0 13px #4b68ea55; }
+    .button-response .featured:is(:hover, :focus-within, [data-preview-hover]) .demo-button { box-shadow: 0 0 13px #ffffff5c; }
+    .sources { margin-top: 14px; }
+    .sources a { color: var(--grape-deep); }
+    dialog { width: min(340px, calc(100% - 24px)); padding: 16px; border: 0; border-radius: 16px; box-shadow: var(--shadow-float); }
+    dialog p { margin: 6px 0 10px; }
+    dialog::backdrop { background: #1e1b4b6a; }
+    @media (max-width: 1000px) { .options { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 490px) {
+      .board { width: calc(100% - 20px); }
+      .paper-overview { grid-template-columns: minmax(0, 1fr); }
+      .featured { margin: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .demo-tile, .demo-tile::before, .demo-tile::after, .demo-button, .demo-button::after { transition: none; }
+      .lift .demo-tile:is(:hover, :focus-within, [data-preview-hover]) { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="intro">
+      <div><h1>官方试卷 · 悬停效果</h1><p>把鼠标移到蓝卡、真题卡或按钮上，比较同一套试卷在各版里的反馈。</p></div>
+      <label class="preview-toggle"><input type="checkbox" id="preview-hover"> 同时显示悬停态</label>
+    </header>
+    <div class="options" id="options"></div>
+    <p class="sources fine">样式参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/attachment.tsx">shadcn/ui 交互条目</a> · BinaryStudy 蓝色卡片与按钮</p>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2><p>示例按钮。正式页面在这里进入答题。</p>
+    <form method="dialog"><button class="btn btn-sm btn-outline-secondary">关闭</button></form>
+  </dialog>
+  <script>
+    const candidates = [
+      ['A', '轻描边', 'outline', '边缘轻微变亮，卡片位置保持稳定。'],
+      ['B', '微抬起', 'lift', '卡片上浮 2 px，配一层轻投影。'],
+      ['C', '标题与箭头', 'title-response', '年份变亮，按钮右侧出现进入箭头。'],
+      ['D', '边线展开', 'edge', '卡片左缘的短线从中间向两端展开。'],
+      ['E', '浅色掠光', 'wash', '右上角浮出柔和的蓝光，按钮样式照常。'],
+      ['F', '按钮聚焦', 'button-response', '卡面轻微变色，主要反馈落在操作按钮。']
+    ];
+    const years = [
+      { year: '2026', done: 8 },
+      { year: '2025' },
+      { year: '2024' },
+    ];
+    const options = document.querySelector('#options');
+    const dialog = document.querySelector('dialog');
+
+    function button(title, label) {
+      return `<button type="button" class="btn btn-sm demo-button" data-title="${title}">${label}</button>`;
+    }
+
+    function yearCard({ year, done }, index) {
+      const active = done !== undefined;
+      return `<div class="stop">
+        <article class="demo-tile year-card${active ? ' in-progress' : ''}"${index === 0 ? ' data-example' : ''}>
+          <div class="paper-main"><div><h4><span class="year">${year} 年</span><small>真题 · 选择题</small></h4>
+            <p class="meta fine">40 题${active ? ` <b>已答 ${done} / 40</b>` : ''}</p>
+            ${active ? `<progress value="${done}" max="40" aria-label="${year} 年真题答题进度"></progress>` : ''}
+          </div>${button(`${year} 年真题`, active ? '继续练习' : '开始练习')}</div>
+        </article>
+      </div>`;
+    }
+
+    const layout = `<div class="paper-overview">
+      <article class="demo-tile featured" data-example>
+        <div><h3>全部题目</h3><p class="count">720<small>题</small></p></div>
+        ${button('全部题目', '开始练习')}
+      </article>
+      <section class="timeline" aria-label="历年真题"><h3>历年真题</h3>${years.map(yearCard).join('')}</section>
+    </div>`;
+    options.innerHTML = candidates.map(([code, title, mode, description]) => `
+      <section class="option ${mode}" aria-labelledby="candidate-${code}">
+        <header class="option-head"><h2 id="candidate-${code}"><span class="option-code">${code}</span>${title}</h2><p>${description}</p></header>
+        ${layout}
+      </section>`).join('');
+
+    document.querySelector('#preview-hover').addEventListener('change', event => {
+      options.querySelectorAll('[data-example]').forEach(tile => tile.toggleAttribute('data-preview-hover', event.target.checked));
+    });
+    options.addEventListener('click', event => {
+      const button = event.target.closest('[data-title]');
+      if (!button) return;
+      dialog.querySelector('h2').textContent = button.dataset.title;
+      dialog.showModal();
+    });
+  </script>
+</body>
+</html>
