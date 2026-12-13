@@ -60,11 +60,10 @@ export function PracticeOverview({ section }: { section: string | null }) {
     onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
   })
   const official = active.key === 'official'
-  const items = papers.data ? (official ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
+  const all = official ? papers.data?.all : undefined
+  const items = papers.data ? (official ? papers.data.years : papers.data.mine) : []
   const query = searchText(search)
   const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
-  const all = official ? visible.find((paper) => paper.key === 'all') : undefined
-  const years = official ? visible.filter((paper) => paper.key !== 'all') : []
 
   async function start(key: string) {
     if (starting) return
@@ -196,22 +195,22 @@ export function PracticeOverview({ section }: { section: string | null }) {
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {papers.isSuccess && !visible.length && <div className="bh-empty" role="status">
+          {!official && papers.isSuccess && !visible.length && <div className="bh-empty" role="status">
             {query ? '没有匹配的试卷' : '还没有保存的试卷'}
           </div>}
-          {visible.length > 0 && (official ? (
-            <div className={`v3-card ${styles.officialList}${all && years.length ? ` ${styles.split}` : ''}`}>
-              {all && renderPaper(all)}
-              {years.length > 0 && (
-                <section className={styles.timeline} aria-label="历年真题">
-                  <h2>历年真题</h2>
-                  {years.map(renderPaper)}
-                </section>
-              )}
+          {all ? (
+            <div className={`v3-card ${styles.officialList} ${styles.split}`}>
+              {renderPaper(all)}
+              <section className={styles.timeline} aria-label="历年真题">
+                <h2>历年真题</h2>
+                {visible.length > 0 ? visible.map(renderPaper) : (
+                  <div className="bh-empty" role="status">{query ? '没有匹配的试卷' : '暂无历年真题'}</div>
+                )}
+              </section>
             </div>
-          ) : (
+          ) : !official && visible.length > 0 && (
             <div className={styles.privateList}>{visible.map(renderPaper)}</div>
-          ))}
+          )}
         </section>
         <Modal open={pendingDelete !== null} title="删除练习结果？"
           onClose={() => { if (!deleteResult.isPending) setPendingDelete(null) }}
