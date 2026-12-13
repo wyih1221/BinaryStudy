@@ -140,8 +140,6 @@
 .tagToggle svg { width: 14px; height: 14px; transition: transform .18s ease; }
 .tagToggle[aria-expanded='true'] svg { transform: rotate(180deg); }
 
-.tagRow button[aria-pressed='true'] { order: -1; }
-
 .tagRow button {
   flex: none;
   padding: 4px 9px;

@@ -119,7 +119,7 @@ export function DiaryPage() {
   const tags = [...tagCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([item]) => item)
-  if (tagFilter && !tags.includes(tagFilter)) tags.unshift(tagFilter)
+  if (tagFilter && !tags.includes(tagFilter)) tags.push(tagFilter)
   const tagKey = tags.join('\u0000')
   const tag = tags.includes(tagFilter) ? tagFilter : null
   const query = search.trim().toLocaleLowerCase()
