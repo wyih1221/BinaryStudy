@@ -6,6 +6,7 @@ import toolbar from '../../components/ListToolbar.module.css'
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
+import type { PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
@@ -27,9 +28,12 @@ export function PracticeOverview({ section }: { section: string | null }) {
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const papers = useQuery({ queryKey: [...practicePapersKey, userId], queryFn: practicePapersApi.list })
-  const items = papers.data ? (active.key === 'official' ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
+  const official = active.key === 'official'
+  const items = papers.data ? (official ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
   const query = searchText(search)
   const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
+  const all = official ? visible.find((paper) => paper.key === 'all') : undefined
+  const years = official ? visible.filter((paper) => paper.key !== 'all') : []
 
   async function start(key: string) {
     if (starting) return
@@ -43,6 +47,57 @@ export function PracticeOverview({ section }: { section: string | null }) {
     } finally {
       setStarting(null)
     }
+  }
+
+  function renderPaper(paper: PracticePaper) {
+    const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
+    const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
+    const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
+    const featured = paper.key === 'all'
+    const Title = official && !featured ? 'h3' : 'h2'
+    const buttonStyle = featured || (official && !inProgress) ? 'bh-btn-ghost' : 'bh-btn-grape'
+    const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
+    return (
+      <article key={paper.key} className={featured ? styles.featured : styles.paper} data-in-progress={inProgress ? '' : undefined}>
+        <div className={styles.paperContent}>
+          <div className={styles.paperHead}>
+            <div className={styles.label}>
+              <Title className={styles.paperTitle}>{paper.title}</Title>
+              <p className={styles.paperMeta}>
+                {featured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
+                {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
+              </p>
+              {inProgress && inProgress.count > 0 && (
+                <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
+                  aria-label={`${paper.title}本轮答题进度`} />
+              )}
+            </div>
+            {inProgress ? (
+              <Link className={actionClass} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+            ) : (
+              <button type="button" className={actionClass} disabled={Boolean(starting) || !paper.count}
+                onClick={() => void start(paper.key)}>
+                {starting === paper.key ? '正在开启…' : history.length ? '开始新一轮' : '开始练习'}
+              </button>
+            )}
+          </div>
+          {history.length > 0 && (
+            <details className={styles.history}>
+              <summary>历次结果（{history.length}）</summary>
+              {history.map((attempt, index) => (
+                <div key={attempt.id} className={styles.row}>
+                  <div className={styles.label}>
+                    <b>第 {history.length - index} 轮</b>
+                    <p>已答 {attempt.done} / {attempt.count} · 答对 {attempt.correct} · {new Date(attempt.submittedAt).toLocaleString('zh-CN')}</p>
+                  </div>
+                  <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      </article>
+    )
   }
 
   return (
@@ -70,60 +125,28 @@ export function PracticeOverview({ section }: { section: string | null }) {
             </div>
           </div>
         </section>
-        <section className={styles.list} aria-label={active.label}>
-          {papers.isPending && <div className={`bh-empty ${styles.fullWidth}`} role="status">正在加载试卷…</div>}
-          {papers.isError && <div className={`bh-empty ${styles.fullWidth}`} role="alert">
+        <section aria-label={active.label}>
+          {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
+          {papers.isError && <div className="bh-empty" role="alert">
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {papers.isSuccess && !visible.length && <div className={`bh-empty ${styles.fullWidth}`} role="status">
+          {papers.isSuccess && !visible.length && <div className="bh-empty" role="status">
             {query ? '没有匹配的试卷' : '还没有保存的试卷'}
           </div>}
-          {visible.map((paper) => {
-            const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
-            const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
-            const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
-            const featured = paper.key === 'all'
-            return (
-              <article key={paper.key} className={featured ? `${styles.paper} ${styles.featured} ${styles.fullWidth}` : styles.paper}>
-                <div className={styles.paperHead}>
-                  <div className={styles.label}>
-                    <h2>{paper.title}</h2>
-                    <p className={styles.paperMeta}>
-                      <span>{paper.count} 题</span>
-                      {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
-                    </p>
-                    {inProgress && inProgress.count > 0 && (
-                      <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
-                        aria-label={`${paper.title}本轮答题进度`} />
-                    )}
-                  </div>
-                  {inProgress ? (
-                    <Link className="bh-btn bh-btn-grape" to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
-                  ) : (
-                    <button type="button" className="bh-btn bh-btn-grape" disabled={Boolean(starting) || !paper.count}
-                      onClick={() => void start(paper.key)}>
-                      {starting === paper.key ? '正在开启…' : history.length ? '开始新一轮' : '开始练习'}
-                    </button>
-                  )}
-                </div>
-                {history.length > 0 && (
-                  <details className={styles.history}>
-                    <summary>历次结果（{history.length}）</summary>
-                    {history.map((attempt, index) => (
-                      <div key={attempt.id} className={styles.row}>
-                        <div className={styles.label}>
-                          <b>第 {history.length - index} 轮</b>
-                          <p>已答 {attempt.done} / {attempt.count} · 答对 {attempt.correct} · {new Date(attempt.submittedAt).toLocaleString('zh-CN')}</p>
-                        </div>
-                        <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
-                      </div>
-                    ))}
-                  </details>
-                )}
-              </article>
-            )
-          })}
+          {visible.length > 0 && (official ? (
+            <div className={`v3-card ${styles.officialList}${all && years.length ? ` ${styles.split}` : ''}`}>
+              {all && renderPaper(all)}
+              {years.length > 0 && (
+                <section className={styles.timeline} aria-label="历年真题">
+                  <h2>历年真题</h2>
+                  {years.map(renderPaper)}
+                </section>
+              )}
+            </div>
+          ) : (
+            <div className={styles.privateList}>{visible.map(renderPaper)}</div>
+          ))}
         </section>
       </div>
     </main>
