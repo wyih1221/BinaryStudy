@@ -53,12 +53,12 @@ export function PracticeOverview({ section }: { section: string | null }) {
           </SegmentedSlider>
         </div>
         <section className={styles.list} aria-label={active.label}>
-          {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
-          {papers.isError && <div className="bh-empty" role="alert">
+          {papers.isPending && <div className={`bh-empty ${styles.fullWidth}`} role="status">正在加载试卷…</div>}
+          {papers.isError && <div className={`bh-empty ${styles.fullWidth}`} role="alert">
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {active.key === 'mine' && papers.isSuccess && !items.length && <div className="bh-empty">
+          {active.key === 'mine' && papers.isSuccess && !items.length && <div className={`bh-empty ${styles.fullWidth}`}>
             还没有保存的试卷
             <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
           </div>}
@@ -66,12 +66,17 @@ export function PracticeOverview({ section }: { section: string | null }) {
             const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
             const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
             const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
+            const featured = paper.key === 'all'
             return (
-              <article key={paper.key} className={styles.paper}>
-                <div className={styles.row}>
+              <article key={paper.key} className={featured ? `${styles.paper} ${styles.featured} ${styles.fullWidth}` : styles.paper}>
+                <div className={styles.paperHead}>
                   <div className={styles.label}>
                     <h2>{paper.title}</h2>
                     <p>{paper.count} 题{inProgress ? ` · 本轮已答 ${inProgress.done} / ${inProgress.count}` : ''}</p>
+                    {inProgress && inProgress.count > 0 && (
+                      <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
+                        aria-label={`${paper.title}本轮答题进度`} />
+                    )}
                   </div>
                   {inProgress ? (
                     <Link className="bh-btn bh-btn-grape" to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
