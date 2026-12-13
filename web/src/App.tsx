@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, type LoaderFunctionArgs } from 'react-router-dom'
+import { matchPath, Navigate, Outlet, Route, Routes, useLocation, useNavigate, type LoaderFunctionArgs } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
@@ -285,16 +285,12 @@ function PracticeGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [attempt, loadedToken, token])
 
-  return (
-    <AppShell>
-      {USE_MOCK || loadedToken === token ? children : error ? (
-        <PracticeLoadError onRetry={() => {
-          setError(false)
-          setAttempt((value) => value + 1)
-        }} />
-      ) : <main className="v3-theme min-h-screen md:ml-[260px] v41-main" aria-busy="true" />}
-    </AppShell>
-  )
+  if (USE_MOCK || loadedToken === token) return <>{children}</>
+  if (!error) return <main className="v3-theme min-h-screen md:ml-[260px] v41-main" aria-busy="true" />
+  return <PracticeLoadError onRetry={() => {
+    setError(false)
+    setAttempt((value) => value + 1)
+  }} />
 }
 
 function RouteContent({ children }: { children: ReactNode }) {
@@ -470,17 +466,12 @@ function AppRoutes() {
         <Route path="/forgot" element={<RouteContent><ForgotPasswordPage /></RouteContent>} />
         <Route path="/landing" element={<RouteContent><IndexPage /></RouteContent>} />
 
-        {SHELL_ROUTES.map(({ path, Page, practice }) => (
-          <Route
-            key={path}
-            path={path}
-            element={
-              <RequireAuth>
-                {practice ? <PracticeGate><RouteContent><Page /></RouteContent></PracticeGate> : <AppShell><RouteContent><Page /></RouteContent></AppShell>}
-              </RequireAuth>
-            }
-          />
-        ))}
+        <Route element={<RequireAuth><AppShell><Outlet /></AppShell></RequireAuth>}>
+          {SHELL_ROUTES.map(({ path, Page, practice }) => {
+            const content = <RouteContent><Page /></RouteContent>
+            return <Route key={path} path={path} element={practice ? <PracticeGate>{content}</PracticeGate> : content} />
+          })}
+        </Route>
 
         {STANDALONE_ROUTES.map(({ path, Page }) => (
           <Route key={path} path={path} element={<RouteContent><Page /></RouteContent>} />
