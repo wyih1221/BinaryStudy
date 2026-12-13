@@ -60,6 +60,7 @@ const UsersPage = lazyPage(() => import('./pages/ported/UsersPage').then((module
 const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; practice?: boolean }> = [
   { path: '/dashboard', Page: DashboardPage, practice: true },
   { path: '/library', Page: LibraryPage, practice: true },
+  { path: '/library/select', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
   { path: '/assistant', Page: AssistantPage },
   { path: '/practice', Page: PracticePage, practice: true },

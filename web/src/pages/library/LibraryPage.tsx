@@ -3,9 +3,10 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { LevelTag, levelLabel } from '../../components/LevelTag'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { Modal } from '../../components/Modal'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
@@ -16,6 +17,7 @@ import styles from './PracticePaperBuilder.module.css'
 type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
 const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
+const SELECTION_PATH = '/library/select'
 
 function IconChevronRight() {
   return (
@@ -55,8 +57,13 @@ export function LibraryPage() {
   const wrong = usePracticeStore((s) => s.wrong)
   const contentRef = useReveal<HTMLDivElement>()
 
+  const location = useLocation()
+  const navigate = useNavigate()
+  const selectionEntry = useRef<string>()
+  const selecting = useMatch(SELECTION_PATH) !== null
+  const hasSelectionEntry = selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current
   const [searchParams, setSearchParams] = useSearchParams()
-  const active: Tab = searchParams.get('tab') === 'mine' ? '我的题库' : '官方题库'
+  const active: Tab = !selecting && searchParams.get('tab') === 'mine' ? '我的题库' : '官方题库'
   const [subject, setSubject] = useState('全部')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [topic, setTopic] = useState('')
@@ -66,6 +73,22 @@ export function LibraryPage() {
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!selecting) {
+      selectionEntry.current = undefined
+      setSelected([])
+      setPaperMode(null)
+    }
+  }, [selecting])
+
+  const hasUnsavedSelection = selecting && selected.length > 0
+  const blocker = useBlocker(({ nextLocation }) => hasUnsavedSelection && nextLocation.pathname !== SELECTION_PATH)
+  useBeforeUnload((event) => {
+    if (!hasUnsavedSelection) return
+    event.preventDefault()
+    event.returnValue = true
+  })
 
   const stats = useMemo(() => {
     const ids = new Set(questions.map((q) => q.id))
@@ -102,7 +125,7 @@ export function LibraryPage() {
     })
   }, [questions, subject, topic, year, chapter, difficulty, keyword, favoritesOnly, favorites])
 
-  const pagination = useListPagination(shown, JSON.stringify([subject, topic, year, chapter, difficulty, keyword, favoritesOnly]))
+  const pagination = useListPagination(shown, JSON.stringify([selecting, subject, topic, year, chapter, difficulty, keyword, favoritesOnly]))
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = active === '官方题库'
@@ -128,25 +151,35 @@ export function LibraryPage() {
     setSelected((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
   }
 
+  function openSelection() {
+    const entry = crypto.randomUUID()
+    selectionEntry.current = entry
+    navigate(SELECTION_PATH, { state: { selectionEntry: entry } })
+  }
+
+  if (selecting && !hasSelectionEntry) return <Navigate to="/library" replace />
+
   return (
     <main
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className="app-page-content">
+      <div ref={contentRef} className={`app-page-content${selecting ? ` ${styles.selectionPage}` : ''}`}>
         <div className="v3-page-head">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/library" />
-              题库
+              {selecting ? '手动选题组卷' : '题库'}
             </h1>
-            <p className="bh-lib-sub">
+            {!selecting && <p className="bh-lib-sub">
               {isOfficial
                 ? `${questions.length} 道真题${yearRange ? ` · ${yearRange} 年` : ''} · 选中选项即判分`
                 : '自建题目仅自己可见'}
-            </p>
+            </p>}
           </div>
-          {isOfficial && (
+          {selecting ? (
+            <Link to="/library" replace className="bh-btn bh-btn-ghost">返回题库</Link>
+          ) : isOfficial && (
             <div className="bh-lib-actions">
               <Link to="/focus" className="bh-lib-quiet" title="进入专注模式">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
@@ -162,7 +195,7 @@ export function LibraryPage() {
           )}
         </div>
 
-        <div className="bh-lib-tabs">
+        {!selecting && <div className="bh-lib-tabs">
           <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
             {TABS.map((tab) => {
               const on = tab === active
@@ -179,11 +212,11 @@ export function LibraryPage() {
               )
             })}
           </SegmentedSlider>
-        </div>
+        </div>}
 
         {isOfficial ? (
           <>
-            <div className="v3-stats mt-5 bh-lib-stats">
+            {!selecting && <div className="v3-stats mt-5 bh-lib-stats">
               <div className="v3-stat">
                 <div className="v3-stat-ic bg-grape-soft text-grape-deep">
                   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
@@ -259,7 +292,7 @@ export function LibraryPage() {
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
 
             <div className="bh-lib-tools">
               <div className="bh-lib-tools-row">
@@ -325,22 +358,16 @@ export function LibraryPage() {
               </div>
             </div>
 
-            <div className={styles.toolbar} aria-label="组卷操作">
-              <div className={styles.selection}>
-                <b aria-live="polite">已选 {selected.length} 题</b>
-                {selected.length > 0 && (
-                  <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>
-                )}
-              </div>
+            {!selecting && <div className={styles.toolbar} aria-label="组卷操作">
               <div className={styles.actions}>
-                <button type="button" className="bh-btn bh-btn-grape" disabled={!selected.length}
-                  onClick={() => setPaperMode('manual')}>{practicePaperModes.manual}</button>
+                <button type="button" className="bh-btn bh-btn-grape" disabled={!questions.length}
+                  onClick={openSelection}>{practicePaperModes.manual}</button>
                 <button type="button" className="bh-btn bh-btn-ghost" disabled={!shown.length}
                   onClick={() => setPaperMode('filtered')}>{practicePaperModes.filtered}</button>
                 <button type="button" className="bh-btn bh-btn-ghost" disabled={!questions.length}
                   onClick={() => setPaperMode('random')}>{practicePaperModes.random}</button>
               </div>
-            </div>
+            </div>}
 
             <div className="bh-lib-head">
               <h2 className="bh-lib-head-title">官方真题</h2>
@@ -354,14 +381,10 @@ export function LibraryPage() {
                 <div className="bh-lib-list">
                   {pagination.items.map((q, i) => {
                     const rec = answers[q.id]
-                    return (
-                      <div key={q.id} className={styles.questionRow}>
-                        <label className={styles.checkbox} title="选题组卷">
-                          <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
-                            aria-label={`选择第 ${pagination.offset + i + 1} 题`} />
-                        </label>
-                        <Link className="bh-lib-item" to={`/practice?q=${encodeURIComponent(q.id)}`}>
-                          <span className="bh-lib-no">{pagination.offset + i + 1}</span>
+                    const number = pagination.offset + i + 1
+                    const details = (
+                      <>
+                        <span className="bh-lib-no">{number}</span>
                         <span className="bh-lib-main">
                           <b className="bh-lib-stem">{q.stem}</b>
                           <span className="bh-lib-meta">
@@ -383,9 +406,19 @@ export function LibraryPage() {
                         <span className={`bh-lib-state${rec ? (rec.ok ? ' is-ok' : ' is-bad') : ''}`}>
                           {rec ? (rec.ok ? '已答对' : '答错过') : '未做'}
                         </span>
+                      </>
+                    )
+                    return selecting ? (
+                      <label key={q.id} className={`bh-lib-item ${styles.selectable}`}>
+                        <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
+                          aria-label={`选择第 ${number} 题`} />
+                        {details}
+                      </label>
+                    ) : (
+                      <Link key={q.id} className="bh-lib-item" to={`/practice?q=${encodeURIComponent(q.id)}`}>
+                        {details}
                         <span className="bh-lib-go"><IconChevronRight /></span>
-                        </Link>
-                      </div>
+                      </Link>
                     )
                   })}
                 </div>
@@ -402,10 +435,28 @@ export function LibraryPage() {
             )}
           </>
         ) : <CustomQuestionLibrary />}
+        {selecting && (
+          <div className={styles.selectionBar} data-reveal="off" role="region" aria-label="已选题目">
+            <div className={styles.selection}>
+              <b aria-live="polite">已选 {selected.length} 题</b>
+              {hasUnsavedSelection && <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>}
+            </div>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={!hasUnsavedSelection}
+              onClick={() => setPaperMode('manual')}>生成试卷</button>
+          </div>
+        )}
       </div>
       {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
         filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
         onClose={() => setPaperMode(null)} onSaved={() => { if (paperMode === 'manual') setSelected([]) }} />}
+      {blocker.state === 'blocked' && (
+        <Modal open compact title="放弃本次选题？" onClose={blocker.reset} footer={<>
+          <button type="button" className="bh-btn bh-btn-ghost" onClick={blocker.reset}>继续选题</button>
+          <button type="button" className="bh-btn bh-btn-grape" onClick={blocker.proceed}>放弃并离开</button>
+        </>}>
+          <p>离开后，本次选中的 {selected.length} 道题将被清空。</p>
+        </Modal>
+      )}
     </main>
   )
 }
