@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的试卷 · 每行张数对比</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <link rel="stylesheet" href="../web/src/pages/practice/PracticeOverview.module.css">
+  <style>
+    body { margin: 0; background: var(--cream); color: var(--ink); font: 13px/1.5 var(--font-cn); }
+    .board { width: calc(100% - 24px); max-width: 892px; margin: auto; padding: 22px 0; }
+    .board-header { margin-bottom: 16px; }
+    .board-header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 800; }
+    .board-header p { margin: 0; color: var(--ink-faint); }
+    .version-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .version-links .bh-btn { height: 30px; }
+    .options { display: grid; gap: 16px; align-items: start; }
+    .option { min-width: 0; scroll-margin-top: 8px; }
+    .option h2 { margin: 0 0 6px 4px; font-size: 16px; font-weight: 800; }
+    .sample-scroll { overflow-x: auto; background: var(--paper); border-radius: 16px; box-shadow: 0 10px 30px -12px #10182833; }
+    .comparison.timeline { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 8px; align-items: start; min-width: 640px; padding: 5px; }
+    .comparison.timeline .paper { margin: 0; padding: 0; }
+    .comparison.timeline .paper::before, .comparison.timeline .paper::after { content: none; }
+    .comparison .resultActions .bh-btn { height: 32px; padding-inline: 10px; white-space: nowrap; }
+    .demo-dialog { width: min(400px, calc(100% - 24px)); margin: auto; color: var(--ink); }
+    .demo-dialog:not([open]) { display: none; }
+    .demo-dialog::backdrop { background: #10182870; }
+    @media (min-width: 1930px) {
+      .board { max-width: 1800px; }
+      .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 2800px) {
+      .board { max-width: 2708px; }
+      .options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-header">
+      <h1>我的试卷 · PM</h1>
+      <p>同一批试卷、同一套官方卡片样式，比较每行放几张。窄屏可横滑看完整布局。</p>
+      <nav class="version-links" aria-label="跳到候选方案">
+        <a href="#a" class="bh-btn bh-btn-ghost">A · 一行一张</a>
+        <a href="#b" class="bh-btn bh-btn-ghost">B · 一行两张</a>
+        <a href="#c" class="bh-btn bh-btn-ghost">C · 一行三张</a>
+      </nav>
+    </header>
+    <div class="options">
+      <section class="option" id="a">
+        <h2>A · 一行一张</h2>
+        <div class="sample-scroll" tabindex="0" aria-label="一列试卷预览"><div class="v3-theme timeline comparison" style="--columns: 1"></div></div>
+      </section>
+      <section class="option" id="b">
+        <h2>B · 一行两张</h2>
+        <div class="sample-scroll" tabindex="0" aria-label="两列试卷预览"><div class="v3-theme timeline comparison" style="--columns: 2"></div></div>
+      </section>
+      <section class="option" id="c">
+        <h2>C · 一行三张</h2>
+        <div class="sample-scroll" tabindex="0" aria-label="三列试卷预览"><div class="v3-theme timeline comparison" style="--columns: 3"></div></div>
+      </section>
+    </div>
+  </main>
+  <dialog class="bh-modal is-compact demo-dialog" aria-labelledby="demo-title">
+    <div class="bh-modal-head">
+      <h2 class="bh-modal-title" id="demo-title"></h2>
+      <form method="dialog"><button class="bh-modal-x" type="submit" aria-label="关闭">×</button></form>
+    </div>
+    <p class="bh-modal-body" id="demo-text"></p>
+  </dialog>
+  <script>
+    const papers = [
+      { title: '数据结构 · 树与图', count: 40, done: 0, rounds: [] },
+      { title: '操作系统 · 进程与内存管理', count: 40, done: 0, rounds: [
+        { time: '2026/12/12 20:46', answered: 40, correct: 32 },
+        { time: '2026/12/09 18:32', answered: 36, correct: 28 },
+      ] },
+      { title: '计算机网络 · TCP 专项', count: 18, rounds: [] },
+      { title: '计算机组成原理 · 存储系统', count: 24, done: 15, rounds: [] },
+      { title: '408 周末混合练习', count: 30, rounds: [
+        { time: '2026/12/07 15:20', answered: 28, correct: 21 },
+      ] },
+      { title: '算法复杂度专项', count: 16, rounds: [] },
+    ];
+
+    function renderHistory(paper, paperIndex) {
+      if (!paper.rounds.length) return '';
+      const score = (round) => `<span class="resultScore"><span>已答 <strong>${round.answered} / ${paper.count}</strong></span><span>答对 <strong>${round.correct}</strong></span></span>`;
+      const actions = (index) => `<div class="resultActions"><button type="button" class="bh-btn bh-btn-ghost" data-paper="${paperIndex}" data-round="${index}">查看结果</button></div>`;
+      const latest = paper.rounds[0];
+      const earlier = paper.rounds.slice(1).map((round, index) => `
+        <details class="earlierResult"><summary>第 ${paper.rounds.length - index - 1} 轮 ${score(round)}</summary>
+          <div class="row"><time class="resultTime">${round.time}</time>${actions(index + 1)}</div>
+        </details>`).join('');
+      return `
+        <details class="history">
+          <summary>历次结果（${paper.rounds.length}）</summary>
+          <div class="latestResult">
+            <div class="latestHead"><b>第 ${paper.rounds.length} 轮 <small class="latestLabel">最近一轮</small></b><time class="resultTime">${latest.time}</time></div>
+            <div class="row">${score(latest)}${actions(0)}</div>
+          </div>
+          ${earlier ? `<details class="earlierResults"><summary>更早的结果（${paper.rounds.length - 1}）</summary>${earlier}</details>` : ''}
+        </details>`;
+    }
+
+    function renderPaper(paper, index) {
+      const inProgress = paper.done !== undefined;
+      return `
+        <article class="paper" ${inProgress ? 'data-in-progress' : ''}>
+          <div class="paperContent">
+            <div class="paperHead">
+              <div class="label">
+                <h3 class="paperTitle">${paper.title}</h3>
+                <p class="paperMeta"><span>${paper.count} 题</span>${inProgress ? `<strong>已答 ${paper.done} / ${paper.count}</strong>` : ''}</p>
+                ${inProgress ? `<progress class="progress" value="${paper.done}" max="${paper.count}" aria-label="${paper.title}本轮答题进度"></progress>` : ''}
+              </div>
+              <button type="button" class="bh-btn bh-btn-${inProgress ? 'grape' : 'ghost'} paperAction" data-paper="${index}">${inProgress ? '继续练习' : '开始练习'}</button>
+            </div>
+            ${renderHistory(paper, index)}
+          </div>
+        </article>`;
+    }
+
+    const cards = papers.map(renderPaper).join('');
+    for (const comparison of document.querySelectorAll('.comparison')) {
+      comparison.innerHTML = cards;
+    }
+
+    const dialog = document.querySelector('.demo-dialog');
+    document.querySelector('.options').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-paper]');
+      if (!button) return;
+      const paper = papers[Number(button.dataset.paper)];
+      const round = button.hasAttribute('data-round') ? paper.rounds[Number(button.dataset.round)] : null;
+      dialog.querySelector('#demo-title').textContent = paper.title;
+      dialog.querySelector('#demo-text').textContent = round
+        ? `已答 ${round.answered} / ${paper.count} · 答对 ${round.correct} · ${round.time}`
+        : `${button.textContent} · ${paper.count} 题 · 预览`;
+      dialog.showModal();
+    });
+  </script>
+</body>
+</html>

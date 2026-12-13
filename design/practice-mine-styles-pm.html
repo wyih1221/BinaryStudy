@@ -1,0 +1,1055 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的试卷 · 卡片与历次结果 PM（6 版）</title>
+  <style>
+    /* 内联项目色彩令牌，保证独立预览页在任意路径打开都有完整配色 */
+    :root {
+      --v3-bg: #eef2ff;
+      --cream: #f3f4f6;
+      --cream-deep: #e5e7eb;
+      --paper: #ffffff;
+      --paper-2: #f8fafc;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --err: #ef4444;
+      --err-soft: #fee2e2;
+      --line: #e5e7eb;
+      --line-strong: #d1d5db;
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+      /* 严格控制全页字号：24px / 18px / 15px / 13px / 12px */
+      --fs-hero: 24px;
+      --fs-section: 18px;
+      --fs-title: 15px;
+      --fs-body: 13px;
+      --fs-meta: 12px;
+      --pm-shadow: 0 10px 30px -12px rgba(30, 27, 75, 0.14);
+      --pm-card-shadow: 0 2px 8px -2px rgba(30, 27, 75, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-body);
+      line-height: 1.5;
+    }
+
+    .pm-board {
+      width: min(calc(100% - 32px), 1720px);
+      margin: 0 auto;
+      padding: 24px 0 48px;
+    }
+
+    .pm-header {
+      margin-bottom: 20px;
+      padding: 18px 20px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--pm-card-shadow);
+    }
+    .pm-header h1 {
+      margin: 0 0 6px;
+      font-size: var(--fs-hero);
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .pm-header p {
+      margin: 0;
+      color: var(--ink-faint);
+      font-size: var(--fs-body);
+    }
+    .pm-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .pm-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: var(--fs-meta);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover {
+      border-color: var(--grape);
+      color: var(--grape-deep);
+      background: var(--grape-soft);
+    }
+
+    /* 宽屏并排展示：2 列对比 */
+    .pm-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+    @media (min-width: 1480px) {
+      .pm-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .pm-option {
+      min-width: 0;
+      scroll-margin-top: 12px;
+    }
+    .pm-option-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 4px 10px;
+    }
+    .pm-option-head h2 {
+      margin: 0;
+      font-size: var(--fs-section);
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .pm-option-head span {
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+    }
+
+    .pm-canvas {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 16px;
+      box-shadow: var(--pm-shadow);
+    }
+    .pm-canvas-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 0 0 12px;
+      font-size: var(--fs-title);
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .pm-canvas-title small {
+      font-size: var(--fs-meta);
+      font-weight: 600;
+      color: var(--ink-faint);
+    }
+
+    /* 通用工具类 */
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: var(--fs-meta);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-grape { background: var(--grape-soft2); color: var(--grape-deep); }
+    .badge-mint { background: var(--mint-soft); color: var(--mint-deep); }
+    .badge-muted { background: var(--cream); color: var(--ink-faint); }
+
+    .pm-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-body);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .pm-btn:hover { background: var(--paper-2); border-color: var(--line-strong); }
+    .pm-btn-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+    }
+    .pm-btn-primary:hover {
+      background: var(--grape-deep);
+      border-color: var(--grape-deep);
+      color: #fff;
+    }
+    .pm-btn-soft {
+      background: var(--grape-soft);
+      border-color: var(--grape-soft2);
+      color: var(--grape-deep);
+    }
+    .pm-btn-soft:hover {
+      background: var(--grape-soft2);
+    }
+    .pm-btn-sm {
+      height: 28px;
+      padding: 0 10px;
+      font-size: var(--fs-meta);
+      border-radius: 8px;
+    }
+    .pm-icon-del {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-icon-del:hover {
+      background: var(--err-soft);
+      color: var(--err);
+    }
+
+    .pm-progress {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--grape-soft2);
+      overflow: hidden;
+    }
+    .pm-progress > i {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--grape);
+    }
+
+    /* ======================================================================
+       方案 A：shadcn 等高摘要卡 + 底部折叠抽屉（3 列）
+       ====================================================================== */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .grid-3 { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .card-a {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      overflow: hidden;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .card-a:hover {
+      border-color: var(--grape-soft2);
+      box-shadow: var(--pm-card-shadow);
+    }
+    .card-a.is-active {
+      border-color: var(--grape-soft2);
+      background: linear-gradient(180deg, var(--grape-soft) 0%, var(--paper) 64px);
+    }
+    .card-a-body {
+      padding: 12px 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 108px;
+    }
+    .card-a-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-a-title {
+      margin: 0;
+      font-size: var(--fs-title);
+      font-weight: 800;
+      line-height: 1.35;
+      color: var(--ink);
+    }
+    .card-a-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+    }
+    .card-a-actions {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .card-a-footer {
+      border-top: 1px solid var(--line);
+      background: var(--paper-2);
+      padding: 8px 12px;
+      font-size: var(--fs-meta);
+    }
+    .card-a-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      color: var(--ink-faint);
+      cursor: pointer;
+      list-style: none;
+    }
+    .card-a-summary::-webkit-details-marker { display: none; }
+    .card-a-summary strong { color: var(--grape-deep); }
+    .card-a-rounds {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+      display: grid;
+      gap: 6px;
+    }
+    .round-row-compact {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+    }
+    .round-row-compact .info {
+      min-width: 0;
+      display: grid;
+      gap: 1px;
+    }
+    .round-row-compact .info b { font-size: var(--fs-meta); color: var(--ink); }
+    .round-row-compact .info span { font-size: var(--fs-meta); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+    .round-row-compact .ops { display: flex; align-items: center; gap: 4px; flex: none; }
+
+    /* ======================================================================
+       方案 B：shadcn 左侧状态色条 + 极简成绩胶囊 + 弹窗历史（3 列）
+       ====================================================================== */
+    .card-b {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 12px 12px 14px;
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--line-strong);
+      border-radius: 12px;
+      background: var(--paper);
+      min-height: 136px;
+    }
+    .card-b.is-active {
+      border-left-color: var(--grape);
+      background: color-mix(in srgb, var(--paper), var(--grape-soft) 30%);
+    }
+    .card-b.is-done {
+      border-left-color: var(--mint);
+    }
+    .card-b-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .card-b-title {
+      margin: 0;
+      font-size: var(--fs-title);
+      font-weight: 800;
+      line-height: 1.35;
+    }
+    .card-b-sub {
+      margin: 3px 0 0;
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+    }
+    .card-b-pill-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      font-size: var(--fs-meta);
+    }
+    .card-b-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* ======================================================================
+       方案 C：Bootstrap 5 ListGroup 双列宽卡（免嵌套直接看结果）
+       ====================================================================== */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 680px) {
+      .grid-2 { grid-template-columns: minmax(0, 1fr); }
+    }
+    .card-c {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      overflow: hidden;
+    }
+    .card-c.is-active {
+      border-color: var(--grape-soft2);
+    }
+    .card-c-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--paper);
+    }
+    .card-c.is-active .card-c-head {
+      background: var(--grape-soft);
+    }
+    .card-c-head h3 {
+      margin: 0;
+      font-size: var(--fs-title);
+      font-weight: 800;
+    }
+    .card-c-meta {
+      margin-top: 2px;
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+    }
+    .card-c-list {
+      border-top: 1px solid var(--line);
+      background: var(--paper-2);
+    }
+    .card-c-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      font-size: var(--fs-meta);
+    }
+    .card-c-item + .card-c-item {
+      border-top: 1px solid var(--line);
+    }
+    .card-c-item .score {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .card-c-item .time {
+      color: var(--ink-faint);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ======================================================================
+       方案 D：仪表盘指标角标卡（右上角大数字正确率 + 干净 3 列）
+       ====================================================================== */
+    .card-d {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--paper);
+      min-height: 144px;
+    }
+    .card-d.is-active {
+      border-color: var(--grape);
+      box-shadow: 0 0 0 1px var(--grape-soft2);
+    }
+    .card-d-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .card-d-metric {
+      flex: none;
+      text-align: right;
+      padding: 4px 8px;
+      border-radius: 10px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-variant-numeric: tabular-nums;
+    }
+    .card-d-metric.is-mint {
+      background: var(--mint-soft);
+      color: var(--mint-deep);
+    }
+    .card-d-metric.is-empty {
+      background: var(--cream);
+      color: var(--ink-faint);
+    }
+    .card-d-metric b {
+      display: block;
+      font-size: var(--fs-title);
+      line-height: 1.2;
+    }
+    .card-d-metric span {
+      display: block;
+      font-size: var(--fs-meta);
+    }
+    .card-d-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+    }
+
+    /* ======================================================================
+       方案 E：置顶进行中横幅 + 下方 3 列已建试卷
+       ====================================================================== */
+    .banner-e {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--grape-soft2);
+      background: linear-gradient(135deg, var(--grape-soft) 0%, #fff 100%);
+    }
+    .banner-e-left {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+    .banner-e-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-title);
+      font-weight: 800;
+    }
+    .banner-e-prog {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+      font-size: var(--fs-meta);
+      color: var(--grape-deep);
+      font-weight: 700;
+    }
+    .banner-e-prog .pm-progress { max-width: 240px; }
+
+    /* ======================================================================
+       方案 F：shadcn 紧凑列表表格视图（横向扫描、零挤压）
+       ====================================================================== */
+    .list-f {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--paper);
+    }
+    .row-f {
+      display: grid;
+      grid-template-columns: minmax(180px, 1.4fr) minmax(150px, 1.1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+    }
+    .row-f + .row-f {
+      border-top: 1px solid var(--line);
+    }
+    .row-f.is-active {
+      background: color-mix(in srgb, var(--paper), var(--grape-soft) 45%);
+    }
+    .row-f-main h3 {
+      margin: 0;
+      font-size: var(--fs-title);
+      font-weight: 800;
+    }
+    .row-f-main p {
+      margin: 2px 0 0;
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+    }
+    .row-f-status {
+      font-size: var(--fs-meta);
+      color: var(--ink-faint);
+      display: grid;
+      gap: 4px;
+    }
+    .row-f-ops {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      justify-content: flex-end;
+    }
+    @media (max-width: 640px) {
+      .row-f {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+      }
+      .row-f-ops { justify-content: flex-start; }
+    }
+
+    /* 弹窗 */
+    dialog.pm-dialog {
+      width: min(440px, calc(100% - 24px));
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 20px 50px -12px rgba(16, 24, 40, 0.25);
+    }
+    dialog.pm-dialog::backdrop {
+      background: rgba(16, 24, 40, 0.45);
+    }
+    .pm-dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .pm-dialog-head h3 { margin: 0; font-size: var(--fs-title); font-weight: 800; }
+    .pm-dialog-body {
+      padding: 14px 16px;
+      display: grid;
+      gap: 8px;
+      font-size: var(--fs-body);
+    }
+  </style>
+</head>
+<body>
+  <main class="pm-board">
+    <header class="pm-header">
+      <h1>我的试卷 · PM 候选方案（6 版）</h1>
+      <p>基于当前项目的令牌色板、shadcn/ui Card/Badge/List 与 Bootstrap ListGroup 思路设计。全页统一 5 种字号（24 / 18 / 15 / 13 / 12 px），点击「历次记录」或「查看结果」可体验交互。</p>
+      <nav class="pm-nav" aria-label="方案快速跳转">
+        <a href="#opt-a">A · 等高摘要卡 + 底部抽屉</a>
+        <a href="#opt-b">B · 左侧色带 + 弹窗历史</a>
+        <a href="#opt-c">C · 2 列 ListGroup 展开卡</a>
+        <a href="#opt-d">D · 指标角标极简卡</a>
+        <a href="#opt-e">E · 进行中置顶横幅 + 3 列</a>
+        <a href="#opt-f">F · 紧凑横向列表视图</a>
+      </nav>
+    </header>
+
+    <div class="pm-grid">
+      <!-- 方案 A -->
+      <section class="pm-option" id="opt-a">
+        <div class="pm-option-head">
+          <h2>A · 等高摘要卡 + 底部折叠抽屉</h2>
+          <span>shadcn Card + Collapsible · 3 列</span>
+        </div>
+        <div class="pm-canvas">
+          <div class="pm-canvas-title">我的试卷 <small>共 6 套</small></div>
+          <div class="grid-3" id="mount-a"></div>
+        </div>
+      </section>
+
+      <!-- 方案 B -->
+      <section class="pm-option" id="opt-b">
+        <div class="pm-option-head">
+          <h2>B · 左侧状态色带 + 弹窗看历史</h2>
+          <span>shadcn Task Card · 3 列高度完全齐平</span>
+        </div>
+        <div class="pm-canvas">
+          <div class="pm-canvas-title">我的试卷 <small>共 6 套</small></div>
+          <div class="grid-3" id="mount-b"></div>
+        </div>
+      </section>
+
+      <!-- 方案 C -->
+      <section class="pm-option" id="opt-c">
+        <div class="pm-option-head">
+          <h2>C · Bootstrap ListGroup 双列宽卡</h2>
+          <span>2 列 · 免二次点击直接看历次成绩</span>
+        </div>
+        <div class="pm-canvas">
+          <div class="pm-canvas-title">我的试卷 <small>共 6 套</small></div>
+          <div class="grid-2" id="mount-c"></div>
+        </div>
+      </section>
+
+      <!-- 方案 D -->
+      <section class="pm-option" id="opt-d">
+        <div class="pm-option-head">
+          <h2>D · 仪表盘指标角标极简卡</h2>
+          <span>shadcn Metric Card · 3 列</span>
+        </div>
+        <div class="pm-canvas">
+          <div class="pm-canvas-title">我的试卷 <small>共 6 套</small></div>
+          <div class="grid-3" id="mount-d"></div>
+        </div>
+      </section>
+
+      <!-- 方案 E -->
+      <section class="pm-option" id="opt-e">
+        <div class="pm-option-head">
+          <h2>E · 进行中置顶横幅 + 下方 3 列</h2>
+          <span>把未做完的试卷提炼到顶部</span>
+        </div>
+        <div class="pm-canvas" id="mount-e"></div>
+      </section>
+
+      <!-- 方案 F -->
+      <section class="pm-option" id="opt-f">
+        <div class="pm-option-head">
+          <h2>F · 紧凑横向列表视图</h2>
+          <span>shadcn Data List · 适合试卷较多时快速扫描</span>
+        </div>
+        <div class="pm-canvas">
+          <div class="pm-canvas-title">我的试卷 <small>共 6 套</small></div>
+          <div class="list-f" id="mount-f"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog class="pm-dialog" id="pm-dialog">
+    <div class="pm-dialog-head">
+      <h3 id="dlg-title">详情</h3>
+      <button type="button" class="pm-btn pm-btn-sm" id="dlg-close">关闭</button>
+    </div>
+    <div class="pm-dialog-body" id="dlg-body"></div>
+  </dialog>
+
+  <script>
+    const papers = [
+      { id: 'p1', title: '数据结构 · 树与图', count: 40, done: 0, rounds: [] },
+      { id: 'p2', title: '操作系统 · 进程与内存管理', count: 40, done: 0, rounds: [
+        { time: '2026/12/12 20:46', answered: 40, correct: 32 },
+        { time: '2026/12/09 18:32', answered: 36, correct: 28 },
+      ] },
+      { id: 'p3', title: '计算机网络 · TCP 专项', count: 18, done: 0, rounds: [] },
+      { id: 'p4', title: '计算机组成原理 · 存储系统', count: 24, done: 15, rounds: [] },
+      { id: 'p5', title: '408 周末混合练习', count: 30, done: 0, rounds: [
+        { time: '2026/12/07 15:20', answered: 28, correct: 21 },
+      ] },
+      { id: 'p6', title: '算法复杂度专项', count: 16, done: 0, rounds: [] },
+    ];
+
+    const trashIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+
+    const pct = (paper) => Math.round((paper.done / paper.count) * 100);
+    const rate = (r, count) => Math.round((r.correct / count) * 100);
+
+    const dlg = document.getElementById('pm-dialog');
+    const dlgTitle = document.getElementById('dlg-title');
+    const dlgBody = document.getElementById('dlg-body');
+    document.getElementById('dlg-close').onclick = () => dlg.close();
+    dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+
+    function openHistoryDialog(paper) {
+      dlgTitle.textContent = `${paper.title} · 历次结果（${paper.rounds.length}）`;
+      dlgBody.innerHTML = paper.rounds.map((r, i) => `
+        <div class="round-row-compact">
+          <div class="info">
+            <b>第 ${paper.rounds.length - i} 轮 · 答对 ${r.correct} / ${paper.count}（${rate(r, paper.count)}%）</b>
+            <span>${r.time} · 已答 ${r.answered} 题</span>
+          </div>
+          <div class="ops">
+            <button type="button" class="pm-icon-del" title="删除结果" onclick="alert('预览：删除第 ${paper.rounds.length - i} 轮')">${trashIcon}</button>
+            <button type="button" class="pm-btn pm-btn-sm" onclick="alert('预览：跳转到结果页')">查看结果</button>
+          </div>
+        </div>
+      `).join('');
+      dlg.showModal();
+    }
+
+    function openToastDialog(title, msg) {
+      dlgTitle.textContent = title;
+      dlgBody.innerHTML = `<p style="margin:0;color:var(--ink-faint)">${msg}</p>`;
+      dlg.showModal();
+    }
+
+    // 渲染方案 A
+    document.getElementById('mount-a').innerHTML = papers.map((p) => {
+      const active = p.done > 0;
+      const latest = p.rounds[0];
+      return `
+        <article class="card-a ${active ? 'is-active' : ''}">
+          <div class="card-a-body">
+            <div class="card-a-top">
+              <h3 class="card-a-title">${p.title}</h3>
+              ${active
+                ? `<span class="badge-pill badge-grape">进行中</span>`
+                : latest
+                  ? `<span class="badge-pill badge-mint">已练 ${p.rounds.length} 轮</span>`
+                  : `<span class="badge-pill badge-muted">未开始</span>`}
+            </div>
+            <div class="card-a-meta">
+              <span>共 ${p.count} 题</span>
+              ${active ? `<strong style="color:var(--grape-deep)">已答 ${p.done} / ${p.count}</strong>` : ''}
+            </div>
+            ${active ? `<div class="pm-progress"><i style="width:${pct(p)}%"></i></div>` : ''}
+            <div class="card-a-actions">
+              <button type="button" class="pm-btn ${active ? 'pm-btn-primary' : 'pm-btn-soft'} pm-btn-sm" style="width:100%"
+                data-action="start" data-id="${p.id}">
+                ${active ? '继续练习' : '开始练习'}
+              </button>
+            </div>
+          </div>
+          ${latest ? `
+            <details class="card-a-footer">
+              <summary class="card-a-summary">
+                <span>最近：<strong>${latest.correct}/${p.count} 对</strong></span>
+                <span>共 ${p.rounds.length} 轮 ▾</span>
+              </summary>
+              <div class="card-a-rounds">
+                ${p.rounds.map((r, i) => `
+                  <div class="round-row-compact">
+                    <div class="info">
+                      <b>第 ${p.rounds.length - i} 轮 · ${r.correct}/${p.count} 对</b>
+                      <span>${r.time}</span>
+                    </div>
+                    <div class="ops">
+                      <button type="button" class="pm-icon-del" title="删除">${trashIcon}</button>
+                      <button type="button" class="pm-btn pm-btn-sm" data-action="result" data-id="${p.id}">查看</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          ` : `
+            <div class="card-a-footer" style="color:var(--ink-faint)">暂无做题记录</div>
+          `}
+        </article>
+      `;
+    }).join('');
+
+    // 渲染方案 B
+    document.getElementById('mount-b').innerHTML = papers.map((p) => {
+      const active = p.done > 0;
+      const latest = p.rounds[0];
+      return `
+        <article class="card-b ${active ? 'is-active' : latest ? 'is-done' : ''}">
+          <div>
+            <div class="card-b-head">
+              <h3 class="card-b-title">${p.title}</h3>
+              ${active ? `<span class="badge-pill badge-grape">${pct(p)}%</span>` : ''}
+            </div>
+            <p class="card-b-sub">${p.count} 题${active ? ` · 已答 ${p.done} 题` : ''}</p>
+          </div>
+          ${active ? `<div class="pm-progress"><i style="width:${pct(p)}%"></i></div>` : latest ? `
+            <div class="card-b-pill-bar">
+              <span>最近 <strong style="color:var(--mint-deep)">${latest.correct}/${p.count}</strong></span>
+              <button type="button" class="pm-btn pm-btn-sm" style="height:22px;padding:0 7px" data-action="history" data-id="${p.id}">
+                历次(${p.rounds.length})
+              </button>
+            </div>
+          ` : `<div class="card-b-pill-bar" style="color:var(--ink-faint)"><span>尚未练习</span></div>`}
+          <div class="card-b-foot">
+            <button type="button" class="pm-btn ${active ? 'pm-btn-primary' : ''} pm-btn-sm" style="width:100%" data-action="start" data-id="${p.id}">
+              ${active ? '继续练习' : '开始练习'}
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    // 渲染方案 C
+    document.getElementById('mount-c').innerHTML = papers.map((p) => {
+      const active = p.done > 0;
+      return `
+        <article class="card-c ${active ? 'is-active' : ''}">
+          <div class="card-c-head">
+            <div style="min-width:0">
+              <h3>${p.title}</h3>
+              <div class="card-c-meta">${p.count} 题${active ? ` · 进行中 ${p.done}/${p.count}` : p.rounds.length ? ` · 已完成 ${p.rounds.length} 轮` : ' · 未开始'}</div>
+            </div>
+            <button type="button" class="pm-btn ${active ? 'pm-btn-primary' : 'pm-btn-soft'} pm-btn-sm" data-action="start" data-id="${p.id}">
+              ${active ? '继续练习' : '开始练习'}
+            </button>
+          </div>
+          ${active ? `<div style="padding:0 14px 10px;background:var(--grape-soft)"><div class="pm-progress"><i style="width:${pct(p)}%"></i></div></div>` : ''}
+          ${p.rounds.length ? `
+            <div class="card-c-list">
+              ${p.rounds.map((r, i) => `
+                <div class="card-c-item">
+                  <div>
+                    <span class="score">第 ${p.rounds.length - i} 轮 · 答对 ${r.correct}/${p.count}</span>
+                    <span class="time" style="margin-left:8px">${r.time}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:4px">
+                    <button type="button" class="pm-icon-del" title="删除">${trashIcon}</button>
+                    <button type="button" class="pm-btn pm-btn-sm" data-action="result" data-id="${p.id}">查看结果</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </article>
+      `;
+    }).join('');
+
+    // 渲染方案 D
+    document.getElementById('mount-d').innerHTML = papers.map((p) => {
+      const active = p.done > 0;
+      const latest = p.rounds[0];
+      return `
+        <article class="card-d ${active ? 'is-active' : ''}">
+          <div class="card-d-top">
+            <div style="min-width:0">
+              <h3 class="card-a-title">${p.title}</h3>
+              <div style="margin-top:4px;font-size:var(--fs-meta);color:var(--ink-faint)">${p.count} 题</div>
+            </div>
+            ${active ? `
+              <div class="card-d-metric">
+                <b>${p.done}/${p.count}</b>
+                <span>进行中</span>
+              </div>
+            ` : latest ? `
+              <div class="card-d-metric is-mint">
+                <b>${rate(latest, p.count)}%</b>
+                <span>最近正确率</span>
+              </div>
+            ` : `
+              <div class="card-d-metric is-empty">
+                <b>—</b>
+                <span>未开始</span>
+              </div>
+            `}
+          </div>
+          <div class="card-d-foot">
+            ${p.rounds.length
+              ? `<button type="button" class="pm-btn pm-btn-sm" data-action="history" data-id="${p.id}">历次结果（${p.rounds.length}）</button>`
+              : `<span style="font-size:var(--fs-meta);color:var(--ink-faint)">无历史记录</span>`}
+            <button type="button" class="pm-btn ${active ? 'pm-btn-primary' : 'pm-btn-soft'} pm-btn-sm" data-action="start" data-id="${p.id}">
+              ${active ? '继续练习' : '开始练习'}
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    // 渲染方案 E
+    const activePapers = papers.filter((p) => p.done > 0);
+    const otherPapers = papers.filter((p) => p.done === 0);
+    document.getElementById('mount-e').innerHTML = `
+      <div class="pm-canvas-title">进行中 <small>优先继续</small></div>
+      ${activePapers.map((p) => `
+        <div class="banner-e">
+          <div class="banner-e-left">
+            <div class="banner-e-title">
+              <span>${p.title}</span>
+              <span class="badge-pill badge-grape">${p.count} 题</span>
+            </div>
+            <div class="banner-e-prog">
+              <div class="pm-progress"><i style="width:${pct(p)}%"></i></div>
+              <span>已答 ${p.done} / ${p.count}（${pct(p)}%）</span>
+            </div>
+          </div>
+          <button type="button" class="pm-btn pm-btn-primary" data-action="start" data-id="${p.id}">继续练习</button>
+        </div>
+      `).join('')}
+      <div class="pm-canvas-title" style="margin-top:14px">全部试卷 <small>共 ${otherPapers.length} 套</small></div>
+      <div class="grid-3">
+        ${otherPapers.map((p) => {
+          const latest = p.rounds[0];
+          return `
+            <article class="card-a">
+              <div class="card-a-body" style="min-height:92px">
+                <div class="card-a-top">
+                  <h3 class="card-a-title">${p.title}</h3>
+                </div>
+                <div class="card-a-meta">
+                  <span>共 ${p.count} 题</span>
+                  ${latest ? `<span class="badge-pill badge-mint">${latest.correct}/${p.count} 对</span>` : `<span class="badge-pill badge-muted">未开始</span>`}
+                </div>
+                <div class="card-a-actions">
+                  ${p.rounds.length
+                    ? `<button type="button" class="pm-btn pm-btn-sm" data-action="history" data-id="${p.id}">历次(${p.rounds.length})</button>`
+                    : `<span></span>`}
+                  <button type="button" class="pm-btn pm-btn-soft pm-btn-sm" data-action="start" data-id="${p.id}">开始练习</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    // 渲染方案 F
+    document.getElementById('mount-f').innerHTML = papers.map((p) => {
+      const active = p.done > 0;
+      const latest = p.rounds[0];
+      return `
+        <div class="row-f ${active ? 'is-active' : ''}">
+          <div class="row-f-main">
+            <h3>${p.title}</h3>
+            <p>共 ${p.count} 题${p.rounds.length ? ` · 累计 ${p.rounds.length} 轮记录` : ''}</p>
+          </div>
+          <div class="row-f-status">
+            ${active ? `
+              <span style="color:var(--grape-deep);font-weight:700">进行中 · 已答 ${p.done} / ${p.count}</span>
+              <div class="pm-progress"><i style="width:${pct(p)}%"></i></div>
+            ` : latest ? `
+              <span>最近第 ${p.rounds.length} 轮：<strong style="color:var(--mint-deep)">答对 ${latest.correct}/${p.count}</strong></span>
+              <span>${latest.time}</span>
+            ` : `<span>尚未开始练习</span>`}
+          </div>
+          <div class="row-f-ops">
+            ${p.rounds.length ? `<button type="button" class="pm-btn pm-btn-sm" data-action="history" data-id="${p.id}">历次(${p.rounds.length})</button>` : ''}
+            <button type="button" class="pm-btn ${active ? 'pm-btn-primary' : 'pm-btn-soft'} pm-btn-sm" data-action="start" data-id="${p.id}">
+              ${active ? '继续练习' : '开始练习'}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // 统一事件委托
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const paper = papers.find((x) => x.id === btn.dataset.id);
+      if (!paper) return;
+      if (btn.dataset.action === 'history') {
+        openHistoryDialog(paper);
+      } else if (btn.dataset.action === 'result') {
+        openToastDialog('查看练习结果', `预览：打开「${paper.title}」的最近一轮答卷详情。`);
+      } else if (btn.dataset.action === 'start') {
+        openToastDialog(paper.done > 0 ? '继续练习' : '开始练习', `预览：进入「${paper.title}」（共 ${paper.count} 题）。`);
+      }
+    });
+  </script>
+</body>
+</html>
