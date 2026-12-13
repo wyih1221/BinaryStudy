@@ -99,7 +99,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
             ) : (
               <button type="button" className={actionClass} disabled={Boolean(starting) || !paper.count}
                 onClick={() => void start(paper.key)}>
-                {starting === paper.key ? '正在开启…' : history.length ? '开始新一轮' : '开始练习'}
+                {starting === paper.key ? '正在开启…' : '开始练习'}
               </button>
             )}
           </div>

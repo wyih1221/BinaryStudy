@@ -335,9 +335,16 @@
     grid-template-columns: minmax(150px, .67fr) minmax(0, 1.75fr);
   }
 
-  .split .featured .paperContent {
+  .split .featured {
+    --sticky-top: 72px;
     position: sticky;
-    top: 16px;
+    top: var(--sticky-top);
+    align-self: start;
+    max-height: calc(100dvh - var(--sticky-top) - 8px);
+    overflow-y: auto;
+  }
+
+  .split .featured .paperContent {
     padding-block-start: 40px;
   }
 
