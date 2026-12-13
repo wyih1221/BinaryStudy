@@ -211,11 +211,7 @@ func unmarshalMindMapTags(raw []byte) []string {
 }
 
 func defaultMindMapData(title string) string {
-	return mmBuild("root", title,
-		mmBranch("branch-1", "核心概念", mmLeaf("leaf-1", "补充关键定义")),
-		mmBranch("branch-2", "重点题型", mmLeaf("leaf-2", "整理典型例题")),
-		mmBranch("branch-3", "易错复盘", mmLeaf("leaf-3", "记录易混边界")),
-	)
+	return mmBuild("root", title)
 }
 
 func parseMindMapID(c *gin.Context) (int64, error) {

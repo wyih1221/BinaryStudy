@@ -87,8 +87,12 @@ func TestValidateMindMapInput(t *testing.T) {
 	if _, err := validateMindMapData("{not json}"); err == nil {
 		t.Fatalf("expected invalid JSON to fail")
 	}
-	if _, err := validateMindMapData(defaultMindMapData("测试导图")); err != nil {
+	defaultData, err := validateMindMapData(defaultMindMapData("测试导图"))
+	if err != nil {
 		t.Fatalf("expected defaultMindMapData to be valid, got %v", err)
+	}
+	if got := countMindMapNodes(defaultData); got != 1 {
+		t.Fatalf("expected a new mind map to contain only the root, got %d nodes", got)
 	}
 
 	v2JSON := `{"version":2,"direction":2,"meta":{"canvasBg":"#fdfbf7"},"links":[{"id":"l1","fromId":"root","fromSide":"top","toId":"c1","toSide":"top","line":{"color":"#ef4444","width":2}}],"nodeData":{"id":"root","topic":"中心主题","expanded":false,"offset":{"x":120,"y":-60},"style":{"background":"#3d5bd8","color":"#ffffff","radius":999},"children":[{"id":"c1","topic":"分支一","direction":1,"note":"备注","hyperLink":"https://example.com","image":{"url":"https://example.com/a.png","height":96},"line":{"color":"#3b82f6","width":2,"shape":"elbow","dash":"dashed","arrow":"end","bend":"L"}}]}}`

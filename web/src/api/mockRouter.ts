@@ -534,7 +534,6 @@ function handleMockMindMaps(method: string, path: string, body: unknown, userId:
         nodeData: {
           id: 'root',
           topic: title,
-          children: [{ id: 'b1', topic: '核心概念', direction: 1, children: [{ id: 'l1', topic: '补充关键定义' }] }],
         },
       })
     }
