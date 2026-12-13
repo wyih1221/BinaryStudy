@@ -46,7 +46,10 @@
 }
 
 .featured .history {
-  border-color: var(--progress-track);
+  --result-surface: #ffffff14;
+  --result-line: var(--progress-track);
+  --result-muted: #eef2ff;
+  --result-accent: #fff;
 }
 
 .featured .paperAction,
@@ -201,22 +204,21 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.row .label {
-  flex: 1 1 140px;
-}
-
-.row :global(.bh-btn) {
-  flex: none;
+  gap: 4px 8px;
 }
 
 .resultActions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 5px;
   margin-inline-start: auto;
+}
+
+.resultActions :global(.bh-btn) {
+  height: 32px;
+  padding-inline: 10px;
+  white-space: nowrap;
 }
 
 .featured .resultActions {
@@ -245,10 +247,6 @@
   font-size: 13px;
 }
 
-.featured .history .label p {
-  color: inherit;
-}
-
 .paperMeta {
   display: flex;
   flex-wrap: wrap;
@@ -260,9 +258,13 @@
 }
 
 .history {
+  --result-surface: var(--paper-2);
+  --result-line: var(--line);
+  --result-muted: var(--ink-faint);
+  --result-accent: var(--grape-deep);
   margin-top: 8px;
   padding-top: 7px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--result-line);
   font-size: 13px;
 }
 
@@ -273,8 +275,71 @@
   font-weight: 700;
 }
 
-.history .row {
-  margin-top: 10px;
+.latestResult {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--result-surface);
+}
+
+.latestHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 4px;
+}
+
+.latestLabel,
+.resultTime,
+.resultScore {
+  font-size: 12px;
+}
+
+.latestLabel,
+.resultScore strong {
+  color: var(--result-accent);
+}
+
+.resultTime {
+  color: var(--result-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.resultScore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  color: var(--result-muted);
+  font-weight: 500;
+}
+
+.latestResult .resultScore > span {
+  padding: 1px 4px;
+  border: 1px solid var(--result-line);
+  border-radius: 5px;
+}
+
+.earlierResults {
+  margin-top: 4px;
+}
+
+.earlierResults > summary,
+.earlierResult > summary {
+  padding-block: 5px;
+}
+
+.earlierResult {
+  margin-inline-start: 8px;
+}
+
+.earlierResult + .earlierResult {
+  border-top: 1px solid var(--result-line);
+}
+
+.earlierResult .row {
+  padding: 0 0 6px 10px;
 }
 
 .privateList {

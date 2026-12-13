@@ -8,7 +8,7 @@ import { Modal } from '../../components/Modal'
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
-import type { PracticePaper } from '../../api/practicePapers'
+import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
@@ -20,6 +20,20 @@ const sections = [
 
 function searchText(text: string) {
   return text.toLowerCase().replace(/\s+/g, '')
+}
+
+function ResultTime({ value }: { value: number }) {
+  const date = new Date(value)
+  return <time className={styles.resultTime} dateTime={date.toISOString()}>{date.toLocaleString('zh-CN')}</time>
+}
+
+function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
+  return (
+    <span className={styles.resultScore}>
+      <span>已答 <strong>{attempt.done} / {attempt.count}</strong></span>
+      <span>答对 <strong>{attempt.correct}</strong></span>
+    </span>
+  )
 }
 
 export function PracticeOverview({ section }: { section: string | null }) {
@@ -66,10 +80,21 @@ export function PracticeOverview({ section }: { section: string | null }) {
     }
   }
 
+  function renderResultActions(id: string, title: string, round: number) {
+    return (
+      <div className={styles.resultActions}>
+        <DeleteIconButton title="删除结果" aria-label={`删除${title}第 ${round} 轮结果`}
+          onClick={() => setPendingDelete({ id, title, round })} />
+        <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(id)}>查看结果</Link>
+      </div>
+    )
+  }
+
   function renderPaper(paper: PracticePaper) {
     const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
     const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
     const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
+    const [latest, ...earlier] = history
     const featured = paper.key === 'all'
     const Title = official && !featured ? 'h3' : 'h2'
     const yearPrefix = official && paper.key.startsWith('year-') ? `${paper.key.slice(5)} 年` : null
@@ -103,22 +128,36 @@ export function PracticeOverview({ section }: { section: string | null }) {
               </button>
             )}
           </div>
-          {history.length > 0 && (
+          {latest && (
             <details className={styles.history}>
               <summary>历次结果（{history.length}）</summary>
-              {history.map((attempt, index) => (
-                <div key={attempt.id} className={styles.row}>
-                  <div className={styles.label}>
-                    <b>第 {history.length - index} 轮</b>
-                    <p>已答 {attempt.done} / {attempt.count} · 答对 {attempt.correct} · {new Date(attempt.submittedAt).toLocaleString('zh-CN')}</p>
-                  </div>
-                  <div className={styles.resultActions}>
-                    <DeleteIconButton title="删除结果" aria-label={`删除${paper.title}第 ${history.length - index} 轮结果`}
-                      onClick={() => setPendingDelete({ id: attempt.id, title: paper.title, round: history.length - index })} />
-                    <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
-                  </div>
+              <div className={styles.latestResult}>
+                <div className={styles.latestHead}>
+                  <b>第 {history.length} 轮 <small className={styles.latestLabel}>最近一轮</small></b>
+                  <ResultTime value={latest.submittedAt} />
                 </div>
-              ))}
+                <div className={styles.row}>
+                  <ResultScore attempt={latest} />
+                  {renderResultActions(latest.id, paper.title, history.length)}
+                </div>
+              </div>
+              {earlier.length > 0 && (
+                <details className={styles.earlierResults}>
+                  <summary>更早的结果（{earlier.length}）</summary>
+                  {earlier.map((attempt, index) => {
+                    const round = earlier.length - index
+                    return (
+                      <details key={attempt.id} className={styles.earlierResult}>
+                        <summary>第 {round} 轮 <ResultScore attempt={attempt} /></summary>
+                        <div className={styles.row}>
+                          <ResultTime value={attempt.submittedAt} />
+                          {renderResultActions(attempt.id, paper.title, round)}
+                        </div>
+                      </details>
+                    )
+                  })}
+                </details>
+              )}
             </details>
           )}
         </div>
