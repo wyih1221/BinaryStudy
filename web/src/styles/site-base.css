@@ -3896,25 +3896,6 @@ html {
   border-color: var(--v41-primary)
 }
 
-.v41-auth ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px
-}
-
-.v41-auth ::-webkit-scrollbar-track {
-  background: transparent
-}
-
-.v41-auth ::-webkit-scrollbar-thumb {
-  background: var(--v41-primary-soft);
-  border-radius: 9999px;
-  opacity: .4
-}
-
-.v41-auth ::-webkit-scrollbar-thumb:hover {
-  background: var(--v41-primary)
-}
-
 .v3-theme {
 
   .v41-mascot,
@@ -4400,24 +4381,6 @@ html {
     display: none
   }
 
-  .v41-scroll-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 6px
-  }
-
-  .v41-scroll-thin::-webkit-scrollbar-track {
-    background: transparent
-  }
-
-  .v41-scroll-thin::-webkit-scrollbar-thumb {
-    background: var(--grape-soft2);
-    border-radius: 9999px
-  }
-
-  .v41-scroll-thin::-webkit-scrollbar-thumb:hover {
-    background: var(--grape)
-  }
-
   .v41-ai-float {
     position: fixed;
     right: 24px;
@@ -4744,42 +4707,6 @@ html.dark body {
 .v3-theme .comm-post,
 .v3-theme .mis-card {
   animation: v41-fade-up .35s cubic-bezier(.22, 1, .36, 1) both
-}
-
-.v41-scroll-thin::-webkit-scrollbar {
-  width: 6px;
-  height: 6px
-}
-
-.v41-scroll-thin::-webkit-scrollbar-track {
-  background: transparent
-}
-
-.v41-scroll-thin::-webkit-scrollbar-thumb {
-  background: var(--grape-soft2);
-  border-radius: 9999px
-}
-
-.v41-scroll-thin::-webkit-scrollbar-thumb:hover {
-  background: var(--grape)
-}
-
-.v3-theme ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px
-}
-
-.v3-theme ::-webkit-scrollbar-track {
-  background: transparent
-}
-
-.v3-theme ::-webkit-scrollbar-thumb {
-  background: var(--grape-soft2);
-  border-radius: 9999px
-}
-
-.v3-theme ::-webkit-scrollbar-thumb:hover {
-  background: var(--grape)
 }
 
 .v3-theme ::selection {

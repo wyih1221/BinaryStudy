@@ -228,7 +228,6 @@
   --task-row-gap: 8px;
   height: calc(3 * var(--task-row-height) + 2 * var(--task-row-gap));
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .taskList {

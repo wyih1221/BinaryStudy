@@ -159,7 +159,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
       onMouseLeave={() => document.documentElement.classList.remove('rail-open')}
     >
       <div
-        className="v41-sidebar v3-theme flex h-full flex-col v41-scroll-thin"
+        className="v41-sidebar v3-theme flex h-full flex-col"
         style={{ backgroundColor: 'var(--cream)' }}
       >
         <div className="px-4 pt-4 pb-2 v41-side-brand">
@@ -176,7 +176,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           </Link>
         </div>
 
-        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 v41-scroll-thin">
+        <nav ref={navRef} className="flex-1 overflow-y-auto px-3">
           <span ref={pillRef} className="v41-nav-pill" aria-hidden="true" />
 
           <div className="v41-sidebar-group">

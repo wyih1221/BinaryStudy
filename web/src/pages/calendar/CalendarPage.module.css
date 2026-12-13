@@ -545,11 +545,7 @@
   padding: 12px 14px 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
-.almDayList::-webkit-scrollbar { width: 6px; }
-.almDayList::-webkit-scrollbar-track { background: transparent; }
-.almDayList::-webkit-scrollbar-thumb { border-radius: 3px; background: color-mix(in srgb, currentColor 24%, transparent); }
 .almDayList li { display: block; }
 .almDayRow {
   display: flex;

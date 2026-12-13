@@ -12,6 +12,32 @@ body,
   min-height: 100%;
 }
 
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--grape-soft2);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--grape);
+}
+
+/* 支持 WebKit 伪元素的浏览器由上面的规则控制尺寸和悬停颜色。 */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--grape-soft2) transparent;
+  }
+}
+
 /* 字体、背景、行高交给 site-base.css（原站 Tailwind 与 .v3-theme 负责），
    这里只保留必要的兜底，避免覆盖移植页面的原生样式 */
 :focus-visible {
