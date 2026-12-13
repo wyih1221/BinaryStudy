@@ -1395,6 +1395,7 @@ span.photoFrame { display: inline-block; }
   transform: translate(-50%, -50%);
   pointer-events: auto;
   touch-action: none;
+  user-select: none;
 }
 .photoHandle::after { content: ''; display: block; width: 10px; height: 10px; margin: auto; border: 1.5px solid var(--grape); border-radius: 50%; background: white; }
 .photoHandle[data-position='nw'] { left: 0; top: 0; cursor: nwse-resize; }

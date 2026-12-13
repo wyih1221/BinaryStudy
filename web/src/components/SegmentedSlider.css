@@ -33,6 +33,7 @@ html.dark .seg-track[data-variant='indigo'] {
 
 .seg-track > button {
   position: relative;
+  user-select: none;
   z-index: 1;
   min-width: 0;
   border: 0;

@@ -226,6 +226,7 @@
 
 .cellTop {
   display: grid;
+  user-select: none;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   justify-items: start;
@@ -440,6 +441,7 @@
 
 .miniCell {
   position: relative;
+  user-select: none;
   display: grid;
   justify-items: center;
   gap: 0;

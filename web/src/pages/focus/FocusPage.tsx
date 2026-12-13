@@ -342,7 +342,7 @@ export function FocusPage() {
         </div>
 
         <section aria-label="历史专注记录" className={`v3-card ${styles.historySection}`}>
-          <div className={styles.historyHeader}>
+          <div className={styles.historyHeader} data-reveal="item">
             <div className={styles.historyTitleGroup}>
               <h2 className={styles.sectionTitle}>历史专注记录</h2>
               <span className={styles.sectionChip}>
@@ -369,7 +369,7 @@ export function FocusPage() {
             </form>
           </div>
 
-          <SegmentedSlider variant="gray" className={styles.rangeRow} role="group" aria-label="按时间范围筛选">
+          <SegmentedSlider variant="gray" className={styles.rangeRow} role="group" aria-label="按时间范围筛选" data-reveal="item">
             {RANGE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -412,7 +412,7 @@ export function FocusPage() {
               <div className="mt-4">
                 <Pagination page={page} pageCount={pageCount} label="专注记录" onChange={setPage} compact />
               </div>
-              <ul className={styles.historyGrid}>
+              <ul className={styles.historyGrid} data-reveal="split">
                 {items.map((item) => (
                   <li key={item.id} className={styles.historyCard}>
                     <div className={styles.cardTopRow}>

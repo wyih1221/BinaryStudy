@@ -442,8 +442,8 @@ export function DiaryPage() {
           </div>
         </section>
 
-        <div className={styles.workspace} data-reveal="split">
-          <aside className={styles.rail}>
+        <div className={styles.workspace}>
+          <aside className={styles.rail} data-reveal="item">
             {viewMode === 'read' && current && currentDate ? (
               <section className={`v3-card ${styles.outlineCard}`} aria-label="本文大纲目录">
                 <header className={styles.outlineHead}>
@@ -560,7 +560,7 @@ export function DiaryPage() {
 
           <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
             {viewMode === 'grid' && visible.length > 0 ? (
-              <div className={styles.wall} aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
+              <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
                 {visible.map((entry, index) => {
                   const date = recordDate(entry)
                   const title = entry.title || '无标题'
@@ -616,7 +616,7 @@ export function DiaryPage() {
                 })}
               </div>
             ) : current && currentDate ? (
-              <article className={styles.paperInline}>
+              <article className={styles.paperInline} data-reveal="item">
                 <header className={styles.paperHead}>
                   <time dateTime={currentDate}>
                     {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
@@ -695,12 +695,12 @@ export function DiaryPage() {
               </article>
             ) : (
               loading && !showDrafts && !invalidLink ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts && !invalidLink ? (
-              <div className={styles.empty}>
+              <div className={styles.empty} data-reveal="item">
                 <h2>暂时读不到笔记</h2>
                 <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
               </div>
               ) : (
-              <div className={styles.empty}>
+              <div className={styles.empty} data-reveal="item">
                 <h2>{invalidLink ? '笔记链接无效' : at ? '这篇笔记不存在或无法查看' : query || tag ? '没有匹配的笔记' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇笔记'}</h2>
                 {viewMode === 'read' && <button type="button" className="bh-btn bh-btn-grape" onClick={backToList}>返回笔记列表</button>}
                 {viewMode === 'grid' && !query && !tag && scope === 'all' && (

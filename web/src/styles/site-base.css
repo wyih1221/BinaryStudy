@@ -5622,6 +5622,7 @@ button,
 /* 去除透明占位边框后，用内边距补回尺寸，保持对齐 */
 .v41-nav-item {
   border: 0 !important;
+  user-select: none;
   padding: 9px 14px !important
 }
 
@@ -7930,6 +7931,7 @@ html.dark .bh-lib-item:hover {
 
 .bh-sheet-num {
   height: 30px;
+  user-select: none;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -7967,6 +7969,7 @@ html.dark .bh-lib-item:hover {
 }
 
 .bh-sheet-pager {
+  user-select: none;
   display: flex;
   align-items: center;
   justify-content: space-between;

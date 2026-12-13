@@ -549,7 +549,7 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
 
       {activeSection === 'tasks' && (
         <section className={`v3-card ${styles.card}`} aria-label="作业与考试">
-          <div className={styles.sectionHead}>
+          <div className={styles.sectionHead} data-reveal="item">
             <h2>作业与考试</h2>
             <div className={styles.actions}>
               <select className="bh-select" aria-label="任务类型" value={kind} onChange={event => { setKind(event.target.value as typeof kind); setPage(1) }}>
@@ -577,7 +577,7 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
           )}
 
           {papers.data && papers.data.items.length > 0 && (
-            <div className={styles.taskList}>
+            <div className={styles.taskList} data-reveal="split">
               {papers.data.items.map(item => {
                 const isOpen = Date.parse(item.dueAt) > Date.now()
                 return (
