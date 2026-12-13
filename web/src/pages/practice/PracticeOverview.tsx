@@ -55,6 +55,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
     const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
     const featured = paper.key === 'all'
     const Title = official && !featured ? 'h3' : 'h2'
+    const yearPrefix = official && paper.key.startsWith('year-') ? `${paper.key.slice(5)} 年` : null
     const buttonStyle = featured || (official && !inProgress) ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
     return (
@@ -62,7 +63,11 @@ export function PracticeOverview({ section }: { section: string | null }) {
         <div className={styles.paperContent}>
           <div className={styles.paperHead}>
             <div className={styles.label}>
-              <Title className={styles.paperTitle}>{paper.title}</Title>
+              <Title className={styles.paperTitle}>
+                {yearPrefix && paper.title.startsWith(yearPrefix) ? (
+                  <><span className={styles.year}>{yearPrefix}</span><span className={styles.paperKind}>{paper.title.slice(yearPrefix.length)}</span></>
+                ) : paper.title}
+              </Title>
               <p className={styles.paperMeta}>
                 {featured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
                 {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
