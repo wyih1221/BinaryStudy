@@ -1,0 +1,50 @@
+.toolbar {
+  margin-bottom: 18px;
+  padding: 10px 14px;
+}
+.toolbarRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.toolbarLeft,
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.toolbarRight {
+  flex: 1 1 280px;
+  justify-content: flex-end;
+}
+.toolbarRight > :global(.bh-btn) { flex-shrink: 0; white-space: nowrap; }
+
+.scope {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  white-space: nowrap;
+}
+
+.scope button {
+  padding: 5px 13px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+@media (max-width: 640px) {
+  .toolbar { padding: 10px 12px; }
+  .toolbarLeft,
+  .toolbarRight { width: 100%; }
+  .scope { flex: 1; justify-content: space-between; }
+  .scope button { flex: 1; padding-inline: 8px; }
+  .search { flex: 1 1 180px; max-width: none; }
+}

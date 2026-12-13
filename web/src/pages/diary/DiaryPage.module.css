@@ -38,30 +38,6 @@
   white-space: nowrap;
 }
 
-.toolbar {
-  margin-bottom: 18px;
-  padding: 10px 14px;
-}
-.toolbarRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.toolbarLeft,
-.toolbarRight {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.toolbarRight {
-  flex: 1 1 280px;
-  justify-content: flex-end;
-}
-.toolbarRight > button { flex-shrink: 0; white-space: nowrap; }
-
 .viewMode {
   display: inline-flex;
   gap: 3px;
@@ -121,24 +97,6 @@
   margin: 0 8px 4px;
   color: var(--j-muted);
   font-size: var(--j-text-small);
-}
-
-.scope {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  white-space: nowrap;
-}
-
-.scope button {
-  padding: 5px 13px;
-  font-size: var(--j-text-ui);
-  font-weight: 600;
-}
-
-.search {
-  flex: 1 1 220px;
-  max-width: 360px;
 }
 
 .tagBar {
@@ -1575,12 +1533,6 @@ span.photoFrame { display: inline-block; }
 }
 
 @media (max-width: 640px) {
-  .toolbar { padding: 10px 12px; }
-  .toolbarLeft,
-  .toolbarRight { width: 100%; }
-  .scope { flex: 1; justify-content: space-between; }
-  .scope button { flex: 1; padding-inline: 8px; }
-  .search { flex: 1 1 180px; max-width: none; }
   .wall { grid-template-columns: minmax(0, 1fr); }
   .tagRow { gap: 5px; }
   .body { font-size: var(--j-text-body); line-height: 1.9; }
@@ -1601,7 +1553,6 @@ span.photoFrame { display: inline-block; }
 @media (prefers-reduced-motion: reduce) {
   .outlineIndicator,
   .gallery img,
-  .scope button,
   .tagRow button,
   .day,
   .entryButton { transition: none; }

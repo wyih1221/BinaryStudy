@@ -1,8 +1,7 @@
 .list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  margin-top: 16px;
+  gap: 8px;
 }
 
 .fullWidth {
@@ -11,11 +10,10 @@
 
 .paper {
   min-width: 0;
-  padding: 16px;
+  padding: 11px;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: var(--sh-3);
+  border-radius: 10px;
 }
 
 .featured {
@@ -26,19 +24,47 @@
 .paperHead {
   display: grid;
   justify-items: start;
-  gap: 12px;
+  gap: 10px;
 }
 
 .paperHead .label {
   width: 100%;
 }
 
+.paperHead > :global(.bh-btn-grape) {
+  height: 32px;
+  padding-inline: 10px;
+  border-radius: 7px;
+}
+
+.paperHead > :global(.bh-btn-grape)::before {
+  border-radius: inherit;
+  background: var(--grape);
+  box-shadow: none;
+}
+
 .progress {
+  appearance: none;
   display: block;
   width: 100%;
-  height: 6px;
-  margin-top: 8px;
-  accent-color: var(--grape);
+  height: 3px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.progress::-webkit-progress-value {
+  background: var(--grape);
+}
+
+.progress::-moz-progress-bar {
+  background: var(--grape);
 }
 
 .row {
@@ -75,9 +101,19 @@
   font-size: 13px;
 }
 
+.paperMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.paperMeta strong {
+  color: var(--grape);
+}
+
 .history {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 8px;
+  padding-top: 7px;
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
@@ -85,6 +121,7 @@
 .history summary {
   width: fit-content;
   cursor: pointer;
+  color: var(--ink);
   font-weight: 700;
 }
 

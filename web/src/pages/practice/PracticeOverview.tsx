@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import toolbar from '../../components/ListToolbar.module.css'
+import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
@@ -13,14 +15,21 @@ const sections = [
   { key: 'mine', label: '我的试卷' },
 ] as const
 
+function searchText(text: string) {
+  return text.toLowerCase().replace(/\s+/g, '')
+}
+
 export function PracticeOverview({ section }: { section: string | null }) {
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
   const navigate = useNavigate()
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
   const papers = useQuery({ queryKey: [...practicePapersKey, userId], queryFn: practicePapersApi.list })
   const items = papers.data ? (active.key === 'official' ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
+  const query = searchText(search)
+  const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
 
   async function start(key: string) {
     if (starting) return
@@ -42,27 +51,35 @@ export function PracticeOverview({ section }: { section: string | null }) {
       <div className="app-page-content">
         <div className="v3-page-head">
           <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />练习</h1>
-          <Link className="bh-btn bh-btn-ghost" to="/library">去题库组卷</Link>
         </div>
-        <div className="bh-lib-tabs">
-          <SegmentedSlider variant="gray" role="tablist" aria-label="试卷来源">
-            {sections.map(({ key, label }) => (
-              <button key={key} type="button" role="tab" aria-selected={key === active.key}
-                onClick={() => navigate(key === 'official' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
-            ))}
-          </SegmentedSlider>
-        </div>
+        <section className={`v3-card ${toolbar.toolbar}`} aria-label="试卷筛选与操作">
+          <div className={toolbar.toolbarRow}>
+            <div className={toolbar.toolbarLeft}>
+              <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="试卷来源">
+                {sections.map(({ key, label }) => (
+                  <button key={key} type="button" aria-pressed={key === active.key}
+                    onClick={() => navigate(key === 'official' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
+                ))}
+              </SegmentedSlider>
+            </div>
+            <div className={toolbar.toolbarRight}>
+              <SearchInput className={toolbar.search} type="search" value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索试卷名称" aria-label="搜索试卷" />
+              <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
+            </div>
+          </div>
+        </section>
         <section className={styles.list} aria-label={active.label}>
           {papers.isPending && <div className={`bh-empty ${styles.fullWidth}`} role="status">正在加载试卷…</div>}
           {papers.isError && <div className={`bh-empty ${styles.fullWidth}`} role="alert">
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {active.key === 'mine' && papers.isSuccess && !items.length && <div className={`bh-empty ${styles.fullWidth}`}>
-            还没有保存的试卷
-            <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
+          {papers.isSuccess && !visible.length && <div className={`bh-empty ${styles.fullWidth}`} role="status">
+            {query ? '没有匹配的试卷' : '还没有保存的试卷'}
           </div>}
-          {items.map((paper) => {
+          {visible.map((paper) => {
             const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
             const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
             const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
@@ -72,7 +89,10 @@ export function PracticeOverview({ section }: { section: string | null }) {
                 <div className={styles.paperHead}>
                   <div className={styles.label}>
                     <h2>{paper.title}</h2>
-                    <p>{paper.count} 题{inProgress ? ` · 本轮已答 ${inProgress.done} / ${inProgress.count}` : ''}</p>
+                    <p className={styles.paperMeta}>
+                      <span>{paper.count} 题</span>
+                      {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
+                    </p>
                     {inProgress && inProgress.count > 0 && (
                       <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
                         aria-label={`${paper.title}本轮答题进度`} />

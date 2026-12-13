@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import toolbar from '../../components/ListToolbar.module.css'
 import { BackButton } from '../../components/BackButton'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
 import cardIconStyles from '../../components/CardIconButton.module.css'
@@ -415,18 +416,18 @@ export function DiaryPage() {
           <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />笔记</h1>
         </header>
 
-        <section className={`v3-card ${styles.toolbar}`} aria-label="笔记筛选与操作">
-          <div className={styles.toolbarRow}>
-            <div className={styles.toolbarLeft}>
-              <SegmentedSlider variant="gray" className={styles.scope} role="group" aria-label="笔记列表范围">
+        <section className={`v3-card ${toolbar.toolbar}`} aria-label="笔记筛选与操作">
+          <div className={toolbar.toolbarRow}>
+            <div className={toolbar.toolbarLeft}>
+              <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="笔记列表范围">
                 <button type="button" aria-pressed={scope === 'all'} onClick={() => changeScope('all')}>我的笔记</button>
                 <button type="button" aria-pressed={showDeleted && !showDrafts} onClick={() => changeScope('deleted')}>最近删除</button>
                 <button type="button" aria-pressed={showDrafts} onClick={() => changeScope('drafts')}>草稿</button>
               </SegmentedSlider>
             </div>
-            <div className={styles.toolbarRight}>
+            <div className={toolbar.toolbarRight}>
               <SearchInput
-                className={styles.search}
+                className={toolbar.search}
                 type="search"
                 value={search}
                 onChange={(event) => {
