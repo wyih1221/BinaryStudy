@@ -340,7 +340,7 @@
     position: sticky;
     top: var(--sticky-top);
     align-self: start;
-    max-height: calc(100dvh - var(--sticky-top) - 8px);
+    height: calc(100dvh - var(--sticky-top) - 8px);
     overflow-y: auto;
   }
 
