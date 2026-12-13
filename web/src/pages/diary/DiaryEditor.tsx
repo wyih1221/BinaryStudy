@@ -493,154 +493,157 @@ function DiaryEditorForm() {
           </div>
         </div>
 
-        <section className={`v3-card ${styles.sheet}`} aria-label="撰写笔记">
-          <div className={styles.sheetHead}>
-            <label className={styles.dateField}>
-              <input
-                type="date"
-                value={form.date}
-                aria-label="笔记日期"
-                onClick={(event) => {
-                  try { event.currentTarget.showPicker() } catch { /* 旧浏览器退回原生行为 */ }
-                }}
-                onChange={(event) => changeDate(event.target.value)}
-              />
-              <span>{date.getTime() ? format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN }) : '选择日期'}</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="16" rx="2" />
-                <path d="M16 3v4M8 3v4M3 11h18" />
-              </svg>
-            </label>
-          </div>
-
-          <input
-            className={styles.titleInput}
-            value={form.title}
-            onChange={(event) => set('title', event.target.value)}
-            placeholder="无标题"
-            aria-label="标题"
-          />
-
-          <SegmentedSlider variant="indigo" className={styles.paneSwitch} role="group" aria-label="正文视图">
-            <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
-            <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
-          </SegmentedSlider>
-          <div className={styles.panes} data-mobile-pane={mobilePane} data-preview-hidden={previewHidden}>
-            <section className={styles.sourcePane} aria-label="Markdown" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
-              <div className={styles.paneHeading}>
-                <h2>Markdown</h2>
-                <span className={styles.headTail}>
-                  <span className={styles.count}>{chars} 字</span>
-                  {previewHidden && (
-                    <button type="button" className={`${styles.previewToggle} ${styles.previewToggleIcon}`} aria-label="展开预览" title="展开预览" onClick={() => setPreviewHidden(false)}>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
-                    </button>
-                  )}
-                </span>
-              </div>
-              <DiarySource
-                viewRef={sourceRef}
-                body={form.body}
-                photos={form.photos}
-                photoTick={photoTick}
-                onChange={(body) => set('body', body)}
-                onEditPhoto={selectPhoto}
-              />
-            </section>
-            <section className={styles.previewPane} aria-label="实时预览" data-photo-drop={dropPane === 'preview'} {...fileDropHandlers('preview')}>
-              <div className={styles.paneHeading}>
-                <h2>实时预览</h2>
-                <span className={styles.headTail}>
-                  <button type="button" className={styles.previewToggle} onClick={() => setPreviewHidden(true)}>
-                    收起
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-                  </button>
-                </span>
-              </div>
-              <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
-                <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={selectPhoto} />
-              </div>
-            </section>
-          </div>
-        </section>
-
-        <section className={`v3-card ${styles.tools}`} aria-label="笔记详情">
-          <div className={styles.paneHeading}><h2>笔记详情</h2></div>
-            <fieldset className={styles.moodPicker}>
-              <legend>心情</legend>
-              {moods.map((mood) => (
-                <button
-                  key={mood}
-                  type="button"
-                  aria-pressed={form.mood === mood}
-                  onClick={() => set('mood', form.mood === mood ? '' : mood)}
-                >
-                  <span aria-hidden="true">{moodIcons[mood]}</span>
-                  {mood}
-                </button>
-              ))}
-              <label className={styles.moodCustom}>
-                <span>自定义</span>
+        {/* 正文和详情共用一个渐显区块。 */}
+        <div>
+          <section className={`v3-card ${styles.sheet}`} aria-label="撰写笔记">
+            <div className={styles.sheetHead}>
+              <label className={styles.dateField}>
                 <input
-                  value={isPresetMood ? '' : form.mood}
-                  aria-label="自定义心情"
-                  onChange={(event) => set('mood', event.target.value)}
+                  type="date"
+                  value={form.date}
+                  aria-label="笔记日期"
+                  onClick={(event) => {
+                    try { event.currentTarget.showPicker() } catch { /* 旧浏览器退回原生行为 */ }
+                  }}
+                  onChange={(event) => changeDate(event.target.value)}
                 />
+                <span>{date.getTime() ? format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN }) : '选择日期'}</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="2" />
+                  <path d="M16 3v4M8 3v4M3 11h18" />
+                </svg>
               </label>
-            </fieldset>
+            </div>
 
-            <div className={styles.toolRow}>
-              <div className={styles.tagsField}>
-                <span>标签</span>
-                <TagInput value={form.tags} onChange={(tags) => set('tags', tags)} suggestions={tagPool} />
-              </div>
+            <input
+              className={styles.titleInput}
+              value={form.title}
+              onChange={(event) => set('title', event.target.value)}
+              placeholder="无标题"
+              aria-label="标题"
+            />
 
-              <div className={styles.paperField}>
-                <span>纸色</span>
-                <div className={styles.paperPicker} role="group" aria-label="纸色">
-                  {paperOptions.map((paper) => (
-                    <button
-                      key={paper}
-                      type="button"
-                      data-paper={paper}
-                      aria-label={papers[paper]}
-                      aria-pressed={!customPaper && form.paper === paper}
-                      title={papers[paper]}
-                      onClick={() => {
-                        setTouched(true)
-                        setForm((current) => ({ ...current, paper, paperColor: undefined }))
-                      }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    className={styles.customColor}
-                    aria-label="自定义纸色"
-                    value={customPaper && form.paperColor ? form.paperColor : '#fcf3dd'}
-                    onChange={(event) => set('paperColor', event.target.value)}
-                  />
+            <SegmentedSlider variant="indigo" className={styles.paneSwitch} role="group" aria-label="正文视图">
+              <button type="button" aria-pressed={mobilePane === 'source'} onClick={() => setMobilePane('source')}>写正文</button>
+              <button type="button" aria-pressed={mobilePane === 'preview'} onClick={() => setMobilePane('preview')}>预览与编辑</button>
+            </SegmentedSlider>
+            <div className={styles.panes} data-mobile-pane={mobilePane} data-preview-hidden={previewHidden}>
+              <section className={styles.sourcePane} aria-label="Markdown" data-photo-drop={dropPane === 'source'} {...fileDropHandlers('source')}>
+                <div className={styles.paneHeading}>
+                  <h2>Markdown</h2>
+                  <span className={styles.headTail}>
+                    <span className={styles.count}>{chars} 字</span>
+                    {previewHidden && (
+                      <button type="button" className={`${styles.previewToggle} ${styles.previewToggleIcon}`} aria-label="展开预览" title="展开预览" onClick={() => setPreviewHidden(false)}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                      </button>
+                    )}
+                  </span>
                 </div>
-              </div>
+                <DiarySource
+                  viewRef={sourceRef}
+                  body={form.body}
+                  photos={form.photos}
+                  photoTick={photoTick}
+                  onChange={(body) => set('body', body)}
+                  onEditPhoto={selectPhoto}
+                />
+              </section>
+              <section className={styles.previewPane} aria-label="实时预览" data-photo-drop={dropPane === 'preview'} {...fileDropHandlers('preview')}>
+                <div className={styles.paneHeading}>
+                  <h2>实时预览</h2>
+                  <span className={styles.headTail}>
+                    <button type="button" className={styles.previewToggle} onClick={() => setPreviewHidden(true)}>
+                      收起
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                  </span>
+                </div>
+                <div className={styles.previewSurface} data-paper={form.paper} style={customPaper}>
+                  <DiaryPreview body={form.body} photos={form.photos} photoTick={photoTick} onChange={(body) => set('body', body)} onEditPhoto={selectPhoto} />
+                </div>
+              </section>
+            </div>
+          </section>
 
-              <div className={styles.photoField}>
-                <span>照片</span>
-                <label className={styles.photoAdd}>
-                  {loadingPhotos ? '正在处理…' : '＋ 添加照片'}
+          <section className={`v3-card ${styles.tools}`} aria-label="笔记详情">
+            <div className={styles.paneHeading}><h2>笔记详情</h2></div>
+              <fieldset className={styles.moodPicker}>
+                <legend>心情</legend>
+                {moods.map((mood) => (
+                  <button
+                    key={mood}
+                    type="button"
+                    aria-pressed={form.mood === mood}
+                    onClick={() => set('mood', form.mood === mood ? '' : mood)}
+                  >
+                    <span aria-hidden="true">{moodIcons[mood]}</span>
+                    {mood}
+                  </button>
+                ))}
+                <label className={styles.moodCustom}>
+                  <span>自定义</span>
                   <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    disabled={loadingPhotos}
-                    onChange={(event) => {
-                      const files = Array.from(event.currentTarget.files ?? [])
-                      event.currentTarget.value = ''
-                      if (files.length) void addPhotos(files)
-                    }}
+                    value={isPresetMood ? '' : form.mood}
+                    aria-label="自定义心情"
+                    onChange={(event) => set('mood', event.target.value)}
                   />
                 </label>
+              </fieldset>
+
+              <div className={styles.toolRow}>
+                <div className={styles.tagsField}>
+                  <span>标签</span>
+                  <TagInput value={form.tags} onChange={(tags) => set('tags', tags)} suggestions={tagPool} />
+                </div>
+
+                <div className={styles.paperField}>
+                  <span>纸色</span>
+                  <div className={styles.paperPicker} role="group" aria-label="纸色">
+                    {paperOptions.map((paper) => (
+                      <button
+                        key={paper}
+                        type="button"
+                        data-paper={paper}
+                        aria-label={papers[paper]}
+                        aria-pressed={!customPaper && form.paper === paper}
+                        title={papers[paper]}
+                        onClick={() => {
+                          setTouched(true)
+                          setForm((current) => ({ ...current, paper, paperColor: undefined }))
+                        }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      className={styles.customColor}
+                      aria-label="自定义纸色"
+                      value={customPaper && form.paperColor ? form.paperColor : '#fcf3dd'}
+                      onChange={(event) => set('paperColor', event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className={styles.photoField}>
+                  <span>照片</span>
+                  <label className={styles.photoAdd}>
+                    {loadingPhotos ? '正在处理…' : '＋ 添加照片'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={loadingPhotos}
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? [])
+                        event.currentTarget.value = ''
+                        if (files.length) void addPhotos(files)
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
-            </div>
-        </section>
+          </section>
+        </div>
       </div>
 
       {isSavedEntry ? (
