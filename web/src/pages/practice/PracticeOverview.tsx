@@ -129,6 +129,16 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
     return { inProgress, history }
   }
 
+  function renderActivePaperActions(paper: PracticePaper, id: string, continueClassName: string) {
+    return (
+      <div className={styles.activePaperActions}>
+        <button type="button" className={`bh-btn bh-btn-ghost ${styles.paperAction}`}
+          onClick={() => setPendingSubmit({ id, title: paper.title })}>交卷</button>
+        <Link className={continueClassName} to={practiceAttemptUrl(id)}>继续练习</Link>
+      </div>
+    )
+  }
+
   function renderMineBanner(paper: PracticePaper, inProgress: PracticeAttemptSummary, history: (PracticeAttemptSummary & { submittedAt: number })[]) {
     const percent = inProgress.count > 0 ? Math.round((inProgress.done / inProgress.count) * 100) : 0
     return (
@@ -145,11 +155,7 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
               <span>已答 {inProgress.done} / {inProgress.count}（{percent}%）</span>
             </div>
           </div>
-          <div className={styles.mineBannerActions}>
-            <button type="button" className={`bh-btn bh-btn-ghost ${styles.paperAction}`}
-              onClick={() => setPendingSubmit({ id: inProgress.id, title: paper.title })}>交卷</button>
-            <Link className={`bh-btn bh-btn-grape ${styles.paperAction}`} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
-          </div>
+          {renderActivePaperActions(paper, inProgress.id, `bh-btn bh-btn-grape ${styles.paperAction}`)}
         </div>
         {history.length > 0 && renderMineFooter(paper, history)}
       </article>
@@ -239,7 +245,9 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
               )}
             </div>
             {inProgress ? (
-              <Link className={actionClass} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+              official ? renderActivePaperActions(paper, inProgress.id, actionClass) : (
+                <Link className={actionClass} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+              )
             ) : (
               <button type="button" className={actionClass} disabled={Boolean(starting) || !paper.count}
                 onClick={() => void start(paper.key)}>
