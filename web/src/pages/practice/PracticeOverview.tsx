@@ -10,6 +10,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
+import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
 
@@ -37,6 +38,7 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
 }
 
 export function PracticeOverview({ section }: { section: string | null }) {
+  const contentRef = useReveal<HTMLDivElement>()
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
   const navigate = useNavigate()
@@ -169,7 +171,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}>
-      <div className="app-page-content">
+      <div ref={contentRef} className="app-page-content">
         <div className="v3-page-head">
           <h1 className="flex items-center gap-2 v41-page-title"><PageTitleIcon route="/practice" />练习</h1>
         </div>
@@ -191,22 +193,20 @@ export function PracticeOverview({ section }: { section: string | null }) {
             </div>
           </div>
         </section>
-        <section aria-label={active.label}>
-          {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
-          {papers.isError && <div className="bh-empty" role="alert">
-            {papers.error.message}
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
-          </div>}
-          {papers.data && (
-            <div className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`}>
-              {all && renderPaper(all)}
-              <div className={styles.timeline}>
-                <h2>{listTitle}</h2>
-                {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
-              </div>
+        {papers.isPending && <div className="bh-empty" role="status">正在加载试卷…</div>}
+        {papers.isError && <div className="bh-empty" role="alert">
+          {papers.error.message}
+          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
+        </div>}
+        {papers.data && (
+          <section className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`} aria-label={active.label}>
+            {all && renderPaper(all)}
+            <div className={styles.timeline} data-reveal="split">
+              <h2>{listTitle}</h2>
+              {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
             </div>
-          )}
-        </section>
+          </section>
+        )}
         <Modal open={pendingDelete !== null} title="删除练习结果？"
           onClose={() => { if (!deleteResult.isPending) setPendingDelete(null) }}
           footer={
