@@ -60,9 +60,22 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [pendingSubmit, setPendingSubmit] = useState<{ id: string; title: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string; round: number } | null>(null)
   const papersKey = [...practicePapersKey, userId]
   const papers = useQuery({ queryKey: papersKey, queryFn: practicePapersApi.list })
+  const submitAttempt = useMutation({
+    mutationFn: practicePapersApi.submit,
+    onSuccess: async (_, id) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: papersKey }),
+        client.invalidateQueries({ queryKey: ['practice-attempt', userId, id], exact: true }),
+      ])
+      setPendingSubmit(null)
+      toast('已交卷', 'ok')
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error'),
+  })
   const deleteResult = useMutation({
     mutationFn: practicePapersApi.removeResult,
     onSuccess: (_, id) => {
@@ -132,7 +145,11 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
               <span>已答 {inProgress.done} / {inProgress.count}（{percent}%）</span>
             </div>
           </div>
-          <Link className={`bh-btn bh-btn-grape ${styles.paperAction}`} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+          <div className={styles.mineBannerActions}>
+            <button type="button" className={`bh-btn bh-btn-ghost ${styles.paperAction}`}
+              onClick={() => setPendingSubmit({ id: inProgress.id, title: paper.title })}>交卷</button>
+            <Link className={`bh-btn bh-btn-grape ${styles.paperAction}`} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+          </div>
         </div>
         {history.length > 0 && renderMineFooter(paper, history)}
       </article>
@@ -216,7 +233,8 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
                 {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
               </p>
               {inProgress && inProgress.count > 0 && (
-                <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
+                <progress className={official && !paperId ? `${styles.progress} ${styles.officialProgress}` : styles.progress}
+                  value={inProgress.done} max={inProgress.count}
                   aria-label={`${paper.title}本轮答题进度`} />
               )}
             </div>
@@ -352,6 +370,21 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
             )}
           </section>
         )}
+        <Modal open={pendingSubmit !== null} title="确认交卷"
+          onClose={() => { if (!submitAttempt.isPending) setPendingSubmit(null) }}
+          footer={
+            <>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={submitAttempt.isPending}
+                onClick={() => setPendingSubmit(null)}>取消</button>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={submitAttempt.isPending || pendingSubmit === null}
+                onClick={() => pendingSubmit && submitAttempt.mutate(pendingSubmit.id)}>
+                {submitAttempt.isPending ? '正在交卷…' : '确认交卷'}
+              </button>
+            </>
+          }
+        >
+          {pendingSubmit && <p className="bh-modal-text">交卷后，「{pendingSubmit.title}」本轮答案将锁定，结果可在历次记录中查看。</p>}
+        </Modal>
         <Modal open={pendingDelete !== null} title="删除练习结果？"
           onClose={() => { if (!deleteResult.isPending) setPendingDelete(null) }}
           footer={
