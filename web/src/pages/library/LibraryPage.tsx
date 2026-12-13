@@ -1,12 +1,15 @@
 import { SearchInput } from '../../components/SearchInput'
+import { ExamFigures } from '../../components/ExamFigures'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { Pagination, useListPagination } from '../../components/Pagination'
-import { LevelTag, levelLabel } from '../../components/LevelTag'
+import { levelLabel } from '../../components/LevelTag'
+import tagChipStyles from '../../components/TagChip.module.css'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
+import type { Question } from '../../data/types'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
@@ -19,13 +22,9 @@ const TABS: Tab[] = ['官方题库', '我的题库']
 const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
 const SELECTION_PATH = '/library/select'
 
-function IconChevronRight() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m9 18 6-6-6-6" />
-    </svg>
-  )
+function questionCode({ year, number }: Question) {
+  if (year === undefined || number === undefined) return undefined
+  return String(year % 100).padStart(2, '0') + String(number).padStart(2, '0')
 }
 
 interface FilterSelectProps {
@@ -73,6 +72,8 @@ export function LibraryPage() {
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>([])
+  const [preview, setPreview] = useState<Question | null>(null)
+  const previewCode = preview && questionCode(preview)
 
   useEffect(() => {
     if (!selecting) {
@@ -112,6 +113,7 @@ export function LibraryPage() {
 
   const shown = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
+    const matchesCode = /^\d{4}$/.test(kw) && questions.some((q) => questionCode(q) === kw)
     return questions.filter((q) => {
       if (favoritesOnly && !favorites.includes(q.id)) return false
       if (subject !== '全部' && q.subject !== subject) return false
@@ -119,6 +121,7 @@ export function LibraryPage() {
       if (year && q.year !== Number(year)) return false
       if (chapter !== '全部' && q.chapter !== chapter) return false
       if (difficulty !== '全部' && q.level !== difficulty) return false
+      if (matchesCode) return questionCode(q) === kw
       if (kw && ![q.stem, q.subject, q.chapter, q.ai, ...q.options.map((option) => option.analysis)]
         .some((text) => text.toLowerCase().includes(kw))) return false
       return true
@@ -173,7 +176,7 @@ export function LibraryPage() {
             </h1>
             {!selecting && <p className="bh-lib-sub">
               {isOfficial
-                ? `${questions.length} 道真题${yearRange ? ` · ${yearRange} 年` : ''} · 选中选项即判分`
+                ? `${questions.length} 道真题${yearRange ? ` · ${yearRange} 年` : ''}`
                 : '自建题目仅自己可见'}
             </p>}
           </div>
@@ -323,7 +326,7 @@ export function LibraryPage() {
                 <SearchInput
                   className="bh-lib-search"
                   type="search"
-                  placeholder="搜索题干、章节或解析"
+                  placeholder="搜索题号、题干、章节或解析"
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
                   aria-label="搜索题目"
@@ -380,31 +383,29 @@ export function LibraryPage() {
               <div ref={listTop} style={{ scrollMarginTop: 76 }}>
                 <div className="bh-lib-list">
                   {pagination.items.map((q, i) => {
-                    const rec = answers[q.id]
                     const number = pagination.offset + i + 1
+                    const code = questionCode(q)
+                    const subjectTags = new Set([q.subject, q.chapter, ...(q.topics ?? [])])
+                    const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
                     const details = (
                       <>
-                        <span className="bh-lib-no">{number}</span>
+                        {code && <span className={`bh-lib-no ${styles.questionCode}`}>{code}</span>}
                         <span className="bh-lib-main">
                           <b className="bh-lib-stem">{q.stem}</b>
-                          <span className="bh-lib-meta">
-                            <LevelTag level={q.level} />
-                            <span className="bh-lib-meta-text">
-                              {q.subject} · {q.chapter}
-                              {q.year !== undefined && ` · ${q.year} 年`}
-                              {q.number !== undefined && ` · 原卷第 ${q.number} 题`}
-                            </span>
-                          </span>
-                        </span>
-                        {q.topics?.length ? (
-                          <span className="bh-lib-topics">
-                            {q.topics.slice(0, 2).map((name) => (
-                              <span key={name} className="bh-lib-topic">{name}</span>
+                          <span className={styles.questionTags}>
+                            {q.level !== '未标注' && (
+                              <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
+                            )}
+                            {[...subjectTags].map((tag) => (
+                              <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
                             ))}
+                            {q.year !== undefined && (
+                              <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>
+                            )}
+                            {q.number !== undefined && (
+                              <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
+                            )}
                           </span>
-                        ) : null}
-                        <span className={`bh-lib-state${rec ? (rec.ok ? ' is-ok' : ' is-bad') : ''}`}>
-                          {rec ? (rec.ok ? '已答对' : '答错过') : '未做'}
                         </span>
                       </>
                     )
@@ -415,10 +416,10 @@ export function LibraryPage() {
                         {details}
                       </label>
                     ) : (
-                      <Link key={q.id} className="bh-lib-item" to={`/practice?q=${encodeURIComponent(q.id)}`}>
+                      <button key={q.id} type="button" className={`bh-lib-item ${styles.previewButton}`}
+                        onClick={() => setPreview(q)}>
                         {details}
-                        <span className="bh-lib-go"><IconChevronRight /></span>
-                      </Link>
+                      </button>
                     )
                   })}
                 </div>
@@ -446,6 +447,23 @@ export function LibraryPage() {
           </div>
         )}
       </div>
+      {preview && (
+        <Modal open wide className={styles.previewModal} title={previewCode ? `题目 ${previewCode}` : '题目预览'}
+          onClose={() => setPreview(null)}>
+          <p className={styles.previewStem}>{preview.stem}</p>
+          <ExamFigures figures={preview.figures} />
+          {preview.options.length > 0 && (
+            <ul className={styles.previewOptions}>
+              {preview.options.map((option) => (
+                <li key={option.key}>
+                  <b>{option.key}.</b> {option.text}
+                  <ExamFigures figures={option.figures} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
+      )}
       {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
         filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
         onClose={() => setPaperMode(null)} onSaved={() => { if (paperMode === 'manual') setSelected([]) }} />}

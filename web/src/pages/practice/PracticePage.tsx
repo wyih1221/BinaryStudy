@@ -1,4 +1,5 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { ExamFigures } from '../../components/ExamFigures'
 import { LevelTag } from '../../components/LevelTag'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
@@ -15,13 +16,6 @@ import type { AnswerRecord, Question } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 
 const ANSWER_CARD_PAGE_SIZE = 30
-
-function ExamFigures({ figures }: { figures?: string[] }) {
-  return figures?.map((svg, index) => (
-    <img key={index} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
-      alt={`题目附图 ${index + 1}`} style={{ display: 'block', maxWidth: '100%', height: 'auto', marginBlock: 8 }} />
-  ))
-}
 
 interface AnswerSheetProps {
   items: Question[]

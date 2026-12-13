@@ -345,9 +345,6 @@ export function FortunePage() {
               </div>
             ) : (
               <>
-                <div className="mt-4">
-                  <Pagination page={page} pageCount={pageCount} label="抽签历史" onChange={setPage} compact />
-                </div>
                 <ul className={styles.historyGrid}>
                   {items.map((item) => (
                     <li
