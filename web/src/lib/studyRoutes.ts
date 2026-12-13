@@ -6,6 +6,13 @@ export const libraryOfficialPath = '/library/official'
 export const mindMapOfficialPath = '/mind-map/official'
 export const notesDraftsPath = '/notes/drafts'
 export const notesDeletedPath = '/notes/deleted'
+export const notesMinePath = '/notes/mine'
+export const classesMinePath = '/classes/mine'
+export const classesLobbyPath = '/classes/lobby'
+export const classSectionPatterns = ['/classes/:classId/tasks', '/classes/:classId/members', '/classes/:classId/requests']
+export const calendarModes = ['month', 'year', 'list'] as const
+export type CalendarMode = (typeof calendarModes)[number]
+export type ClassSection = 'tasks' | 'members' | 'requests'
 export const classPaperPattern = '/classes/:classId/papers/:paperId'
 export const classAttemptPattern = classPaperPattern + '/attempts/:attemptId'
 
@@ -13,6 +20,8 @@ export const practiceQuestionPath = (id: string) => '/practice/questions/' + enc
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)
 export const practicePaperPath = (id: string) => '/practice/papers/' + encodeURIComponent(id)
 export const classPath = (id: number) => '/classes/' + id
+export const classSectionPath = (id: number, section: ClassSection) => `${classPath(id)}/${section}`
+export const calendarPath = (mode: CalendarMode) => '/calendar/' + mode
 export const classPaperPath = (classId: number, paperId: number) => `${classPath(classId)}/papers/${paperId}`
 export const classAttemptPath = (classId: number, paperId: number, attemptId: number) => `${classPaperPath(classId, paperId)}/attempts/${attemptId}`
 export const schedulePath = (id: string) => '/schedule/' + encodeURIComponent(id)
@@ -53,14 +62,20 @@ export function legacyStudyPath(path: string, search: string) {
     }
     case '/notes': {
       const view = params.get('view')
-      if (!view || params.has('at')) return null
+      if (params.has('at')) return null
       const draft = params.get('draft')
       params.delete('view')
       params.delete('draft')
       const target = view === 'drafts'
         ? draft ? `${notesDraftsPath}/${encodeURIComponent(draft)}` : notesDraftsPath
-        : view === 'deleted' ? notesDeletedPath : '/notes'
+        : view === 'deleted' ? notesDeletedPath : notesMinePath
       return withSearch(target, params)
+    }
+    case '/calendar': {
+      const mode = calendarModes.find((item) => item === params.get('view'))
+      if (!mode) return null
+      params.delete('view')
+      return withSearch(calendarPath(mode), params)
     }
   }
   if (/^\/notes\/\d+$/.test(pathname) && params.get('view') === 'deleted') {
@@ -72,7 +87,11 @@ export function legacyStudyPath(path: string, search: string) {
     const classId = Number(classMatch[1] ?? params.get('class'))
     const paperId = Number(classMatch[2] ?? params.get('paper'))
     const attemptId = Number(params.get('attempt'))
-    if (!Number.isSafeInteger(classId) || classId <= 0) return null
+    if (!Number.isSafeInteger(classId) || classId <= 0) {
+      if (pathname !== '/classes') return null
+      params.delete('class')
+      return withSearch(params.has('invite') ? classesLobbyPath : classesMinePath, params)
+    }
     if (Number.isSafeInteger(paperId) && paperId > 0 && (!classMatch[2] || params.has('attempt'))) {
       params.delete('class')
       params.delete('paper')
@@ -80,9 +99,12 @@ export function legacyStudyPath(path: string, search: string) {
       return withSearch(Number.isSafeInteger(attemptId) && attemptId > 0
         ? classAttemptPath(classId, paperId, attemptId) : classPaperPath(classId, paperId), params)
     }
-    if (!classMatch[1]) {
+    if (!classMatch[2]) {
       params.delete('class')
-      return withSearch(classPath(classId), params)
+      if (params.has('invite')) return pathname === classPath(classId) ? null : withSearch(classPath(classId), params)
+      const tab = params.get('tab')
+      params.delete('tab')
+      return withSearch(classSectionPath(classId, tab === 'members' || tab === 'requests' ? tab : 'tasks'), params)
     }
   }
   return null

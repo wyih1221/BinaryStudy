@@ -12,7 +12,11 @@ import { ApiError, USE_MOCK } from './api/http'
 import { loadPractice, usePracticeStore } from './stores/practice'
 import { queryClient } from './lib/queryClient'
 import { runWithNativeLoading } from './lib/nativeLoading'
-import { classAttemptPattern, classPaperPattern, legacyStudyPath, libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialPath, notesDeletedPath, notesDraftsPath, practiceMinePath, practiceOfficialPath } from './lib/studyRoutes'
+import {
+  calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
+  classSectionPatterns, legacyStudyPath, libraryMinePath, libraryOfficialPath, mindMapMinePath,
+  mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceMinePath, practiceOfficialPath,
+} from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
 function lazyPage(load: () => Promise<{ default: ComponentType }>) {
@@ -68,7 +72,10 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: libraryMinePath, Page: LibraryPage, practice: true },
   { path: '/library/select', Page: LibraryPage, practice: true },
   { path: '/classes', Page: ClassesPage },
+  { path: classesMinePath, Page: ClassesPage },
+  { path: classesLobbyPath, Page: ClassesPage },
   { path: '/classes/:classId', Page: ClassesPage },
+  ...classSectionPatterns.map((path) => ({ path, Page: ClassesPage })),
   { path: classPaperPattern, Page: ClassesPage },
   { path: classAttemptPattern, Page: ClassesPage },
   { path: '/assistant', Page: AssistantPage },
@@ -81,12 +88,14 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/mistakes', Page: MistakesPage, practice: true },
   { path: '/records', Page: RecordsPage, practice: true },
   { path: '/calendar', Page: CalendarPage },
+  ...calendarModes.map((mode) => ({ path: calendarPath(mode), Page: CalendarPage })),
   { path: '/focus', Page: FocusPage },
   { path: '/fortune', Page: FortunePage },
   { path: '/notes/write', Page: DiaryEditor },
   { path: '/notes/write/:at', Page: DiaryEditor },
   { path: notesDraftsPath + '/:draftId?', Page: DiaryPage },
   { path: notesDeletedPath + '/:noteId?', Page: DiaryPage },
+  { path: notesMinePath, Page: DiaryPage },
   { path: '/notes/:noteId?', Page: DiaryPage },
   { path: '/mind-map', Page: MindMapPage },
   { path: mindMapOfficialPath, Page: MindMapPage },
@@ -184,15 +193,16 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
       ])))
     } else if (page.Page === ClassesPage) {
       const paperMatch = matchPath(classAttemptPattern, effectivePath) ?? matchPath(classPaperPattern, effectivePath)
-      const classId = Number(paperMatch?.params.classId ?? matchPath('/classes/:classId', effectivePath)?.params.classId) || null
+      const classId = Number(matchPath({ path: '/classes/:classId', end: false }, effectivePath)?.params.classId) || null
       const paperId = Number(paperMatch?.params.paperId) || null
       const invite = url.searchParams.get('invite')
       pushData(import('./api/study').then(({ studyApi }) => {
         if (classId === null) {
+          const mine = !matchPath(classesLobbyPath, effectivePath)
           return Promise.all([
             queryClient.ensureQueryData({
-              queryKey: ['study', user.id, 'classes', !invite, '', 1],
-              queryFn: () => studyApi.classes('', !invite, 1),
+              queryKey: ['study', user.id, 'classes', mine, '', 1],
+              queryFn: () => studyApi.classes('', mine, 1),
             }),
             queryClient.ensureQueryData({
               queryKey: ['study', user.id, 'invitations'],

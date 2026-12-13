@@ -9,7 +9,7 @@ import { addMonths, addYears, format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SyntheticEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { EventClickArg } from '@fullcalendar/core'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { diaryListQuery } from '../../api/diary'
@@ -21,10 +21,8 @@ import { dayInfo, yearInfo } from './lunarDay'
 import { YearView } from './YearView'
 import { Almanac, type AlmanacTab, type DayAgendaItem } from './Almanac'
 import { courseBackground, slots, useActiveSchedule, weeksOf } from '../schedule/schedule'
-import { schedulePath, withSearch } from '../../lib/studyRoutes'
+import { calendarModes, calendarPath, schedulePath, withSearch, type CalendarMode } from '../../lib/studyRoutes'
 import styles from './CalendarPage.module.css'
-
-type Mode = 'month' | 'list' | 'year'
 
 /** 课程和笔记拼在同一张事件表里，schedule 区分来源 */
 type CalendarEvent = {
@@ -44,10 +42,6 @@ type CalendarEvent = {
   }
 }
 
-function isMode(value: string | null): value is Mode {
-  return value === 'month' || value === 'list' || value === 'year'
-}
-
 const NARROW_QUERY = '(max-width: 900px)'
 
 function narrowScreen() {
@@ -57,21 +51,20 @@ function narrowScreen() {
 export function CalendarPage() {
   const contentRef = useReveal()
   const navigate = useNavigate()
+  const { pathname, hash } = useLocation()
   const calendarRef = useRef<FullCalendar>(null)
   const calendarRoot = useRef<HTMLDivElement>(null)
   const userId = useAuth((s) => s.user?.id)
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const [almanacDate, setAlmanacDate] = useState<Date>()
   const [almanacTab, setAlmanacTab] = useState<AlmanacTab>('almanac')
-  const view = searchParams.get('view')
-  const mode: Mode = isMode(view) ? view : (narrowScreen() ? 'list' : 'month')
+  const routeMode = calendarModes.find((item) => calendarPath(item) === pathname.replace(/\/$/, ''))
+  const mode = routeMode ?? (narrowScreen() ? 'list' : 'month')
   const [anchor, setAnchor] = useState(() => new Date())
 
-  function setMode(next: Mode) {
-    if (next === view) return
-    const params = new URLSearchParams(searchParams)
-    params.set('view', next)
-    setSearchParams(params)
+  function setMode(next: CalendarMode) {
+    if (next === routeMode) return
+    navigate(withSearch(calendarPath(next), searchParams) + hash)
   }
   const diaryQuery = useQuery(diaryListQuery(userId))
   const entries = diaryQuery.data ?? []
@@ -103,27 +96,11 @@ export function CalendarPage() {
   }, [live, timetable])
 
   useEffect(() => {
-    if (view === mode) return
+    if (routeMode) return
     const params = new URLSearchParams(searchParams)
-    params.set('view', mode)
-    setSearchParams(params, { replace: true })
-  }, [view, mode, searchParams, setSearchParams])
-
-  // 窗口跨过断点时自动换视图，月视图在窄屏会被挤成一行字
-  useEffect(() => {
-    const query = window.matchMedia(NARROW_QUERY)
-    const sync = () => {
-      const next: Mode = query.matches ? 'list' : 'month'
-      setSearchParams((prev) => {
-        if (prev.get('view') === next) return prev
-        const params = new URLSearchParams(prev)
-        params.set('view', next)
-        return params
-      }, { replace: true })
-    }
-    query.addEventListener('change', sync)
-    return () => query.removeEventListener('change', sync)
-  }, [setSearchParams])
+    params.delete('view')
+    navigate(withSearch(calendarPath(mode), params) + hash, { replace: true })
+  }, [routeMode, mode, searchParams, hash, navigate])
 
   const marks = useMemo(() => new Set(live.map((entry) => entryDate(entry))), [live])
   const courseMarks = useMemo(() => new Set(events.filter(event => event.extendedProps.schedule).map(event => event.start)), [events])

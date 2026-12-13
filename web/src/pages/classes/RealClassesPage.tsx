@@ -3,8 +3,8 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { classPaperPath, classPath } from '../../lib/studyRoutes'
+import { Navigate, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { classPaperPath, classPath, classesLobbyPath, classesMinePath, classSectionPath, withSearch, type ClassSection } from '../../lib/studyRoutes'
 import { studyApi, roleName, type Paper, type PaperStatus } from '../../api/study'
 import { Modal } from '../../components/Modal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -31,13 +31,15 @@ function copyText(value: string, successMessage: string) {
 function ClassContent({ userId }: { userId?: number }) {
   const contentRef = useReveal()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { classId: routeClassId, paperId: routePaperId } = useParams()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const classId = Number(routeClassId) || null
   const paperId = Number(routePaperId) || null
   const token = params.get('invite')
-  const section = params.get('tab') === 'members' ? 'members' : params.get('tab') === 'requests' ? 'requests' : 'tasks'
-  const [mine, setMine] = useState(!token)
+  const sectionName = pathname.replace(/\/$/, '').split('/').pop()
+  const section = sectionName === 'members' || sectionName === 'requests' ? sectionName : 'tasks'
+  const mine = !useMatch(classesLobbyPath)
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -64,14 +66,20 @@ function ClassContent({ userId }: { userId?: number }) {
   })
   const pageTitle = paperId !== null
     ? (paper.data && paper.data.classId === classId ? paper.data.title : '班级试卷')
-    : detail.data?.name ?? '班级'
+    : detail.data?.name ?? (classId === null ? (mine ? '我的班级' : '班级大厅') : '班级')
   const inbox = useQuery({
     queryKey: ['study', userId, 'invitations'],
     queryFn: () => studyApi.invitations(1),
     enabled: classId === null,
   })
 
-  function openClass(id: number) { navigate(classPath(id)) }
+  function openClass(id: number) { navigate(classSectionPath(id, 'tasks')) }
+
+  function openClassList(path: string) {
+    if (pathname === path) return
+    setPage(1)
+    navigate(withSearch(path, params))
+  }
   function openPaper(id: number) {
     if (classId !== null) navigate(classPaperPath(classId, id))
   }
@@ -87,6 +95,10 @@ function ClassContent({ userId }: { userId?: number }) {
     finally { setBusy(false) }
   }
 
+  if (classId !== null && section === 'requests' && detail.data && detail.data.role !== 'owner' && detail.data.role !== 'assistant') {
+    return <Navigate to={withSearch(classSectionPath(classId, 'tasks'), params)} replace />
+  }
+
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
@@ -100,7 +112,7 @@ function ClassContent({ userId }: { userId?: number }) {
               <button
                 type="button"
                 className="bh-btn bh-btn-ghost"
-                onClick={() => (paperId ? openClass(classId) : navigate('/classes'))}
+                onClick={() => (paperId ? openClass(classId) : navigate(classesMinePath))}
               >
                 {paperId ? '‹ 返回任务列表' : '‹ 返回班级列表'}
               </button>
@@ -129,7 +141,7 @@ function ClassContent({ userId }: { userId?: number }) {
                 onClick={() => void act(async () => {
                   const result = await studyApi.join(classId, token)
                   if (result.status === 'member') openClass(classId)
-                  else navigate('/classes')
+                  else navigate(classesMinePath)
                 }, '入班申请已处理')}
               >
                 申请加入班级
@@ -165,7 +177,7 @@ function ClassContent({ userId }: { userId?: number }) {
                     type="button"
                     aria-pressed={mine}
                     className={styles.segmentedBtn}
-                    onClick={() => { setMine(true); setPage(1) }}
+                    onClick={() => openClassList(classesMinePath)}
                   >
                     我的班级
                   </button>
@@ -173,7 +185,7 @@ function ClassContent({ userId }: { userId?: number }) {
                     type="button"
                     aria-pressed={!mine}
                     className={styles.segmentedBtn}
-                    onClick={() => { setMine(false); setPage(1) }}
+                    onClick={() => openClassList(classesLobbyPath)}
                   >
                     班级大厅
                   </button>
@@ -217,7 +229,7 @@ function ClassContent({ userId }: { userId?: number }) {
                       <button
                         type="button"
                         className="bh-btn bh-btn-ghost"
-                        onClick={() => { setMine(false); setPage(1) }}
+                        onClick={() => openClassList(classesLobbyPath)}
                       >
                         浏览班级大厅
                       </button>
@@ -294,14 +306,11 @@ function ClassContent({ userId }: { userId?: number }) {
                 openPaper={openPaper}
                 section={section}
                 onSection={(tab) => {
-                  const next = new URLSearchParams(params)
-                  if (tab === 'tasks') next.delete('tab')
-                  else next.set('tab', tab)
-                  setParams(next)
+                  if (tab !== section) navigate(withSearch(classSectionPath(classId, tab), params))
                 }}
                 act={act}
                 busy={busy}
-                onLeave={() => navigate('/classes')}
+                onLeave={() => navigate(classesMinePath)}
               />
             )
         )}
@@ -358,7 +367,6 @@ function ClassContent({ userId }: { userId?: number }) {
   )
 }
 
-type ClassSection = 'tasks' | 'members' | 'requests'
 const classSections: { id: ClassSection; label: string; icon: string }[] = [
   { id: 'tasks', label: '作业与考试', icon: '📝' },
   { id: 'members', label: '班级成员', icon: '👥' },

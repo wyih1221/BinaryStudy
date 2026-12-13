@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import { useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { notesDeletedPath, notesDraftsPath } from '../../lib/studyRoutes'
+import { notesDeletedPath, notesDraftsPath, notesMinePath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -74,7 +74,7 @@ export function DiaryPage() {
   const showDrafts = useMatch(notesDraftsPath + '/:draftId?') !== null
   const showDeleted = useMatch(notesDeletedPath + '/:noteId?') !== null
   const scope = showDrafts ? 'drafts' : showDeleted ? 'deleted' : 'all'
-  const scopePath = showDrafts ? notesDraftsPath : showDeleted ? notesDeletedPath : '/notes'
+  const scopePath = showDrafts ? notesDraftsPath : showDeleted ? notesDeletedPath : notesMinePath
   const at = noteId ?? draftId
   const viewMode = at || invalidLink ? 'read' : 'grid'
   const openedFromList = (location.state as { diaryFromList?: boolean } | null)?.diaryFromList === true
@@ -293,7 +293,7 @@ export function DiaryPage() {
     params.delete('view')
     const pathname = 'savedAt' in entry
       ? `${notesDraftsPath}/${encodeURIComponent(entry.id)}`
-      : `${scopePath}/${entry.at}`
+      : `${showDeleted ? notesDeletedPath : '/notes'}/${entry.at}`
     navigate({ pathname, search: params.toString() }, { replace, state: { diaryFromList: !replace || openedFromList } })
   }
 
@@ -381,7 +381,7 @@ export function DiaryPage() {
     params.delete('at')
     params.delete('draft')
     params.delete('view')
-    const pathname = nextScope === 'drafts' ? notesDraftsPath : nextScope === 'deleted' ? notesDeletedPath : '/notes'
+    const pathname = nextScope === 'drafts' ? notesDraftsPath : nextScope === 'deleted' ? notesDeletedPath : notesMinePath
     navigate({ pathname, search: params.toString() })
   }
 
@@ -404,7 +404,7 @@ export function DiaryPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
         <header className={`v3-page-head ${styles.masthead}`}>
-          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />{showDrafts ? '草稿' : showDeleted ? '最近删除' : '笔记'}</h1>
+          <h1 className={`v41-page-title ${styles.pageTitle}`}><PageTitleIcon route="/notes" />{showDrafts ? '草稿' : showDeleted ? '最近删除' : '我的笔记'}</h1>
         </header>
 
         <section className={`v3-card ${toolbar.toolbar}`} aria-label="笔记筛选与操作">
