@@ -1,7 +1,7 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { ExamFigures } from '../../components/ExamFigures'
 import { LevelTag } from '../../components/LevelTag'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
 import type { PracticeAttempt } from '../../api/practicePapers'
@@ -147,6 +147,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   const [savingAnswer, setSavingAnswer] = useState(false)
   const [savingPosition, setSavingPosition] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const autoSubmitRequested = useRef(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
   const [savingWrong, setSavingWrong] = useState(false)
   const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted))
@@ -177,6 +179,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
+  const attemptId = attempt?.id
+  const submitted = attempt?.submitted
+  const deadlineAt = attempt?.deadlineAt
+  const remaining = deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
+  const expired = remaining === 0
   const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
   const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
@@ -217,7 +224,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   }
 
   async function handlePick(key: string) {
-    if (!question || record || busy || attempt?.submitted) return
+    if (!question || record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
     setSavingAnswer(true)
     try {
       const result = await answerQuestion(question, key, attempt?.id ?? (redoAll ? round?.id : undefined))
@@ -298,18 +305,36 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
     navigate(withSearch(practiceQuestionPath(id), params))
   }
 
-  async function submitAttempt() {
-    if (!attempt || busy || attempt.submitted) return
+  const submitAttempt = useCallback(async () => {
+    if (!attemptId || busy || submitted) return
     setSubmitting(true)
     try {
-      await practicePapersApi.submit(attempt.id)
+      await practicePapersApi.submit(attemptId)
       updateAttempt?.({ submitted: true })
     } catch (error) {
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
     }
-  }
+  }, [attemptId, busy, submitted, updateAttempt])
+
+  useEffect(() => {
+    if (deadlineAt == null || submitted) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => {
+      const current = Date.now()
+      setNow(current)
+      if (current >= deadlineAt) window.clearInterval(timer)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [deadlineAt, submitted])
+
+  useEffect(() => {
+    if (!expired || submitted || busy || autoSubmitRequested.current) return
+    autoSubmitRequested.current = true
+    setSubmitOpen(true)
+    void submitAttempt()
+  }, [expired, submitted, busy, submitAttempt])
 
   const answerOption = question?.options.find((o) => o.key === question.answer)
   const pickedOption = record && question ? question.options.find((o) => o.key === record.pick) : undefined
@@ -341,6 +366,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
               {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>
+            {!submitted && remaining !== null && (
+              expired ? <p className="bh-prac-sub" role="status">练习时间已到{submitting ? '，正在自动交卷…' : '，请交卷查看结果'}</p>
+                : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
+            )}
           </div>
           <Link className="bh-btn bh-btn-ghost" to={attempt ? practiceHome : '/mistakes'}>
             {attempt ? '返回练习' : '错题本 →'}
@@ -417,7 +446,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                   key={o.key}
                   type="button"
                   className={choiceClass(o.key)}
-                  disabled={Boolean(record) || busy || attempt?.submitted}
+                  disabled={Boolean(record) || busy || attempt?.submitted || expired}
                   onClick={() => handlePick(o.key)}
                 >
                   <span className="bh-opt-k">{o.key}</span>
@@ -537,10 +566,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
               className="bh-btn bh-btn-ghost"
               disabled={submitting} onClick={() => setSubmitOpen(false)}
             >
-              {attempt?.submitted ? '回看答题' : '继续练习'}
+              {attempt?.submitted ? '回看答题' : expired ? '关闭' : '继续练习'}
             </button>
             {attempt && !attempt.submitted ? <button type="button" className="bh-btn bh-btn-grape"
-              disabled={submitting} onClick={() => void submitAttempt()}>{submitting ? '正在交卷…' : '确认交卷'}</button>
+              disabled={busy} onClick={() => void submitAttempt()}>{submitting ? '正在交卷…' : '确认交卷'}</button>
               : <button type="button" className="bh-btn bh-btn-grape" onClick={() => navigate(attempt ? practiceHome : '/mistakes')}>
                 {attempt ? '返回练习' : '看看错题'}
               </button>}
@@ -548,6 +577,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
         }
       >
         <div className="bh-result">
+          {autoSubmitRequested.current && <p role="status">
+            {submitted ? '练习时间已到，已自动交卷。' : submitting ? '练习时间已到，正在自动交卷…' : '练习时间已到，请重试交卷。'}
+          </p>}
           <div className="bh-result-num">
             {stats.rate}
             <em>%</em>

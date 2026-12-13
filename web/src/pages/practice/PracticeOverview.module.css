@@ -261,11 +261,21 @@
   font-size: 12px;
 }
 
-.mineCardAction {
+.mineCardActions {
+  display: flex;
+  gap: 8px;
   margin-top: auto;
-  width: 100%;
+}
+
+.mineCardActions .mineCardAction {
+  flex: 1;
   height: 32px;
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.mineCardActions .mineCardAction:first-child:not(:only-child) {
+  flex: none;
 }
 
 .mineCardFooter {

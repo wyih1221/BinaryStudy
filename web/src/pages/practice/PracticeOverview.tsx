@@ -13,6 +13,7 @@ import { toast } from '../../lib/toast'
 import { practiceMinePath, practiceOfficialPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
+import { PracticePaperEditor } from './PracticePaperEditor'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -60,6 +61,7 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [editingPaper, setEditingPaper] = useState<PracticePaper | null>(null)
   const [pendingSubmit, setPendingSubmit] = useState<{ id: string; title: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string; round: number } | null>(null)
   const papersKey = [...practicePapersKey, userId]
@@ -165,7 +167,9 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
   function renderMineFooter(paper: PracticePaper, history: (PracticeAttemptSummary & { submittedAt: number })[]) {
     const latest = history[0]
     if (!latest) {
-      return <div className={`${styles.mineCardFooter} ${styles.mineCardFooterEmpty}`}>暂无做题记录</div>
+      return <div className={`${styles.mineCardFooter} ${styles.mineCardFooterEmpty}`}>
+        {paper.editable ? '暂无做题记录' : '暂无可查看的练习结果'}
+      </div>
     }
     return (
       <details className={styles.mineCardFooter}>
@@ -200,13 +204,19 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
             <h3 className={styles.paperTitle}><Link to={practicePaperPath(paper.key)}>{paper.title}</Link></h3>
             {latest
               ? <span className={`${styles.mineBadge} ${styles.mineBadgeMint}`}>已练 {history.length} 轮</span>
-              : <span className={`${styles.mineBadge} ${styles.mineBadgeMuted}`}>未练习</span>}
+              : <span className={`${styles.mineBadge} ${styles.mineBadgeMuted}`}>{paper.editable ? '未练习' : '已练习'}</span>}
           </div>
-          <p className={styles.mineCardMeta}>共 {paper.count} 题</p>
-          <button type="button" className={`bh-btn bh-btn-ghost ${styles.mineCardAction}`}
-            disabled={Boolean(starting) || !paper.count} onClick={() => void start(paper.key)}>
-            {starting === paper.key ? '正在开启…' : '开始练习'}
-          </button>
+          <p className={styles.mineCardMeta}>共 {paper.count} 题
+            {paper.timeLimitMinutes !== null && ` · 限时 ${paper.timeLimitMinutes} 分钟`}
+          </p>
+          <div className={styles.mineCardActions}>
+            {paper.editable && !latest && <button type="button" className={`bh-btn bh-btn-grape ${styles.mineCardAction}`}
+              disabled={Boolean(starting)} onClick={() => setEditingPaper(paper)}>编辑</button>}
+            <button type="button" className={`bh-btn bh-btn-ghost ${styles.mineCardAction}`}
+              disabled={Boolean(starting) || !paper.count} onClick={() => void start(paper.key)}>
+              {starting === paper.key ? '正在开启…' : '开始练习'}
+            </button>
+          </div>
         </div>
         {renderMineFooter(paper, history)}
       </article>
@@ -236,6 +246,7 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
               </Title>}
               <p className={styles.paperMeta}>
                 {featured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
+                {paper.timeLimitMinutes !== null && <span>限时 {paper.timeLimitMinutes} 分钟</span>}
                 {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
               </p>
               {inProgress && inProgress.count > 0 && (
@@ -378,6 +389,16 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
             )}
           </section>
         )}
+        {editingPaper && papers.data && <PracticePaperEditor paper={editingPaper} availableCount={papers.data.all.count}
+          onClose={() => setEditingPaper(null)} onSaved={(saved) => {
+            client.setQueryData<typeof papers.data>(papersKey, (current) => current && ({
+              ...current,
+              mine: current.mine.map((paper) => paper.key === saved.key ? saved : paper),
+            }))
+            void client.invalidateQueries({ queryKey: papersKey })
+            setEditingPaper(null)
+            toast('试卷已保存', 'ok')
+          }} />}
         <Modal open={pendingSubmit !== null} title="确认交卷"
           onClose={() => { if (!submitAttempt.isPending) setPendingSubmit(null) }}
           footer={

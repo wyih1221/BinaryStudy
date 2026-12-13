@@ -17,9 +17,11 @@ import (
 )
 
 type practicePaper struct {
-	Key   string `json:"key"`
-	Title string `json:"title"`
-	Count int    `json:"count"`
+	Key              string `json:"key"`
+	Title            string `json:"title"`
+	Count            int    `json:"count"`
+	TimeLimitMinutes *int   `json:"timeLimitMinutes"`
+	Editable         bool   `json:"editable"`
 }
 
 type practiceAttemptSummary struct {
@@ -38,11 +40,13 @@ type practiceAttempt struct {
 	QuestionIDs []string      `json:"questionIds"`
 	Position    int           `json:"position"`
 	Submitted   bool          `json:"submitted"`
+	DeadlineAt  *int64        `json:"deadlineAt"`
 }
 
 func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/practice/papers", studyEndpoint(db, secret, http.StatusOK, listPracticePapers))
 	router.POST("/api/practice/papers", studyEndpoint(db, secret, http.StatusCreated, createPracticePaper))
+	router.PATCH("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, updatePracticePaper))
 	router.POST("/api/practice/papers/:key/attempts", studyEndpoint(db, secret, http.StatusOK, openPracticeAttempt))
 	router.GET("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, getPracticeAttempt))
 	router.PATCH("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, movePracticeAttempt))
@@ -79,10 +83,12 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if err != nil {
 		return nil, err
 	}
-	err = scanPracticeRows(ctx, tx, "SELECT id,title,JSON_LENGTH(question_ids) FROM practice_paper WHERE user_id=? ORDER BY id DESC", func(rows *sql.Rows) error {
+	err = scanPracticeRows(ctx, tx, "SELECT p.id,p.title,JSON_LENGTH(p.question_ids),p.time_limit_minutes,"+
+		"NOT EXISTS(SELECT 1 FROM practice_attempt a WHERE a.user_id=p.user_id AND a.paper_key=CONCAT('mine-',p.id)) "+
+		"FROM practice_paper p WHERE p.user_id=? ORDER BY p.id DESC", func(rows *sql.Rows) error {
 		var id int64
 		var paper practicePaper
-		if err := rows.Scan(&id, &paper.Title, &paper.Count); err != nil {
+		if err := rows.Scan(&id, &paper.Title, &paper.Count, &paper.TimeLimitMinutes, &paper.Editable); err != nil {
 			return err
 		}
 		paper.Key = fmt.Sprintf("mine-%d", id)
@@ -179,18 +185,100 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		return nil, err
 	}
 	id, err := result.LastInsertId()
-	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: input.Title, Count: len(ids)}, err
+	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: input.Title, Count: len(ids), Editable: true}, err
+}
+
+func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	key := c.Param("key")
+	id, ok := personalPracticePaperID(key)
+	if !ok {
+		return nil, sql.ErrNoRows
+	}
+	var input struct {
+		Count            json.RawMessage
+		TimeLimitMinutes json.RawMessage
+	}
+	if err := readStudyJSON(c, &input, false); err != nil {
+		return nil, err
+	}
+	if input.Count == nil && input.TimeLimitMinutes == nil {
+		return nil, invalidStudy("请选择要修改的试卷设置")
+	}
+	var count *int
+	if input.Count != nil && (json.Unmarshal(input.Count, &count) != nil || count == nil || *count < 1) {
+		return nil, invalidStudy("题目数量必须为正整数")
+	}
+	var minutes *int
+	if input.TimeLimitMinutes != nil && (json.Unmarshal(input.TimeLimitMinutes, &minutes) != nil ||
+		(minutes != nil && (*minutes < 1 || *minutes > 300))) {
+		return nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
+	}
+	// Match the lock order in openPracticeAttempt so a concurrent start sees the saved paper.
+	var active int64
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE id=? FOR UPDATE", userID).Scan(&active); err != nil {
+		return nil, err
+	}
+	paper, ids, err := loadPracticePaper(ctx, tx, userID, key)
+	if err != nil {
+		return nil, err
+	}
+	var practiced bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=?)",
+		userID, key).Scan(&practiced); err != nil {
+		return nil, err
+	}
+	if practiced {
+		return nil, conflictStudy("此试卷已有练习记录，无法编辑")
+	}
+	if count != nil && *count != len(ids) {
+		if *count > len(ids) {
+			catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
+			if err != nil {
+				return nil, err
+			}
+			if *count > len(catalog) {
+				return nil, invalidStudy(fmt.Sprintf("题目数量不能超过 %d 题", max(len(ids), len(catalog))))
+			}
+			seen := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				seen[id] = true
+			}
+			for _, id := range catalog {
+				if !seen[id] {
+					ids = append(ids, id)
+				}
+				if len(ids) == *count {
+					break
+				}
+			}
+		}
+		ids = ids[:*count]
+	}
+	if input.TimeLimitMinutes != nil {
+		paper.TimeLimitMinutes = minutes
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE practice_paper SET question_ids=?,time_limit_minutes=? WHERE id=? AND user_id=?",
+		raw, paper.TimeLimitMinutes, id, userID)
+	paper.Count, paper.Editable = len(ids), true
+	return paper, err
+}
+
+func personalPracticePaperID(key string) (int64, bool) {
+	value, ok := strings.CutPrefix(key, "mine-")
+	id, err := strconv.ParseInt(value, 10, 64)
+	return id, ok && err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
 
 func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string) (practicePaper, []string, error) {
 	paper := practicePaper{Key: key}
-	if value, ok := strings.CutPrefix(key, "mine-"); ok {
-		id, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || strconv.FormatInt(id, 10) != value {
-			return paper, nil, sql.ErrNoRows
-		}
+	if id, ok := personalPracticePaperID(key); ok {
 		var raw []byte
-		err = tx.QueryRowContext(ctx, "SELECT title,question_ids FROM practice_paper WHERE user_id=? AND id=?", userID, id).Scan(&paper.Title, &raw)
+		err := tx.QueryRowContext(ctx, "SELECT title,question_ids,time_limit_minutes FROM practice_paper WHERE user_id=? AND id=?", userID, id).
+			Scan(&paper.Title, &raw, &paper.TimeLimitMinutes)
 		if err != nil {
 			return paper, nil, err
 		}
@@ -246,16 +334,18 @@ func openPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if err = tx.QueryRowContext(ctx, "SELECT UUID()").Scan(&id); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO practice_attempt (id,user_id,paper_key,paper_title,question_ids,started_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(3))", id, userID, key, paper.Title, raw)
+	_, err = tx.ExecContext(ctx, "INSERT INTO practice_attempt (id,user_id,paper_key,paper_title,question_ids,started_at,time_limit_minutes) VALUES (?,?,?,?,?,UTC_TIMESTAMP(3),?)",
+		id, userID, key, paper.Title, raw, paper.TimeLimitMinutes)
 	return gin.H{"id": id}, err
 }
 
 func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	attempt := practiceAttempt{practiceRound: practiceRound{ID: c.Param("id")}}
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title,question_ids,position,submitted_at IS NOT NULL FROM practice_attempt "+
+	var started time.Time
+	err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title,question_ids,position,submitted_at IS NOT NULL,started_at,time_limit_minutes FROM practice_attempt "+
 		"WHERE id=? AND user_id=? AND result_deleted_at IS NULL",
-		attempt.ID, userID).Scan(&attempt.Paper.Key, &attempt.Paper.Title, &raw, &attempt.Position, &attempt.Submitted)
+		attempt.ID, userID).Scan(&attempt.Paper.Key, &attempt.Paper.Title, &raw, &attempt.Position, &attempt.Submitted, &started, &attempt.Paper.TimeLimitMinutes)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +353,10 @@ func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		return nil, err
 	}
 	attempt.Paper.Count = len(attempt.QuestionIDs)
+	if minutes := attempt.Paper.TimeLimitMinutes; minutes != nil {
+		deadline := started.Add(time.Duration(*minutes) * time.Minute).UnixMilli()
+		attempt.DeadlineAt = &deadline
+	}
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
 	return attempt, err
 }
@@ -275,9 +369,10 @@ func lockPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 }
 
 func validatePracticeAnswerRound(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, id, questionID string) error {
-	var submitted, included bool
-	err := tx.QueryRowContext(ctx, "SELECT submitted_at IS NOT NULL,JSON_CONTAINS(question_ids,JSON_QUOTE(?)) "+
-		"FROM practice_attempt WHERE id=? AND user_id=? FOR UPDATE", questionID, id, userID).Scan(&submitted, &included)
+	var submitted, included, expired bool
+	err := tx.QueryRowContext(ctx, "SELECT submitted_at IS NOT NULL,JSON_CONTAINS(question_ids,JSON_QUOTE(?)),"+
+		"COALESCE(TIMESTAMPADD(MINUTE,time_limit_minutes,started_at)<=UTC_TIMESTAMP(3),FALSE) "+
+		"FROM practice_attempt WHERE id=? AND user_id=? FOR UPDATE", questionID, id, userID).Scan(&submitted, &included, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		legacy, err := readActivePracticeRound(ctx, tx, userID)
 		if err == nil && (!legacy.Valid || legacy.String != id) {
@@ -290,6 +385,10 @@ func validatePracticeAnswerRound(c *gin.Context, ctx context.Context, tx *sql.Tx
 	}
 	if !included {
 		badAccountInput(c, "题目不在本轮试卷中")
+		return nil
+	}
+	if !submitted && expired {
+		c.JSON(http.StatusConflict, response{Code: 40903, Message: "练习时间已到，请交卷查看结果"})
 		return nil
 	}
 	var alreadyAnswered bool
