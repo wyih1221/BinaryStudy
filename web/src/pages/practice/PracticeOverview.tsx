@@ -202,7 +202,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
         {papers.data && (
           <section className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`} aria-label={active.label}>
             {all && renderPaper(all)}
-            <div className={styles.timeline} data-reveal="split">
+            <div className={official ? styles.timeline : `${styles.timeline} ${styles.mineGrid}`} data-reveal="split">
               <h2>{listTitle}</h2>
               {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
             </div>
