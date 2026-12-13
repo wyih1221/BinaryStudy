@@ -122,55 +122,221 @@
   background: var(--grape);
 }
 
-.mineGrid {
+.mineSection {
+  padding: 16px 16px var(--timeline-bottom-inset);
+}
+
+.mineBannerGroup {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
   gap: 8px;
 }
 
-.mineGrid > :not(.paper) {
-  grid-column: 1 / -1;
+.mineBannerGroup > h2 {
+  margin: 0 0 2px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
 }
 
-.mineGrid > h2 {
-  margin-bottom: 3px;
+.mineDivider {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
 }
 
-.mineGrid .paper {
-  padding-inline-start: 0;
+.mineBanner {
+  overflow: hidden;
 }
 
-.mineGrid .paper + .paper {
+.mineBannerMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.mineBannerInfo {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.mineBannerTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mineBannerProgressRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--grape-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mineBannerProgressRow .progress {
+  max-width: 240px;
   margin-top: 0;
+  height: 6px;
 }
 
-.mineGrid .paper::before,
-.mineGrid .paper::after {
-  content: none;
+.mineGrid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
-@media (min-width: 768px) {
-  .mineGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.mineColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-@media (min-width: 1024px) {
-  .mineGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.mineCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mineCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 112px;
+  padding: 12px 12px 10px;
+}
+
+.mineCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mineCardTop .paperTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.mineBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mineBadgeGrape {
+  background: var(--grape-soft2);
+  color: var(--grape-deep);
+}
+
+.mineBadgeMint {
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+}
+
+.mineBadgeMuted {
+  background: var(--cream);
+  color: var(--ink-faint);
+}
+
+.mineCardMeta {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.mineCardAction {
+  margin-top: auto;
+  width: 100%;
+  height: 32px;
+  font-size: 13px;
+}
+
+.mineCardFooter {
+  border-top: 1px solid var(--line);
+  background: var(--paper-2);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.mineCardFooterEmpty {
+  color: var(--ink-faint);
+}
+
+.mineFooterSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ink-faint);
+  cursor: pointer;
+  list-style: none;
+}
+
+.mineFooterSummary::-webkit-details-marker {
+  display: none;
+}
+
+.mineFooterSummary strong {
+  color: var(--grape-deep);
+}
+
+.mineRounds {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.mineRoundRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.mineRoundInfo {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mineRoundInfo b {
+  color: var(--ink);
+  font-size: 12px;
 }
 
 .timeline .paperContent {
   padding: var(--paper-block-padding) 11px;
+}
+
+:is(.timeline, .mineSection) .paperContent {
   border: 1px solid var(--line);
   border-inline-start-width: 3px;
   border-radius: 13px;
   background: var(--paper);
 }
 
-.timeline .paper[data-in-progress] .paperContent {
+:is(.timeline, .mineSection) .paperContent:where([data-in-progress], .paper[data-in-progress] > *) {
   border-color: var(--grape-soft2);
   border-inline-start-color: #536ce8;
   background: color-mix(in srgb, var(--paper), var(--grape-soft) 22%);
@@ -181,15 +347,14 @@
     background-color: #0f0f0f;
   }
 
-  .timeline .paperContent:hover,
-  .timeline .paper[data-in-progress] .paperContent:hover {
+  :is(.timeline, .mineSection) .paperContent:hover {
     background-color: color-mix(in srgb, var(--paper), var(--grape) 6%);
   }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .featured,
-  .timeline .paperContent {
+  :is(.timeline, .mineSection) .paperContent {
     transition: background-color 160ms ease;
   }
 }

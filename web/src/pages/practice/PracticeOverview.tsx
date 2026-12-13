@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useSyncExternalStore, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -20,6 +20,18 @@ const sections = [
   { key: 'mine', label: '我的试卷' },
 ] as const
 
+const mineColumnQueries = ['(min-width: 768px)', '(min-width: 1024px)']
+
+function subscribeMineColumns(onChange: () => void) {
+  const queries = mineColumnQueries.map((query) => window.matchMedia(query))
+  queries.forEach((query) => query.addEventListener('change', onChange))
+  return () => queries.forEach((query) => query.removeEventListener('change', onChange))
+}
+
+function getMineColumnCount() {
+  return 1 + mineColumnQueries.filter((query) => window.matchMedia(query).matches).length
+}
+
 function searchText(text: string) {
   return text.toLowerCase().replace(/\s+/g, '')
 }
@@ -40,6 +52,7 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
 
 export function PracticeOverview({ section, paperId }: { section: string | null; paperId?: string }) {
   const contentRef = useReveal<HTMLDivElement>()
+  const mineColumnCount = useSyncExternalStore(subscribeMineColumns, getMineColumnCount)
   const active = sections.find(({ key }) => key === section) ?? sections[0]
   const userId = useAuth((state) => state.user?.id)
   const navigate = useNavigate()
@@ -96,10 +109,89 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
     )
   }
 
-  function renderPaper(paper: PracticePaper) {
+  function getPaperRounds(paper: PracticePaper) {
     const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []
     const inProgress = attempts.find((attempt) => attempt.submittedAt === null)
     const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
+    return { inProgress, history }
+  }
+
+  function renderMineBanner(paper: PracticePaper, inProgress: PracticeAttemptSummary, history: (PracticeAttemptSummary & { submittedAt: number })[]) {
+    const percent = inProgress.count > 0 ? Math.round((inProgress.done / inProgress.count) * 100) : 0
+    return (
+      <article key={paper.key} className={`${styles.paperContent} ${styles.mineBanner}`} data-in-progress="">
+        <div className={styles.mineBannerMain}>
+          <div className={styles.mineBannerInfo}>
+            <div className={styles.mineBannerTitleRow}>
+              <h3 className={styles.paperTitle}><Link to={practicePaperPath(paper.key)}>{paper.title}</Link></h3>
+              <span className={`${styles.mineBadge} ${styles.mineBadgeGrape}`}>{paper.count} 题</span>
+            </div>
+            <div className={styles.mineBannerProgressRow}>
+              <progress className={styles.progress} value={inProgress.done} max={inProgress.count}
+                aria-label={`${paper.title}本轮答题进度`} />
+              <span>已答 {inProgress.done} / {inProgress.count}（{percent}%）</span>
+            </div>
+          </div>
+          <Link className={`bh-btn bh-btn-grape ${styles.paperAction}`} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
+        </div>
+        {history.length > 0 && renderMineFooter(paper, history)}
+      </article>
+    )
+  }
+
+  function renderMineFooter(paper: PracticePaper, history: (PracticeAttemptSummary & { submittedAt: number })[]) {
+    const latest = history[0]
+    if (!latest) {
+      return <div className={`${styles.mineCardFooter} ${styles.mineCardFooterEmpty}`}>暂无做题记录</div>
+    }
+    return (
+      <details className={styles.mineCardFooter}>
+        <summary className={styles.mineFooterSummary}>
+          <span>最近：<strong>{latest.correct}/{latest.count} 对</strong></span>
+          <span>共 {history.length} 轮 ▾</span>
+        </summary>
+        <div className={styles.mineRounds}>
+          {history.map((attempt, index) => {
+            const round = history.length - index
+            return (
+              <div key={attempt.id} className={styles.mineRoundRow}>
+                <div className={styles.mineRoundInfo}>
+                  <b>第 {round} 轮 · {attempt.correct}/{attempt.count} 对</b>
+                  <ResultTime value={attempt.submittedAt} />
+                </div>
+                {renderResultActions(attempt.id, paper.title, round)}
+              </div>
+            )
+          })}
+        </div>
+      </details>
+    )
+  }
+
+  function renderMineCard(paper: PracticePaper, history: (PracticeAttemptSummary & { submittedAt: number })[]) {
+    const latest = history[0]
+    return (
+      <article key={paper.key} className={`${styles.paperContent} ${styles.mineCard}`}>
+        <div className={styles.mineCardBody}>
+          <div className={styles.mineCardTop}>
+            <h3 className={styles.paperTitle}><Link to={practicePaperPath(paper.key)}>{paper.title}</Link></h3>
+            {latest
+              ? <span className={`${styles.mineBadge} ${styles.mineBadgeMint}`}>已练 {history.length} 轮</span>
+              : <span className={`${styles.mineBadge} ${styles.mineBadgeMuted}`}>未练习</span>}
+          </div>
+          <p className={styles.mineCardMeta}>共 {paper.count} 题</p>
+          <button type="button" className={`bh-btn bh-btn-ghost ${styles.mineCardAction}`}
+            disabled={Boolean(starting) || !paper.count} onClick={() => void start(paper.key)}>
+            {starting === paper.key ? '正在开启…' : '开始练习'}
+          </button>
+        </div>
+        {renderMineFooter(paper, history)}
+      </article>
+    )
+  }
+
+  function renderPaper(paper: PracticePaper) {
+    const { inProgress, history } = getPaperRounds(paper)
     const [latest, ...earlier] = history
     const featured = paper.key === 'all'
     const Title = featured ? 'h2' : 'h3'
@@ -218,10 +310,46 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
         {papers.data && !paperId && (
           <section className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`} aria-label={active.label}>
             {all && renderPaper(all)}
-            <div className={official ? styles.timeline : `${styles.timeline} ${styles.mineGrid}`} data-reveal="split">
-              <h2>{listTitle}</h2>
-              {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
-            </div>
+            {official ? (
+              <div className={styles.timeline} data-reveal="split">
+                <h2>{listTitle}</h2>
+                {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
+              </div>
+            ) : (
+              <div className={styles.mineSection} data-reveal="split">
+                {(() => {
+                  if (visible.length === 0) {
+                    return <div className="bh-empty" role="status">{emptyText}</div>
+                  }
+                  const entries = visible.map((paper) => ({ paper, ...getPaperRounds(paper) }))
+                  const activeEntries = entries.filter((entry): entry is typeof entry & { inProgress: PracticeAttemptSummary } => Boolean(entry.inProgress))
+                  const restEntries = entries.filter((entry) => !entry.inProgress)
+                  const columns = Array.from({ length: mineColumnCount }, (_, column) =>
+                    restEntries.filter((_, index) => index % mineColumnCount === column),
+                  )
+                  return (
+                    <>
+                      {activeEntries.length > 0 && (
+                        <div className={styles.mineBannerGroup}>
+                          <h2>进行中</h2>
+                          {activeEntries.map(({ paper, inProgress, history }) => renderMineBanner(paper, inProgress, history))}
+                        </div>
+                      )}
+                      {activeEntries.length > 0 && restEntries.length > 0 && <hr className={styles.mineDivider} />}
+                      {restEntries.length > 0 && (
+                        <div className={styles.mineGrid}>
+                          {columns.map((column, index) => (
+                            <div key={index} className={styles.mineColumn}>
+                              {column.map(({ paper, history }) => renderMineCard(paper, history))}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+              </div>
+            )}
           </section>
         )}
         <Modal open={pendingDelete !== null} title="删除练习结果？"
