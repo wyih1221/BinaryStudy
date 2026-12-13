@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>练习试卷区 · PLANM</title>
+  <link rel="stylesheet" href="../web/src/styles/tokens.css">
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    :root {
+      --accent: #3d5bd8;
+      --accent-ink: #3149b9;
+      --blue-tint: #f0f4ff;
+      --blue-line: #dce5fd;
+      --blue-grad: linear-gradient(140deg, #4b68ea, #3d5bd8);
+      --blue-shadow: 0 3px 12px #3d5bd82e;
+      --card-shadow: 0 10px 30px -12px #10182833;
+    }
+    body { margin: 0; color: var(--ink); background: var(--cream); font: 14px/1.5 var(--font-cn); }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1, .large { font-size: 32px; line-height: 1.15; font-weight: 800; }
+    h2, h3, .medium { font-size: 20px; line-height: 1.25; font-weight: 800; }
+    h4 { font-size: 14px; font-weight: 800; }
+    small, .fine, .btn-sm, .history { font-size: 12px; }
+    .board { width: min(calc(100% - 40px), 1460px); margin: 0 auto; padding: 28px 0; }
+    .board-head { margin-bottom: 22px; }
+    .board-head p, .option-head p, .sources { color: var(--ink-faint); margin-top: 5px; }
+    .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 23px 18px; align-items: start; }
+    .option { min-width: 0; }
+    .option-head { margin-bottom: 9px; padding-inline: 4px; }
+    .option-letter { color: var(--accent-ink); margin-right: 8px; }
+    .sheet { min-width: 0; overflow: clip; border-radius: var(--r-lg); background: var(--paper); box-shadow: var(--card-shadow); }
+    .sheet-pad { padding: 16px; }
+    .rowhead, .titlebar, .entry-main, .history-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .rowhead aside { flex: none; }
+    .meta { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; margin-top: 4px; color: var(--ink-faint); }
+    .meta strong, .blue-text { color: var(--accent-ink); font-weight: 750; }
+    .btn-sm { --bs-btn-padding-y: .38rem; --bs-btn-padding-x: .76rem; --bs-btn-border-radius: 999px; font-weight: 750; white-space: nowrap; }
+    .btn-primary { --bs-btn-bg: var(--accent); --bs-btn-border-color: transparent; --bs-btn-hover-bg: #304ec7; --bs-btn-hover-border-color: transparent; --bs-btn-active-bg: #304ec7; --bs-btn-active-border-color: transparent; background-image: var(--blue-grad); box-shadow: var(--blue-shadow); }
+    .btn-primary:hover { background-image: linear-gradient(140deg, #3e59d9, #304ec7); }
+    .btn-outline-secondary { --bs-btn-color: var(--accent-ink); --bs-btn-border-color: var(--blue-line); --bs-btn-hover-color: var(--accent-ink); --bs-btn-hover-bg: var(--blue-tint); --bs-btn-hover-border-color: #bfcdf9; }
+    .btn-light { --bs-btn-color: var(--accent-ink); --bs-btn-hover-color: var(--accent-ink); }
+    .action { flex: none; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+    .history { margin-top: 7px; }
+    .history summary { width: fit-content; color: var(--accent-ink); cursor: pointer; font-weight: 700; }
+    .history-result { flex-wrap: wrap; margin-top: 5px; color: var(--ink-faint); }
+    progress { appearance: none; display: block; width: 100%; height: 4px; margin-top: 7px; border: 0; border-radius: 999px; overflow: hidden; background: var(--blue-line); }
+    progress::-webkit-progress-bar { background: var(--blue-line); }
+    progress::-moz-progress-bar { background: var(--accent); }
+    progress::-webkit-progress-value { background: var(--accent); }
+    .splash { color: #fff; background: var(--blue-grad); padding: 18px; }
+    .splash .meta { color: #f0f4ff; }
+    .splash .meta strong { color: #fff; }
+    .splash .rowhead { gap: 12px; }
+    .hero-number { font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
+    .splash .hero-number small { margin-left: 4px; letter-spacing: 0; }
+    .dial { display: grid; place-items: center; flex: none; width: 68px; aspect-ratio: 1; border: 5px solid #ffffff45; border-radius: 50%; color: #fff; }
+    .entry { min-width: 0; padding: 10px 0; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+    .grid .entry { border-bottom: 1px solid var(--line); }
+    .grid .entry:nth-last-child(-n+2) { border-bottom: 0; }
+    .titlebar { gap: 4px; margin-bottom: 3px; }
+    .titlebar .fine { color: var(--ink-faint); }
+    .identity { min-width: 0; }
+    .index { display: grid; grid-template-columns: minmax(120px, .7fr) minmax(0, 1.6fr); min-height: 340px; }
+    .index-nav { background: var(--blue-tint); padding: 12px; display: grid; gap: 2px; align-content: start; }
+    .index-nav button, .year-pills button { min-width: 0; border: 0; border-radius: 999px; text-align: left; padding: 7px 10px; color: var(--ink); background: transparent; font: inherit; white-space: nowrap; }
+    .index-nav button[aria-pressed="true"], .year-pills button[aria-pressed="true"] { background: var(--blue-grad); color: #fff; box-shadow: var(--blue-shadow); font-weight: 750; }
+    .index-nav button:not([aria-pressed="true"]):hover, .year-pills button:not([aria-pressed="true"]):hover { background: #e0e9ff; }
+    .index-nav .dot { display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; vertical-align: middle; background: currentColor; color: inherit; }
+    .index-content { padding: 18px; }
+    .detail { display: grid; gap: 12px; }
+    .detail h3 { max-width: 100%; overflow-wrap: anywhere; }
+    .detail .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .detail .history { margin-top: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+    .quiet-hero { padding: 12px 14px; background: var(--blue-tint); border-radius: var(--r-md); }
+    .quiet-hero h3 { margin-bottom: 2px; }
+    .queue { padding: 16px; }
+    .queue > section + section { margin-top: 14px; }
+    .queue-active { border-top: 1px solid var(--blue-line); margin-top: 8px; }
+    .queue-active .entry, .split-rows .entry { border-bottom: 1px solid var(--line); }
+    .queue-active .entry:last-child, .split-rows .entry:last-child { border-bottom: 0; }
+    .queue-active .entry h4 { color: var(--accent-ink); }
+    .archive-ready summary { padding: 9px 12px; cursor: pointer; background: var(--cream); border-radius: 12px; color: var(--ink); font-weight: 750; }
+    .archive-ready small { margin-left: 7px; color: var(--ink-faint); font-weight: 400; }
+    .archive-ready .grid { margin-inline: 4px; }
+    .rail-layout { display: grid; grid-template-columns: minmax(145px, .67fr) minmax(0, 1.75fr); }
+    .rail-summary { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+    .rail-summary .btn { align-self: flex-start; }
+    .rail-summary progress { background: #ffffff45; }
+    .rail-summary progress::-webkit-progress-bar { background: #ffffff45; }
+    .timeline { padding: 14px 16px 14px 20px; }
+    .timeline .entry { position: relative; padding: 7px 0 7px 13px; border-left: 2px solid var(--blue-line); }
+    .timeline .entry::before { content: ""; position: absolute; top: 16px; left: -5px; width: 8px; height: 8px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
+    .timeline .in-progress::before { background: var(--accent); }
+    .timeline .entry:nth-child(2) { margin-top: 8px; }
+    .timeline .entry-main { gap: 6px; }
+    .accordion-sheet .quiet-hero { margin: 14px 14px 5px; }
+    .year-row { margin-inline: 14px; border-bottom: 1px solid var(--line); }
+    .year-row:last-child { border-bottom: 0; }
+    .year-row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 9px; padding-block: 8px; cursor: pointer; }
+    .year-row > summary::-webkit-details-marker { display: none; }
+    .year-state { color: var(--ink-faint); }
+    .year-state.active { color: var(--accent-ink); font-weight: 750; }
+    .year-num { font-variant-numeric: tabular-nums; min-width: 55px; color: var(--accent-ink); }
+    .year-row[open] .year-num { color: var(--ink); }
+    .year-row > summary::after { content: '+'; color: var(--accent-ink); }
+    .year-row[open] > summary::after { content: '−'; }
+    .year-row .year-body { padding: 0 0 10px 64px; }
+    .focus-banner { padding: 14px 16px; background: var(--blue-tint); }
+    .year-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 16px 0; padding: 5px; border-radius: 18px; background: var(--cream-deep); }
+    .year-pills button { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+    .year-focus { margin: 12px 16px 16px; padding: 14px 0 0; border-top: 1px solid var(--line); }
+    .sources a { color: var(--accent-ink); }
+    dialog { width: min(350px, calc(100% - 32px)); padding: 18px; color: var(--ink); border: 0; border-radius: var(--r-md); box-shadow: var(--card-shadow); }
+    dialog p { margin: 8px 0 14px; }
+    dialog::backdrop { background: #171b3980; }
+    @media (max-width: 1090px) { .options { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 510px) {
+      .board { width: calc(100% - 20px); padding-top: 16px; }
+      .grid { column-gap: 10px; }
+      .grid .entry-main { flex-wrap: wrap; align-items: flex-start; }
+      .grid .grow { flex-basis: 100%; }
+      .index { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .index-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .index-nav button { padding-inline: 5px; text-align: center; }
+      .rail-layout { grid-template-columns: minmax(0, 1fr); }
+      .rail-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+      .rail-summary .btn { align-self: center; }
+      .splash .dial { width: 52px; border-width: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-head">
+      <h1>练习试卷区</h1>
+      <p>同一张卡片收纳全部题目和历年真题。试卷与答题记录均为示例。</p>
+    </header>
+    <div class="options" id="options"></div>
+    <p class="sources fine">组件参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/examples/card-example.tsx">shadcn/ui Card</a> · BinaryStudy 颜色与圆角 · 本地 Bootstrap</p>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-note"></p>
+    <form method="dialog"><button class="btn btn-sm btn-primary">关闭</button></form>
+  </dialog>
+  <script>
+    const all = { key: 'all', title: '全部题目', count: 720, done: 0 };
+    const years = [2026, 2025, 2024, 2023, 2022, 2021].map((year, index) => ({
+      key: String(year),
+      title: `${year} 年真题 · 选择题`,
+      count: 40,
+      ...(index < 2 ? { done: 0 } : {}),
+      ...(year === 2025 ? { result: '第 1 轮 · 已答 40 / 40 · 答对 33' } : {}),
+    }));
+    const papers = [all, ...years];
+    const hasProgress = paper => paper.done !== undefined;
+    const action = paper => hasProgress(paper) ? '继续练习' : paper.result ? '开始新一轮' : '开始练习';
+
+    function start(paper, style = 'primary') {
+      return `<button type="button" class="btn btn-sm btn-${style} action" data-start="${paper.key}">${action(paper)}</button>`;
+    }
+
+    function progress(paper) {
+      return hasProgress(paper) ? `<progress value="${paper.done}" max="${paper.count}" aria-label="${paper.title}答题进度"></progress>` : '';
+    }
+
+    function meta(paper) {
+      return `<p class="meta fine"><span>${paper.count} 题</span>${hasProgress(paper) ? `<strong>已答 ${paper.done} / ${paper.count}</strong>` : ''}</p>`;
+    }
+
+    function history(paper) {
+      return paper.result ? `<details class="history"><summary>历次结果（1）</summary>
+        <div class="history-result"><span>${paper.result}</span><button type="button" class="btn btn-sm btn-outline-secondary" data-result="${paper.key}">查看结果</button></div>
+      </details>` : '';
+    }
+
+    function entry(paper) {
+      return `<article class="entry ${hasProgress(paper) ? 'in-progress' : ''}">
+        <div class="entry-main">
+          <div class="grow"><h4>${paper.title}</h4>${meta(paper)}${progress(paper)}</div>
+          ${start(paper, hasProgress(paper) ? 'primary' : 'outline-secondary')}
+        </div>${history(paper)}
+      </article>`;
+    }
+
+    function quietHero(extra = '') {
+      return `<div class="rowhead ${extra}"><div class="grow"><h3>全部题目</h3>${meta(all)}${progress(all)}</div>${start(all)}</div>`;
+    }
+
+    function detail(paper) {
+      return `<div class="detail"><div><h3>${paper.title}</h3>${meta(paper)}${progress(paper)}</div>
+        <div class="actions">${start(paper)}</div>${history(paper)}</div>`;
+    }
+
+    function pickButtons(items, selected, full = false) {
+      return items.map(paper => `<button type="button" data-select="${paper.key}" aria-pressed="${paper.key === selected}">
+        ${paper.key === 'all' ? paper.title : full ? `${paper.key} 年` : paper.key}
+        ${full && hasProgress(paper) && paper.key !== 'all' ? '<span class="dot" aria-hidden="true"></span><span class="visually-hidden">进行中</span>' : ''}
+      </button>`).join('');
+    }
+
+    const layouts = [
+      ['A', '蓝色总览', '用蓝色横幅突出全部题目，下方两栏排真题。',
+        `<div class="splash">
+          <div class="rowhead"><div class="dial" role="img" aria-label="本轮完成百分比"><strong>0%</strong></div>
+          <div class="grow"><h3>全部题目</h3><p class="hero-number large">${all.count}<small>题</small></p><p class="meta fine">本轮已答 ${all.done} 题</p></div>
+          ${start(all, 'light')}</div>
+        </div>
+        <div class="sheet-pad"><h3>历年真题</h3><div class="grid">${years.map(entry).join('')}</div></div>`],
+      ['B', '试卷档案', '左边选试卷，右边只显示所选卷的进度、操作和历史。',
+        `<div class="index">
+          <div class="index-nav" role="group" aria-label="试卷目录">${pickButtons(papers, '2025', true)}</div>
+          <div class="index-content" data-focus>${detail(years[1])}</div>
+        </div>`],
+      ['C', '续练优先', '全部题目和续练入口直接可见，待开始的往年卷可折叠。',
+        `<div class="queue">${quietHero('quiet-hero')}
+          <section><div class="titlebar"><h3>进行中</h3><span class="fine">2 份历年真题</span></div>
+            <div class="queue-active">${years.filter(hasProgress).map(entry).join('')}</div>
+          </section>
+          <section><details class="archive-ready"><summary>待开始的历年真题 <small>4 份</small></summary>
+            <div class="grid">${years.filter(paper => !hasProgress(paper)).map(entry).join('')}</div>
+          </details></section>
+        </div>`],
+      ['D', '真题时间线', '左边是全部题目入口，右边按年份从新到旧展开。',
+        `<div class="rail-layout">
+          <aside class="splash rail-summary"><div><h3>全部题目</h3><p class="hero-number large">${all.count}<small>题</small></p>
+          <p class="meta fine">已答 ${all.done} / ${all.count}</p>${progress(all)}</div>${start(all, 'light')}</aside>
+          <section class="timeline"><h3>历年真题</h3>${years.map(entry).join('')}</section>
+        </div>`],
+      ['E', '年份手风琴', '收起时只显示年份和状态，展开后原地看详情。',
+        `<div class="accordion-sheet">${quietHero('quiet-hero')}
+          ${years.map((paper, index) => `<details class="year-row" name="year-accordion"${index === 1 ? ' open' : ''}>
+            <summary><span class="year-num medium">${paper.key}</span><span>真题 · 选择题</span>
+            <small class="year-state${hasProgress(paper) ? ' active' : ''}">${hasProgress(paper) ? '进行中' : '未开始'}</small></summary>
+            <div class="year-body"><div class="entry-main"><div class="grow">${meta(paper)}${progress(paper)}</div>${start(paper)}</div>${history(paper)}</div>
+          </details>`).join('')}
+        </div>`],
+      ['F', '年份选择器', '用站内分段按钮的样式选年份，下方显示当前试卷。',
+        `${quietHero('focus-banner')}
+        <div class="year-pills" role="group" aria-label="选择真题年份">${pickButtons(years, '2026')}</div>
+        <div class="year-focus" data-focus>${detail(years[0])}</div>`],
+    ];
+
+    const board = document.querySelector('#options');
+    const dialog = document.querySelector('dialog');
+
+    board.innerHTML = layouts.map(([key, title, note, body]) => `
+      <section class="option" aria-labelledby="layout-${key}">
+        <header class="option-head"><h2 id="layout-${key}"><span class="option-letter">${key}</span>${title}</h2><p>${note}</p></header>
+        <div class="sheet">${body}</div>
+      </section>`).join('');
+
+    board.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const { select, start, result } = button.dataset;
+      const paper = papers.find(item => item.key === (select ?? start ?? result));
+      if (select) {
+        const sheet = button.closest('.sheet');
+        sheet.querySelectorAll('[data-select]').forEach(choice => {
+          choice.setAttribute('aria-pressed', String(choice === button));
+        });
+        sheet.querySelector('[data-focus]').innerHTML = detail(paper);
+      } else if (paper) {
+        dialog.querySelector('h2').textContent = paper.title;
+        dialog.querySelector('p').textContent = result ? paper.result : `示例操作 · ${action(paper)}`;
+        dialog.showModal();
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>真题时间线卡片 · PM</title>
+  <link rel="stylesheet" href="../web/src/styles/tokens.css">
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    body { margin: 0; color: var(--ink); background: var(--cream); font: 14px/1.5 var(--font-cn); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 32px; font-weight: 800; }
+    h2 { font-size: 20px; font-weight: 800; }
+    .board { width: min(calc(100% - 36px), 1390px); margin: 0 auto; padding: 24px 0; }
+    .board-head p, .option-head p, .references { margin-top: 4px; color: var(--ink-faint); }
+    .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; align-items: start; margin-top: 20px; }
+    .option-head { padding: 0 3px 8px; }
+    .option-head h2 span { margin-right: 7px; color: #3149b9; }
+    .v3-card { box-shadow: 0 10px 30px -12px #10182833; }
+    .bh-btn {
+      display: inline-flex; position: relative; isolation: isolate; align-items: center; justify-content: center;
+      min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap;
+    }
+    .bh-btn::before { position: absolute; z-index: -1; inset: 0; border: 1px solid transparent; border-radius: inherit; content: ''; }
+    .bh-btn-grape { color: #fff; }
+    .bh-btn-grape::before { background: linear-gradient(140deg, #4b68ea, #3d5bd8); box-shadow: 0 0 10px #3d5bd82e; }
+    .bh-btn-ghost { color: #4338ca; }
+    .bh-btn-ghost::before { background: linear-gradient(140deg, #fff, #f5f7fc); border-color: #e2e8f0; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--grape); outline-offset: 2px; }
+    button:hover { filter: brightness(.965); }
+
+    /* 当前 D 布局 */
+    .officialList.v3-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      overflow: clip;
+      border-radius: 24px;
+      background: var(--paper);
+    }
+
+    .featured {
+      --progress-track: #ffffff4d;
+      --progress-value: #fff;
+      min-width: 0;
+      padding: 18px;
+      color: #fff;
+      background: linear-gradient(140deg, #4b68ea, #3d5bd8);
+    }
+
+    .featured .paperTitle {
+      color: inherit;
+      font-size: 20px;
+    }
+
+    .featured .paperMeta,
+    .featured .paperMeta strong,
+    .featured .history summary {
+      color: inherit;
+    }
+
+    .featured .paperMeta {
+      display: grid;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .total {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .total small {
+      font-size: 13px;
+    }
+
+    .featured .history {
+      border-color: var(--progress-track);
+    }
+
+    .featured .paperAction,
+    .featured .row .bh-btn-ghost,
+    html.dark .featured .bh-btn-ghost {
+      color: #3149b9;
+    }
+
+    .featured .bh-btn-ghost::before,
+    html.dark .featured .bh-btn-ghost::before {
+      background: #fff;
+      border-color: transparent;
+    }
+
+    .timeline {
+      padding: 16px 18px 16px 22px;
+    }
+
+    .timeline > h2 {
+      margin: 0 0 8px;
+      color: var(--ink);
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    .timeline .paper {
+      position: relative;
+      padding: 8px 0 8px 14px;
+      border-left: 2px solid var(--grape-soft2);
+    }
+
+    .timeline .paper::before {
+      position: absolute;
+      inset: 16px auto auto -5px;
+      width: 8px;
+      height: 8px;
+      border: 2px solid var(--grape);
+      border-radius: 50%;
+      background: var(--paper);
+      content: '';
+    }
+
+    .timeline .paper[data-in-progress]::before {
+      background: var(--grape);
+    }
+
+    .paperHead {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .paperHead .label {
+      flex: 1;
+    }
+
+    .paperAction {
+      flex: none;
+      white-space: nowrap;
+    }
+
+    .progress {
+      appearance: none;
+      display: block;
+      width: 100%;
+      height: 4px;
+      margin-top: 7px;
+      border: 0;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--progress-track, var(--line));
+    }
+
+    .progress::-webkit-progress-bar {
+      background: var(--progress-track, var(--line));
+    }
+
+    .progress::-webkit-progress-value {
+      background: var(--progress-value, var(--grape));
+    }
+
+    .progress::-moz-progress-bar {
+      background: var(--progress-value, var(--grape));
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .row .label {
+      flex: 1 1 140px;
+    }
+
+    .row .bh-btn {
+      flex: none;
+    }
+
+    .label {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .paperTitle {
+      margin: 0;
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .label p {
+      margin: 4px 0 0;
+      color: var(--ink-faint);
+      font-size: 13px;
+    }
+
+    .featured .history .label p {
+      color: inherit;
+    }
+
+    .paperMeta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+
+    .paperMeta strong {
+      color: var(--grape);
+    }
+
+    .history {
+      margin-top: 8px;
+      padding-top: 7px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+
+    .history summary {
+      width: fit-content;
+      cursor: pointer;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .history .row {
+      margin-top: 10px;
+    }
+
+    @media (min-width: 640px) {
+      .officialList.split {
+        grid-template-columns: minmax(150px, .67fr) minmax(0, 1.75fr);
+      }
+
+      .split .featured .paperContent {
+        position: sticky;
+        top: 16px;
+      }
+
+      .split .featured .paperHead {
+        min-height: 218px;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 12px;
+      }
+
+      .split .featured .paperHead .label {
+        flex: 0 1 auto;
+        width: 100%;
+      }
+
+    }
+
+
+    .timeline { padding: 16px 16px 16px 22px; }
+    .timeline > h2 { margin-bottom: 11px; }
+    .entries { display: grid; gap: 8px; }
+    .stop { position: relative; min-width: 0; padding-left: 13px; }
+    .stop::before { position: absolute; inset: -4px auto -4px 0; width: 2px; background: var(--grape-soft2); content: ''; }
+    .stop:first-child::before { top: 20px; }
+    .stop:last-child::before { bottom: calc(100% - 20px); }
+    .stop::after {
+      position: absolute; inset: 16px auto auto -3px; width: 8px; height: 8px; border: 2px solid var(--grape);
+      border-radius: 50%; background: var(--paper); content: '';
+    }
+    .stop[data-in-progress]::after { background: var(--grape); }
+    .timeline .stop .paper { padding: 10px 11px; border: 1px solid #e2e6f0; border-radius: 13px; background: var(--paper); }
+    .timeline .stop .paper::before { content: none; }
+    .timeline .paperTitle .year { color: var(--grape-deep); }
+    .timeline .paperTitle .kind { color: var(--ink-faint); font-size: 13px; font-weight: 500; }
+    .timeline .paperHead { gap: 8px; }
+    .timeline .bh-btn { padding-inline: 12px; }
+    .tint .timeline .stop .paper { background: #f7f8fc; border-color: transparent; }
+    .tint .timeline .stop[data-in-progress] .paper { background: #eef2ff; }
+    .tint .timeline .progress { --progress-track: #dce4fe; }
+    .split-action .timeline .stop .paper { overflow: clip; }
+    .split-action .timeline .paperHead { position: relative; isolation: isolate; }
+    .split-action .timeline .paperAction { position: relative; margin-left: 4px; }
+    .split-action .timeline .paperAction::after {
+      position: absolute; z-index: -2; inset: -28px -18px -28px -6px; border-left: 1px solid #e7ebf6;
+      background: #f6f8fe; content: '';
+    }
+    .split-action .timeline .history { position: relative; background: var(--paper); }
+    .lift .timeline { background: #f3f5fa; }
+    .lift .timeline .stop .paper { border-color: transparent; box-shadow: 0 6px 16px -10px #1e2c5f55; }
+    .lift .stop::after { background: #f3f5fa; }
+    .lift .stop[data-in-progress]::after { background: var(--grape); }
+    .status-edge .timeline .stop[data-in-progress] .paper { border-color: #dbe3ff; border-inline-start: 3px solid #536ce8; background: #fbfcff; }
+    .status-edge .timeline .stop:not([data-in-progress]) .paper { border-inline-start-width: 3px; }
+    @media (max-width: 420px) {
+      .timeline .stop .paper { padding-inline: 8px; }
+      .timeline .bh-btn { padding-inline: 9px; }
+    }
+    .references { margin-top: 16px; font-size: 13px; }
+    .references a { color: #3149b9; }
+    dialog { width: min(340px, calc(100% - 32px)); padding: 18px; color: var(--ink); border: 0; border-radius: 18px; box-shadow: var(--shadow-float); }
+    dialog p { margin: 6px 0 12px; }
+    dialog::backdrop { background: #171b3980; }
+
+    @media (max-width: 1060px) { .options { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 420px) {
+      .board { width: calc(100% - 20px); padding-top: 16px; }
+      .timeline { padding-inline: 16px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-head">
+      <h1>真题时间线 · 试卷卡片</h1>
+      <p>在 D 版时间线里为每份真题加一张卡片。五版使用相同的示例试卷和进度。</p>
+    </header>
+    <div class="options" id="options"></div>
+    <p class="references">基于 BinaryStudy 现版 D · 行与操作区参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/item.tsx">shadcn/ui Item</a></p>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-copy"></p>
+    <form method="dialog"><button class="bh-btn bh-btn-grape">关闭</button></form>
+  </dialog>
+  <script>
+    const papers = [
+      { id: 'all', count: 720, done: 0 },
+      { id: '2026', count: 40, done: 0 },
+      { id: '2025', count: 40, done: 16, result: '已答 40 / 40 · 答对 33' },
+      { id: '2024', count: 40, result: '已答 40 / 40 · 答对 30' },
+      { id: '2023', count: 40 },
+    ];
+    const options = [
+      ['A', '白底细边', 'outline', '每份真题加一圈细边，年份和右侧按钮保持截图的样子。'],
+      ['B', '浅蓝题卡', 'tint', '普通试卷用浅灰底，进行中的试卷用浅蓝底。'],
+      ['C', '右侧操作区', 'split-action', '按钮放在卡片右侧的浅色区域，左边留给标题和进度。'],
+      ['D', '悬浮白卡', 'lift', '右侧用浅灰底衬托白卡，靠留白和轻投影分隔。'],
+      ['E', '蓝边提示', 'status-edge', '续练卡用一条蓝色左边线标出，普通卡保持白底。'],
+    ];
+
+    const title = paper => paper.id === 'all' ? '全部题目' : `${paper.id} 年真题 · 选择题`;
+    const action = paper => paper.done !== undefined ? '继续练习' : paper.result ? '开始新一轮' : '开始练习';
+
+    function history(paper) {
+      return paper.result ? `<details class="history"><summary>历次结果（1）</summary>
+        <div class="row"><div class="label"><b>第 1 轮</b><p>${paper.result}</p></div>
+        <button type="button" class="bh-btn bh-btn-ghost" data-result="${paper.id}">查看结果</button></div>
+      </details>` : '';
+    }
+
+    function renderPaper(paper) {
+      const isAll = paper.id === 'all';
+      const ongoing = paper.done !== undefined;
+      const name = isAll ? title(paper) : `<span class="year">${paper.id} 年</span><span class="kind">真题 · 选择题</span>`;
+      const progress = ongoing ? `<progress class="progress" value="${paper.done}" max="${paper.count}" aria-label="${title(paper)}本轮答题进度"></progress>` : '';
+      const color = isAll || !ongoing ? 'ghost' : 'grape';
+      return `<article class="${isAll ? 'featured' : 'paper'}"${ongoing ? ' data-in-progress' : ''}>
+        <div class="paperContent">
+          <div class="paperHead">
+            <div class="label">
+              ${isAll ? `<h2 class="paperTitle">${name}</h2>` : `<h3 class="paperTitle">${name}</h3>`}
+              <p class="paperMeta">${isAll ? `<span class="total">${paper.count} <small>题</small></span>` : `<span>${paper.count} 题</span>`}
+              ${ongoing ? `<strong>已答 ${paper.done} / ${paper.count}</strong>` : ''}</p>
+              ${progress}
+            </div>
+            <button type="button" class="bh-btn bh-btn-${color} paperAction" data-start="${paper.id}">${action(paper)}</button>
+          </div>
+          ${history(paper)}
+        </div>
+      </article>`;
+    }
+
+    function renderStop(paper) {
+      const ongoing = paper.done !== undefined;
+      return `<div class="stop"${ongoing ? ' data-in-progress' : ''}>${renderPaper(paper)}</div>`;
+    }
+
+    const content = `<div class="v3-card officialList split">
+      ${renderPaper(papers[0])}
+      <section class="timeline" aria-label="历年真题"><h2>历年真题</h2><div class="entries">${papers.slice(1).map(renderStop).join('')}</div></section>
+    </div>`;
+    const board = document.querySelector('#options');
+    const dialog = document.querySelector('dialog');
+    board.innerHTML = options.map(([code, title, mode, note], index) => `
+      <section class="option ${mode}" aria-labelledby="option-${index}">
+        <header class="option-head"><h2 id="option-${index}"><span>${code}</span>${title}</h2><p>${note}</p></header>
+        ${content}
+      </section>`).join('');
+
+    board.addEventListener('click', event => {
+      const button = event.target.closest('[data-start], [data-result]');
+      if (!button) return;
+      const paper = papers.find(item => item.id === (button.dataset.start ?? button.dataset.result));
+      dialog.querySelector('h2').textContent = title(paper);
+      dialog.querySelector('p').textContent = button.dataset.result ? paper.result : `示例操作 · ${action(paper)}`;
+      dialog.showModal();
+    });
+  </script>
+</body>
+</html>

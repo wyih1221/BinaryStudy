@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>历次结果 · PM</title>
+  <link rel="stylesheet" href="../web/src/styles/tokens.css">
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    body { background: var(--cream); color: var(--ink); font: 14px/1.5 var(--font-cn); }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1 { font-size: 30px; font-weight: 800; }
+    h2 { font-size: 20px; font-weight: 800; }
+    h3 { font-size: 16px; font-weight: 800; }
+    h4 { font-size: 14px; font-weight: 800; }
+    small, time, .fine, .btn-sm { font-size: 12px; }
+    .board { width: min(calc(100% - 36px), 1540px); margin: 0 auto; padding: 26px 0; }
+    .board-head p, .option-head p, .references { margin-top: 3px; color: var(--ink-faint); }
+    .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; align-items: start; margin-top: 20px; }
+    .option { min-width: 0; }
+    .option-head { padding: 0 3px 8px; }
+    .letter { color: var(--grape); margin-inline-end: 8px; }
+    .pair { display: grid; grid-template-columns: minmax(0, 1.59fr) minmax(0, 1fr); gap: 10px; }
+    .panel {
+      --subtle: #f4f6fb;
+      --muted: #5f6578;
+      --rule: #dde2eb;
+      --accent: #3f39c6;
+      --track: #dde3f1;
+      --progress: #4f46e5;
+      min-width: 0; padding: 12px; border-radius: 16px; color: var(--ink); background: #fff;
+      box-shadow: 0 10px 30px -12px #10182833;
+    }
+    .blue {
+      --subtle: #ffffff14;
+      --muted: #eef2ff;
+      --rule: #ffffff42;
+      --accent: #fff;
+      --track: #ffffff3a;
+      --progress: #fff;
+      color: #fff; background: linear-gradient(140deg, #4b68ea, #3d5bd8);
+    }
+    .panel h3 { margin-bottom: 8px; }
+    .history { border-top: 1px solid var(--rule); }
+    .history > summary, .round-detail > summary { cursor: pointer; font-weight: 800; }
+    .history > summary { padding-block: 7px; }
+    .stats, .row-time { color: var(--muted); }
+    time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .row-time { display: block; margin-top: 2px; }
+    .row-body { min-width: 0; }
+    .round-row { padding: 7px 0; }
+    .round-row + .round-row { border-top: 1px solid var(--rule); }
+    .row-main, .result-actions, .row-top { display: flex; align-items: center; gap: 6px; }
+    .row-main, .row-top { justify-content: space-between; }
+    .result-actions { flex: none; justify-content: flex-end; }
+    .result-button {
+      --bs-btn-color: #4338ca; --bs-btn-bg: #f9faff; --bs-btn-border-color: #e2e8f0;
+      --bs-btn-hover-color: #4338ca; --bs-btn-hover-bg: #eef2ff; --bs-btn-hover-border-color: #d3d9ef;
+      --bs-btn-border-radius: 999px; --bs-btn-padding-x: .58rem; --bs-btn-padding-y: .28rem;
+      white-space: nowrap; font-weight: 800; box-shadow: 0 0 8px #1e1b4b0d;
+    }
+    .blue .result-button { --bs-btn-color: #3149b9; --bs-btn-bg: #fff; --bs-btn-border-color: #fff; }
+    .delete { flex: none; display: inline-grid; place-items: center; width: 27px; height: 27px; border: 0; border-radius: 7px; color: var(--muted); background: transparent; }
+    .delete:hover, .delete:focus-visible { color: #dc2626; background: #fee2e2; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .blue .row-main { align-items: flex-start; }
+    .blue .row-main .result-actions { align-self: center; }
+    .metric { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .row-body .stats, .row-top .stats { font-size: 12px; }
+    .round-row .stats { display: flex; flex-wrap: wrap; gap: 2px 7px; }
+    .line-list .stats { margin-top: 2px; }
+    .tiles .round-row { padding: 7px; border: 0; border-radius: 9px; background: var(--subtle); }
+    .tiles .round-row + .round-row { margin-top: 5px; }
+    .tiles .row-top { flex-wrap: wrap; gap: 2px 5px; margin-bottom: 3px; }
+    .tiles .row-top time { color: var(--muted); }
+    .tiles .stats span { padding: 1px 4px; border-radius: 5px; border: 1px solid var(--rule); white-space: nowrap; }
+    .tiles .row-main { flex-wrap: wrap; justify-content: flex-end; }
+    .tiles .row-main .stats { flex: 1 1 auto; }
+    .day-band { color: var(--muted); font-size: 12px; }
+    .day-list { margin: 0 0 0 3px; padding: 0 0 0 10px; border-left: 1px solid var(--rule); }
+    .day-list .round-row { position: relative; list-style: none; border-top: 0; }
+    .day-list .round-row::before { position: absolute; inset: 14px auto auto -14px; width: 7px; height: 7px; border: 1px solid var(--accent); border-radius: 50%; background: var(--accent); content: ''; }
+    .day-list .row-top { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; }
+    .day-list .row-top time { color: var(--muted); }
+    .result-table { --bs-table-color: inherit; --bs-table-bg: transparent; --bs-table-border-color: var(--rule); margin: 0; table-layout: fixed; }
+    .result-table th, .result-table td { padding: 5px 2px; vertical-align: middle; overflow-wrap: anywhere; }
+    .result-table th:first-child { width: 52px; }
+    .result-table th:nth-child(2) { width: 38px; }
+    .result-table th:last-child { width: 84px; }
+    .result-table tr:last-child > * { border-bottom: 0; }
+    .result-table .result-actions { gap: 1px; }
+    .result-table .result-button { --bs-btn-padding-x: .22rem; }
+    .result-table .delete { width: 22px; }
+    .result-table time { display: block; color: var(--muted); font-size: 12px; }
+    .date-and-round { display: grid; }
+    .round-detail { border-bottom: 1px solid var(--rule); }
+    .round-detail:last-child { border-bottom: 0; }
+    .round-detail > summary { padding: 6px 0; }
+    .round-detail > summary time { margin-inline-start: 5px; color: var(--muted); font-weight: 400; }
+    .round-detail .row-main { flex-wrap: wrap; justify-content: flex-end; padding: 0 0 6px 10px; }
+    .round-detail .row-body { flex: 1 1 100px; }
+    .meter .row-main { flex-wrap: wrap; }
+    .meter .row-main .row-body { flex: 1 1 92px; }
+    progress { appearance: none; display: block; width: 100%; height: 4px; margin-top: 4px; border: 0; border-radius: 999px; overflow: hidden; background: var(--track); }
+    progress::-webkit-progress-bar { background: var(--track); }
+    progress::-webkit-progress-value { background: var(--progress); }
+    progress::-moz-progress-bar { background: var(--progress); }
+    .references { margin-top: 15px; }
+    .references a { color: #4338ca; }
+    dialog { width: min(340px, calc(100% - 32px)); padding: 16px; border: 0; border-radius: 16px; color: var(--ink); box-shadow: var(--shadow-float); }
+    dialog p { margin: 6px 0 12px; }
+    dialog::backdrop { background: #181d3e80; }
+    @media (max-width: 1240px) { .options { grid-template-columns: minmax(0, 1fr); } .pair { grid-template-columns: minmax(0, 1fr) minmax(240px, .72fr); } }
+    @media (max-width: 530px) {
+      .board { width: calc(100% - 20px); padding-top: 16px; }
+      .pair { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-head">
+      <h1>历次结果 · 样式对比</h1>
+      <p>每版同时预览右侧真题卡与左侧蓝卡。试卷和操作均为示例。</p>
+    </header>
+    <div class="options" id="options"></div>
+    <p class="references fine">组件参考 <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui/item.tsx">shadcn/ui Item</a> · BinaryStudy 按钮与删除图标</p>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-copy"></p>
+    <form method="dialog">
+      <button type="submit" value="cancel" class="btn btn-sm btn-outline-secondary">关闭</button>
+      <button type="submit" value="delete" class="btn btn-sm btn-danger" hidden>删除示例</button>
+    </form>
+  </dialog>
+  <script>
+    const samples = {
+      exam: { title: '历年真题 · 选择题', total: 40, attempts: [[3, 0, 0, '10:47:52'], [2, 0, 0, '10:47:42'], [1, 1, 1, '10:16:05']] },
+      all: { title: '全部题目', total: 720, attempts: [[4, 0, 0, '10:45:15'], [3, 0, 0, '10:40:37'], [2, 0, 0, '10:39:58'], [1, 0, 0, '10:17:23']] }
+    };
+    const date = '2026/12/13';
+    const variants = [
+      ['A', '对齐清单', 'line-list', '三行分开显示轮次、题量、时间，操作跟该轮保持同行。'],
+      ['B', '浅底记录块', 'tiles', '每轮包一层浅底，把已答和答对做成两枚标签。'],
+      ['C', '按日时间线', 'day', '日期只写一次，沿竖线比较每轮的时间和结果。'],
+      ['D', '成绩对照表', 'scores', '已答和答对各占一列，多轮结果垂直对齐。'],
+      ['E', '轮次折叠', 'fold', '默认只展开最近一轮，其余轮次点击展开。'],
+      ['F', '答题进度条', 'meter', '用细进度条表示本轮作答比例，数字保留在旁边。']
+    ];
+    const trash = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"> <path d="M3 6h18" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /> </svg>';
+    const board = document.querySelector('#options');
+    const dialog = document.querySelector('dialog');
+    const removed = new Map();
+    let pending;
+
+    function actions(round) {
+      return `<div class="result-actions">
+        <button class="delete" type="button" data-delete="${round}" title="删除结果" aria-label="删除第 ${round} 轮结果">${trash}</button>
+        <button class="btn btn-sm result-button" type="button" data-view="${round}">查看结果</button>
+      </div>`;
+    }
+
+    function stats(total, done, correct) {
+      return `<p class="stats"><span>已答 <strong class="metric">${done}/${total}</strong></span>
+        <span>答对 <strong class="metric">${correct}</strong></span></p>`;
+    }
+
+    function clock(time) {
+      return `<time datetime="2026-12-13T${time}">${time}</time>`;
+    }
+
+    function line(sample, [round, done, correct, time], meter) {
+      return `<article class="round-row row-main">
+        <div class="row-body">
+          <h4>第 ${round} 轮</h4>${stats(sample.total, done, correct)}
+          ${meter ? `<progress value="${done}" max="${sample.total}" aria-label="第 ${round} 轮答题进度"></progress>` : ''}
+          <div class="row-time fine">${date} ${clock(time)}</div>
+        </div>
+        ${actions(round)}
+      </article>`;
+    }
+
+    function results(mode, sample, attempts) {
+      if (!attempts.length) return '<p class="fine">暂无历史结果</p>';
+      if (mode === 'tiles') return attempts.map(([round, done, correct, time]) => `
+        <article class="round-row">
+          <div class="row-top"><h4>第 ${round} 轮</h4><span class="fine">${date} ${clock(time)}</span></div>
+          <div class="row-main">${stats(sample.total, done, correct)}${actions(round)}</div>
+        </article>`).join('');
+      if (mode === 'day') return `<p class="day-band">${date}</p>
+        <ol class="day-list">${attempts.map(([round, done, correct, time]) => `
+          <li class="round-row row-main"><div class="row-body"><div class="row-top"><h4>第 ${round} 轮</h4>${clock(time)}</div>
+          ${stats(sample.total, done, correct)}</div>${actions(round)}</li>`).join('')}</ol>`;
+      if (mode === 'scores') return `<table class="table table-sm result-table fine" aria-label="历次结果对照">
+        <thead><tr><th scope="col">轮次</th><th scope="col">已答</th><th scope="col">答对</th><th scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
+        <tbody>${attempts.map(([round, done, correct, time]) => `<tr>
+          <th scope="row"><span class="date-and-round">第 ${round} 轮 ${clock(time)}</span></th>
+          <td>${done}/${sample.total}</td><td>${correct}</td><td>${actions(round)}</td>
+        </tr>`).join('')}</tbody></table><p class="row-time fine">${date}</p>`;
+      if (mode === 'fold') return attempts.map(([round, done, correct, time], index) => `
+        <details class="round-detail"${index === 0 ? ' open' : ''}>
+          <summary>第 ${round} 轮 ${clock(time)}</summary>
+          <div class="row-main"><div class="row-body">${stats(sample.total, done, correct)}<p class="row-time fine">${date}</p></div>${actions(round)}</div>
+        </details>`).join('');
+      return attempts.map(attempt => line(sample, attempt, mode === 'meter')).join('');
+    }
+
+    function update(panel) {
+      const sample = samples[panel.dataset.sample];
+      const key = panel.closest('.option').dataset.mode + panel.dataset.sample;
+      const hiddenRounds = removed.get(key) ?? new Set();
+      const attempts = sample.attempts.filter(([round]) => !hiddenRounds.has(round));
+      panel.querySelector('.history > summary').textContent = `历次结果（${attempts.length}）`;
+      panel.querySelector('[data-results]').innerHTML = results(panel.closest('.option').dataset.mode, sample, attempts);
+    }
+
+    board.innerHTML = variants.map(([letter, name, mode, description]) => `
+      <section class="option ${mode}" data-mode="${mode}" aria-labelledby="option-${letter}">
+        <header class="option-head"><h2 id="option-${letter}"><span class="letter">${letter}</span>${name}</h2><p>${description}</p></header>
+        <div class="pair">${Object.entries(samples).map(([kind, sample]) => `
+          <article class="panel${kind === 'all' ? ' blue' : ''}" data-sample="${kind}">
+            <h3>${sample.title}</h3>
+            <details class="history" open><summary>历次结果</summary><div data-results></div></details>
+          </article>`).join('')}</div>
+      </section>`).join('');
+    board.querySelectorAll('[data-sample]').forEach(update);
+
+    board.addEventListener('click', event => {
+      const button = event.target.closest('[data-view], [data-delete]');
+      if (!button) return;
+      const panel = button.closest('[data-sample]');
+      const sample = samples[panel.dataset.sample];
+      const round = Number(button.dataset.view ?? button.dataset.delete);
+      const deleting = button.hasAttribute('data-delete');
+      const [, done, correct, time] = sample.attempts.find(([number]) => number === round);
+      pending = deleting ? { panel, round } : null;
+      dialog.querySelector('h2').textContent = deleting ? '删除这轮示例？' : `${sample.title} · 第 ${round} 轮`;
+      dialog.querySelector('p').textContent = deleting
+        ? '此操作仅影响当前候选里的演示数据。'
+        : `已答 ${done} / ${sample.total} · 答对 ${correct} · ${date} ${time}`;
+      dialog.querySelector('[value="delete"]').hidden = !deleting;
+      dialog.returnValue = '';
+      dialog.showModal();
+    });
+
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue !== 'delete' || !pending) return;
+      const { panel, round } = pending;
+      const key = panel.closest('.option').dataset.mode + panel.dataset.sample;
+      const hiddenRounds = removed.get(key) ?? new Set();
+      hiddenRounds.add(round);
+      removed.set(key, hiddenRounds);
+      update(panel);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>练习页 · PLANM</title>
+  <link rel="stylesheet" href="lib/vendor/bootstrap.css">
+  <style>
+    :root {
+      --ink: #202044;
+      --muted: #60637d;
+      --grape: #4f46e5;
+      --line: #e1e3ed;
+      --surface: #f6f7fb;
+      --tint: #eeedff;
+    }
+    body { margin: 0; color: var(--ink); background: #eef0f7; font: 14px/1.55 "Microsoft YaHei UI", "PingFang SC", sans-serif; }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1 { font-size: 32px; font-weight: 800; letter-spacing: -.05em; }
+    h2 { font-size: 18px; font-weight: 800; }
+    h3 { font-size: 22px; font-weight: 800; }
+    h4 { font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+    small, .btn-sm, .fine, summary, .sources button, .paper-picker button { font-size: 12px; }
+    .board { width: min(100% - 32px, 1420px); margin: 0 auto; padding: 32px 0; }
+    .intro { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .intro p, .candidate > header p, .caption, .fine, .references { color: var(--muted); }
+    .intro p { margin-top: 5px; }
+    .toolbar, .demo-head, .paper-top, .row-meta, .paper-actions, .result-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .candidates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+    .candidate { min-width: 0; padding: 14px; border: 1px solid #dce0ed; border-radius: 18px; background: #fff; display: grid; grid-template-rows: auto 1fr; }
+    .candidate > header { display: grid; gap: 3px; padding: 1px 2px 12px; }
+    .candidate-code { color: var(--grape); margin-right: 8px; }
+    .preview { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+    .demo-head { justify-content: space-between; min-height: 61px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fff; }
+    .sources { display: inline-flex; align-items: stretch; gap: 2px; padding: 3px; border-radius: 9px; background: #eaeaf2; }
+    .sources button { min-height: 28px; border: 0; border-radius: 6px; padding: 4px 9px; white-space: nowrap; color: var(--muted); background: transparent; }
+    .sources button[aria-pressed="true"] { color: var(--ink); background: #fff; font-weight: 750; box-shadow: 0 1px 3px #191b3820; }
+    .demo-body { display: grid; gap: 11px; padding: 12px; }
+    .btn { white-space: nowrap; }
+    .btn-sm { --bs-btn-padding-y: .35rem; --bs-btn-padding-x: .65rem; --bs-btn-border-radius: .45rem; font-weight: 700; }
+    .btn-primary {
+      --bs-btn-bg: #4f46e5; --bs-btn-border-color: #4f46e5;
+      --bs-btn-hover-bg: #4338ca; --bs-btn-hover-border-color: #4338ca;
+      --bs-btn-active-bg: #3730a3; --bs-btn-active-border-color: #3730a3;
+    }
+    .btn-outline-secondary {
+      --bs-btn-color: #403b76; --bs-btn-border-color: #d8d9e7;
+      --bs-btn-hover-color: #3730a3; --bs-btn-hover-bg: #eeedff; --bs-btn-hover-border-color: #cfcaf9;
+      --bs-btn-active-color: #3730a3; --bs-btn-active-bg: #eeedff; --bs-btn-active-border-color: #cfcaf9;
+    }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--grape); outline-offset: 2px; }
+    .paper-list { display: grid; gap: 8px; align-content: start; min-width: 0; }
+    .paper { padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
+    .paper-top, .result-row { justify-content: space-between; }
+    .paper-copy { flex: 1 1 120px; min-width: 0; }
+    .row-meta { gap: 4px 8px; margin-top: 3px; }
+    .paper-actions { justify-content: flex-end; }
+    .status { color: #4238a3; font-weight: 700; }
+    .paper details { padding-top: 7px; margin-top: 8px; border-top: 1px solid var(--line); }
+    summary { color: #403b76; cursor: pointer; font-weight: 700; width: fit-content; }
+    .result-row { margin-top: 8px; }
+    .result-row b { display: block; }
+    progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: var(--grape); }
+    .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; font-weight: 750; }
+    .section-title + .paper-list { margin-top: 6px; }
+    .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card-grid .paper-top { display: grid; justify-content: stretch; gap: 10px; }
+    .card-grid .paper-actions { justify-content: flex-start; }
+    .card-grid .paper.feature { grid-column: 1 / -1; background: var(--tint); border-color: #dbd8fa; }
+    .card-grid .feature .paper-top { display: flex; }
+    .columns { display: grid; grid-template-columns: minmax(115px, .72fr) minmax(0, 1.6fr); align-items: start; gap: 10px; }
+    .paper-picker { display: grid; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .paper-picker button { display: grid; gap: 2px; text-align: start; border: 0; padding: 8px; border-radius: 6px; background: transparent; color: var(--ink); overflow-wrap: anywhere; }
+    .paper-picker button[aria-pressed="true"] { background: var(--tint); color: #393084; font-weight: 750; }
+    .inspector { min-height: 232px; }
+    .inspector .paper-top { display: grid; justify-content: stretch; }
+    .inspector .paper-actions { justify-content: flex-start; }
+    .resume { display: grid; gap: 6px; padding: 11px; border: 1px solid #dcd9fa; border-radius: 11px; background: var(--tint); }
+    .resume .paper { background: transparent; border: 0; padding: 0; }
+    .table-panel { min-width: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+    .table-panel .table { --bs-table-color: var(--ink); --bs-table-bg: transparent; --bs-table-border-color: var(--line); margin: 0; table-layout: fixed; }
+    .table-panel .table > :not(caption) > * > * { padding: 8px 6px; overflow-wrap: anywhere; vertical-align: middle; }
+    .table-panel thead { background: #f0f1f7; }
+    .table-panel th:first-child, .table-panel td:first-child { padding-inline-start: 10px; }
+    .table-panel th:last-child, .table-panel td:last-child { width: 90px; padding-inline-end: 8px; text-align: end; }
+    .table-panel th:nth-child(2) { width: 54px; }
+    .table-panel .table tr:last-child > * { border-bottom-width: 0; }
+    .table-panel details { margin-top: 4px; }
+    .table-panel .result-row { display: grid; justify-content: start; }
+    .table-panel .result-row .btn { justify-self: start; }
+    .group { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .group > summary { box-sizing: border-box; width: 100%; padding: 8px 11px; background: #f0f1f7; }
+    .group .paper-list { padding: 0 10px; gap: 0; }
+    .group .paper { border: 0; border-radius: 0; padding-inline: 0; }
+    .group .paper + .paper { border-top: 1px solid var(--line); }
+    .empty { text-align: center; padding: 22px 10px; }
+    .empty p { margin-bottom: 9px; }
+    .references { margin-top: 14px; }
+    .references a { color: #403b76; }
+    dialog { width: min(360px, calc(100% - 32px)); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+    dialog::backdrop { background: #15163370; }
+    dialog p { margin: 8px 0 14px; }
+    @media (max-width: 950px) { .candidates { grid-template-columns: 1fr; } }
+    @media (max-width: 480px) {
+      .board { width: calc(100% - 20px); padding-top: 20px; }
+      .candidate { padding: 9px; }
+      .demo-head, .demo-body { padding: 8px; }
+      .columns { grid-template-columns: minmax(0, 1fr); }
+      .paper-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .inspector { min-height: 0; }
+      .paper-actions { justify-content: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="intro">
+      <div>
+        <h1>练习页方案对比</h1>
+        <p>六版共用同一组示例试卷。可以切换来源、展开历次结果，或查看我的试卷空态。</p>
+      </div>
+      <div class="toolbar" aria-label="同步预览">
+        <div class="sources" id="all-sources" role="group" aria-label="同时切换六版的试卷来源"></div>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-all-source="empty">我的试卷空态</button>
+      </div>
+    </header>
+    <div class="candidates" id="candidates"></div>
+    <p class="references fine">组件参考 <a href="https://ui.shadcn.com/docs/components/base/item">shadcn/ui Item</a> · <a href="https://github.com/shadcn-ui/ui/blob/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/public/r/styles/default/dashboard-01.json">Dashboard 01</a> · 本地 Bootstrap</p>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-copy"></p>
+    <form method="dialog"><button class="btn btn-sm btn-primary">关闭</button></form>
+  </dialog>
+  <script>
+    const official = [
+      { id: 'all', title: '全部题目', count: 680, done: 48 },
+      { id: '2025', title: '2025 年真题', count: 47, done: 18, history: [[47, 37, '12 月 8 日'], [47, 32, '11 月 26 日']] },
+      { id: '2024', title: '2024 年真题', count: 47, history: [[47, 35, '12 月 5 日']] },
+      { id: '2023', title: '2023 年真题', count: 47 },
+    ];
+    const mine = [
+      { id: 'os', title: '操作系统 · 调度与同步', count: 20, done: 8, history: [[20, 13, '12 月 6 日']] },
+      { id: 'network', title: '计算机网络 · 错题回顾', count: 15, history: [[15, 11, '12 月 3 日']] },
+      { id: 'ds', title: '数据结构 · 树和图', count: 25 },
+    ];
+    const variants = [
+      { key: 'A', title: '条目清单', note: '每份试卷独占一行，开始、续做和历史都在原位置。' },
+      { key: 'B', title: '双栏试卷架', note: '全部题目占整行，历年真题用等宽卡片排列。' },
+      { key: 'C', title: '目录与详情', note: '左边选试卷，右边集中显示进度、操作和历次结果。' },
+      { key: 'D', title: '续练在前', note: '把进行中的试卷移到顶部，下面保留其余试卷。' },
+      { key: 'E', title: '紧凑表格', note: '按列扫读题量、进度和动作，适合同时比较多份试卷。' },
+      { key: 'F', title: '分组折叠', note: '全部题目、近年真题和往年真题各有自己的展开入口。' },
+    ];
+    const sources = { official: '官方试卷', mine: '我的试卷' };
+    const board = document.querySelector('#candidates');
+    const allSources = document.querySelector('#all-sources');
+    const dialog = document.querySelector('dialog');
+
+    function sourceButtons(active, attribute) {
+      return Object.entries(sources).map(([key, label]) =>
+        `<button type="button" data-${attribute}="${key}" aria-pressed="${key === active}">${label}</button>`
+      ).join('');
+    }
+
+    function action(paper) {
+      return paper.done ? '继续练习' : paper.history ? '开始新一轮' : '开始练习';
+    }
+
+    function history(paper, expanded = false) {
+      if (!paper.history) return '';
+      return `<details${expanded ? ' open' : ''}>
+        <summary>历次结果（${paper.history.length}）</summary>
+        ${paper.history.map(([done, correct, date], index) => `<div class="result-row">
+          <div><b class="fine">第 ${paper.history.length - index} 轮 · ${date}</b>
+          <span class="fine">已答 ${done} / ${paper.count} · 答对 ${correct}</span></div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-result="${paper.id}" data-index="${index}">查看结果</button>
+        </div>`).join('')}
+      </details>`;
+    }
+
+    function startButton(paper) {
+      return `<button type="button" class="btn btn-sm btn-primary" data-start="${paper.id}">${action(paper)}</button>`;
+    }
+
+    function paperCard(paper, { expanded = false, progress = false } = {}) {
+      return `<article class="paper${paper.id === 'all' ? ' feature' : ''}">
+        <div class="paper-top">
+          <div class="paper-copy">
+            <h4>${paper.title}</h4>
+            <p class="row-meta fine"><span>${paper.count} 题</span>${paper.done ? `<span class="status">已答 ${paper.done} / ${paper.count}</span>` : ''}</p>
+            ${progress && paper.done ? `<progress value="${paper.done}" max="${paper.count}" aria-label="本轮答题进度"></progress>` : ''}
+          </div>
+          <div class="paper-actions">${startButton(paper)}</div>
+        </div>
+        ${history(paper, expanded)}
+      </article>`;
+    }
+
+    function paperList(papers, grid = false) {
+      return `<div class="paper-list${grid ? ' card-grid' : ''}">${papers.map(paper => paperCard(paper, { progress: grid })).join('')}</div>`;
+    }
+
+    function resumeLayout(papers) {
+      const active = papers.filter(paper => paper.done);
+      const remaining = papers.filter(paper => !paper.done);
+      return `<section class="resume" aria-label="进行中">
+        <div class="section-title">进行中 <span class="fine">${active.length} 份</span></div>
+        ${active.map(paper => paperCard(paper, { progress: true })).join('')}
+      </section>
+      <section aria-label="可开启的试卷">
+        <div class="section-title">可开启的试卷</div>
+        ${paperList(remaining)}
+      </section>`;
+    }
+
+    function tableLayout(papers) {
+      return `<div class="table-panel"><table class="table table-sm" aria-label="试卷一览">
+        <thead><tr><th scope="col">试卷</th><th scope="col">题量</th><th scope="col">本轮</th><th scope="col">操作</th></tr></thead>
+        <tbody>${papers.map(paper => `<tr>
+          <th scope="row"><h4>${paper.title}</h4>${history(paper)}</th>
+          <td class="fine">${paper.count}</td>
+          <td class="fine${paper.done ? ' status' : ''}">${paper.done ? `${paper.done} / ${paper.count}` : '—'}</td>
+          <td>${startButton(paper)}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+    }
+
+    function group(title, papers, open = true) {
+      return `<details class="group"${open ? ' open' : ''}><summary>${title} · ${papers.length} 份</summary>${paperList(papers)}</details>`;
+    }
+
+    function renderBody(candidate) {
+      const source = candidate.dataset.source;
+      if (source === 'empty') {
+        return '<div class="paper empty"><p>还没有保存的试卷</p><button type="button" class="btn btn-sm btn-primary" data-library>去题库组卷</button></div>';
+      }
+      const papers = source === 'official' ? official : mine;
+      switch (candidate.dataset.variant) {
+        case 'B': return paperList(papers, true);
+        case 'C': {
+          const selected = papers.find(paper => paper.id === candidate.dataset.selected) ?? papers[0];
+          return `<div class="columns">
+            <div class="paper-picker" role="group" aria-label="选择试卷">
+              ${papers.map(paper => `<button type="button" data-paper="${paper.id}" aria-pressed="${paper === selected}">
+                <span>${paper.title}</span><span class="fine">${paper.done ? '进行中' : `${paper.count} 题`}</span>
+              </button>`).join('')}
+            </div>
+            <div class="inspector">${paperCard(selected, { expanded: true, progress: true })}</div>
+          </div>`;
+        }
+        case 'D': return resumeLayout(papers);
+        case 'E': return tableLayout(papers);
+        case 'F': return source === 'official'
+          ? group('全部题目', papers.slice(0, 1)) + group('近年真题', papers.slice(1, 3)) + group('往年真题', papers.slice(3), false)
+          : group('已保存试卷', papers);
+        default: return paperList(papers);
+      }
+    }
+
+    function refresh(candidate) {
+      const source = candidate.dataset.source;
+      candidate.querySelectorAll('[data-source]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.source === (source === 'empty' ? 'mine' : source)));
+      });
+      candidate.querySelector('.demo-body').innerHTML = renderBody(candidate);
+    }
+
+    board.innerHTML = variants.map(({ key, title, note }) => `<section class="candidate" data-variant="${key}" data-source="official" aria-labelledby="variant-${key}">
+      <header>
+        <h2 id="variant-${key}"><span class="candidate-code">${key}</span>${title}</h2>
+        <p>${note}</p>
+      </header>
+      <div class="preview">
+        <div class="demo-head">
+          <h3>练习</h3>
+          <div class="sources" role="group" aria-label="方案 ${key} 的试卷来源">${sourceButtons('official', 'source')}</div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-library>去题库组卷</button>
+        </div>
+        <div class="demo-body"></div>
+      </div>
+    </section>`).join('');
+    const candidates = [...board.querySelectorAll('.candidate')];
+    candidates.forEach(refresh);
+    allSources.innerHTML = sourceButtons('official', 'all-source');
+
+    function updateGlobalSource() {
+      document.querySelectorAll('[data-all-source]').forEach(button => {
+        button.setAttribute('aria-pressed', String(candidates.every(candidate => candidate.dataset.source === button.dataset.allSource)));
+      });
+    }
+    updateGlobalSource();
+
+    function preview(title, copy) {
+      dialog.querySelector('h2').textContent = title;
+      dialog.querySelector('p').textContent = copy;
+      dialog.showModal();
+    }
+
+    document.querySelector('main').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const { allSource, source, paper, start, result, index } = button.dataset;
+      const candidate = button.closest('.candidate');
+      if (allSource) {
+        candidates.forEach(candidate => {
+          candidate.dataset.source = allSource;
+          refresh(candidate);
+        });
+        updateGlobalSource();
+      } else if (source) {
+        candidate.dataset.source = source;
+        refresh(candidate);
+        updateGlobalSource();
+      } else if (paper) {
+        candidate.dataset.selected = paper;
+        refresh(candidate);
+        candidate.querySelector(`[data-paper="${paper}"]`).focus();
+      } else if (start) {
+        const selected = official.concat(mine).find(paper => paper.id === start);
+        preview(selected.title, `正式页面会打开答题页，可${action(selected)}。此处为示例。`);
+      } else if (result) {
+        const selected = official.concat(mine).find(paper => paper.id === result);
+        const [done, correct, date] = selected.history[index];
+        preview(selected.title, `${date} · 已答 ${done} / ${selected.count} · 答对 ${correct}`);
+      } else if (button.hasAttribute('data-library')) {
+        preview('去题库组卷', '正式页面会打开题库，可从筛选结果组卷或手动选题。');
+      }
+    });
+  </script>
+</body>
+</html>
