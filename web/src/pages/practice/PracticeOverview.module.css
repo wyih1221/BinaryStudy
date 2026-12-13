@@ -212,6 +212,21 @@
   flex: none;
 }
 
+.resultActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: auto;
+}
+
+.featured .resultActions {
+  --ink-faint: #fff;
+}
+
+.featured .resultActions > button:is(:hover, :focus-visible) {
+  background: #fff;
+}
+
 .label {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -323,10 +338,7 @@
   .split .featured .paperContent {
     position: sticky;
     top: 16px;
-    display: flex;
-    min-height: 218px;
-    flex-direction: column;
-    justify-content: center;
+    padding-block-start: 40px;
   }
 
   .split .featured .paperHead {

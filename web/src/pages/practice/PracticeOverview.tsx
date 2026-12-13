@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
+import { DeleteIconButton } from '../../components/DeleteIconButton'
 import toolbar from '../../components/ListToolbar.module.css'
+import { Modal } from '../../components/Modal'
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
@@ -27,7 +29,22 @@ export function PracticeOverview({ section }: { section: string | null }) {
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const papers = useQuery({ queryKey: [...practicePapersKey, userId], queryFn: practicePapersApi.list })
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string; round: number } | null>(null)
+  const papersKey = [...practicePapersKey, userId]
+  const papers = useQuery({ queryKey: papersKey, queryFn: practicePapersApi.list })
+  const deleteResult = useMutation({
+    mutationFn: practicePapersApi.removeResult,
+    onSuccess: (_, id) => {
+      client.setQueryData<typeof papers.data>(papersKey, (current) =>
+        current && { ...current, attempts: current.attempts.filter((attempt) => attempt.id !== id) },
+      )
+      client.removeQueries({ queryKey: ['practice-attempt', userId, id], exact: true })
+      void client.invalidateQueries({ queryKey: papersKey })
+      setPendingDelete(null)
+      toast('已删除练习结果', 'ok')
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
+  })
   const official = active.key === 'official'
   const items = papers.data ? (official ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
   const query = searchText(search)
@@ -95,7 +112,11 @@ export function PracticeOverview({ section }: { section: string | null }) {
                     <b>第 {history.length - index} 轮</b>
                     <p>已答 {attempt.done} / {attempt.count} · 答对 {attempt.correct} · {new Date(attempt.submittedAt).toLocaleString('zh-CN')}</p>
                   </div>
-                  <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
+                  <div className={styles.resultActions}>
+                    <DeleteIconButton title="删除结果" aria-label={`删除${paper.title}第 ${history.length - index} 轮结果`}
+                      onClick={() => setPendingDelete({ id: attempt.id, title: paper.title, round: history.length - index })} />
+                    <Link className="bh-btn bh-btn-ghost" to={practiceAttemptUrl(attempt.id)}>查看结果</Link>
+                  </div>
                 </div>
               ))}
             </details>
@@ -153,6 +174,23 @@ export function PracticeOverview({ section }: { section: string | null }) {
             <div className={styles.privateList}>{visible.map(renderPaper)}</div>
           ))}
         </section>
+        <Modal open={pendingDelete !== null} title="删除练习结果？"
+          onClose={() => { if (!deleteResult.isPending) setPendingDelete(null) }}
+          footer={
+            <>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={deleteResult.isPending}
+                onClick={() => setPendingDelete(null)}>取消</button>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={deleteResult.isPending || pendingDelete === null}
+                onClick={() => pendingDelete && deleteResult.mutate(pendingDelete.id)}>
+                {deleteResult.isPending ? '正在删除…' : '确认删除'}
+              </button>
+            </>
+          }
+        >
+          {pendingDelete && <p className="bh-modal-text">
+            「{pendingDelete.title}」第 {pendingDelete.round} 轮将从历次结果中移除，答题统计和错题记录会保留。
+          </p>}
+        </Modal>
       </div>
     </main>
   )

@@ -47,6 +47,7 @@ func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, getPracticeAttempt))
 	router.PATCH("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, movePracticeAttempt))
 	router.POST("/api/practice/attempts/:id/submit", studyEndpoint(db, secret, http.StatusOK, finishPracticeAttempt))
+	router.DELETE("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, deletePracticeResult))
 }
 
 func yearPracticeTitle(year int, choicesOnly bool) string {
@@ -93,7 +94,7 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	}
 	err = scanPracticeRows(ctx, tx, "SELECT a.id,a.paper_key,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id),COUNT(IF(r.is_correct,1,NULL)) "+
 		"FROM practice_attempt a LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
-		"WHERE a.user_id=? GROUP BY a.id ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
+		"WHERE a.user_id=? AND a.result_deleted_at IS NULL GROUP BY a.id ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
 		var attempt practiceAttemptSummary
 		var started time.Time
 		var submitted sql.NullTime
@@ -252,7 +253,8 @@ func openPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	attempt := practiceAttempt{practiceRound: practiceRound{ID: c.Param("id")}}
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title,question_ids,position,submitted_at IS NOT NULL FROM practice_attempt WHERE id=? AND user_id=?",
+	err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title,question_ids,position,submitted_at IS NOT NULL FROM practice_attempt "+
+		"WHERE id=? AND user_id=? AND result_deleted_at IS NULL",
 		attempt.ID, userID).Scan(&attempt.Paper.Key, &attempt.Paper.Title, &raw, &attempt.Position, &attempt.Submitted)
 	if err != nil {
 		return nil, err
@@ -266,7 +268,8 @@ func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 }
 
 func lockPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (raw []byte, submitted bool, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT question_ids,submitted_at IS NOT NULL FROM practice_attempt WHERE id=? AND user_id=? FOR UPDATE", id, userID).
+	err = tx.QueryRowContext(ctx, "SELECT question_ids,submitted_at IS NOT NULL FROM practice_attempt "+
+		"WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE", id, userID).
 		Scan(&raw, &submitted)
 	return
 }
@@ -332,4 +335,20 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 		_, err = tx.ExecContext(ctx, "UPDATE practice_attempt SET submitted_at=UTC_TIMESTAMP(3) WHERE id=?", id)
 	}
 	return gin.H{"submitted": true}, err
+}
+
+func deletePracticeResult(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	result, err := tx.ExecContext(ctx, "UPDATE practice_attempt SET result_deleted_at=UTC_TIMESTAMP(3) "+
+		"WHERE id=? AND user_id=? AND submitted_at IS NOT NULL AND result_deleted_at IS NULL", c.Param("id"), userID)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if changed == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return gin.H{"deleted": true}, nil
 }

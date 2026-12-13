@@ -151,6 +151,14 @@ export const practicePapersApi = {
     attempt.submittedAt = attempt.submittedAt ?? Date.now()
     saveDemo(data)
   },
+  async removeResult(id: string): Promise<void> {
+    if (!USE_MOCK) return request('DELETE', attemptPath(id))
+    const data = loadDemo()
+    const attempt = demoAttempt(data, id)
+    if (!attempt.submitted) throw new Error('本轮尚未交卷')
+    data.attempts = data.attempts.filter((item) => item.id !== id)
+    saveDemo(data)
+  },
 }
 
 export function saveDemoPracticeAnswer(id: string, questionId: string, answer: AnswerRecord) {
