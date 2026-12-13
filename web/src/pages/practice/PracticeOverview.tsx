@@ -9,8 +9,7 @@ import { useAuth } from '../../stores/auth'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
-  { key: 'all', label: '全部题目' },
-  { key: 'years', label: '历年真题' },
+  { key: 'official', label: '官方试卷' },
   { key: 'mine', label: '我的试卷' },
 ] as const
 
@@ -21,7 +20,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const papers = useQuery({ queryKey: [...practicePapersKey, userId], queryFn: practicePapersApi.list })
-  const items = papers.data ? (active.key === 'all' ? [papers.data.all] : papers.data[active.key]) : []
+  const items = papers.data ? (active.key === 'official' ? [papers.data.all, ...papers.data.years] : papers.data.mine) : []
 
   async function start(key: string) {
     if (starting) return
@@ -49,7 +48,7 @@ export function PracticeOverview({ section }: { section: string | null }) {
           <SegmentedSlider variant="gray" role="tablist" aria-label="试卷来源">
             {sections.map(({ key, label }) => (
               <button key={key} type="button" role="tab" aria-selected={key === active.key}
-                onClick={() => navigate(key === 'all' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
+                onClick={() => navigate(key === 'official' ? '/practice' : `/practice?tab=${key}`)}>{label}</button>
             ))}
           </SegmentedSlider>
         </div>
@@ -59,9 +58,9 @@ export function PracticeOverview({ section }: { section: string | null }) {
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {papers.isSuccess && !items.length && <div className="bh-empty">
-            {active.key === 'mine' ? '还没有保存的试卷' : '暂无历年真题'}
-            {active.key === 'mine' && <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>}
+          {active.key === 'mine' && papers.isSuccess && !items.length && <div className="bh-empty">
+            还没有保存的试卷
+            <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
           </div>}
           {items.map((paper) => {
             const attempts = papers.data?.attempts.filter((attempt) => attempt.paperKey === paper.key) ?? []

@@ -221,8 +221,7 @@ function PracticeQuestions({ attempt, updateAttempt }: {
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
-  const practiceHome = attempt?.paper.key.startsWith('mine-') ? '/practice?tab=mine'
-    : officialNumbers ? '/practice?tab=years' : '/practice'
+  const practiceHome = attempt?.paper.key.startsWith('mine-') ? '/practice?tab=mine' : '/practice'
   const record = question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
