@@ -64,6 +64,8 @@ export function PracticeOverview({ section }: { section: string | null }) {
   const items = papers.data ? (official ? papers.data.years : papers.data.mine) : []
   const query = searchText(search)
   const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
+  const listTitle = official ? '历年真题' : active.label
+  const emptyText = query ? '没有匹配的试卷' : official ? '暂无历年真题' : '还没有保存的试卷'
 
   async function start(key: string) {
     if (starting) return
@@ -95,9 +97,9 @@ export function PracticeOverview({ section }: { section: string | null }) {
     const history = attempts.filter((attempt): attempt is typeof attempt & { submittedAt: number } => attempt.submittedAt !== null)
     const [latest, ...earlier] = history
     const featured = paper.key === 'all'
-    const Title = official && !featured ? 'h3' : 'h2'
+    const Title = featured ? 'h2' : 'h3'
     const yearPrefix = official && paper.key.startsWith('year-') ? `${paper.key.slice(5)} 年` : null
-    const buttonStyle = featured || (official && !inProgress) ? 'bh-btn-ghost' : 'bh-btn-grape'
+    const buttonStyle = featured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
     return (
       <article key={paper.key} className={featured ? styles.featured : styles.paper} data-in-progress={inProgress ? '' : undefined}>
@@ -195,21 +197,14 @@ export function PracticeOverview({ section }: { section: string | null }) {
             {papers.error.message}
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void papers.refetch()}>重新加载</button>
           </div>}
-          {!official && papers.isSuccess && !visible.length && <div className="bh-empty" role="status">
-            {query ? '没有匹配的试卷' : '还没有保存的试卷'}
-          </div>}
-          {all ? (
-            <div className={`v3-card ${styles.officialList} ${styles.split}`}>
-              {renderPaper(all)}
-              <section className={styles.timeline} aria-label="历年真题">
-                <h2>历年真题</h2>
-                {visible.length > 0 ? visible.map(renderPaper) : (
-                  <div className="bh-empty" role="status">{query ? '没有匹配的试卷' : '暂无历年真题'}</div>
-                )}
-              </section>
+          {papers.data && (
+            <div className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`}>
+              {all && renderPaper(all)}
+              <div className={styles.timeline}>
+                <h2>{listTitle}</h2>
+                {visible.length > 0 ? visible.map(renderPaper) : <div className="bh-empty" role="status">{emptyText}</div>}
+              </div>
             </div>
-          ) : !official && visible.length > 0 && (
-            <div className={styles.privateList}>{visible.map(renderPaper)}</div>
           )}
         </section>
         <Modal open={pendingDelete !== null} title="删除练习结果？"

@@ -1,4 +1,4 @@
-.officialList:global(.v3-card) {
+.paperList:global(.v3-card) {
   --timeline-bottom-inset: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -362,45 +362,6 @@
   padding: 0 0 6px 10px;
 }
 
-.privateList {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-.privateList .paper {
-  padding: 11px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.privateList .paperHead {
-  display: grid;
-  justify-items: start;
-}
-
-.privateList .paperHead .label {
-  width: 100%;
-}
-
-.privateList .paperAction {
-  height: 32px;
-  padding-inline: 10px;
-  border-radius: 7px;
-}
-
-.privateList .paperAction::before {
-  border-radius: inherit;
-  background: var(--grape);
-  box-shadow: none;
-}
-
-.privateList .progress {
-  height: 3px;
-  margin-top: 10px;
-}
-
 @media (max-width: 420px) {
   .timeline {
     padding-inline: 16px 12px;
@@ -416,7 +377,7 @@
 }
 
 @media (min-width: 640px) {
-  .officialList.split {
+  .paperList.split {
     grid-template-columns: minmax(150px, .67fr) minmax(0, 1.75fr);
   }
 
@@ -443,9 +404,5 @@
   .split .featured .paperHead .label {
     flex: 0 1 auto;
     width: 100%;
-  }
-
-  .privateList {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
