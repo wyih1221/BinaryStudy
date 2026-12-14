@@ -94,6 +94,49 @@ class PersonalNoteTest(unittest.TestCase):
             response = self.client.post("/v4/run", json=self.input)
         self.assertEqual(422, response.status_code, response.text)
 
+    def test_open_with_content_question_keeps_the_answer_and_entry(self):
+        self.input["message"] = "12月6日我写了什么笔记？内容是什么？也帮我打开。"
+        note = {"id": 91, "title": "12月6日学习", "date": "2026-12-06"}
+        answer = "你写了《12月6日学习》，主要记录了线性表的插入和删除。"
+        calls = [
+            tool_call("search_notes", **{"from": note["date"], "to": note["date"]}),
+            tool_call("read_note", id=91, fields=["body"]),
+            tool_call("open_saved_note", id=91),
+            {"content": answer},
+        ]
+        results = [{"notes": [note]}, {**note, "body": "线性表的插入和删除"}]
+        with patch("main.complete", side_effect=calls) as complete, patch("main.note_data", side_effect=results):
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"message": answer, "openNoteId": 91}, response.json())
+        history = complete.await_args.args[1]
+        self.assertIn("线性表的插入和删除", history[-3]["content"])
+        self.assertEqual("open_saved_note", history[-1]["tool_call_id"])
+
+    def test_content_follow_up_reads_the_recent_note_body(self):
+        self.input["message"] = "内容是什么？"
+        self.input["history"] = [
+            {"role": "user", "content": "12月6日我写了什么笔记？"},
+            {"role": "assistant", "content": "这篇笔记叫《12月6日学习》。"},
+        ]
+        answer = "这篇笔记记录了线性表的插入和删除。"
+        calls = [tool_call("recent_note", fields=["body"]), {"content": answer}]
+        note = {"id": 91, "title": "12月6日学习", "body": "线性表的插入和删除"}
+        with patch("main.complete", side_effect=calls) as complete, patch("main.note_data", return_value=note) as note_data:
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"message": answer, "openNoteId": 91}, response.json())
+        self.assertEqual(("recent", {"fields": ["body"]}), note_data.await_args.args[1:])
+        self.assertIn(note["body"], complete.await_args.args[1][-1]["content"])
+
+    def test_explicit_recent_open_returns_the_title_without_model(self):
+        self.input["message"] = "打开刚才那篇笔记"
+        note = {"id": 91, "title": "12月6日学习"}
+        with patch("main.complete", side_effect=AssertionError("Unexpected model call")), patch("main.note_data", return_value=note):
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"message": "这篇笔记叫《12月6日学习》。", "openNoteId": 91}, response.json())
+
     def test_recent_request_can_search_when_the_conversation_has_no_note(self):
         self.input["message"] = "打开刚才那篇笔记"
         calls = [tool_call("search_notes"), {"content": "找到多篇笔记，请提供标题。"}]

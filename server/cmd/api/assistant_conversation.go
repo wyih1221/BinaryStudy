@@ -216,7 +216,6 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision
 			return nil, err
 		default:
 			answer.NoteID, answer.NoteTitle = &openNoteID, &title
-			answer.Content = "这篇笔记叫《" + title + "》。"
 		}
 	}
 
