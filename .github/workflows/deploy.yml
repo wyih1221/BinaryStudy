@@ -54,6 +54,34 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Deploy Python agent
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+            'mkdir -p /www/wwwroot/agent'
+          rsync -avz --delete --exclude='.venv' --exclude='__pycache__' \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            agent/ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:/www/wwwroot/agent/"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" '
+            set -euo pipefail
+            cd /www/wwwroot/agent
+            if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi
+            .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
+            cp binarystudy-agent.service /etc/systemd/system/
+            systemctl daemon-reload
+            systemctl enable binarystudy-agent >/dev/null 2>&1 || true
+            systemctl restart binarystudy-agent
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+                echo "Agent ready"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Agent health check failed"
+            journalctl -u binarystudy-agent -n 30 --no-pager || true
+            exit 1
+          '
+
       - name: Upload API and migrations
         run: |
           rsync -avz -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
