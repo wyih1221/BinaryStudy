@@ -7,6 +7,21 @@
 - **学习工具** · 笔记、课程表、日历、番茄钟和思维导图。
 - **智能助手（本地开发）** · 使用 DeepSeek V4.1 Flash 对话，根据当天的做题和专注记录生成笔记。
 
+## 技术栈
+
+| 层 | 技术 | 用途 |
+| --- | --- | --- |
+| 前端 | React 18、TypeScript 5、Vite 5、React Router 6 | 页面、交互、路由和构建 |
+| 前端状态与组件 | TanStack Query、Zustand、Base UI、CSS Modules | 服务端数据缓存、客户端状态和界面组件 |
+| 学习工具 | ECharts、FullCalendar、Marked、KaTeX | 学习统计图表、日历、Markdown 笔记和数学公式 |
+| 后端 | Go 1.27.4、Gin、REST API | 账号、题库、练习、班级和笔记业务 |
+| 数据库 | MySQL 8.0、`database/sql`、`go-sql-driver/mysql`、golang-migrate | 数据存储、SQL 查询和数据库迁移 |
+| 认证与加密 | JWT、Argon2id、AES-256-GCM | 登录会话、密码哈希和 AI API Key 加密 |
+| 智能助手（本地开发） | Python 3.11、FastAPI、Uvicorn、LangGraph、DeepSeek V4.1 Flash | Agent 服务、工具调用和笔记生成 |
+| 部署 | GitHub Actions、Nginx、systemd | 自动构建发布、静态托管、API 反向代理和服务管理 |
+
+浏览器通过 REST API 访问 Go 后端，由后端处理鉴权和 MySQL 数据读写。启用智能助手时，Go 后端读取当前用户的学习统计，调用本地 Agent 生成内容，再将笔记保存到 MySQL。 [架构与接口设计](docs/设计.md)
+
 ## 本地运行（Windows）
 
 在 VS Code 中打开项目根目录 `E:\code\BinaryStudy`。本地需要 Node.js 20、Go 1.27.4 和 MySQL 8.0。运行助手时还需要 Python 3.11。首次配置数据库时先完成[数据库迁移](#数据库迁移)，并准备能读写 `binarystudy_dev` 的 MySQL 用户 `binarystudy_app`。
