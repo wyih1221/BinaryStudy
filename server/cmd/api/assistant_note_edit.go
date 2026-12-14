@@ -6,47 +6,39 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 type assistantNoteEditInput struct {
-	ID    int64   `json:"id"`
-	Title *string `json:"title"`
-	Mood  *string `json:"mood"`
-	Paper *string `json:"paper"`
+	ID          int64                 `json:"id"`
+	Title       *string               `json:"title"`
+	Body        *string               `json:"body"`
+	BodyReplace *assistantBodyReplace `json:"body_replace"`
+	Tags        *[]string             `json:"tags"`
+	Mood        *string               `json:"mood"`
+	Paper       *string               `json:"paper"`
+	readAt      time.Time
 }
 
-func (edit *assistantNoteEditInput) normalize() bool {
-	if edit.Title != nil {
-		*edit.Title = strings.TrimSpace(*edit.Title)
-		if utf8.RuneCountInString(*edit.Title) > 200 {
-			return false
-		}
-	}
-	if edit.Mood != nil {
-		*edit.Mood = strings.TrimSpace(*edit.Mood)
-		if utf8.RuneCountInString(*edit.Mood) > 40 {
-			return false
-		}
-	}
-	if edit.Paper != nil {
-		switch *edit.Paper {
-		case "cream", "rose", "blue", "mint":
-		default:
-			return false
-		}
-	}
-	return edit.Title != nil || edit.Mood != nil || edit.Paper != nil
+type assistantBodyReplace struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+
+func (edit *assistantNoteEditInput) hasChanges() bool {
+	return (edit.Body == nil || edit.BodyReplace == nil) &&
+		(edit.Title != nil || edit.Body != nil || edit.BodyReplace != nil || edit.Tags != nil || edit.Mood != nil || edit.Paper != nil)
 }
 
 type assistantNoteChange struct {
-	Field  string `json:"field"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	Field  string          `json:"field"`
+	Before json.RawMessage `json:"before"`
+	After  json.RawMessage `json:"after"`
 }
 
 type assistantNoteEdit struct {
@@ -54,27 +46,35 @@ type assistantNoteEdit struct {
 	Changes []assistantNoteChange `json:"changes"`
 }
 
-type assistantNoteMetadata struct {
-	title, mood, paper, paperColor string
-}
-
-func (note assistantNoteMetadata) effectivePaper() string {
-	if note.paperColor != "" {
-		return note.paperColor
+func assistantPaper(note diaryEntry) string {
+	if note.PaperColor != "" {
+		return note.PaperColor
 	}
-	return note.paper
+	return note.Paper
 }
 
-func readAssistantNoteMetadata(ctx context.Context, tx *sql.Tx, owner, id int64) (assistantNoteMetadata, error) {
-	var note assistantNoteMetadata
-	err := tx.QueryRowContext(ctx, `SELECT title,mood,paper,COALESCE(paper_color,'') FROM diary_entry
-		WHERE id=? AND owner_id=? AND deleted_at IS NULL FOR UPDATE`, id, owner).
-		Scan(&note.title, &note.mood, &note.paper, &note.paperColor)
-	return note, err
+func readAssistantNoteForEdit(ctx context.Context, tx *sql.Tx, owner, id int64) (diaryEntry, error) {
+	return scanDiaryEntry(tx.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=? AND deleted_at IS NULL FOR UPDATE", id, owner))
+}
+
+func setAssistantPaper(value string, paper, color *string) {
+	if diaryColorPattern.MatchString(value) {
+		*color = strings.ToLower(value)
+	} else {
+		*paper, *color = value, ""
+	}
+}
+
+func addAssistantNoteChange[T string | []string](edit *assistantNoteEdit, field string, before, after T) {
+	if !reflect.DeepEqual(before, after) {
+		oldJSON, _ := json.Marshal(before)
+		newJSON, _ := json.Marshal(after)
+		edit.Changes = append(edit.Changes, assistantNoteChange{field, oldJSON, newJSON})
+	}
 }
 
 func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, input assistantNoteEditInput, answer *assistantMessage) error {
-	note, err := readAssistantNoteMetadata(ctx, tx, owner, input.ID)
+	note, err := readAssistantNoteForEdit(ctx, tx, owner, input.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		answer.Content = "这篇笔记已不可打开。"
 		return nil
@@ -82,22 +82,57 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 	if err != nil {
 		return err
 	}
-	edit := assistantNoteEdit{Status: "pending"}
-	for _, field := range []struct {
-		name, before string
-		after        *string
-	}{
-		{"title", note.title, input.Title},
-		{"mood", note.mood, input.Mood},
-		{"paper", note.effectivePaper(), input.Paper},
-	} {
-		if field.after != nil && field.before != *field.after {
-			edit.Changes = append(edit.Changes, assistantNoteChange{field.name, field.before, *field.after})
-		}
+	answer.NoteID, answer.NoteTitle = &input.ID, &note.Title
+	if !note.UpdatedAt.Equal(input.readAt) {
+		answer.Content = "这篇笔记在读取后已更新，请重新发起修改。"
+		return nil
 	}
-	answer.NoteID, answer.NoteTitle = &input.ID, &note.title
+	proposed := diaryInput{Date: note.Date, Paper: note.Paper}
+	if input.Title != nil {
+		proposed.Title = *input.Title
+	}
+	if input.Body != nil {
+		proposed.Body = *input.Body
+	}
+	if replacement := input.BodyReplace; replacement != nil {
+		index := strings.Index(note.Body, replacement.Old)
+		if replacement.Old == "" || index < 0 || strings.Contains(note.Body[index+1:], replacement.Old) {
+			answer.Content = "原正文里没有找到唯一匹配的文字，请重新发起修改。"
+			return nil
+		}
+		proposed.Body = strings.Replace(note.Body, replacement.Old, replacement.New, 1)
+	}
+	if input.Tags != nil {
+		proposed.Tags = *input.Tags
+	}
+	if input.Mood != nil {
+		proposed.Mood = *input.Mood
+	}
+	if input.Paper != nil {
+		setAssistantPaper(*input.Paper, &proposed.Paper, &proposed.PaperColor)
+	}
+	if err := proposed.normalize(); err != nil {
+		answer.Content = "无法预览修改。" + err.Error()
+		return nil
+	}
+	edit := assistantNoteEdit{Status: "pending"}
+	if input.Title != nil {
+		addAssistantNoteChange(&edit, "title", note.Title, proposed.Title)
+	}
+	if input.Body != nil || input.BodyReplace != nil {
+		addAssistantNoteChange(&edit, "body", note.Body, proposed.Body)
+	}
+	if input.Tags != nil {
+		addAssistantNoteChange(&edit, "tags", note.Tags, proposed.Tags)
+	}
+	if input.Mood != nil {
+		addAssistantNoteChange(&edit, "mood", note.Mood, proposed.Mood)
+	}
+	if input.Paper != nil {
+		addAssistantNoteChange(&edit, "paper", assistantPaper(note), assistantPaper(diaryEntry{Paper: proposed.Paper, PaperColor: proposed.PaperColor}))
+	}
 	if len(edit.Changes) == 0 {
-		answer.Content = "这篇笔记已经是你要的设置。"
+		answer.Content = "这篇笔记已经是你要的内容。"
 		return nil
 	}
 	answer.Content = "请确认这篇笔记的修改。"
@@ -175,33 +210,45 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 
 var errAssistantNoteEditStale = errors.New("the note changed after preview")
 
+func applyAssistantChange[T string | []string](change assistantNoteChange, current *T) error {
+	var before T
+	if err := json.Unmarshal(change.Before, &before); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(before, *current) {
+		return errAssistantNoteEditStale
+	}
+	return json.Unmarshal(change.After, current)
+}
+
 func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, changes []assistantNoteChange) (string, error) {
-	note, err := readAssistantNoteMetadata(ctx, tx, owner, id)
+	note, err := readAssistantNoteForEdit(ctx, tx, owner, id)
 	if err != nil {
 		return "", err
 	}
 	for _, change := range changes {
 		switch change.Field {
 		case "title":
-			if note.title != change.Before {
-				return "", errAssistantNoteEditStale
-			}
-			note.title = change.After
+			err = applyAssistantChange(change, &note.Title)
+		case "body":
+			err = applyAssistantChange(change, &note.Body)
+		case "tags":
+			err = applyAssistantChange(change, &note.Tags)
 		case "mood":
-			if note.mood != change.Before {
-				return "", errAssistantNoteEditStale
-			}
-			note.mood = change.After
+			err = applyAssistantChange(change, &note.Mood)
 		case "paper":
-			if note.effectivePaper() != change.Before {
-				return "", errAssistantNoteEditStale
-			}
-			note.paper, note.paperColor = change.After, ""
+			paper := assistantPaper(note)
+			err = applyAssistantChange(change, &paper)
+			setAssistantPaper(paper, &note.Paper, &note.PaperColor)
 		default:
 			return "", errors.New("unknown note edit field")
 		}
+		if err != nil {
+			return "", err
+		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE diary_entry SET title=?,mood=?,paper=?,paper_color=?,updated_at=UTC_TIMESTAMP(3)
-		WHERE id=? AND owner_id=? AND deleted_at IS NULL`, note.title, note.mood, note.paper, nullIfEmpty(note.paperColor), id, owner)
-	return note.title, err
+	tags, _ := json.Marshal(note.Tags)
+	_, err = tx.ExecContext(ctx, `UPDATE diary_entry SET title=?,body=?,tags=?,mood=?,paper=?,paper_color=?,updated_at=UTC_TIMESTAMP(3)
+		WHERE id=? AND owner_id=? AND deleted_at IS NULL`, note.Title, note.Body, tags, note.Mood, note.Paper, nullIfEmpty(note.PaperColor), id, owner)
+	return note.Title, err
 }

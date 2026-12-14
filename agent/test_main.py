@@ -1,9 +1,18 @@
+import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from main import app
+
+
+def tool_call(name, **arguments):
+    return {"tool_calls": [{
+        "id": name,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)},
+    }]}
 
 
 class RecentNoteTest(unittest.TestCase):
@@ -47,3 +56,49 @@ class RecentNoteTest(unittest.TestCase):
             self.assertIn("preview_note_edit", [tool["function"]["name"] for tool in complete.await_args.args[2]])
             self.assertEqual("preview_note_edit", complete.await_args.kwargs["force"])
         self.assertEqual({"id": 18, "mood": "开心", "paper": "rose"}, reply["editNote"])
+
+
+class PersonalNoteTest(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        self.input = {
+            "message": "把上个月手写的线性表笔记正文和标签改一下",
+            "activity": {"date": "2026-12-14"},
+            "noteAccess": {"port": 12345, "token": "a" * 64},
+        }
+
+    def test_search_read_and_preview_with_empty_history(self):
+        calls = [
+            tool_call("search_notes", query="线性表", **{"from": "2026-11-01", "to": "2026-11-30"}),
+            tool_call("read_note", id=91, fields=["body", "tags"]),
+            tool_call("preview_note_edit", id=91, body="新正文", tags=[]),
+        ]
+        results = [
+            {"notes": [{"id": 91, "title": "线性表", "date": "2026-11-08"}]},
+            {"id": 91, "title": "线性表", "body": "原始正文", "tags": ["旧标签"]},
+        ]
+        with patch("main.complete", side_effect=calls) as complete, patch("main.note_data", side_effect=results) as note_data:
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"id": 91, "body": "新正文", "tags": []}, response.json()["editNote"])
+        self.assertEqual(["search", "read"], [call.args[1] for call in note_data.await_args_list])
+        first, second, third = [call.args[1] for call in complete.await_args_list]
+        self.assertNotIn("12345", json.dumps(third))
+        self.assertNotIn("原始正文", json.dumps(first + second, ensure_ascii=False))
+        self.assertIn("原始正文", json.dumps(third, ensure_ascii=False))
+        self.assertNotIn("preview_note_edit", [item["function"]["name"] for item in complete.await_args_list[1].args[2]])
+
+    def test_preview_rejected_when_read_is_denied(self):
+        calls = [tool_call("read_note", id=92), tool_call("preview_note_edit", id=92, body="新正文")]
+        with patch("main.complete", side_effect=calls), patch("main.note_data", return_value={"error": "笔记不存在或不可访问"}):
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(422, response.status_code, response.text)
+
+    def test_recent_request_can_search_when_the_conversation_has_no_note(self):
+        self.input["message"] = "打开刚才那篇笔记"
+        calls = [tool_call("search_notes"), {"content": "找到多篇笔记，请提供标题。"}]
+        results = [{"error": "笔记不存在或不可访问"}, {"notes": [{"id": 91}, {"id": 92}]}]
+        with patch("main.complete", side_effect=calls), patch("main.note_data", side_effect=results) as note_data:
+            response = self.client.post("/v4/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["recent", "search"], [call.args[1] for call in note_data.await_args_list])

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,10 +33,18 @@ type assistantReply struct {
 	EditNote   *assistantNoteEditInput `json:"editNote,omitempty"`
 }
 
-func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) {
+func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
 	assistantConversationRoutes(router, db, secret)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	var noteTools *assistantNoteTools
+	if enabled && len(key) == 32 {
+		var err error
+		noteTools, err = startAssistantNoteTools(db)
+		if err != nil {
+			return err
+		}
+	}
+	client := &http.Client{Timeout: 85 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	for _, route := range []struct {
@@ -50,7 +57,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				unauthorized(c)
 				return
 			}
-			ctx, cancel := context.WithTimeout(c.Request.Context(), 50*time.Second)
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 			defer cancel()
 			var encrypted []byte
 			err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
@@ -94,7 +101,6 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			var input struct{ Message string }
 			var activity assistantActivity
 			history := []assistantContextMessage{}
-			notes := []assistantSavedNote{}
 			if !route.test {
 				if !bindAccountInput(c, &input) {
 					return
@@ -104,7 +110,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 					badAccountInput(c, "请输入 1 至 2000 个字符")
 					return
 				}
-				history, notes, err = readAssistantContext(ctx, db, owner, conversation.ID)
+				history, err = readAssistantContext(ctx, db, owner, conversation.ID)
 				if err != nil {
 					assistantConversationFailure(c, err)
 					return
@@ -115,14 +121,20 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 					return
 				}
 			}
-			payload, err := json.Marshal(gin.H{
-				"message": input.Message, "history": history, "savedNotes": notes, "activity": activity, "test": route.test,
-			})
+			run := gin.H{"message": input.Message, "history": history, "activity": activity, "test": route.test}
+			var grant *assistantNoteGrant
+			if !route.test {
+				token, scope, revoke := noteTools.grant(owner, version, conversation.ID)
+				defer revoke()
+				grant = scope
+				run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
+			}
+			payload, err := json.Marshal(run)
 			if err != nil {
 				accountFailure(c, err)
 				return
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v3/run", bytes.NewReader(payload))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/run", bytes.NewReader(payload))
 			if err != nil {
 				accountFailure(c, err)
 				return
@@ -145,7 +157,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			var reply assistantReply
-			if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&reply); err != nil || strings.TrimSpace(reply.Message) == "" {
+			if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&reply); err != nil || strings.TrimSpace(reply.Message) == "" {
 				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效结果"})
 				return
 			}
@@ -161,15 +173,19 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 					return
 				}
 			}
-			if reply.OpenNoteID != 0 && !slices.ContainsFunc(notes, func(note assistantSavedNote) bool { return note.ID == reply.OpenNoteID }) {
-				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效的笔记引用"})
-				return
+			if reply.OpenNoteID != 0 {
+				if _, read := grant.reads.Load(reply.OpenNoteID); !read {
+					c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效的笔记引用"})
+					return
+				}
 			}
 			if edit := reply.EditNote; edit != nil {
-				if reply.OpenNoteID != 0 || !slices.ContainsFunc(notes, func(note assistantSavedNote) bool { return note.ID == edit.ID }) || !edit.normalize() {
+				updated, read := grant.reads.Load(edit.ID)
+				if reply.OpenNoteID != 0 || !read || !edit.hasChanges() {
 					c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效的笔记修改，请重试"})
 					return
 				}
+				edit.readAt = updated.(time.Time)
 			}
 			reply.Note = note
 			data, err := saveAssistantTurn(ctx, db, owner, version, revision, conversation, input.Message, reply)
@@ -180,6 +196,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			c.JSON(http.StatusOK, response{Data: data})
 		})
 	}
+	return nil
 }
 
 func assistantErrorMessage(res *http.Response) string {

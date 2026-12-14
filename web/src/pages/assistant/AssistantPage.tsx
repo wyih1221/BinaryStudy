@@ -24,7 +24,10 @@ interface ChatMessage {
 
 interface NoteEdit {
   status: 'pending' | 'applied' | 'cancelled'
-  changes: { field: 'title' | 'mood' | 'paper'; before: string; after: string }[]
+  changes: (
+    | { field: 'tags'; before: string[]; after: string[] }
+    | { field: 'title' | 'body' | 'mood' | 'paper'; before: string; after: string }
+  )[]
 }
 
 interface Transcript {
@@ -33,7 +36,7 @@ interface Transcript {
 }
 
 const conversationsPath = '/api/assistant/conversations'
-const noteFields = { title: '标题', mood: '心情', paper: '纸色' }
+const noteFields = { title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
 const paperNames: Record<string, string> = { cream: '米白', blue: '浅蓝', rose: '浅粉', mint: '浅绿' }
 
 function noteValue(field: keyof typeof noteFields, value: string) {
@@ -183,9 +186,23 @@ export function AssistantPage() {
                     <p className={styles.reply}>{item.content}</p>
                     {item.noteEdit && (
                       <ul className={styles.editChanges} aria-label="笔记修改内容">
-                        {item.noteEdit.changes.map(({ field, before, after }) => (
-                          <li key={field}>{noteFields[field]}：{noteValue(field, before)} → {noteValue(field, after)}</li>
-                        ))}
+                        {item.noteEdit.changes.map((change) => {
+                          const { field } = change
+                          if (field === 'body') {
+                            return (
+                              <li key={field}>
+                                <details>
+                                  <summary>正文修改</summary>
+                                  <p className={styles.reply}>修改前<br />{noteValue(field, change.before)}</p>
+                                  <p className={styles.reply}>修改后<br />{noteValue(field, change.after)}</p>
+                                </details>
+                              </li>
+                            )
+                          }
+                          const before = field === 'tags' ? change.before.join('、') : change.before
+                          const after = field === 'tags' ? change.after.join('、') : change.after
+                          return <li key={field}>{noteFields[field]}：{noteValue(field, before)} → {noteValue(field, after)}</li>
+                        })}
                       </ul>
                     )}
                     {item.noteEdit?.status === 'pending' && (

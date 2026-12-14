@@ -16,7 +16,6 @@ const (
 	assistantMessageLimit        = 2000
 	assistantHistoryLimit        = 12
 	assistantHistoryMessageLimit = 1000
-	assistantSavedNoteLimit      = 4
 )
 
 var (
@@ -41,11 +40,6 @@ type assistantMessage struct {
 type assistantContextMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
-}
-
-type assistantSavedNote struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
 }
 
 func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -149,44 +143,28 @@ func readAssistantConversation(ctx context.Context, db *sql.DB, owner, id int64)
 	return conversation, revision, err
 }
 
-func readAssistantContext(ctx context.Context, db *sql.DB, owner, id int64) ([]assistantContextMessage, []assistantSavedNote, error) {
+func readAssistantContext(ctx context.Context, db *sql.DB, owner, id int64) ([]assistantContextMessage, error) {
 	history := []assistantContextMessage{}
 	rows, err := db.QueryContext(ctx, `SELECT m.role,LEFT(m.content,?)
 		FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
 		WHERE s.id=? AND s.owner_id=? ORDER BY m.id DESC LIMIT ?`, assistantHistoryMessageLimit, id, owner, assistantHistoryLimit)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var message assistantContextMessage
 		if err := rows.Scan(&message.Role, &message.Content); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		history = append(history, message)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	slices.Reverse(history)
 
-	notes := []assistantSavedNote{}
-	noteRows, err := db.QueryContext(ctx, `SELECT n.id,n.title
-		FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-		JOIN diary_entry n ON n.id=m.note_id AND n.owner_id=s.owner_id AND n.deleted_at IS NULL
-		WHERE s.id=? AND s.owner_id=? AND m.created_note=TRUE ORDER BY m.id DESC LIMIT ?`, id, owner, assistantSavedNoteLimit)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer noteRows.Close()
-	for noteRows.Next() {
-		var note assistantSavedNote
-		if err := noteRows.Scan(&note.ID, &note.Title); err != nil {
-			return nil, nil, err
-		}
-		notes = append(notes, note)
-	}
-	return history, notes, noteRows.Err()
+	return history, nil
 }
 
 func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision int64, conversation assistantConversation, content string, reply assistantReply) (gin.H, error) {

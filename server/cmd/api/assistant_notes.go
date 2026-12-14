@@ -1,0 +1,217 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+type assistantNoteTools struct {
+	port   int
+	grants sync.Map
+}
+
+type assistantNoteGrant struct {
+	owner, version, conversation int64
+	reads                        sync.Map
+}
+
+type assistantNoteQuery struct {
+	Operation string   `json:"operation"`
+	Query     string   `json:"query"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	BeforeID  int64    `json:"before_id"`
+	ID        int64    `json:"id"`
+	Fields    []string `json:"fields"`
+	Offset    int      `json:"offset"`
+}
+
+func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	tools := &assistantNoteTools{port: listener.Addr().(*net.TCPAddr).Port}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /notes", func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		value, granted := tools.grants.Load(token)
+		if !ok || !granted {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		var query assistantNoteQuery
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&query); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		grant := value.(*assistantNoteGrant)
+		var data any
+		var err error
+		switch query.Operation {
+		case "search":
+			data, err = grant.search(ctx, db, query)
+		case "read", "recent":
+			data, err = grant.read(ctx, db, query)
+		default:
+			err = diaryInputError("未知笔记操作")
+		}
+		var invalid diaryInputError
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			w.WriteHeader(http.StatusNotFound)
+		case errors.As(err, &invalid):
+			w.WriteHeader(http.StatusBadRequest)
+		case err != nil:
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(data)
+		}
+	})
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
+	go server.Serve(listener)
+	return tools, nil
+}
+
+func (tools *assistantNoteTools) grant(owner, version, conversation int64) (string, *assistantNoteGrant, func()) {
+	var random [32]byte
+	rand.Read(random[:])
+	token := hex.EncodeToString(random[:])
+	grant := &assistantNoteGrant{owner: owner, version: version, conversation: conversation}
+	tools.grants.Store(token, grant)
+	return token, grant, func() { tools.grants.Delete(token) }
+}
+
+const assistantNoteOwner = ` WHERE owner_id=? AND deleted_at IS NULL AND EXISTS (
+	SELECT 1 FROM ` + userTable + ` WHERE id=diary_entry.owner_id AND session_version=? AND deleted_at IS NULL)`
+
+type assistantNoteMatch struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	Date  string `json:"date"`
+}
+
+func (grant *assistantNoteGrant) search(ctx context.Context, db *sql.DB, query assistantNoteQuery) (any, error) {
+	where := assistantNoteOwner
+	args := []any{grant.owner, grant.version}
+	for _, filter := range []struct{ value, clause string }{
+		{query.From, " AND entry_date>=?"},
+		{query.To, " AND entry_date<=?"},
+	} {
+		if filter.value == "" {
+			continue
+		}
+		if _, err := time.Parse(time.DateOnly, filter.value); err != nil {
+			return nil, diaryInputError("日期格式不对")
+		}
+		where += filter.clause
+		args = append(args, filter.value)
+	}
+	if keyword := strings.TrimSpace(query.Query); keyword != "" {
+		where += " AND (LOCATE(?,title)>0 OR LOCATE(?,body)>0 OR LOCATE(?,CAST(tags AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci)>0)"
+		args = append(args, keyword, keyword, keyword)
+	}
+	if query.BeforeID > 0 {
+		where += " AND id<?"
+		args = append(args, query.BeforeID)
+	}
+	const pageSize = 8
+	rows, err := db.QueryContext(ctx, "SELECT id,title,entry_date FROM diary_entry"+where+" ORDER BY id DESC LIMIT ?", append(args, pageSize+1)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	matches := []assistantNoteMatch{}
+	for rows.Next() {
+		var match assistantNoteMatch
+		var date time.Time
+		if err := rows.Scan(&match.ID, &match.Title, &date); err != nil {
+			return nil, err
+		}
+		match.Date = date.Format(time.DateOnly)
+		matches = append(matches, match)
+	}
+	result := map[string]any{"notes": matches}
+	if len(matches) > pageSize {
+		result["notes"] = matches[:pageSize]
+		result["before_id"] = matches[pageSize-1].ID
+	}
+	return result, rows.Err()
+}
+
+func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query assistantNoteQuery) (any, error) {
+	fields := map[string]bool{}
+	for _, field := range query.Fields {
+		switch field {
+		case "body", "tags", "mood", "paper":
+			fields[field] = true
+		default:
+			return nil, diaryInputError("未知笔记字段")
+		}
+	}
+	if query.Offset < 0 {
+		return nil, diaryInputError("正文位置不对")
+	}
+	// Only send requested fields. SUBSTRING uses character offsets in MySQL.
+	const chunkSize = 8000
+	var id int64
+	var title, body, mood, paper string
+	var date, updated time.Time
+	var tags []byte
+	where := assistantNoteOwner + " AND id=?"
+	args := []any{fields["body"], query.Offset + 1, chunkSize + 1, fields["tags"], fields["mood"], fields["paper"], grant.owner, grant.version}
+	if query.Operation == "recent" {
+		where = assistantNoteOwner + ` AND id IN (
+			SELECT note_id FROM assistant_message WHERE conversation_id=? AND note_id IS NOT NULL
+		) ORDER BY (SELECT MAX(id) FROM assistant_message WHERE conversation_id=? AND note_id=diary_entry.id) DESC LIMIT 1`
+		args = append(args, grant.conversation, grant.conversation)
+	} else {
+		args = append(args, query.ID)
+	}
+	err := db.QueryRowContext(ctx, `SELECT id,title,entry_date,updated_at,
+		IF(?,SUBSTRING(body,?,?),''),IF(?,tags,'[]'),IF(?,mood,''),IF(?,COALESCE(paper_color,paper),'')
+		FROM diary_entry`+where, args...).Scan(&id, &title, &date, &updated, &body, &tags, &mood, &paper)
+	if err != nil {
+		return nil, err
+	}
+	grant.reads.LoadOrStore(id, utcWall(updated))
+	result := map[string]any{"id": id, "title": title, "date": date.Format(time.DateOnly)}
+	if fields["body"] {
+		runes := []rune(body)
+		result["body"] = string(runes[:min(len(runes), chunkSize)])
+		if len(runes) > chunkSize {
+			result["offset"] = query.Offset + chunkSize
+		}
+	}
+	if fields["tags"] {
+		var values []string
+		if err := json.Unmarshal(tags, &values); err != nil {
+			return nil, err
+		}
+		if values == nil {
+			values = []string{}
+		}
+		result["tags"] = values
+	}
+	if fields["mood"] {
+		result["mood"] = mood
+	}
+	if fields["paper"] {
+		result["paper"] = paper
+	}
+	return result, nil
+}
