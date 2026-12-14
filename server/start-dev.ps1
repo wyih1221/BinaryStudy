@@ -1,3 +1,5 @@
+param([switch]$EnableAssistant)
+
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -15,6 +17,21 @@ try {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     $env:JWT_SECRET = [Convert]::ToBase64String($bytes)
+    if ($EnableAssistant) {
+        if (-not $env:AI_KEY_ENCRYPTION_KEY) {
+            $keyDirectory = Join-Path $env:LOCALAPPDATA 'BinaryStudy'
+            $keyPath = Join-Path $keyDirectory 'development-ai-key'
+            if (-not (Test-Path -LiteralPath $keyPath)) {
+                New-Item -Path $keyDirectory -ItemType Directory -Force | Out-Null
+                $keyBytes = New-Object byte[] 32
+                $keyRandom = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+                try { $keyRandom.GetBytes($keyBytes) } finally { $keyRandom.Dispose() }
+                Set-Content -LiteralPath $keyPath -Value ([Convert]::ToBase64String($keyBytes)) -Encoding ascii
+            }
+            $env:AI_KEY_ENCRYPTION_KEY = (Get-Content -LiteralPath $keyPath -Raw).Trim()
+        }
+        $env:AGENT_ENABLED = 'true'
+    }
     $env:API_ADDR = "127.0.0.1:$port"
     Write-Host "Check MySQL at http://127.0.0.1:$port/api/ready"
     & $go.Source run ./cmd/api

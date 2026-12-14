@@ -14,6 +14,7 @@ export const authApi = {
     request<User>('PATCH', '/api/me/settings', input),
 
   saveAIKey: (key: string) => request<User>('PUT', '/api/me/ai', { key }),
+  testAIKey: () => request<{ message: string }>('POST', '/api/ai/test-key'),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<null>('PUT', '/api/me/password', { currentPassword, newPassword }),
   deleteAccount: (currentPassword: string) =>

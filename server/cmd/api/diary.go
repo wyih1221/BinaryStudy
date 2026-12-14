@@ -172,18 +172,27 @@ func diaryCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
+	return insertDiaryEntry(ctx, db, owner, input)
+}
+
+type diaryWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func insertDiaryEntry(ctx context.Context, db diaryWriter, owner int64, input diaryInput) (diaryEntry, error) {
 	tags, _ := json.Marshal(input.Tags)
 	photos, _ := json.Marshal(input.Photos)
 	result, err := db.ExecContext(ctx, "INSERT INTO diary_entry (owner_id,title,body,entry_date,paper,paper_color,mood,tags,photos,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
 		owner, input.Title, input.Body, input.Date, input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos)
 	if err != nil {
-		return nil, err
+		return diaryEntry{}, err
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
-		return nil, err
+		return diaryEntry{}, err
 	}
-	return readDiaryEntry(ctx, db, owner, id)
+	return scanDiaryEntry(db.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=?", id, owner))
 }
 
 func diaryUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {

@@ -65,6 +65,7 @@ export function SettingsPage() {
   const resetPractice = usePracticeStore((s) => s.reset)
 
   const [aiKey, setAiKey] = useLocalValue<string>('bh.aiKey', '')
+  const [testingKey, setTestingKey] = useState(false)
   const assistantName = useAssistantName()
   const setAssistantName = useSetAssistantName()
   const [assistantDraft, setAssistantDraft] = useState(assistantName)
@@ -109,16 +110,37 @@ export function SettingsPage() {
   }
 
   function saveAiKey() {
+    const key = keyDraft.trim()
     if (!USE_MOCK) {
       void runSave(
-        () => writeAccount(() => authApi.saveAIKey(keyDraft)),
-        () => { setKeyDraft(''); setDialog(null); toast('API Key 设置已保存', 'ok') },
+        () => writeAccount(() => authApi.saveAIKey(key)),
+        () => {
+          setKeyDraft('')
+          setDialog(null)
+          if (!key) {
+            toast('API Key 已移除', 'ok')
+            return
+          }
+          void testSavedAIKey()
+        },
       )
       return
     }
-    setAiKey(keyDraft.trim())
+    setAiKey(key)
     setDialog(null)
     toast('已保存到本机', 'ok')
+  }
+
+  async function testSavedAIKey() {
+    setTestingKey(true)
+    try {
+      const result = await authApi.testAIKey()
+      toast(result.message, 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '连接失败', 'error')
+    } finally {
+      setTestingKey(false)
+    }
   }
 
   function doLogout() {
@@ -164,7 +186,7 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <Card title="AI 服务" desc={USE_MOCK ? "Key 只保存在本机浏览器" : "Key 在服务端加密保存，供后续 AI 功能使用"}>
+        <Card title="AI 服务" desc={USE_MOCK ? "Key 只保存在本机浏览器" : "DeepSeek V4.1 Flash · Key 在服务端加密保存"}>
           <div className="flex flex-wrap items-center gap-3">
             <span
               className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-[12px]"
@@ -186,15 +208,14 @@ export function SettingsPage() {
             >
               配置 Key
             </button>
-            {USE_MOCK && <button
+            <button
               type="button"
-              onClick={() =>
-                toast(aiKey ? '测试通过（演示环境不真实请求）' : '先配置 Key 再测试', aiKey ? 'ok' : 'error')
-              }
+              disabled={USE_MOCK || !settings?.hasAIKey || testingKey}
+              onClick={testSavedAIKey}
               className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
             >
-              测试连接
-            </button>}
+              {testingKey ? '测试中…' : '测试连接'}
+            </button>
           </div>
           <form className="mt-4" onSubmit={(event) => {
             event.preventDefault()
@@ -377,6 +398,8 @@ export function SettingsPage() {
           <label htmlFor="ai-key">API Key</label>
           <input
             id="ai-key" type="password"
+            autoComplete="new-password"
+            spellCheck={false}
             className="bh-input"
             placeholder="sk-..."
             value={keyDraft}
