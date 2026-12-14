@@ -28,7 +28,7 @@
 
 以下命令在各自的 PowerShell 终端中执行。已经运行的服务可以继续使用。
 
-### 1. 启动 Python Agent（使用助手时）
+### 1. 启动 Python Agent
 
 此步骤适用于包含 `agent/` 的本地开发版本。
 
