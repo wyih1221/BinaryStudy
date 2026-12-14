@@ -50,20 +50,25 @@ Set-Location E:\code\BinaryStudy\server
 
 ### 3. 启动前端
 
-在 `web/.env.development.local` 保存以下本地配置。如果 Go 打印了其他端口，将 `8082` 改成实际端口。修改配置后重启 Vite。
+**日常启动只需在 PowerShell 执行这两行。** 如果 VS Code 已经启动了 Vite，可以直接打开[本地前端](http://localhost:5173/)。
+
+```powershell
+Set-Location E:\code\BinaryStudy\web
+npm run dev
+```
+
+**首次配置真实后端**。在 VS Code 中打开或创建 `web/.env.development.local`，将下面两行作为文件内容保存。这个代码块使用 `.env` 文件格式。如果 Go 打印了其他端口，将 `8082` 改成实际端口。修改配置后重启 Vite。
 
 ```dotenv
 VITE_USE_MOCK=false
 API_PROXY_TARGET=http://127.0.0.1:8082
 ```
 
-```powershell
-Set-Location E:\code\BinaryStudy\web
-npm ci
-npm run dev
-```
+**首次安装或锁文件更新后**。进入 `web/` 后，先执行下面的安装命令，再执行上面的 `npm run dev`。
 
-`npm ci` 在首次运行或依赖锁文件更新后执行。以后可以继续用 VS Code 的原有启动方式，访问 [本地前端](http://localhost:5173/)。
+```powershell
+npm ci
+```
 
 首次使用助手，在「设置 → AI 服务」保存 DeepSeek 官方 API Key，再到助手页试一句「总结我今天的学习，写成一篇浅蓝色笔记」。启用助手的 Go 启动脚本会保留本地加密密钥，重启后可以继续使用已保存的 API Key。如果重新回到登录页，重新登录即可。 [本地设置页](http://localhost:5173/settings)
 
