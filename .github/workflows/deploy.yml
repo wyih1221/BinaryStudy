@@ -65,7 +65,8 @@ jobs:
             set -euo pipefail
             cd /www/wwwroot/agent
             if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi
-            .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
+            .venv/bin/pip install -q --disable-pip-version-check --timeout 20 --retries 3 \
+              -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
             cp binarystudy-agent.service /etc/systemd/system/
             systemctl daemon-reload
             systemctl enable binarystudy-agent >/dev/null 2>&1 || true
