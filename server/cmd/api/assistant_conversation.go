@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +23,7 @@ const (
 var (
 	errAssistantConversationMissing = errors.New("assistant conversation missing")
 	errAssistantConversationChanged = errors.New("assistant conversation changed")
+	errAssistantMessageMissing      = errors.New("assistant message missing")
 )
 
 type assistantConversation struct {
@@ -111,6 +114,106 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		c.JSON(http.StatusOK, response{Data: gin.H{"conversation": conversation, "messages": messages}})
 		return nil
 	}))
+	router.PATCH(path+"/:id", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+		id := assistantConversationID(c)
+		var input struct{ Title string }
+		if !bindAccountInput(c, &input) {
+			return nil
+		}
+		title, ok := normalizeConversationTitle(input.Title)
+		if !ok {
+			badAccountInput(c, "对话名称需为 1 至 60 个字符")
+			return nil
+		}
+		if _, _, err := readAssistantConversation(ctx, db, owner, id); err != nil {
+			assistantConversationFailure(c, err)
+			return nil
+		}
+		if _, err := db.ExecContext(ctx, "UPDATE assistant_conversation SET title=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=?", title, id, owner); err != nil {
+			return err
+		}
+		c.JSON(http.StatusOK, response{Data: assistantConversation{ID: id, Title: title}})
+		return nil
+	}))
+	router.DELETE(path+"/:id", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+		id := assistantConversationID(c)
+		result, err := db.ExecContext(ctx, "DELETE FROM assistant_conversation WHERE id=? AND owner_id=?", id, owner)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			assistantConversationFailure(c, errAssistantConversationMissing)
+			return nil
+		}
+		c.JSON(http.StatusOK, response{Data: gin.H{"deleted": true}})
+		return nil
+	}))
+	router.DELETE(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+		var input struct {
+			IDs []int64 `json:"ids"`
+			All bool    `json:"all"`
+		}
+		if !bindAccountInput(c, &input) {
+			return nil
+		}
+		if input.All {
+			result, err := db.ExecContext(ctx, "DELETE FROM assistant_conversation WHERE owner_id=?", owner)
+			if err != nil {
+				return err
+			}
+			affected, _ := result.RowsAffected()
+			c.JSON(http.StatusOK, response{Data: gin.H{"deleted": affected}})
+			return nil
+		}
+		ids := uniquePositiveIDs(input.IDs)
+		if len(ids) == 0 {
+			badAccountInput(c, "请选择要删除的对话")
+			return nil
+		}
+		if len(ids) > 200 {
+			badAccountInput(c, "每次最多删除 200 条对话")
+			return nil
+		}
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, 0, len(ids)+1)
+		args = append(args, owner)
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		result, err := db.ExecContext(ctx, "DELETE FROM assistant_conversation WHERE owner_id=? AND id IN ("+placeholders+")", args...)
+		if err != nil {
+			return err
+		}
+		affected, _ := result.RowsAffected()
+		c.JSON(http.StatusOK, response{Data: gin.H{"deleted": affected}})
+		return nil
+	}))
+}
+
+func normalizeConversationTitle(raw string) (string, bool) {
+	title := strings.TrimSpace(raw)
+	count := utf8.RuneCountInString(title)
+	return title, count >= 1 && count <= 60
+}
+
+func uniquePositiveIDs(ids []int64) []int64 {
+	seen := make(map[int64]struct{}, len(ids))
+	result := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+	return result
 }
 
 func assistantConversationID(c *gin.Context) int64 {
@@ -127,6 +230,8 @@ func assistantConversationFailure(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, response{Code: 40431, Message: "会话不存在"})
 	case errors.Is(err, errAssistantConversationChanged):
 		c.JSON(http.StatusConflict, response{Code: 40931, Message: "会话已在其他页面更新，请刷新后重试"})
+	case errors.Is(err, errAssistantMessageMissing):
+		c.JSON(http.StatusNotFound, response{Code: 40432, Message: "要重发的消息不存在"})
 	default:
 		accountFailure(c, err)
 	}
@@ -143,11 +248,37 @@ func readAssistantConversation(ctx context.Context, db *sql.DB, owner, id int64)
 	return conversation, revision, err
 }
 
-func readAssistantContext(ctx context.Context, db *sql.DB, owner, id int64) ([]assistantContextMessage, error) {
+func validateAssistantReplaceMessage(ctx context.Context, db *sql.DB, owner, convID, replaceID int64) (bool, error) {
+	var role string
+	err := db.QueryRowContext(ctx, `SELECT m.role FROM assistant_message m
+		JOIN assistant_conversation s ON s.id=m.conversation_id
+		WHERE m.id=? AND s.id=? AND s.owner_id=?`, replaceID, convID, owner).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) || role != "user" {
+		return false, errAssistantMessageMissing
+	}
+	if err != nil {
+		return false, err
+	}
+	var hasEarlier bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM assistant_message WHERE conversation_id=? AND id<?)", convID, replaceID).Scan(&hasEarlier); err != nil {
+		return false, err
+	}
+	return !hasEarlier, nil
+}
+
+func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, beforeID int64) ([]assistantContextMessage, error) {
 	history := []assistantContextMessage{}
-	rows, err := db.QueryContext(ctx, `SELECT m.role,LEFT(m.content,?)
+	query := `SELECT m.role,LEFT(m.content,?)
 		FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-		WHERE s.id=? AND s.owner_id=? ORDER BY m.id DESC LIMIT ?`, assistantHistoryMessageLimit, id, owner, assistantHistoryLimit)
+		WHERE s.id=? AND s.owner_id=?`
+	args := []any{assistantHistoryMessageLimit, id, owner}
+	if beforeID > 0 {
+		query += " AND m.id<?"
+		args = append(args, beforeID)
+	}
+	query += " ORDER BY m.id DESC LIMIT ?"
+	args = append(args, assistantHistoryLimit)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +298,7 @@ func readAssistantContext(ctx context.Context, db *sql.DB, owner, id int64) ([]a
 	return history, nil
 }
 
-func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision int64, conversation assistantConversation, content string, reply assistantReply) (gin.H, error) {
+func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision int64, conversation assistantConversation, content string, reply assistantReply, replaceFromID int64, replaceIsFirst bool) (gin.H, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -178,9 +309,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision
 	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL FOR UPDATE", owner, version).Scan(&active); err != nil {
 		return nil, err
 	}
-	if revision == 0 {
+	if revision == 0 || (replaceFromID > 0 && replaceIsFirst) {
 		title := []rune(content)
 		conversation.Title = string(title[:min(len(title), 60)])
+	}
+	if replaceFromID > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM assistant_message WHERE conversation_id=? AND id>=?", conversation.ID, replaceFromID); err != nil {
+			return nil, err
+		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE assistant_conversation SET title=?,revision=revision+1,updated_at=UTC_TIMESTAMP(3)
 		WHERE id=? AND owner_id=? AND revision=?`, conversation.Title, conversation.ID, owner, revision)

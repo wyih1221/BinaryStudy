@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -33,6 +34,156 @@ type assistantReply struct {
 	EditNote   *assistantNoteEditInput `json:"editNote,omitempty"`
 }
 
+type assistantPreparedRun struct {
+	owner                int64
+	version              int64
+	conversation         assistantConversation
+	revision             int64
+	apiKey               []byte
+	message              string
+	replaceFromMessageID int64
+	replaceIsFirst       bool
+	activity             assistantActivity
+	payload              []byte
+	grant                *assistantNoteGrant
+	revoke               func()
+}
+
+func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
+	owner, version, ok := authenticate(c, secret)
+	if !ok {
+		unauthorized(c)
+		return nil, false
+	}
+	var encrypted []byte
+	err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
+		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", owner, version).Scan(&encrypted)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	var conversation assistantConversation
+	var revision int64
+	if !test {
+		conversation, revision, err = readAssistantConversation(ctx, db, owner, assistantConversationID(c))
+		if err != nil {
+			assistantConversationFailure(c, err)
+			return nil, false
+		}
+	}
+	if !enabled || len(key) != 32 {
+		c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "助手服务尚未启用"})
+		return nil, false
+	}
+	if len(encrypted) == 0 {
+		badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
+		return nil, false
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	apiKey, err := aead.Open(nil, nil, encrypted, nil)
+	if err != nil {
+		badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
+		return nil, false
+	}
+	var input struct {
+		Message              string
+		ReplaceFromMessageID int64 `json:"replaceFromMessageId"`
+	}
+	var activity assistantActivity
+	var replaceIsFirst bool
+	history := []assistantContextMessage{}
+	if !test {
+		if !bindAccountInput(c, &input) {
+			return nil, false
+		}
+		input.Message = strings.TrimSpace(input.Message)
+		if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
+			badAccountInput(c, "请输入 1 至 2000 个字符")
+			return nil, false
+		}
+		if input.ReplaceFromMessageID > 0 {
+			replaceIsFirst, err = validateAssistantReplaceMessage(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
+			if err != nil {
+				assistantConversationFailure(c, err)
+				return nil, false
+			}
+		}
+		history, err = readAssistantContext(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
+		if err != nil {
+			assistantConversationFailure(c, err)
+			return nil, false
+		}
+		activity, err = readAssistantActivity(ctx, db, owner, time.Now())
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+	}
+	run := gin.H{"message": input.Message, "history": history, "activity": activity, "test": test}
+	var grant *assistantNoteGrant
+	revoke := func() {}
+	if !test {
+		token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID)
+		grant = scope
+		revoke = revokeFn
+		run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
+	}
+	payload, err := json.Marshal(run)
+	if err != nil {
+		revoke()
+		accountFailure(c, err)
+		return nil, false
+	}
+	return &assistantPreparedRun{
+		owner:                owner,
+		version:              version,
+		conversation:         conversation,
+		revision:             revision,
+		apiKey:               apiKey,
+		message:              input.Message,
+		replaceFromMessageID: input.ReplaceFromMessageID,
+		replaceIsFirst:       replaceIsFirst,
+		activity:             activity,
+		payload:              payload,
+		grant:                grant,
+		revoke:               revoke,
+	}, true
+}
+
+func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
+	var note *diaryInput
+	if reply.Note != nil {
+		note = &diaryInput{Title: reply.Note.Title, Body: reply.Note.Body, Paper: reply.Note.Paper, Date: prep.activity.Date}
+		if err := note.normalize(); err != nil || note.Title == "" || strings.TrimSpace(note.Body) == "" || reply.OpenNoteID != 0 || reply.EditNote != nil {
+			return nil, "助手生成的笔记有误，请重试", nil
+		}
+	}
+	if reply.OpenNoteID != 0 {
+		if _, read := prep.grant.reads.Load(reply.OpenNoteID); !read {
+			return nil, "助手返回了无效的笔记引用", nil
+		}
+	}
+	if edit := reply.EditNote; edit != nil {
+		updated, read := prep.grant.reads.Load(edit.ID)
+		if reply.OpenNoteID != 0 || !read || !edit.hasChanges() {
+			return nil, "助手返回了无效的笔记修改，请重试", nil
+		}
+		edit.readAt = updated.(time.Time)
+	}
+	reply.Note = note
+	data, err := saveAssistantTurn(ctx, db, prep.owner, prep.version, prep.revision, prep.conversation, prep.message, reply, prep.replaceFromMessageID, prep.replaceIsFirst)
+	return data, "", err
+}
+
 func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
 	assistantConversationRoutes(router, db, secret)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
@@ -47,100 +198,28 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	client := &http.Client{Timeout: 85 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	streamClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	for _, route := range []struct {
 		path string
 		test bool
 	}{{"/api/assistant/conversations/:id/messages", false}, {"/api/ai/test-key", true}} {
 		router.POST(route.path, func(c *gin.Context) {
-			owner, version, ok := authenticate(c, secret)
-			if !ok {
-				unauthorized(c)
-				return
-			}
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 			defer cancel()
-			var encrypted []byte
-			err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
-				" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", owner, version).Scan(&encrypted)
-			if err != nil {
-				accountFailure(c, err)
+			prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools, route.test)
+			if !ok {
 				return
 			}
-			var conversation assistantConversation
-			var revision int64
-			if !route.test {
-				conversation, revision, err = readAssistantConversation(ctx, db, owner, assistantConversationID(c))
-				if err != nil {
-					assistantConversationFailure(c, err)
-					return
-				}
-			}
-			if !enabled || len(key) != 32 {
-				c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "助手服务尚未启用"})
-				return
-			}
-			if len(encrypted) == 0 {
-				badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
-				return
-			}
-			block, err := aes.NewCipher(key)
-			if err != nil {
-				accountFailure(c, err)
-				return
-			}
-			aead, err := cipher.NewGCMWithRandomNonce(block)
-			if err != nil {
-				accountFailure(c, err)
-				return
-			}
-			apiKey, err := aead.Open(nil, nil, encrypted, nil)
-			if err != nil {
-				badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
-				return
-			}
-			var input struct{ Message string }
-			var activity assistantActivity
-			history := []assistantContextMessage{}
-			if !route.test {
-				if !bindAccountInput(c, &input) {
-					return
-				}
-				input.Message = strings.TrimSpace(input.Message)
-				if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
-					badAccountInput(c, "请输入 1 至 2000 个字符")
-					return
-				}
-				history, err = readAssistantContext(ctx, db, owner, conversation.ID)
-				if err != nil {
-					assistantConversationFailure(c, err)
-					return
-				}
-				activity, err = readAssistantActivity(ctx, db, owner, time.Now())
-				if err != nil {
-					accountFailure(c, err)
-					return
-				}
-			}
-			run := gin.H{"message": input.Message, "history": history, "activity": activity, "test": route.test}
-			var grant *assistantNoteGrant
-			if !route.test {
-				token, scope, revoke := noteTools.grant(owner, version, conversation.ID)
-				defer revoke()
-				grant = scope
-				run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
-			}
-			payload, err := json.Marshal(run)
-			if err != nil {
-				accountFailure(c, err)
-				return
-			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/run", bytes.NewReader(payload))
+			defer prep.revoke()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/run", bytes.NewReader(prep.payload))
 			if err != nil {
 				accountFailure(c, err)
 				return
 			}
 			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+string(apiKey))
+			req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
 			res, err := client.Do(req)
 			if err != nil {
 				c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
@@ -165,30 +244,11 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				c.JSON(http.StatusOK, response{Data: gin.H{"message": reply.Message}})
 				return
 			}
-			var note *diaryInput
-			if reply.Note != nil {
-				note = &diaryInput{Title: reply.Note.Title, Body: reply.Note.Body, Paper: reply.Note.Paper, Date: activity.Date}
-				if err := note.normalize(); err != nil || note.Title == "" || strings.TrimSpace(note.Body) == "" || reply.OpenNoteID != 0 || reply.EditNote != nil {
-					c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手生成的笔记有误，请重试"})
-					return
-				}
+			data, validationErr, err := validateAndSaveAssistantReply(ctx, db, prep, reply)
+			if validationErr != "" {
+				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: validationErr})
+				return
 			}
-			if reply.OpenNoteID != 0 {
-				if _, read := grant.reads.Load(reply.OpenNoteID); !read {
-					c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效的笔记引用"})
-					return
-				}
-			}
-			if edit := reply.EditNote; edit != nil {
-				updated, read := grant.reads.Load(edit.ID)
-				if reply.OpenNoteID != 0 || !read || !edit.hasChanges() {
-					c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效的笔记修改，请重试"})
-					return
-				}
-				edit.readAt = updated.(time.Time)
-			}
-			reply.Note = note
-			data, err := saveAssistantTurn(ctx, db, owner, version, revision, conversation, input.Message, reply)
 			if err != nil {
 				assistantConversationFailure(c, err)
 				return
@@ -196,7 +256,151 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			c.JSON(http.StatusOK, response{Data: data})
 		})
 	}
+	router.POST("/api/assistant/conversations/:id/messages/stream", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
+		defer cancel()
+		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools, false)
+		if !ok {
+			return
+		}
+		defer prep.revoke()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/stream", bytes.NewReader(prep.payload))
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
+		res, err := streamClient.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
+			return
+		}
+		defer res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "Agent 版本过旧，请重启本地 Agent 服务"})
+			return
+		}
+		if res.StatusCode != http.StatusOK {
+			message := assistantErrorMessage(res)
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: message})
+			return
+		}
+
+		c.Header("Content-Type", "text/event-stream; charset=utf-8")
+		c.Header("Cache-Control", "no-cache, no-transform")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		c.Status(http.StatusOK)
+		flusher, _ := c.Writer.(http.Flusher)
+
+		writeSSE := func(event string, data []byte) {
+			_, _ = fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", event, data)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		writeError := func(msg string) {
+			encoded, _ := json.Marshal(gin.H{"message": msg})
+			writeSSE("error", encoded)
+		}
+
+		scanner := bufio.NewScanner(res.Body)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		var eventLines []string
+		for scanner.Scan() {
+			line := scanner.Text()
+			if line != "" {
+				eventLines = append(eventLines, line)
+				continue
+			}
+			if len(eventLines) == 0 {
+				continue
+			}
+			eventName, eventData := parseSSEBlock(eventLines)
+			eventLines = eventLines[:0]
+			if eventName == "" || len(eventData) == 0 {
+				continue
+			}
+			switch eventName {
+			case "status", "delta":
+				writeSSE(eventName, eventData)
+			case "error":
+				var payload struct {
+					Status int `json:"status"`
+					Detail struct {
+						UpstreamStatus int `json:"upstreamStatus"`
+					} `json:"detail"`
+				}
+				_ = json.Unmarshal(eventData, &payload)
+				writeError(mapAssistantErrorStatus(payload.Status, payload.Detail.UpstreamStatus))
+				return
+			case "done":
+				var reply assistantReply
+				if err := json.Unmarshal(eventData, &reply); err != nil || strings.TrimSpace(reply.Message) == "" {
+					writeError("助手返回了无效结果")
+					return
+				}
+				data, validationErr, err := validateAndSaveAssistantReply(ctx, db, prep, reply)
+				if validationErr != "" {
+					writeError(validationErr)
+					return
+				}
+				if err != nil {
+					writeError("保存对话失败，请稍后重试")
+					return
+				}
+				encoded, err := json.Marshal(data)
+				if err != nil {
+					writeError("保存对话失败，请稍后重试")
+					return
+				}
+				writeSSE("done", encoded)
+				return
+			}
+		}
+	})
 	return nil
+}
+
+func parseSSEBlock(lines []string) (string, []byte) {
+	var eventName string
+	var dataParts []string
+	for _, line := range lines {
+		if strings.HasPrefix(line, "event:") {
+			eventName = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		} else if strings.HasPrefix(line, "data:") {
+			dataParts = append(dataParts, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	if eventName == "" || len(dataParts) == 0 {
+		return "", nil
+	}
+	return eventName, []byte(strings.Join(dataParts, "\n"))
+}
+
+func mapAssistantErrorStatus(statusCode, upstreamStatus int) string {
+	switch upstreamStatus {
+	case http.StatusUnauthorized:
+		return "DeepSeek 鉴权失败（HTTP 401），请核对并重新保存官方 API Key"
+	case http.StatusForbidden:
+		return "DeepSeek 请求被拒绝（HTTP 403），请检查账户权限或网络代理"
+	case http.StatusPaymentRequired:
+		return "DeepSeek API 余额不足（HTTP 402），请在开放平台查看余额"
+	case http.StatusTooManyRequests:
+		return "DeepSeek 请求达到限额（HTTP 429），请稍后重试"
+	default:
+		if upstreamStatus >= 300 && upstreamStatus <= 599 {
+			return fmt.Sprintf("DeepSeek 请求失败（HTTP %d）", upstreamStatus)
+		}
+	}
+	if statusCode == http.StatusUnprocessableEntity {
+		return "模型没有返回有效的工具调用结果，请重试"
+	}
+	return "模型连接失败或响应无效，请稍后重试"
 }
 
 func assistantErrorMessage(res *http.Response) string {

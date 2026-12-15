@@ -4,6 +4,7 @@ from typing import Annotated, Literal, TypedDict
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -193,6 +194,84 @@ async def complete(api_key, messages, tools, force=None):
         raise HTTPException(502, "Model returned no usable message") from None
 
 
+TOOL_STATUS_TEXT = {
+    "today_activity": "正在读取今日学习记录…",
+    "search_notes": "正在检索个人笔记…",
+    "read_note": "正在读取笔记内容…",
+    "recent_note": "正在读取笔记内容…",
+    "create_note": "正在生成学习笔记…",
+    "preview_note_edit": "正在生成笔记修改预览…",
+    "open_saved_note": "正在关联学习笔记…",
+}
+
+
+def sse_event(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def complete_stream(api_key, messages, tools, force=None):
+    payload = {
+        "model": MODEL,
+        "thinking": {"type": "disabled"},
+        "messages": messages,
+        "tools": tools,
+        "stream": True,
+        "max_tokens": 8192 if any(tool["function"]["name"] == "read_note" for tool in tools) else 1800,
+    }
+    if force:
+        payload["tool_choice"] = {"type": "function", "function": {"name": force}}
+    timeout = httpx.Timeout(connect=10.0, read=45.0, write=10.0, pool=10.0)
+    content_parts: list[str] = []
+    tool_calls_by_index: dict[int, dict] = {}
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream(
+                "POST",
+                MODEL_URL,
+                json=payload,
+                headers={"Authorization": f"Bearer {api_key}"},
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    chunk = json.loads(raw)
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    if delta.get("tool_calls"):
+                        for tc in delta["tool_calls"]:
+                            idx = tc.get("index", 0)
+                            entry = tool_calls_by_index.setdefault(
+                                idx,
+                                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            if tc.get("id"):
+                                entry["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                entry["function"]["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                entry["function"]["arguments"] += fn["arguments"]
+                    elif delta.get("content") and not tool_calls_by_index:
+                        piece = delta["content"]
+                        content_parts.append(piece)
+                        yield ("delta", piece)
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(502, {"upstreamStatus": error.response.status_code}) from None
+    except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
+        raise HTTPException(502, "Model returned no usable message") from None
+
+    assembled: dict = {"content": "".join(content_parts)}
+    if tool_calls_by_index:
+        assembled["tool_calls"] = [tool_calls_by_index[i] for i in sorted(tool_calls_by_index)]
+    yield ("message", assembled)
+
+
 async def note_data(access: NoteAccess, operation: str, arguments: dict):
     async with httpx.AsyncClient(timeout=6, trust_env=False) as client:
         try:
@@ -355,3 +434,155 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         "steps": 0,
     })
     return state["result"]
+
+
+def _build_tools_and_force(state: RunState):
+    tools = [CREATE] if state["has_activity"] else [READ]
+    force = None
+    access = state.get("note_access")
+    if access:
+        tools.extend([SEARCH, READ_NOTE, RECENT])
+        if state["saved_note_ids"]:
+            tools.append(EDIT_NOTE)
+            if "open_note_id" not in state:
+                tools.append(OPEN_NOTE)
+    elif state["saved_note_ids"]:
+        tools.append(OPEN)
+        if state["can_edit"]:
+            tools.append(PREVIEW_EDIT)
+            latest = state["messages"][-1]
+            if latest["role"] == "user" and EXPLICIT_RECENT_NOTE_EDIT.match(latest["content"].strip()):
+                force = "preview_note_edit"
+    return tools, force
+
+
+async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: int):
+    access = state.get("note_access")
+    try:
+        name = call["function"]["name"]
+        if access and name in ("search_notes", "read_note", "recent_note"):
+            arguments = json.loads(call["function"]["arguments"])
+            operation = {"search_notes": "search", "read_note": "read", "recent_note": "recent"}[name]
+            data = await note_data(access, operation, arguments)
+            ids = state["saved_note_ids"]
+            if operation in ("read", "recent") and "id" in data:
+                ids = ids | {data["id"]}
+            return {"steps": steps, "saved_note_ids": ids, "messages": tool_result(state, message, call, data)}
+        if name == "today_activity" and not state["has_activity"]:
+            return {
+                "steps": steps,
+                "has_activity": True,
+                "messages": tool_result(state, message, call, state["activity"]),
+            }
+        if name == "create_note" and state["has_activity"]:
+            note = Note.model_validate_json(call["function"]["arguments"])
+            return {"result": {"message": "已保存学习笔记。", "note": note.model_dump()}}
+        if name == "open_saved_note":
+            note_id = json.loads(call["function"]["arguments"])["id"]
+            if type(note_id) is int and note_id in state["saved_note_ids"] and "open_note_id" not in state:
+                if access:
+                    return {
+                        "steps": steps,
+                        "open_note_id": note_id,
+                        "messages": tool_result(state, message, call, {"status": "已添加笔记入口"}),
+                    }
+                return {"result": {"message": "已找到笔记。", "openNoteId": note_id}}
+        if name == "preview_note_edit" and state["can_edit"]:
+            edit_model = PersonalNoteEdit if access else NoteEdit
+            edit = edit_model.model_validate_json(call["function"]["arguments"])
+            changes = edit.model_dump(exclude_none=True)
+            if edit.id in state["saved_note_ids"] and len(changes) > 1 and not {"body", "body_replace"} <= changes.keys():
+                return {"result": {"message": "请确认这篇笔记的修改。", "editNote": changes}}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Invalid tool arguments") from None
+    raise HTTPException(422, "Unexpected tool call")
+
+
+@app.post(f"/v{PROTOCOL_VERSION}/stream")
+async def run_stream(body: RunInput, authorization: Annotated[str, Header()]):
+    scheme, _, api_key = authorization.partition(" ")
+    if scheme != "Bearer" or not api_key:
+        raise HTTPException(401, "Missing model credential")
+    if body.note_access is None:
+        raise HTTPException(422, "Missing note access")
+
+    access = body.note_access
+
+    async def event_generator():
+        try:
+            if RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
+                recent = await note_data(access, "recent", {})
+                if "id" in recent:
+                    text = f"这篇笔记叫《{recent['title']}》。"
+                    yield sse_event("delta", {"content": text})
+                    yield sse_event("done", {"message": text, "openNoteId": recent["id"]})
+                    return
+
+            prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
+            state: RunState = {
+                "messages": [
+                    {"role": "system", "content": prompt},
+                    *(message.model_dump() for message in body.history),
+                    {"role": "user", "content": body.message},
+                ],
+                "api_key": api_key,
+                "activity": body.activity,
+                "saved_note_ids": set(),
+                "has_activity": False,
+                "can_edit": True,
+                "note_access": access,
+                "steps": 0,
+            }
+
+            while True:
+                steps = state["steps"] + 1
+                if steps > 12:
+                    yield sse_event("done", {"message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"})
+                    return
+                tools, force = _build_tools_and_force(state)
+                message = None
+                async for kind, payload in complete_stream(state["api_key"], state["messages"], tools, force=force):
+                    if kind == "delta":
+                        yield sse_event("delta", {"content": payload})
+                    elif kind == "message":
+                        message = payload
+                if message is None:
+                    raise HTTPException(502, "Model returned no usable message")
+
+                calls = message.get("tool_calls") or []
+                if not calls:
+                    content = message.get("content")
+                    if not isinstance(content, str) or not content.strip():
+                        raise HTTPException(422, "Empty model response")
+                    result: dict = {"message": content}
+                    if "open_note_id" in state:
+                        result["openNoteId"] = state["open_note_id"]
+                    elif len(state["saved_note_ids"]) == 1:
+                        result["openNoteId"], = state["saved_note_ids"]
+                    yield sse_event("done", result)
+                    return
+
+                if len(calls) != 1:
+                    raise HTTPException(422, "Expected one tool call")
+
+                call = calls[0]
+                tool_name = call.get("function", {}).get("name", "")
+                status_text = TOOL_STATUS_TEXT.get(tool_name)
+                if status_text:
+                    yield sse_event("status", {"text": status_text, "tool": tool_name})
+
+                update = await _apply_tool_call(state, message, call, steps)
+                if "result" in update:
+                    yield sse_event("done", update["result"])
+                    return
+                state.update(update)
+        except HTTPException as exc:
+            yield sse_event("error", {"status": exc.status_code, "detail": exc.detail})
+        except Exception:
+            yield sse_event("error", {"status": 502, "detail": "Model stream failed"})
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

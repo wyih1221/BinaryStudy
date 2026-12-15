@@ -26,6 +26,7 @@ export async function request<T>(
   method: Method,
   path: string,
   body?: unknown,
+  options?: { signal?: AbortSignal },
 ): Promise<T> {
   const token = getToken()
 
@@ -47,8 +48,10 @@ export async function request<T>(
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: options?.signal,
     })
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
     throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
   }
 

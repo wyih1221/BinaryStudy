@@ -1,0 +1,284 @@
+import { ApiError, request, USE_MOCK, type ApiEnvelope } from '../../api/http'
+import { getToken } from '../../lib/token'
+
+export interface Conversation {
+  id: number
+  title: string
+}
+
+export interface NoteEdit {
+  status: 'pending' | 'applied' | 'cancelled'
+  changes: (
+    | { field: 'tags'; before: string[]; after: string[] }
+    | { field: 'title' | 'body' | 'mood' | 'paper'; before: string; after: string }
+  )[]
+}
+
+export interface ChatMessage {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  noteId?: number
+  noteTitle?: string
+  noteEdit?: NoteEdit
+}
+
+export interface Transcript {
+  conversation: Conversation
+  messages: ChatMessage[]
+}
+
+export interface StreamCallbacks {
+  onStatus?: (text: string) => void
+  onDelta?: (chunk: string) => void
+  onDone: (turn: Transcript) => void
+  onError: (message: string) => void
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
+export const conversationsPath = '/api/assistant/conversations'
+
+// ---------- Mock store (only active when VITE_USE_MOCK !== 'false') ----------
+let mockNextConvId = 103
+let mockNextMsgId = 1010
+const mockConversations = new Map<number, Transcript>([
+  [
+    101,
+    {
+      conversation: { id: 101, title: '栈和队列的核心区别' },
+      messages: [
+        { id: 1001, role: 'user', content: '帮我梳理一下数据结构中栈和队列的核心区别' },
+        {
+          id: 1002,
+          role: 'assistant',
+          content:
+            '### 栈与队列核心对比\n\n- **栈（Stack）**：后进先出（LIFO），仅在栈顶插入与删除，常用于函数调用栈、括号匹配、表达式求值。\n- **队列（Queue）**：先进先出（FIFO），队尾入队、队头出队，常用于 BFS、任务调度、缓冲区。',
+        },
+      ],
+    },
+  ],
+  [
+    102,
+    {
+      conversation: { id: 102, title: '今日学习总结与笔记' },
+      messages: [
+        { id: 1003, role: 'user', content: '总结我今天的学习，写成一篇浅蓝色笔记' },
+        { id: 1004, role: 'assistant', content: '已为你整理今日学习并生成浅蓝色笔记。', noteId: 1, noteTitle: '今日复盘笔记' },
+      ],
+    },
+  ],
+])
+
+function abortableWait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    function onAbort() {
+      window.clearTimeout(timer)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export async function listConversations(): Promise<Conversation[]> {
+  if (USE_MOCK) {
+    return Array.from(mockConversations.values())
+      .map((item) => item.conversation)
+      .reverse()
+  }
+  return request<Conversation[]>('GET', conversationsPath)
+}
+
+export async function createConversation(): Promise<Conversation> {
+  if (USE_MOCK) {
+    const id = mockNextConvId++
+    const conversation = { id, title: '新会话' }
+    mockConversations.set(id, { conversation, messages: [] })
+    return conversation
+  }
+  return request<Conversation>('POST', conversationsPath)
+}
+
+export async function getConversation(id: string): Promise<Transcript> {
+  if (USE_MOCK) {
+    const found = mockConversations.get(Number(id))
+    if (!found) throw new ApiError(40431, '会话不存在')
+    return {
+      conversation: { ...found.conversation },
+      messages: found.messages.map((m) => ({ ...m })),
+    }
+  }
+  return request<Transcript>('GET', `${conversationsPath}/${encodeURIComponent(id)}`)
+}
+
+export async function renameConversation(id: number, title: string): Promise<Conversation> {
+  if (USE_MOCK) {
+    const trimmed = title.trim()
+    if (!trimmed || trimmed.length > 60) throw new ApiError(40000, '对话名称需为 1 至 60 个字符')
+    const found = mockConversations.get(id)
+    if (!found) throw new ApiError(40431, '会话不存在')
+    found.conversation = { id, title: trimmed }
+    return found.conversation
+  }
+  return request<Conversation>('PATCH', `${conversationsPath}/${id}`, { title })
+}
+
+export async function deleteConversation(id: number): Promise<void> {
+  if (USE_MOCK) {
+    if (!mockConversations.delete(id)) throw new ApiError(40431, '会话不存在')
+    return
+  }
+  await request<{ deleted: boolean }>('DELETE', `${conversationsPath}/${id}`)
+}
+
+export async function batchDeleteConversations(payload: { ids?: number[]; all?: boolean }): Promise<void> {
+  if (USE_MOCK) {
+    if (payload.all) {
+      mockConversations.clear()
+      return
+    }
+    for (const id of payload.ids ?? []) {
+      mockConversations.delete(id)
+    }
+    return
+  }
+  await request<{ deleted: number }>('DELETE', conversationsPath, payload)
+}
+
+export async function updateNoteEdit(
+  conversationId: string,
+  messageId: number,
+  action: 'confirm' | 'cancel',
+): Promise<ChatMessage> {
+  if (USE_MOCK) {
+    const found = mockConversations.get(Number(conversationId))
+    const msg = found?.messages.find((item) => item.id === messageId)
+    if (!msg || !msg.noteEdit) throw new ApiError(40431, '笔记修改预览不存在')
+    const updated: ChatMessage = {
+      ...msg,
+      content: action === 'confirm' ? '已更新这篇笔记。' : '已取消这次修改。',
+      noteEdit: { ...msg.noteEdit, status: action === 'confirm' ? 'applied' : 'cancelled' },
+    }
+    found!.messages = found!.messages.map((item) => (item.id === messageId ? updated : item))
+    return updated
+  }
+  return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/note-edit`, { action })
+}
+
+export async function streamConversationMessage(
+  conversationId: string,
+  payload: { message: string; replaceFromMessageId?: number },
+  callbacks: StreamCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
+  if (USE_MOCK) {
+    const numId = Number(conversationId)
+    const entry = mockConversations.get(numId)
+    if (!entry) {
+      callbacks.onError('会话不存在')
+      return
+    }
+    callbacks.onStatus?.('正在思考并检索学习记录…')
+    await abortableWait(320, signal)
+    const replyText = `收到你的问题：**${payload.message}**\n\n这是流式响应演示：\n1. 支持随时点击停止取消提问，未完成的轮次不会写入历史。\n2. 支持对任意一条用户消息编辑重发，或对助手回复重新生成。`
+    const chunks = replyText.match(/.{1,12}/gs) ?? [replyText]
+    for (const chunk of chunks) {
+      await abortableWait(45, signal)
+      callbacks.onDelta?.(chunk)
+    }
+    const replaceId = payload.replaceFromMessageId
+    const isFirst =
+      entry.messages.length === 0 || (replaceId != null && entry.messages[0]?.id === replaceId)
+    if (isFirst) {
+      entry.conversation = { id: numId, title: payload.message.trim().slice(0, 60) }
+    }
+    if (replaceId != null) {
+      entry.messages = entry.messages.filter((item) => item.id < replaceId)
+    }
+    const userMsg: ChatMessage = { id: mockNextMsgId++, role: 'user', content: payload.message }
+    const assistantMsg: ChatMessage = { id: mockNextMsgId++, role: 'assistant', content: replyText }
+    entry.messages.push(userMsg, assistantMsg)
+    callbacks.onDone({ conversation: { ...entry.conversation }, messages: [userMsg, assistantMsg] })
+    return
+  }
+
+  const token = getToken()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(`${API_BASE}${conversationsPath}/${encodeURIComponent(conversationId)}/messages/stream`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  })
+
+  const contentType = res.headers.get('content-type') || ''
+  if (!res.ok || !contentType.includes('text/event-stream')) {
+    let errMsg = `请求失败（HTTP ${res.status}）`
+    try {
+      const json = (await res.json()) as ApiEnvelope<unknown>
+      if (json?.message) errMsg = json.message
+    } catch {
+      // keep default status error message
+    }
+    callbacks.onError(errMsg)
+    return
+  }
+
+  const reader = res.body?.getReader()
+  if (!reader) {
+    callbacks.onError('浏览器不支持流式读取响应')
+    return
+  }
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const blocks = buffer.split(/\r?\n\r?\n/)
+    buffer = blocks.pop() ?? ''
+
+    for (const block of blocks) {
+      if (!block.trim()) continue
+      let eventName = ''
+      const dataLines: string[] = []
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim()
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim())
+        }
+      }
+      if (!eventName || dataLines.length === 0) continue
+      const dataText = dataLines.join('\n')
+      let parsed: Record<string, unknown>
+      try {
+        parsed = JSON.parse(dataText) as Record<string, unknown>
+      } catch {
+        continue
+      }
+      if (eventName === 'status' && typeof parsed.text === 'string') {
+        callbacks.onStatus?.(parsed.text)
+      } else if (eventName === 'delta' && typeof parsed.content === 'string') {
+        callbacks.onDelta?.(parsed.content)
+      } else if (eventName === 'error') {
+        callbacks.onError(typeof parsed.message === 'string' ? parsed.message : '助手处理失败，请重试')
+        return
+      } else if (eventName === 'done') {
+        callbacks.onDone(parsed as unknown as Transcript)
+        return
+      }
+    }
+  }
+}

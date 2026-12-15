@@ -145,3 +145,87 @@ class PersonalNoteTest(unittest.TestCase):
             response = self.client.post("/v4/run", json=self.input)
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual(["recent", "search"], [call.args[1] for call in note_data.await_args_list])
+
+
+def parse_sse(text: str) -> list[tuple[str, dict]]:
+    events = []
+    for block in text.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = ""
+        data_line = ""
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                event_name = line[7:].strip()
+            elif line.startswith("data: "):
+                data_line = line[6:].strip()
+        if event_name and data_line:
+            events.append((event_name, json.loads(data_line)))
+    return events
+
+
+class StreamTest(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        self.input = {
+            "message": "帮我总结一下栈和队列",
+            "activity": {"date": "2026-12-15"},
+            "noteAccess": {"port": 12345, "token": "a" * 64},
+        }
+
+    def test_text_stream_emits_deltas_and_done(self):
+        async def fake_stream(*args, **kwargs):
+            yield ("delta", "栈是")
+            yield ("delta", "后进先出。")
+            yield ("message", {"content": "栈是后进先出。"})
+
+        with patch("main.complete_stream", side_effect=fake_stream):
+            response = self.client.post("/v4/stream", json=self.input)
+        self.assertEqual(200, response.status_code)
+        events = parse_sse(response.text)
+        self.assertEqual(
+            [
+                ("delta", {"content": "栈是"}),
+                ("delta", {"content": "后进先出。"}),
+                ("done", {"message": "栈是后进先出。"}),
+            ],
+            events,
+        )
+
+    def test_tool_then_stream_emits_status_delta_and_done(self):
+        self.input["message"] = "我今天做了多少题？"
+
+        async def step1(*args, **kwargs):
+            yield ("message", tool_call("today_activity"))
+
+        async def step2(*args, **kwargs):
+            yield ("delta", "今天做了 5 道题。")
+            yield ("message", {"content": "今天做了 5 道题。"})
+
+        with patch("main.complete_stream", side_effect=[step1(), step2()]):
+            response = self.client.post("/v4/stream", json=self.input)
+        self.assertEqual(200, response.status_code)
+        events = parse_sse(response.text)
+        self.assertEqual("status", events[0][0])
+        self.assertEqual("today_activity", events[0][1]["tool"])
+        self.assertEqual(("delta", {"content": "今天做了 5 道题。"}), events[1])
+        self.assertEqual(("done", {"message": "今天做了 5 道题。"}), events[2])
+
+    def test_preview_note_edit_emits_done(self):
+        self.input["message"] = "把笔记标题改成新标题"
+
+        async def step1(*args, **kwargs):
+            yield ("message", tool_call("read_note", id=91, fields=["body"]))
+
+        async def step2(*args, **kwargs):
+            yield ("message", tool_call("preview_note_edit", id=91, title="新标题"))
+
+        note = {"id": 91, "title": "旧标题", "body": "内容"}
+        with patch("main.complete_stream", side_effect=[step1(), step2()]), patch("main.note_data", return_value=note):
+            response = self.client.post("/v4/stream", json=self.input)
+        self.assertEqual(200, response.status_code)
+        events = parse_sse(response.text)
+        self.assertEqual("status", events[0][0])
+        self.assertEqual("status", events[1][0])
+        self.assertEqual("done", events[2][0])
+        self.assertEqual({"id": 91, "title": "新标题"}, events[2][1]["editNote"])

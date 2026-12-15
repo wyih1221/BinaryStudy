@@ -1,124 +1,108 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CheckOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  LineChartOutlined,
+  MessageOutlined,
+  PlusOutlined,
+  QuestionCircleOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons'
+import { Bubble, Conversations, Prompts, Sender, Welcome, XProvider } from '@ant-design/x'
+import { App as AntdApp, Button, Checkbox, ConfigProvider, Input, Modal, Spin, Tooltip, theme as antdTheme } from 'antd'
+import zhCN from 'antd/locale/zh_CN'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { request, USE_MOCK } from '../../api/http'
+import { USE_MOCK } from '../../api/http'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAssistantName } from '../../stores/assistant'
 import { useAuth } from '../../stores/auth'
-import { renderDiary } from '../diary/diaryMarkdown'
-import diaryStyles from '../diary/DiaryPage.module.css'
+import {
+  batchDeleteConversations,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  renameConversation,
+  streamConversationMessage,
+  updateNoteEdit,
+  type Conversation,
+  type Transcript,
+} from './assistantApi'
+import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
-
-interface Conversation {
-  id: number
-  title: string
-}
-
-interface ChatMessage {
-  id: number
-  role: 'user' | 'assistant'
-  content: string
-  noteId?: number
-  noteTitle?: string
-  noteEdit?: NoteEdit
-}
-
-interface NoteEdit {
-  status: 'pending' | 'applied' | 'cancelled'
-  changes: (
-    | { field: 'tags'; before: string[]; after: string[] }
-    | { field: 'title' | 'body' | 'mood' | 'paper'; before: string; after: string }
-  )[]
-}
-
-interface Transcript {
-  conversation: Conversation
-  messages: ChatMessage[]
-}
-
-const conversationsPath = '/api/assistant/conversations'
-const noteFields = { title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
-const paperNames: Record<string, string> = { cream: '米白', blue: '浅蓝', rose: '浅粉', mint: '浅绿' }
-const editStatusLabels: Record<NoteEdit['status'], string> = {
-  pending: '待确认',
-  applied: '已应用',
-  cancelled: '已取消',
-}
 
 const starterPrompts = [
   {
-    id: 'summary',
-    title: '总结今日学习',
-    desc: '汇总今天的做题与专注，生成一篇浅蓝色笔记',
+    key: 'summary',
+    icon: <EditOutlined style={{ color: '#7c3aed' }} />,
+    label: '总结今日学习',
+    description: '汇总今天的做题与专注，生成一篇浅蓝色笔记',
     prompt: '总结我今天的学习，写成一篇浅蓝色笔记',
   },
   {
-    id: 'stats',
-    title: '查看今日进度',
-    desc: '统计今天完成的题目数量与专注时长',
+    key: 'stats',
+    icon: <LineChartOutlined style={{ color: '#7c3aed' }} />,
+    label: '查看今日进度',
+    description: '统计今天完成的题目数量与专注时长',
     prompt: '帮我统计今天做了多少题、专注了多久',
   },
   {
-    id: 'search',
-    title: '检索个人笔记',
-    desc: '按标题、关键词或日期找回之前写过的笔记',
+    key: 'search',
+    icon: <SearchOutlined style={{ color: '#7c3aed' }} />,
+    label: '检索个人笔记',
+    description: '按标题、关键词或日期找回之前写过的笔记',
     prompt: '帮我找一下我之前写过的学习笔记',
   },
   {
-    id: 'qa',
-    title: '知识点答疑',
-    desc: '梳理数据结构中栈和队列的核心区别与应用场景',
+    key: 'qa',
+    icon: <QuestionCircleOutlined style={{ color: '#7c3aed' }} />,
+    label: '知识点答疑',
+    description: '梳理数据结构中栈和队列的核心区别与应用场景',
     prompt: '帮我梳理一下数据结构中栈和队列的核心区别',
   },
-] as const
+]
 
-function noteValue(field: keyof typeof noteFields, value: string) {
-  if (!value) return '（空）'
-  return field === 'paper' ? paperNames[value] ?? value : value
-}
+export function AssistantPage() {
+  const [isDark, setIsDark] = useState(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false,
+  )
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains('dark'))
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
 
-function PromptIcon({ id }: { id: (typeof starterPrompts)[number]['id'] }) {
-  if (id === 'summary') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      </svg>
-    )
-  }
-  if (id === 'stats') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 3v18h18" />
-        <path d="m19 9-5 5-4-4-3 3" />
-      </svg>
-    )
-  }
-  if (id === 'search') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </svg>
-    )
-  }
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-      <path d="M12 17h.01" />
-      <circle cx="12" cy="12" r="10" />
-    </svg>
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: {
+          colorPrimary: '#7c3aed',
+          borderRadius: 12,
+          fontSize: 13,
+        },
+      }}
+    >
+      <AntdApp>
+        <XProvider>
+          <AssistantWorkspace />
+        </XProvider>
+      </AntdApp>
+    </ConfigProvider>
   )
 }
 
-function MarkdownReply({ content }: { content: string }) {
-  const html = useMemo(() => renderDiary(content), [content])
-  return <div className={`${diaryStyles.md} ${styles.markdown}`} dangerouslySetInnerHTML={{ __html: html }} />
-}
-
-export function AssistantPage() {
+function AssistantWorkspace() {
+  const { modal } = AntdApp.useApp()
   const contentRef = useReveal()
   const name = useAssistantName()
   const owner = useAuth((state) => state.user?.id)
@@ -130,51 +114,69 @@ export function AssistantPage() {
 
   const history = useQuery({
     queryKey: historyKey,
-    queryFn: () => request<Conversation[]>('GET', conversationsPath),
-    enabled: !USE_MOCK && owner != null,
+    queryFn: listConversations,
+    enabled: USE_MOCK || owner != null,
     retry: false,
   })
   const transcript = useQuery({
     queryKey: transcriptKey,
-    queryFn: () => request<Transcript>('GET', `${conversationsPath}/${encodeURIComponent(String(currentId))}`),
-    enabled: !USE_MOCK && owner != null && currentId != null,
+    queryFn: () => getConversation(String(currentId)),
+    enabled: (USE_MOCK || owner != null) && currentId != null,
     retry: false,
   })
 
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<'new' | 'send' | 'edit'>()
-  const [pendingMessage, setPendingMessage] = useState('')
+  const [pendingUserText, setPendingUserText] = useState('')
+  const [streamStatus, setStreamStatus] = useState('')
+  const [streamReply, setStreamReply] = useState('')
   const [error, setError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [copiedId, setCopiedId] = useState<number | null>(null)
 
-  const messages = transcript.data?.messages
-  const messageList = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const copyTimerRef = useRef<number>()
+  const [searchQuery, setSearchQuery] = useState('')
+  const [manageMode, setManageMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
 
+  const [renameTarget, setRenameTarget] = useState<Conversation | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renaming, setRenaming] = useState(false)
+
+  const [editingMessageId, setEditingMessageId] = useState<number | null>(null)
+  const [editingMessageText, setEditingMessageText] = useState('')
+
+  const messageListRef = useRef<HTMLDivElement>(null)
+  const copyTimerRef = useRef<number>()
+  const abortRef = useRef<AbortController | null>(null)
+  const sendIntentRef = useRef<{ restoreInputOnAbort: boolean; rawText: string }>({
+    restoreInputOnAbort: false,
+    rawText: '',
+  })
+
+  const messages = transcript.data?.messages
   const currentConversation = useMemo(
     () => transcript.data?.conversation ?? history.data?.find((item) => String(item.id) === currentId),
     [transcript.data?.conversation, history.data, currentId],
   )
 
-  const hasMessages = !!(messages?.length || pendingMessage)
+  const filteredHistory = useMemo(() => {
+    const list = history.data ?? []
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return list
+    return list.filter((item) => item.title.toLowerCase().includes(q))
+  }, [history.data, searchQuery])
+
+  const hasMessages = !!(messages?.length || pendingUserText)
+  const isStreaming = pending === 'send'
 
   useEffect(() => {
-    const list = messageList.current
+    const list = messageListRef.current
     if (!list) return
     list.scrollTop = hasMessages ? list.scrollHeight : 0
     setShowScrollBottom(false)
-  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingMessage])
-
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
-  }, [message])
+  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -185,29 +187,45 @@ export function AssistantPage() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [drawerOpen])
 
-  useEffect(() => () => {
-    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
-  }, [])
+  useEffect(
+    () => () => {
+      abortRef.current?.abort()
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+    },
+    [],
+  )
+
+  function abortActiveStream(silent = true) {
+    if (abortRef.current) {
+      if (silent) sendIntentRef.current.restoreInputOnAbort = false
+      abortRef.current.abort()
+      abortRef.current = null
+    }
+  }
 
   function selectConversation(id: number) {
+    abortActiveStream(true)
     setParams({ conversation: String(id) })
     setMessage('')
     setError('')
+    setEditingMessageId(null)
     setDrawerOpen(false)
   }
 
-  async function createConversation() {
-    const conversation = await request<Conversation>('POST', conversationsPath)
+  async function ensureNewConversation() {
+    const conversation = await createConversation()
     queryClient.setQueryData<Transcript>([...historyKey, String(conversation.id)], { conversation, messages: [] })
     void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
     return conversation
   }
 
   async function startConversation() {
+    abortActiveStream(true)
     setPending('new')
     setError('')
     try {
-      selectConversation((await createConversation()).id)
+      const conv = await ensureNewConversation()
+      selectConversation(conv.id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '新建会话失败，请重试')
     } finally {
@@ -215,48 +233,108 @@ export function AssistantPage() {
     }
   }
 
-  async function send(overrideText?: string) {
-    const raw = overrideText ?? message
-    if (pending || !raw.trim()) return
+  function cancelStreaming() {
+    if (!abortRef.current) return
+    abortRef.current.abort()
+    abortRef.current = null
+    toast('已取消提问', 'ok')
+  }
+
+  async function send(
+    overrideText?: string,
+    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean },
+  ) {
+    const raw = (overrideText ?? message).trim()
+    if (pending || !raw) return
+
+    const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
+    sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
+
+    const controller = new AbortController()
+    abortRef.current = controller
+
     setPending('send')
-    setPendingMessage(raw)
+    setPendingUserText(raw)
+    setStreamStatus('正在连接助手…')
+    setStreamReply('')
     if (overrideText === undefined) setMessage('')
+    setEditingMessageId(null)
     setError('')
+
     try {
       let id = currentId
       if (id == null) {
-        id = String((await createConversation()).id)
+        id = String((await ensureNewConversation()).id)
         setParams({ conversation: id }, { replace: true })
       }
       const key = [...historyKey, id]
-      const turn = await request<Transcript>('POST', `${conversationsPath}/${encodeURIComponent(id)}/messages`, { message: raw })
-      queryClient.setQueryData<Transcript>(key, (previous) => {
-        if (!previous) return turn
-        return {
-          conversation: turn.conversation,
-          messages: [...previous.messages.filter((item) => item.id < turn.messages[0].id), ...turn.messages],
-        }
-      })
-      void queryClient.invalidateQueries({ queryKey: historyKey })
+      let streamError = ''
+
+      await streamConversationMessage(
+        id,
+        { message: raw, replaceFromMessageId: options?.replaceFromMessageId },
+        {
+          onStatus(text) {
+            setStreamStatus(text)
+          },
+          onDelta(chunk) {
+            setStreamReply((prev) => prev + chunk)
+          },
+          onDone(turn) {
+            queryClient.setQueryData<Transcript>(key, (previous) => {
+              if (!previous) return turn
+              return {
+                conversation: turn.conversation,
+                messages: [...previous.messages.filter((item) => item.id < turn.messages[0].id), ...turn.messages],
+              }
+            })
+            void queryClient.invalidateQueries({ queryKey: historyKey })
+          },
+          onError(msg) {
+            streamError = msg
+          },
+        },
+        controller.signal,
+      )
+
+      if (streamError) {
+        if (restoreOnAbort) setMessage(raw)
+        setError(streamError)
+      }
     } catch (failure) {
-      if (overrideText === undefined) setMessage(raw)
-      setError(failure instanceof Error ? failure.message : '发送失败，请重试')
+      if (failure instanceof DOMException && failure.name === 'AbortError') {
+        if (sendIntentRef.current.restoreInputOnAbort) {
+          setMessage(sendIntentRef.current.rawText)
+        }
+      } else {
+        if (restoreOnAbort) setMessage(raw)
+        setError(failure instanceof Error ? failure.message : '发送失败，请重试')
+      }
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null
+      }
       setPending(undefined)
-      setPendingMessage('')
+      setPendingUserText('')
+      setStreamStatus('')
+      setStreamReply('')
     }
   }
 
-  async function updateNoteEdit(id: number, action: 'confirm' | 'cancel') {
+  async function handleNoteEditAction(id: number, action: 'confirm' | 'cancel') {
     if (pending || currentId == null) return
     setError('')
     setPending('edit')
     try {
-      const updated = await request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(currentId)}/messages/${id}/note-edit`, { action })
-      queryClient.setQueryData<Transcript>(transcriptKey, (previous) => previous && ({
-        ...previous,
-        messages: previous.messages.map((item) => item.id === updated.id ? updated : item),
-      }))
+      const updated = await updateNoteEdit(currentId, id, action)
+      queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
+        previous
+          ? {
+              ...previous,
+              messages: previous.messages.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : previous,
+      )
       void queryClient.invalidateQueries({ queryKey: transcriptKey })
       if (updated.noteEdit?.status === 'applied') {
         void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
@@ -281,31 +359,113 @@ export function AssistantPage() {
   }
 
   function handleStarterClick(prompt: string) {
-    if (USE_MOCK) {
-      setMessage(prompt)
-      textareaRef.current?.focus()
-      return
-    }
-    if (!pending && (currentId == null || transcript.data)) {
-      void send(prompt)
+    if (!pending && (currentId == null || transcript.data || USE_MOCK)) {
+      void send(prompt, { restoreInputOnAbort: false })
     }
   }
 
-  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      void send()
+  function openRenameModal(conv: Conversation) {
+    setRenameTarget(conv)
+    setRenameDraft(conv.title)
+  }
+
+  async function submitRename() {
+    if (!renameTarget) return
+    const trimmed = renameDraft.trim()
+    if (!trimmed) {
+      toast('请输入对话名称', 'error')
+      return
+    }
+    setRenaming(true)
+    try {
+      const updated = await renameConversation(renameTarget.id, trimmed)
+      queryClient.setQueryData<Conversation[]>(historyKey, (prev) =>
+        prev?.map((item) => (item.id === updated.id ? updated : item)),
+      )
+      queryClient.setQueryData<Transcript>([...historyKey, String(updated.id)], (prev) =>
+        prev ? { ...prev, conversation: updated } : prev,
+      )
+      toast('已重命名对话', 'ok')
+      setRenameTarget(null)
+    } catch (failure) {
+      toast(failure instanceof Error ? failure.message : '重命名失败', 'error')
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  function confirmDeleteSingle(conv: Conversation) {
+    modal.confirm({
+      title: '删除对话',
+      content: `确定删除「${conv.title}」吗？删除后不可恢复。`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deleteConversation(conv.id)
+          if (String(conv.id) === currentId) {
+            abortActiveStream(true)
+            setParams({}, { replace: true })
+          }
+          setSelectedIds((prev) => prev.filter((id) => id !== conv.id))
+          void queryClient.invalidateQueries({ queryKey: historyKey })
+          toast('已删除对话', 'ok')
+        } catch (failure) {
+          toast(failure instanceof Error ? failure.message : '删除失败，请重试', 'error')
+        }
+      },
+    })
+  }
+
+  function confirmBatchDelete(all: boolean) {
+    const count = all ? history.data?.length ?? 0 : selectedIds.length
+    if (count === 0) return
+    modal.confirm({
+      title: all ? '清空全部对话' : `删除选中的 ${count} 条对话`,
+      content: all ? '确定清空所有历史对话吗？此操作不可恢复。' : `确定删除选中的 ${count} 条对话吗？此操作不可恢复。`,
+      okText: '确认删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await batchDeleteConversations(all ? { all: true } : { ids: selectedIds })
+          if (all || (currentId != null && selectedIds.includes(Number(currentId)))) {
+            abortActiveStream(true)
+            setParams({}, { replace: true })
+          }
+          setSelectedIds([])
+          setManageMode(false)
+          void queryClient.invalidateQueries({ queryKey: historyKey })
+          toast(all ? '已清空全部对话' : `已删除 ${count} 条对话`, 'ok')
+        } catch (failure) {
+          toast(failure instanceof Error ? failure.message : '删除失败，请重试', 'error')
+        }
+      },
+    })
+  }
+
+  function handleRegenerate(assistantIndex: number) {
+    if (!messages || pending) return
+    for (let i = assistantIndex - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') {
+        void send(messages[i].content, {
+          replaceFromMessageId: messages[i].id,
+          restoreInputOnAbort: false,
+        })
+        return
+      }
     }
   }
 
   function handleFeedScroll() {
-    const el = messageList.current
+    const el = messageListRef.current
     if (!el) return
     setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 120)
   }
 
   function scrollToBottom() {
-    const el = messageList.current
+    const el = messageListRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }
 
@@ -317,8 +477,178 @@ export function AssistantPage() {
     }
   }
 
-  const composerDisabled = USE_MOCK || !!pending || (currentId != null && !transcript.data)
+  const visibleMessages = useMemo(() => {
+    if (!messages) return []
+    return messages
+  }, [messages])
+
+  const bubbleItems = useMemo(() => {
+    const items: Array<{
+      key: string
+      role: 'user' | 'assistant'
+      placement: 'start' | 'end'
+      avatar?: React.ReactElement
+      content: React.ReactNode
+      footer?: React.ReactNode
+    }> = visibleMessages.map((item, idx) => {
+      if (item.role === 'user') {
+        const isEditing = editingMessageId === item.id
+        return {
+          key: String(item.id),
+          role: 'user',
+          placement: 'end',
+          content: isEditing ? (
+            <div className={styles.editUserBox}>
+              <Input.TextArea
+                value={editingMessageText}
+                onChange={(e) => setEditingMessageText(e.target.value)}
+                autoSize={{ minRows: 2, maxRows: 6 }}
+                maxLength={2000}
+              />
+              <div className={styles.editUserActions}>
+                <Button size="small" onClick={() => setEditingMessageId(null)}>
+                  取消
+                </Button>
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!editingMessageText.trim() || !!pending}
+                  onClick={() => {
+                    const nextText = editingMessageText.trim()
+                    if (!nextText) return
+                    void send(nextText, { replaceFromMessageId: item.id, restoreInputOnAbort: false })
+                  }}
+                >
+                  保存并重发
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className={styles.userText}>{item.content}</div>
+          ),
+          footer: !isEditing && (
+            <div className={styles.turnActions}>
+              <Tooltip title="编辑并重发">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  disabled={!!pending}
+                  onClick={() => {
+                    setEditingMessageId(item.id)
+                    setEditingMessageText(item.content)
+                  }}
+                />
+              </Tooltip>
+              <Tooltip title={copiedId === item.id ? '已复制' : '复制'}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={copiedId === item.id ? <CheckOutlined /> : <CopyOutlined />}
+                  onClick={() => void copyContent(item.id, item.content)}
+                />
+              </Tooltip>
+            </div>
+          ),
+        }
+      }
+
+      return {
+        key: String(item.id),
+        role: 'assistant',
+        placement: 'start',
+        avatar: (
+          <div className={styles.avatar} aria-hidden="true">
+            <MessageOutlined />
+          </div>
+        ),
+        content: (
+          <div className={styles.bubbleContent}>
+            <MarkdownReply content={item.content} />
+            {item.noteEdit && (
+              <NoteEditCard
+                noteEdit={item.noteEdit}
+                disabled={!!pending}
+                onAction={(action) => void handleNoteEditAction(item.id, action)}
+              />
+            )}
+            {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}
+          </div>
+        ),
+        footer: (
+          <div className={styles.turnActions}>
+            <Tooltip title={copiedId === item.id ? '已复制' : '复制'}>
+              <Button
+                type="text"
+                size="small"
+                icon={copiedId === item.id ? <CheckOutlined /> : <CopyOutlined />}
+                onClick={() => void copyContent(item.id, item.content)}
+              >
+                {copiedId === item.id ? '已复制' : '复制'}
+              </Button>
+            </Tooltip>
+            <Tooltip title="重新生成">
+              <Button
+                type="text"
+                size="small"
+                icon={<ReloadOutlined />}
+                disabled={!!pending}
+                onClick={() => handleRegenerate(idx)}
+              >
+                重新生成
+              </Button>
+            </Tooltip>
+          </div>
+        ),
+      }
+    })
+
+    if (pendingUserText) {
+      items.push({
+        key: 'pending-user',
+        role: 'user',
+        placement: 'end',
+        content: <div className={styles.userText}>{pendingUserText}</div>,
+      })
+      items.push({
+        key: 'pending-assistant',
+        role: 'assistant',
+        placement: 'start',
+        avatar: (
+          <div className={styles.avatar} aria-hidden="true">
+            <MessageOutlined />
+          </div>
+        ),
+        content: (
+          <div className={styles.bubbleContent}>
+            {streamStatus && !streamReply && (
+              <div className={styles.statusPill} role="status">
+                <Spin size="small" />
+                <span>{streamStatus}</span>
+              </div>
+            )}
+            {streamReply && <MarkdownReply content={streamReply} />}
+          </div>
+        ),
+      })
+    }
+
+    return items
+  }, [
+    visibleMessages,
+    editingMessageId,
+    editingMessageText,
+    pending,
+    copiedId,
+    pendingUserText,
+    streamStatus,
+    streamReply,
+  ])
+
+  const composerDisabled = !!pending && !isStreaming
   const historyCount = history.data?.length ?? 0
+  const allFilteredSelected =
+    filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
@@ -328,7 +658,10 @@ export function AssistantPage() {
             <PageTitleIcon route="/assistant" />
             <span>{name}</span>
           </h1>
-          <Link to="/settings#assistant-name" className="flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold text-white v41-btn-grape">
+          <Link
+            to="/settings#assistant-name"
+            className="flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold text-white v41-btn-grape"
+          >
             自定义名称
           </Link>
         </div>
@@ -338,384 +671,311 @@ export function AssistantPage() {
           data-sidebar-open={sidebarOpen ? 'true' : 'false'}
           data-drawer-open={drawerOpen ? 'true' : 'false'}
         >
-          <button
-            type="button"
-            className={styles.drawerBackdrop}
-            aria-label="关闭会话历史"
-            onClick={() => setDrawerOpen(false)}
-          />
-
-          <aside className={styles.sidebar} aria-label="会话历史">
-            <div className={styles.sidebarTop}>
               <button
                 type="button"
-                className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
-                disabled={USE_MOCK || !!pending}
-                onClick={() => void startConversation()}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 5v14" />
-                  <path d="M5 12h14" />
-                </svg>
-                <span>{pending === 'new' ? '正在新建…' : '新建对话'}</span>
-              </button>
-            </div>
+                className={styles.drawerBackdrop}
+                aria-label="关闭会话历史"
+                onClick={() => setDrawerOpen(false)}
+              />
 
-            <div className={styles.sidebarSection}>
-              <span>近期对话</span>
-              {historyCount > 0 && <span>{historyCount}</span>}
-            </div>
+              <aside className={styles.sidebar} aria-label="会话历史">
+                <div className={styles.sidebarTop}>
+                  <button
+                    type="button"
+                    className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
+                    disabled={!!pending}
+                    onClick={() => void startConversation()}
+                  >
+                    <PlusOutlined />
+                    <span>{pending === 'new' ? '正在新建…' : '新建对话'}</span>
+                  </button>
+                  <div className={styles.sidebarSearchWrap}>
+                    <Input
+                      allowClear
+                      size="small"
+                      prefix={<SearchOutlined />}
+                      placeholder="搜索历史对话"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-            <div className={styles.historyListWrap}>
-              {history.isError && (
-                <p className={styles.historyError} role="alert">
-                  {history.error instanceof Error ? history.error.message : '会话历史加载失败'}
-                </p>
-              )}
-              {history.data?.length ? (
-                <ul className={styles.historyList}>
-                  {history.data.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        className={styles.historyItemBtn}
-                        aria-current={String(item.id) === currentId ? 'true' : undefined}
-                        disabled={!!pending}
-                        onClick={() => selectConversation(item.id)}
+                <div className={styles.sidebarSection}>
+                  <span>近期对话 {historyCount > 0 ? `(${historyCount})` : ''}</span>
+                  {historyCount > 0 && (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setManageMode((v) => !v)
+                        setSelectedIds([])
+                      }}
+                    >
+                      {manageMode ? '完成' : '管理'}
+                    </Button>
+                  )}
+                </div>
+
+                {manageMode && historyCount > 0 && (
+                  <div className={styles.manageBar}>
+                    <Checkbox
+                      checked={allFilteredSelected}
+                      indeterminate={selectedIds.length > 0 && !allFilteredSelected}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? filteredHistory.map((item) => item.id) : [])
+                      }
+                    >
+                      全选
+                    </Checkbox>
+                    <div className={styles.manageActions}>
+                      <Button
+                        size="small"
+                        type="primary"
+                        danger
+                        disabled={selectedIds.length === 0}
+                        onClick={() => confirmBatchDelete(false)}
                       >
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                        </svg>
-                        <span className={styles.historyItemTitle}>{item.title}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : !history.isLoading && !history.isError ? (
-                <p className={styles.historyEmpty}>暂无历史对话</p>
-              ) : null}
-            </div>
-          </aside>
-
-          <section className={styles.stage} aria-label="助手对话">
-            <header className={styles.stageHeader}>
-              <div className={styles.stageHeaderLeft}>
-                <button
-                  type="button"
-                  className={styles.sidebarToggle}
-                  onClick={toggleHistoryPane}
-                  aria-label="切换会话历史栏"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect width="18" height="18" x="3" y="3" rx="2" />
-                    <path d="M9 3v18" />
-                  </svg>
-                  <span>历史对话</span>
-                  {historyCount > 0 && <span className={styles.sidebarCount}>{historyCount}</span>}
-                </button>
-                <span className={styles.stageTitle}>
-                  {currentConversation?.title || `${name} · 新对话`}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className={`bh-btn bh-btn-ghost ${styles.headerNewBtn}`}
-                disabled={USE_MOCK || !!pending}
-                onClick={() => void startConversation()}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 5v14" />
-                  <path d="M5 12h14" />
-                </svg>
-                <span>新对话</span>
-              </button>
-            </header>
-
-            <div
-              className={styles.feed}
-              ref={messageList}
-              onScroll={handleFeedScroll}
-              role="log"
-              aria-label="对话消息"
-              tabIndex={0}
-            >
-              <div className={styles.feedInner}>
-                {currentId != null && transcript.isError ? (
-                  <div className={styles.stateBox}>
-                    <p className={styles.stateError} role="alert">
-                      {transcript.error instanceof Error ? transcript.error.message : '会话加载失败'}
-                    </p>
-                  </div>
-                ) : currentId != null && transcript.isLoading && !USE_MOCK && !pendingMessage ? (
-                  <div className={styles.stateBox}>
-                    <p role="status">正在加载会话…</p>
-                  </div>
-                ) : hasMessages ? (
-                  <div className={styles.messageList}>
-                    {messages?.map((item) => (
-                      <article key={item.id} className={styles.messageRow} data-role={item.role}>
-                        {item.role === 'user' ? (
-                          <div className={styles.userBubbleWrap}>
-                            <div className={styles.userBubble}>{item.content}</div>
-                            <button
-                              type="button"
-                              className={`${styles.copyBtn} ${styles.userCopyBtn}`}
-                              data-copied={copiedId === item.id ? 'true' : undefined}
-                              onClick={() => void copyContent(item.id, item.content)}
-                            >
-                              {copiedId === item.id ? '已复制' : '复制'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className={styles.assistantTurn}>
-                            <div className={styles.avatar} aria-hidden="true">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M7.9 20.5 2 22l1.5-5.9a10 10 0 1 1 4.4 4.4Z" />
-                                <path d="M8 12h.01M12 12h.01M16 12h.01" />
-                              </svg>
-                            </div>
-                            <div className={styles.assistantBody}>
-                              <div className={styles.assistantMeta}>
-                                <span>{name}</span>
-                              </div>
-                              <MarkdownReply content={item.content} />
-
-                              {item.noteEdit && (
-                                <div className={styles.editCard} aria-label="笔记修改预览">
-                                  <div className={styles.editHeader}>
-                                    <span className={styles.editTitle}>笔记修改预览</span>
-                                    <span className={styles.statusBadge} data-status={item.noteEdit.status}>
-                                      {editStatusLabels[item.noteEdit.status]}
-                                    </span>
-                                  </div>
-                                  <ul className={styles.editChanges} aria-label="笔记修改内容">
-                                    {item.noteEdit.changes.map((change) => {
-                                      const { field } = change
-                                      if (field === 'body') {
-                                        return (
-                                          <li key={field}>
-                                            <details className={styles.editBodyDetails}>
-                                              <summary>查看正文修改对比</summary>
-                                              <div className={styles.editBodyCompare}>
-                                                <div className={styles.editBodyPane}>
-                                                  <span className={styles.editBodyLabel}>修改前</span>
-                                                  {noteValue(field, change.before)}
-                                                </div>
-                                                <div className={styles.editBodyPane}>
-                                                  <span className={styles.editBodyLabel}>修改后</span>
-                                                  {noteValue(field, change.after)}
-                                                </div>
-                                              </div>
-                                            </details>
-                                          </li>
-                                        )
-                                      }
-                                      const before = field === 'tags' ? change.before.join('、') : change.before
-                                      const after = field === 'tags' ? change.after.join('、') : change.after
-                                      return (
-                                        <li key={field}>
-                                          <strong>{noteFields[field]}：</strong>
-                                          {noteValue(field, before)} → {noteValue(field, after)}
-                                        </li>
-                                      )
-                                    })}
-                                  </ul>
-                                  {item.noteEdit.status === 'pending' && (
-                                    <div className={styles.editActions}>
-                                      <button
-                                        type="button"
-                                        className="bh-btn bh-btn-ghost"
-                                        disabled={!!pending}
-                                        onClick={() => void updateNoteEdit(item.id, 'cancel')}
-                                      >
-                                        取消
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="bh-btn bh-btn-grape"
-                                        disabled={!!pending}
-                                        onClick={() => void updateNoteEdit(item.id, 'confirm')}
-                                      >
-                                        确认修改
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {item.noteId && (
-                                <div>
-                                  <Link to={`/notes/${item.noteId}`} className={styles.noteCard}>
-                                    <span className={styles.noteCardIcon} aria-hidden="true">
-                                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-                                        <polyline points="14 2 14 8 20 8" />
-                                      </svg>
-                                    </span>
-                                    <span className={styles.noteCardText}>
-                                      <span className={styles.noteCardLabel}>关联学习笔记</span>
-                                      <span className={styles.noteCardTitle}>{item.noteTitle || '查看笔记'}</span>
-                                    </span>
-                                    <svg className={styles.noteCardArrow} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                      <path d="M5 12h14" />
-                                      <path d="m12 5 7 7-7 7" />
-                                    </svg>
-                                  </Link>
-                                </div>
-                              )}
-
-                              <div className={styles.turnActions}>
-                                <button
-                                  type="button"
-                                  className={styles.copyBtn}
-                                  data-copied={copiedId === item.id ? 'true' : undefined}
-                                  onClick={() => void copyContent(item.id, item.content)}
-                                >
-                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                                  </svg>
-                                  <span>{copiedId === item.id ? '已复制' : '复制'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-
-                    {pendingMessage && (
-                      <>
-                        <article className={styles.messageRow} data-role="user">
-                          <div className={styles.userBubbleWrap}>
-                            <div className={styles.userBubble}>{pendingMessage}</div>
-                          </div>
-                        </article>
-                        <article className={styles.messageRow} data-role="assistant">
-                          <div className={styles.assistantTurn}>
-                            <div className={styles.avatar} aria-hidden="true">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M7.9 20.5 2 22l1.5-5.9a10 10 0 1 1 4.4 4.4Z" />
-                                <path d="M8 12h.01M12 12h.01M16 12h.01" />
-                              </svg>
-                            </div>
-                            <div className={styles.assistantBody}>
-                              <div className={styles.assistantMeta}>
-                                <span>{name}</span>
-                              </div>
-                              <div className={styles.thinking} role="status">
-                                <span className={styles.dots} aria-hidden="true">
-                                  <i />
-                                  <i />
-                                  <i />
-                                </span>
-                                <span>正在思考…</span>
-                              </div>
-                            </div>
-                          </div>
-                        </article>
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className={styles.welcome}>
-                    <div className={styles.welcomeBadge} aria-hidden="true">
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M7.9 20.5 2 22l1.5-5.9a10 10 0 1 1 4.4 4.4Z" />
-                        <path d="M8 12h.01M12 12h.01M16 12h.01" />
-                      </svg>
-                    </div>
-                    <h2 className={styles.welcomeTitle}>你好，我是 {name}</h2>
-                    <p className={styles.welcomeSub}>
-                      我可以汇总你的今日做题与专注记录、检索与修改个人学习笔记，也能随时为你解答专业课知识点。
-                    </p>
-                    <div className={styles.promptGrid}>
-                      {starterPrompts.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={styles.promptCard}
-                          disabled={!!pending || (currentId != null && !transcript.data && !USE_MOCK)}
-                          onClick={() => handleStarterClick(item.prompt)}
-                        >
-                          <span className={styles.promptCardHead}>
-                            <PromptIcon id={item.id} />
-                            <span>{item.title}</span>
-                          </span>
-                          <p className={styles.promptCardDesc}>{item.desc}</p>
-                        </button>
-                      ))}
+                        删除({selectedIds.length})
+                      </Button>
+                      <Button size="small" danger type="text" onClick={() => confirmBatchDelete(true)}>
+                        清空
+                      </Button>
                     </div>
                   </div>
                 )}
-              </div>
 
-              {showScrollBottom && hasMessages && (
-                <div className={styles.scrollBottomWrap}>
-                  <button type="button" className={styles.scrollBottomBtn} onClick={scrollToBottom}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 5v14" />
-                      <path d="m19 12-7 7-7-7" />
-                    </svg>
-                    <span>回到底部</span>
-                  </button>
+                <div className={styles.historyListWrap}>
+                  {history.isError && (
+                    <p className={styles.historyError} role="alert">
+                      {history.error instanceof Error ? history.error.message : '会话历史加载失败'}
+                    </p>
+                  )}
+                  {filteredHistory.length > 0 ? (
+                    manageMode ? (
+                      <ul className={styles.manageList}>
+                        {filteredHistory.map((item) => {
+                          const checked = selectedIds.includes(item.id)
+                          return (
+                            <li key={item.id}>
+                              <label className={styles.manageItem}>
+                                <Checkbox
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setSelectedIds((prev) =>
+                                      e.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id),
+                                    )
+                                  }
+                                />
+                                <span className={styles.manageItemTitle}>{item.title}</span>
+                              </label>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : (
+                      <Conversations
+                        activeKey={currentId ?? undefined}
+                        items={filteredHistory.map((item) => ({
+                          key: String(item.id),
+                          label: item.title,
+                          icon: <MessageOutlined />,
+                        }))}
+                        onActiveChange={(key) => {
+                          if (!pending) selectConversation(Number(key))
+                        }}
+                        menu={(conv) => ({
+                          items: [
+                            { key: 'rename', label: '重命名', icon: <EditOutlined /> },
+                            { key: 'delete', label: '删除对话', icon: <DeleteOutlined />, danger: true },
+                          ],
+                          onClick: (menuInfo) => {
+                            menuInfo.domEvent.stopPropagation()
+                            const target = history.data?.find((c) => String(c.id) === conv.key)
+                            if (!target) return
+                            if (menuInfo.key === 'rename') openRenameModal(target)
+                            if (menuInfo.key === 'delete') confirmDeleteSingle(target)
+                          },
+                        })}
+                      />
+                    )
+                  ) : !history.isLoading && !history.isError ? (
+                    <p className={styles.historyEmpty}>{searchQuery.trim() ? '无匹配对话' : '暂无历史对话'}</p>
+                  ) : null}
                 </div>
-              )}
-            </div>
+              </aside>
 
-            <form
-              className={styles.composerWrap}
-              onSubmit={(event) => {
-                event.preventDefault()
-                void send()
-              }}
-            >
-              <div className={styles.composerBox}>
-                <label htmlFor="assistant-message" className={styles.srOnly}>
-                  消息
-                </label>
-                <textarea
-                  ref={textareaRef}
-                  id="assistant-message"
-                  className={styles.composerInput}
-                  rows={1}
-                  placeholder={`向 ${name} 提问或输入指令…`}
-                  aria-describedby="assistant-status"
-                  disabled={composerDisabled}
-                  value={message}
-                  onChange={(event) => setMessage(event.target.value)}
-                  onKeyDown={handleComposerKeyDown}
-                  maxLength={2000}
-                />
-                <div className={styles.composerFooter}>
-                  <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
-                    {error || (pending === 'send'
-                      ? '助手正在处理…'
-                      : USE_MOCK
-                        ? '请连接真实后端'
-                        : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
-                  </p>
-                  <div className={styles.composerRight}>
-                    {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
+              <section className={styles.stage} aria-label="助手对话">
+                <header className={styles.stageHeader}>
+                  <div className={styles.stageHeaderLeft}>
                     <button
-                      type="submit"
-                      className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
-                      disabled={composerDisabled || !message.trim()}
+                      type="button"
+                      className={styles.sidebarToggle}
+                      onClick={toggleHistoryPane}
+                      aria-label="切换会话历史栏"
                     >
-                      <span>发送</span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M5 12h14" />
-                        <path d="m12 5 7 7-7 7" />
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect width="18" height="18" x="3" y="3" rx="2" />
+                        <path d="M9 3v18" />
                       </svg>
+                      <span className={styles.sidebarToggleText}>历史对话</span>
+                      {historyCount > 0 && <span className={styles.sidebarCount}>{historyCount}</span>}
                     </button>
+                    <div className={styles.stageTitleGroup}>
+                      <span className={styles.stageTitle}>{currentConversation?.title || `${name} · 新对话`}</span>
+                      {currentConversation && (
+                        <Tooltip title="重命名对话">
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<EditOutlined />}
+                            onClick={() => openRenameModal(currentConversation)}
+                          />
+                        </Tooltip>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`bh-btn bh-btn-ghost ${styles.headerNewBtn}`}
+                    disabled={!!pending}
+                    onClick={() => void startConversation()}
+                  >
+                    <PlusOutlined />
+                    <span>新对话</span>
+                  </button>
+                </header>
+
+                <div
+                  className={styles.feed}
+                  ref={messageListRef}
+                  onScroll={handleFeedScroll}
+                  role="log"
+                  aria-label="对话消息"
+                  tabIndex={0}
+                >
+                  <div className={styles.feedInner}>
+                    {currentId != null && transcript.isError ? (
+                      <div className={styles.stateBox}>
+                        <p className={styles.stateError} role="alert">
+                          {transcript.error instanceof Error ? transcript.error.message : '会话加载失败'}
+                        </p>
+                      </div>
+                    ) : currentId != null && transcript.isLoading && !USE_MOCK && !pendingUserText ? (
+                      <div className={styles.stateBox}>
+                        <p role="status">正在加载会话…</p>
+                      </div>
+                    ) : hasMessages ? (
+                      <Bubble.List
+                        items={bubbleItems}
+                        roles={{
+                          user: { placement: 'end' },
+                          assistant: { placement: 'start' },
+                        }}
+                      />
+                    ) : (
+                      <div className={styles.welcomeWrap}>
+                        <Welcome
+                          icon={
+                            <div className={styles.welcomeBadge}>
+                              <MessageOutlined style={{ fontSize: 22 }} />
+                            </div>
+                          }
+                          title={`你好，我是 ${name}`}
+                          description="我可以汇总你的今日做题与专注记录、检索与修改个人学习笔记，也能随时为你解答专业课知识点。"
+                        />
+                        <Prompts
+                          title="快速开始"
+                          wrap
+                          items={starterPrompts.map((item) => ({
+                            key: item.key,
+                            icon: item.icon,
+                            label: item.label,
+                            description: item.description,
+                          }))}
+                          styles={{
+                            item: {
+                              flex: '1 1 calc(50% - 8px)',
+                              minWidth: 220,
+                            },
+                          }}
+                          onItemClick={(info) => {
+                            const matched = starterPrompts.find((p) => p.key === info.data.key)
+                            if (matched) handleStarterClick(matched.prompt)
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {showScrollBottom && hasMessages && (
+                    <div className={styles.scrollBottomWrap}>
+                      <button type="button" className={styles.scrollBottomBtn} onClick={scrollToBottom}>
+                        <span>回到底部</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.composerWrap}>
+                  <div className={styles.composerInner}>
+                    <Sender
+                      value={message}
+                      onChange={setMessage}
+                      onSubmit={() => void send()}
+                      onCancel={cancelStreaming}
+                      loading={isStreaming}
+                      disabled={composerDisabled || (currentId != null && !transcript.data && !USE_MOCK)}
+                      placeholder={`向 ${name} 提问或输入指令…`}
+                      autoSize={{ minRows: 1, maxRows: 5 }}
+                    />
+                    <div className={styles.composerFooter}>
+                      <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
+                        {error ||
+                          (isStreaming
+                            ? '助手正在生成，点击右侧停止按钮可随时取消…'
+                            : USE_MOCK
+                              ? '当前为本地演示模式，支持流式输出与会话管理体验'
+                              : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
+                      </p>
+                      {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </form>
-          </section>
-        </div>
+              </section>
+            </div>
       </div>
+
+      <Modal
+        title="重命名对话"
+        open={renameTarget != null}
+        onOk={() => void submitRename()}
+        onCancel={() => setRenameTarget(null)}
+        confirmLoading={renaming}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Input
+          value={renameDraft}
+          onChange={(e) => setRenameDraft(e.target.value)}
+          maxLength={60}
+          showCount
+          placeholder="请输入新的对话名称"
+          onPressEnter={() => void submitRename()}
+          autoFocus
+        />
+      </Modal>
     </main>
   )
 }
