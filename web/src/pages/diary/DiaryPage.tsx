@@ -21,12 +21,14 @@ import { photoSrc } from './photoDb'
 import { photoTokenIds, renderDiary } from './diaryMarkdown'
 import { paperColorStyle } from './paperColor'
 import {
+  claimLegacyDraft,
   clearDraft,
   computeStreak,
   entryDate,
   moodIcons,
   readDrafts,
   readSkipDelete,
+  readUnclaimedDrafts,
   sortEntries,
   writeSkipDelete,
   type DiaryEntry,
@@ -79,13 +81,16 @@ export function DiaryPage() {
   const viewMode = at || invalidLink ? 'read' : 'grid'
   const openedFromList = (location.state as { diaryFromList?: boolean } | null)?.diaryFromList === true
 
-  const userId = useAuth((s) => s.user?.id)
+  const user = useAuth((s) => s.user)
+  const userId = user?.id
   const queryClient = useQueryClient()
   const diaryQuery = useQuery(diaryListQuery(userId))
   const entries = diaryQuery.data ?? []
   const loading = diaryQuery.isPending
   const loadError = diaryQuery.isError && !diaryQuery.data
   const [drafts, setDrafts] = useState(readDrafts)
+  const [unclaimedDrafts, setUnclaimedDrafts] = useState(readUnclaimedDrafts)
+  const [pendingClaim, setPendingClaim] = useState<Draft | null>(null)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
   const [tagsOpen, setTagsOpen] = useState(false)
@@ -260,6 +265,12 @@ export function DiaryPage() {
     return () => observer.disconnect()
   }, [tagKey, tagsOpen, showDrafts, viewMode, current?.at])
 
+  useEffect(() => {
+    setDrafts(readDrafts())
+    setUnclaimedDrafts(readUnclaimedDrafts())
+    setPendingClaim(null)
+  }, [userId, showDrafts])
+
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
   useEffect(() => {
     if (!day) return
@@ -346,6 +357,29 @@ export function DiaryPage() {
     if (at === pendingDraftDelete.id) setView({ at: null })
     setPendingDraftDelete(null)
     toast('已删除草稿', 'ok')
+  }
+
+  function confirmClaim() {
+    if (!pendingClaim) return
+    const result = claimLegacyDraft(pendingClaim.legacyKey ?? pendingClaim.id)
+    setDrafts(readDrafts())
+    setUnclaimedDrafts(readUnclaimedDrafts())
+    setPendingClaim(null)
+    if (!result.ok) {
+      toast(
+        result.status === 'not-found'
+          ? '这篇旧草稿已被处理或不存在'
+          : result.status === 'unauthenticated'
+            ? '请先登录后再认领草稿'
+            : '认领失败，请稍后重试',
+        'error',
+      )
+      return
+    }
+    toast(
+      result.status === 'already-claimed' ? '这篇草稿已在当前账号的草稿箱中' : '已认领到当前账号的草稿箱',
+      'ok',
+    )
   }
 
   async function confirmDelete() {
@@ -550,61 +584,109 @@ export function DiaryPage() {
           </aside>
 
           <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
-            {viewMode === 'grid' && visible.length > 0 ? (
-              <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
-                {visible.map((entry, index) => {
-                  const date = recordDate(entry)
-                  const title = entry.title || '无标题'
-                  const isFeatured = scope === 'all' && index === 0 && visible.length > 1
-                  const entryTags = entry.tags ?? []
-                  const shownTags = entryTags.slice(0, entryTagLimit)
-                  const excerpt = plainText(entry.body)
-                  return (
-                    <article
-                      key={recordId(entry)}
-                      className={`${styles.wallCard} ${isFeatured ? styles.wallCardFeatured : ''}`}
-                      data-paper={entry.paper ?? 'cream'}
-                      style={paperColorStyle(entry.paperColor)}
-                      onClick={() => {
-                        setMonth(startOfMonth(parseISO(date)))
-                        openRecord(entry)
-                      }}
-                    >
-                      <div className={styles.wallCardTop}>
-                        <div className={styles.wallCardDate}>
-                          {index === 0 && <span className={styles.latestBadge}>最新</span>}
-                          <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
-                        </div>
-                        {entry.mood && (
-                          <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
-                        )}
-                      </div>
-                      <h3 className={styles.wallCardTitle}>
-                        <button type="button" className={styles.wallCardOpen} aria-label={`阅读「${title}」`}>{title}</button>
-                      </h3>
-                      <p className={styles.wallCardExcerpt}>{excerpt}</p>
-                      <div className={styles.wallCardFoot}>
-                        <div className={styles.wallTags}>
-                          {shownTags.map((item) => (
-                            <span key={item} className={tagChipStyles.chip} data-tone="blue" title={item}>{item}</span>
-                          ))}
-                          {entryTags.length > entryTagLimit && (
-                            <span className={tagChipStyles.overflow}>+{entryTags.length - entryTagLimit}</span>
-                          )}
-                        </div>
-                        <DeleteIconButton
-                          title={showDeleted ? '永久删除' : '删除'}
-                          aria-label={`${showDeleted ? '永久删除' : '删除'}「${title}」`}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            if ('savedAt' in entry) setPendingDraftDelete(entry)
-                            else requestDelete(entry)
+            {viewMode === 'grid' && (visible.length > 0 || (showDrafts && unclaimedDrafts.length > 0)) ? (
+              <div className={showDrafts && unclaimedDrafts.length > 0 ? styles.draftGroups : undefined}>
+                {showDrafts && unclaimedDrafts.length > 0 && (
+                  <section className={styles.unclaimedSection} aria-label="待认领的本机草稿">
+                    <header className={styles.unclaimedHead}>
+                      <h2>待认领的本机草稿</h2>
+                      <span>{unclaimedDrafts.length} 篇</span>
+                    </header>
+                    <p className={styles.unclaimedHint}>
+                      这些草稿来自旧版本且未绑定账号，认领前不会进入当前账号列表，助手也无法读取。确认属于当前账号后再认领，迁移前副本已保留在本机。
+                    </p>
+                    <ul className={styles.unclaimedList}>
+                      {unclaimedDrafts.map((draft) => {
+                        const key = draft.legacyKey ?? draft.id
+                        const date = recordDate(draft)
+                        const title = draft.title.trim() || '无标题'
+                        const excerpt = plainText(draft.body) || '（无正文）'
+                        return (
+                          <li key={key} className={styles.unclaimedItem}>
+                            <div className={styles.unclaimedMeta}>
+                              <div className={styles.unclaimedTitleRow}>
+                                <strong className={styles.unclaimedTitle}>{title}</strong>
+                                <span className={styles.unclaimedTime}>
+                                  {date}
+                                  {draft.savedAt > 0 ? ` · ${format(draft.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
+                                </span>
+                              </div>
+                              <p className={styles.unclaimedExcerpt}>{excerpt}</p>
+                            </div>
+                            <button
+                              type="button"
+                              className="bh-btn bh-btn-grape"
+                              onClick={() => setPendingClaim(draft)}
+                            >
+                              认领到当前账号
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </section>
+                )}
+                {visible.length > 0 ? (
+                  <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
+                    {visible.map((entry, index) => {
+                      const date = recordDate(entry)
+                      const title = entry.title || '无标题'
+                      const isFeatured = scope === 'all' && index === 0 && visible.length > 1
+                      const entryTags = entry.tags ?? []
+                      const shownTags = entryTags.slice(0, entryTagLimit)
+                      const excerpt = plainText(entry.body)
+                      return (
+                        <article
+                          key={recordId(entry)}
+                          className={`${styles.wallCard} ${isFeatured ? styles.wallCardFeatured : ''}`}
+                          data-paper={entry.paper ?? 'cream'}
+                          style={paperColorStyle(entry.paperColor)}
+                          onClick={() => {
+                            setMonth(startOfMonth(parseISO(date)))
+                            openRecord(entry)
                           }}
-                        />
-                      </div>
-                    </article>
-                  )
-                })}
+                        >
+                          <div className={styles.wallCardTop}>
+                            <div className={styles.wallCardDate}>
+                              {index === 0 && <span className={styles.latestBadge}>最新</span>}
+                              <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
+                            </div>
+                            {entry.mood && (
+                              <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
+                            )}
+                          </div>
+                          <h3 className={styles.wallCardTitle}>
+                            <button type="button" className={styles.wallCardOpen} aria-label={`阅读「${title}」`}>{title}</button>
+                          </h3>
+                          <p className={styles.wallCardExcerpt}>{excerpt}</p>
+                          <div className={styles.wallCardFoot}>
+                            <div className={styles.wallTags}>
+                              {shownTags.map((item) => (
+                                <span key={item} className={tagChipStyles.chip} data-tone="blue" title={item}>{item}</span>
+                              ))}
+                              {entryTags.length > entryTagLimit && (
+                                <span className={tagChipStyles.overflow}>+{entryTags.length - entryTagLimit}</span>
+                              )}
+                            </div>
+                            <DeleteIconButton
+                              title={showDeleted ? '永久删除' : '删除'}
+                              aria-label={`${showDeleted ? '永久删除' : '删除'}「${title}」`}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                if ('savedAt' in entry) setPendingDraftDelete(entry)
+                                else requestDelete(entry)
+                              }}
+                            />
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className={styles.unclaimedEmptyOwn}>
+                    {query || tag ? '没有匹配的草稿' : '当前账号暂无已归属草稿'}
+                  </p>
+                )}
               </div>
             ) : current && currentDate ? (
               <article className={styles.paperInline} data-reveal="item">
@@ -750,6 +832,30 @@ export function DiaryPage() {
         }
       >
         <p className="bh-modal-text">「{pendingDraftDelete?.title || '无标题'}」的草稿将被删除。</p>
+      </Modal>
+      <Modal
+        open={pendingClaim !== null}
+        title="确认认领本机旧草稿？"
+        onClose={() => setPendingClaim(null)}
+        footer={
+          <>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingClaim(null)}>取消</button>
+            <button type="button" className="bh-btn bh-btn-grape" onClick={confirmClaim}>确认认领</button>
+          </>
+        }
+      >
+        {pendingClaim && (
+          <>
+            <p className="bh-modal-text">
+              将把「{pendingClaim.title.trim() || '无标题'}」归入{user?.username ? `账号「${user.username}」` : '当前账号'}的草稿箱。认领后其他账号将不可见，迁移前副本仍保留在本机。
+            </p>
+            <p className={styles.claimMeta}>
+              日期：{recordDate(pendingClaim)}
+              {pendingClaim.savedAt > 0 ? ` · 保存于 ${format(pendingClaim.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
+            </p>
+            <pre className={styles.claimPreview}>{pendingClaim.body.trim() || '（无正文）'}</pre>
+          </>
+        )}
       </Modal>
       <Modal open={preview !== null} title="照片预览" onClose={() => setPreview(null)}>
         {preview && (() => {

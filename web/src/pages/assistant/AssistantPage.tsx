@@ -244,7 +244,7 @@ export function AssistantPage() {
     if (pending || !raw) return
 
     const draft = overrideText === undefined ? attached : undefined
-    if (draft && ((draft.ownerId !== undefined && draft.ownerId !== owner) || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
+    if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
       setError('草稿已变化，请重新选择')
       return
     }

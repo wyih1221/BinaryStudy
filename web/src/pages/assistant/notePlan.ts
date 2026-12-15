@@ -55,7 +55,7 @@ export function draftContext(text: string, previous: string | undefined) {
 
 export async function targets(plan: NotePlan): Promise<Target[]> {
   if (plan.action === 'create') {
-    return [{ id: crypto.randomUUID(), at: null, title: '', body: '', date: format(new Date(), 'yyyy-MM-dd'),
+    return [{ ownerId: useAuth.getState().user?.id, id: crypto.randomUUID(), at: null, title: '', body: '', date: format(new Date(), 'yyyy-MM-dd'),
       paper: 'cream', photos: [], mood: '', tags: [], savedAt: Date.now() }]
   }
   if (plan.attached) return [plan.attached]
@@ -172,7 +172,7 @@ export async function executePlan(item: Target, plan: NotePlan, files: File[], i
   const draft = 'savedAt' in item
   const owner = useAuth.getState().user?.id
   const checkDraft = () => {
-    if (owner === undefined || owner !== useAuth.getState().user?.id || (draft && item.ownerId !== undefined && item.ownerId !== owner)) throw new Error('登录状态已变化')
+    if (owner === undefined || owner !== useAuth.getState().user?.id || (draft && plan.action !== 'create' && item.ownerId !== owner)) throw new Error('登录状态已变化')
     if (draft && plan.action !== 'create' && !readDrafts().some(d => d.id === item.id && d.savedAt === item.savedAt)) {
       throw new Error('草稿已变更，请重新发起')
     }
