@@ -1,3 +1,4 @@
+import { AssistantFiles } from './AssistantFiles'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useRef, useState } from 'react'
@@ -55,6 +56,7 @@ function Card({
 
 export function SettingsPage() {
   const contentRef = useReveal()
+  const owner = useAuth((s) => s.user?.id)
   const settings = useAuth((s) => s.user?.settings)
   const [busy, setBusy] = useState(false)
   const [confirmation, setConfirmation] = useState('')
@@ -248,6 +250,12 @@ export function SettingsPage() {
             <p className="bh-hint">留空并保存可恢复默认名称。</p>
           </form>
         </Card>
+
+        {owner != null && (
+          <Card title="助手指令与记忆" desc="保存后从下一条消息开始生效，所有对话共用。">
+            <AssistantFiles key={owner} owner={String(owner)} />
+          </Card>
+        )}
 
         <Card title="外观">
           <div className="grid grid-cols-3 gap-4" role="group" aria-label="选择外观">

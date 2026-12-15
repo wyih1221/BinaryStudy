@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -14,11 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	assistantMessageLimit        = 2000
-	assistantHistoryLimit        = 12
-	assistantHistoryMessageLimit = 1000
-)
+const assistantMessageLimit = 2000
 
 var (
 	errAssistantConversationMissing = errors.New("assistant conversation missing")
@@ -41,6 +36,7 @@ type assistantMessage struct {
 }
 
 type assistantContextMessage struct {
+	ID      int64  `json:"-"`
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
@@ -266,18 +262,17 @@ func validateAssistantReplaceMessage(ctx context.Context, db *sql.DB, owner, con
 	return !hasEarlier, nil
 }
 
-func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, beforeID int64) ([]assistantContextMessage, error) {
+func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, afterID, beforeID int64) ([]assistantContextMessage, error) {
 	history := []assistantContextMessage{}
-	query := `SELECT m.role,LEFT(m.content,?)
+	query := `SELECT m.id,m.role,m.content
 		FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-		WHERE s.id=? AND s.owner_id=?`
-	args := []any{assistantHistoryMessageLimit, id, owner}
+		WHERE s.id=? AND s.owner_id=? AND m.id>?`
+	args := []any{id, owner, afterID}
 	if beforeID > 0 {
 		query += " AND m.id<?"
 		args = append(args, beforeID)
 	}
-	query += " ORDER BY m.id DESC LIMIT ?"
-	args = append(args, assistantHistoryLimit)
+	query += " ORDER BY m.id"
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -285,7 +280,7 @@ func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, beforeID i
 	defer rows.Close()
 	for rows.Next() {
 		var message assistantContextMessage
-		if err := rows.Scan(&message.Role, &message.Content); err != nil {
+		if err := rows.Scan(&message.ID, &message.Role, &message.Content); err != nil {
 			return nil, err
 		}
 		history = append(history, message)
@@ -293,12 +288,14 @@ func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, beforeID i
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	slices.Reverse(history)
 
 	return history, nil
 }
 
-func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision int64, conversation assistantConversation, content string, reply assistantReply, replaceFromID int64, replaceIsFirst bool) (gin.H, error) {
+func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, error) {
+	owner, version, revision := prep.owner, prep.version, prep.revision
+	conversation, content := prep.conversation, prep.message
+	replaceFromID, replaceIsFirst := prep.replaceFromMessageID, prep.replaceIsFirst
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -331,6 +328,22 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, owner, version, revision
 		return nil, errAssistantConversationChanged
 	}
 
+	if prep.through > 0 || prep.resetSummary {
+		if prep.through > 0 && (strings.TrimSpace(reply.Summary) == "" || len(reply.Summary) > 65535) {
+			return nil, errors.New("invalid conversation summary")
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE assistant_conversation SET context_summary=?,summary_through=? WHERE id=? AND owner_id=?", reply.Summary, prep.through, conversation.ID, owner); err != nil {
+			return nil, err
+		}
+	}
+	if prep.files.Auto && replaceFromID == 0 {
+		memory := rememberMessage(prep.files.Memory, content)
+		if memory != prep.files.Memory {
+			if _, err = tx.ExecContext(ctx, "UPDATE user_setting SET memory_md=?,memory_revision=memory_revision+1 WHERE user_id=? AND memory_revision=? AND auto_memory=1", memory, owner, prep.files.Revision); err != nil {
+				return nil, err
+			}
+		}
+	}
 	answer := assistantMessage{Role: "assistant", Content: reply.Message}
 	if reply.Note != nil {
 		saved, err := insertDiaryEntry(ctx, tx, owner, *reply.Note)

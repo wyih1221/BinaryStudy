@@ -173,6 +173,34 @@ class StreamTest(unittest.TestCase):
             "noteAccess": {"port": 12345, "token": "a" * 64},
         }
 
+    def test_profile_and_untruncated_history(self):
+        self.input.update(agents="先给提示", memory="复习树", summary="之前学过栈",
+                          history=[{"role": "user", "content": "字" * 1500}] * 25)
+        with patch("main.complete", new_callable=AsyncMock, return_value={"content": "回答"}) as model:
+            response = self.client.post("/v5/run", json=self.input)
+        self.assertEqual(response.status_code, 200, response.text)
+        messages = model.call_args.args[1]
+        self.assertNotIn("先给提示", messages[0]["content"])
+        self.assertEqual(json.loads(messages[1]["content"]), {
+            "AGENTS.md": "先给提示", "MEMORY.md": "复习树", "历史摘要": "之前学过栈"})
+        self.assertEqual(messages[2:-1], self.input["history"])
+        self.assertEqual(messages[-1]["content"], self.input["message"])
+
+    def test_stream_rolls_summary_forward(self):
+        self.input.update(summary="旧摘要", compact=[{"role": "user", "content": "早期对话"}])
+
+        async def reply(key, messages, *args, **kwargs):
+            self.assertIn("新摘要", messages[1]["content"])
+            self.assertNotIn("早期对话", str(messages))
+            yield ("message", {"content": "回答"})
+
+        with patch("main.complete", new_callable=AsyncMock, return_value={"content": "新摘要"}) as model, \
+                patch("main.complete_stream", side_effect=reply):
+            response = self.client.post("/v5/stream", json=self.input)
+        self.assertIn("旧摘要", model.call_args.args[1][1]["content"])
+        self.assertIn("早期对话", model.call_args.args[1][1]["content"])
+        self.assertEqual(parse_sse(response.text)[-1], ("done", {"summary": "新摘要", "message": "回答"}))
+
     def test_text_stream_emits_deltas_and_done(self):
         async def fake_stream(*args, **kwargs):
             yield ("delta", "栈是")

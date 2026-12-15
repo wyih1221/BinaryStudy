@@ -28,6 +28,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	Summary    string                  `json:"summary"`
 	Message    string                  `json:"message"`
 	Note       *diaryInput             `json:"note,omitempty"`
 	OpenNoteID int64                   `json:"openNoteId,omitempty"`
@@ -35,6 +36,9 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
+	files                assistantFiles
+	through              int64
+	resetSummary         bool
 	owner                int64
 	version              int64
 	conversation         assistantConversation
@@ -100,6 +104,11 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	var activity assistantActivity
 	var replaceIsFirst bool
+	var files assistantFiles
+	var through, cursor int64
+	var summary string
+	var reset bool
+	var compact []assistantContextMessage
 	history := []assistantContextMessage{}
 	if !test {
 		if !bindAccountInput(c, &input) {
@@ -117,10 +126,27 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 				return nil, false
 			}
 		}
-		history, err = readAssistantContext(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
+		files, err = readAssistantFiles(ctx, db, owner)
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+		err = db.QueryRowContext(ctx, "SELECT COALESCE(context_summary,''),summary_through FROM assistant_conversation WHERE id=? AND owner_id=?", conversation.ID, owner).Scan(&summary, &cursor)
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+		if input.ReplaceFromMessageID > 0 && input.ReplaceFromMessageID <= cursor {
+			summary, cursor, reset = "", 0, true
+		}
+		history, err = readAssistantContext(ctx, db, owner, conversation.ID, cursor, input.ReplaceFromMessageID)
 		if err != nil {
 			assistantConversationFailure(c, err)
 			return nil, false
+		}
+		compact, history = splitHistory(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message))
+		if len(compact) > 0 {
+			through = compact[len(compact)-1].ID
 		}
 		activity, err = readAssistantActivity(ctx, db, owner, time.Now())
 		if err != nil {
@@ -132,6 +158,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var grant *assistantNoteGrant
 	revoke := func() {}
 	if !test {
+		run["agents"] = files.Agents
+		run["memory"] = files.Memory
+		run["summary"] = summary
+		if through > 0 {
+			run["compact"] = compact
+		}
 		token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID)
 		grant = scope
 		revoke = revokeFn
@@ -144,6 +176,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	return &assistantPreparedRun{
+		files: files, through: through, resetSummary: reset,
 		owner:                owner,
 		version:              version,
 		conversation:         conversation,
@@ -180,12 +213,13 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 		edit.readAt = updated.(time.Time)
 	}
 	reply.Note = note
-	data, err := saveAssistantTurn(ctx, db, prep.owner, prep.version, prep.revision, prep.conversation, prep.message, reply, prep.replaceFromMessageID, prep.replaceIsFirst)
+	data, err := saveAssistantTurn(ctx, db, prep, reply)
 	return data, "", err
 }
 
 func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
 	assistantConversationRoutes(router, db, secret)
+	assistantFileRoutes(router, db, secret)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
 	var noteTools *assistantNoteTools
 	if enabled && len(key) == 32 {
@@ -195,7 +229,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return err
 		}
 	}
-	client := &http.Client{Timeout: 85 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Timeout: 175 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	streamClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -206,14 +240,14 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		test bool
 	}{{"/api/assistant/conversations/:id/messages", false}, {"/api/ai/test-key", true}} {
 		router.POST(route.path, func(c *gin.Context) {
-			ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
 			defer cancel()
 			prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools, route.test)
 			if !ok {
 				return
 			}
 			defer prep.revoke()
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/run", bytes.NewReader(prep.payload))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v5/run", bytes.NewReader(prep.payload))
 			if err != nil {
 				accountFailure(c, err)
 				return
@@ -264,7 +298,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.revoke()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v4/stream", bytes.NewReader(prep.payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v5/stream", bytes.NewReader(prep.payload))
 		if err != nil {
 			accountFailure(c, err)
 			return
