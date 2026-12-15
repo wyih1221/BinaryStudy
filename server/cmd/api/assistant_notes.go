@@ -169,7 +169,7 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 	// Only send requested fields. SUBSTRING uses character offsets in MySQL.
 	const chunkSize = 8000
 	var id int64
-	var title, body, mood, paper string
+	var title, body, mood, paper, entryTime string
 	var date, updated time.Time
 	var tags []byte
 	where := assistantNoteOwner + " AND id=?"
@@ -182,14 +182,14 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 	} else {
 		args = append(args, query.ID)
 	}
-	err := db.QueryRowContext(ctx, `SELECT id,title,entry_date,updated_at,
+	err := db.QueryRowContext(ctx, `SELECT id,title,entry_date,COALESCE(entry_time,''),updated_at,
 		IF(?,SUBSTRING(body,?,?),''),IF(?,tags,'[]'),IF(?,mood,''),IF(?,COALESCE(paper_color,paper),'')
-		FROM diary_entry`+where, args...).Scan(&id, &title, &date, &updated, &body, &tags, &mood, &paper)
+		FROM diary_entry`+where, args...).Scan(&id, &title, &date, &entryTime, &updated, &body, &tags, &mood, &paper)
 	if err != nil {
 		return nil, err
 	}
 	grant.reads.LoadOrStore(id, utcWall(updated))
-	result := map[string]any{"id": id, "title": title, "date": date.Format(time.DateOnly)}
+	result := map[string]any{"id": id, "title": title, "date": date.Format(time.DateOnly), "time": entryTime}
 	if fields["body"] {
 		runes := []rune(body)
 		result["body"] = string(runes[:min(len(runes), chunkSize)])

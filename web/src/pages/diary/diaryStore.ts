@@ -1,6 +1,7 @@
 // 笔记的数据与图片处理。交互模型参考 Mini Diary（samuelmeuli/mini-diary, MIT, 1090★）：
 // 左侧日历 + 搜索定位日期，右侧整页纸面写作，输入即自动保存草稿。
 import { format, startOfDay, subDays } from 'date-fns'
+import { useAuth } from '../../stores/auth'
 import type { NodeStyle } from '../mind-map/editor/model'
 
 const ENTRIES_KEY = 'bh.diary'
@@ -52,6 +53,7 @@ export interface DiaryEntry {
   at: number
   createdAt?: string
   date?: string
+  time?: string
   paper?: Paper
   paperColor?: string
   deleted?: boolean
@@ -61,11 +63,13 @@ export interface DiaryEntry {
 }
 
 export interface Draft {
+  ownerId?: number
   id: string
   at: number | null
   title: string
   body: string
   date: string
+  time?: string
   paper: Paper
   paperColor?: string
   photos: Photo[]
@@ -121,7 +125,7 @@ export function computeStreak(entries: DiaryEntry[], today: Date): number {
   return streak
 }
 
-export function readDrafts(): Draft[] {
+function storedDrafts(): Draft[] {
   try {
     const raw = localStorage.getItem(DRAFT_KEY)
     if (!raw) return []
@@ -140,9 +144,20 @@ export function readDrafts(): Draft[] {
   }
 }
 
+export function readDrafts(): Draft[] {
+  const owner = useAuth.getState().user?.id
+  return storedDrafts().filter(draft => draft.ownerId === undefined || draft.ownerId === owner)
+}
+
+function otherDrafts(id: string, at: Draft['at']) {
+  const owner = useAuth.getState().user?.id
+  return storedDrafts().filter(item => (item.ownerId !== undefined && item.ownerId !== owner)
+    || (item.id !== id && (at === null || item.at !== at)))
+}
+
 export function writeDraft(draft: Draft): boolean {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify([draft, ...readDrafts().filter((item) => item.id !== draft.id && (draft.at === null || item.at !== draft.at))]))
+    localStorage.setItem(DRAFT_KEY, JSON.stringify([{ ...draft, ownerId: useAuth.getState().user?.id }, ...otherDrafts(draft.id, draft.at)]))
     return true
   } catch {
     return false
@@ -151,7 +166,7 @@ export function writeDraft(draft: Draft): boolean {
 
 export function clearDraft(id: string, at: Draft['at'] = null) {
   try {
-    const remaining = readDrafts().filter((item) => item.id !== id && (at === null || item.at !== at))
+    const remaining = otherDrafts(id, at)
     if (remaining.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(remaining))
     else localStorage.removeItem(DRAFT_KEY)
     return true
@@ -163,7 +178,8 @@ export function clearDraft(id: string, at: Draft['at'] = null) {
 /** 导入后把草稿指向服务端 id */
 export function remapDrafts(map: Record<string, number>) {
   try {
-    const drafts = readDrafts().map((draft) => {
+    const drafts = storedDrafts().map((draft) => {
+      if (draft.ownerId !== undefined && draft.ownerId !== useAuth.getState().user?.id) return draft
       if (draft.at === null) return draft
       const mapped = map[String(draft.at)]
       return mapped ? { ...draft, at: mapped, id: String(mapped) } : draft

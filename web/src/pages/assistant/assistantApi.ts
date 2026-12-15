@@ -10,7 +10,7 @@ export interface NoteEdit {
   status: 'pending' | 'applied' | 'cancelled'
   changes: (
     | { field: 'tags'; before: string[]; after: string[] }
-    | { field: 'title' | 'body' | 'mood' | 'paper'; before: string; after: string }
+    | { field: 'title' | 'body' | 'mood' | 'paper' | 'date' | 'time'; before: string; after: string }
   )[]
 }
 
@@ -24,6 +24,7 @@ export interface ChatMessage {
 }
 
 export interface Transcript {
+  notePlan?: import('./notePlan').NotePlan
   conversation: Conversation
   messages: ChatMessage[]
 }
@@ -174,7 +175,7 @@ export async function updateNoteEdit(
 
 export async function streamConversationMessage(
   conversationId: string,
-  payload: { message: string; replaceFromMessageId?: number },
+  payload: { message: string; replaceFromMessageId?: number; draft?: string },
   callbacks: StreamCallbacks,
   signal: AbortSignal,
 ): Promise<void> {

@@ -201,6 +201,40 @@ class StreamTest(unittest.TestCase):
         self.assertIn("早期对话", model.call_args.args[1][1]["content"])
         self.assertEqual(parse_sse(response.text)[-1], ("done", {"summary": "新摘要", "message": "回答"}))
 
+    def test_note_plans_are_previews_only(self):
+        for scope, action in [("active", "delete"), ("deleted", "restore"), ("deleted", "purge"),
+                              ("draft", "list"), ("draft", "publish"), ("draft", "delete"),
+                              ("draft", "create"), ("active", "edit")]:
+            call = tool_call("plan_notes", scope=scope, action=action, query="栈", **({"add_tags": ["复习"]} if action == "edit" else {}))
+            with patch("main.complete", new_callable=AsyncMock, return_value=call):
+                response = self.client.post("/v6/run", json=self.input)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["notePlan"]["action"], action)
+            self.assertNotIn("note", response.json())
+
+    def test_reject_active_purge_and_invalid_photo(self):
+        for args in [{"action": "purge"}, {"action": "edit", "photo": "style", "width": 101}]:
+            call = tool_call("plan_notes", scope="active", **args)
+            with patch("main.complete", new_callable=AsyncMock, return_value=call):
+                self.assertEqual(self.client.post("/v6/run", json=self.input).status_code, 422)
+
+    def test_draft_context_and_photo_stream(self):
+        self.input["draft"] = "本机草稿正文"
+        async def stream(key, messages, tools, **kwargs):
+            self.assertIn("本机草稿正文", messages[-2]["content"])
+            self.assertNotIn("本机草稿正文", messages[0]["content"])
+            yield ("message", tool_call("plan_notes", scope="draft", action="edit", photo="add", width=60))
+        with patch("main.complete_stream", side_effect=stream):
+            events = parse_sse(self.client.post("/v6/stream", json=self.input).text)
+        self.assertEqual(events[-1][1]["notePlan"]["width"], 60)
+
+    def test_date_time_preview(self):
+        calls = [tool_call("read_note", id=91),
+                 tool_call("preview_note_edit", id=91, date="2026-12-01", time="08:30")]
+        with patch("main.complete", side_effect=calls), patch("main.note_data", return_value={"id": 91}):
+            response = self.client.post("/v6/run", json=self.input)
+        self.assertEqual(response.json()["editNote"], {"id": 91, "date": "2026-12-01", "time": "08:30"})
+
     def test_text_stream_emits_deltas_and_done(self):
         async def fake_stream(*args, **kwargs):
             yield ("delta", "栈是")

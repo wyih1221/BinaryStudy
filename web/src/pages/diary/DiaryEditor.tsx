@@ -92,6 +92,7 @@ function entryToDraft(dto: DiaryEntryDto): Draft {
     title: dto.title,
     body: dto.body,
     date: dto.date,
+    time: dto.time,
     paper: dto.paper as Draft['paper'],
     paperColor: dto.paperColor || undefined,
     photos: dto.photos.map((photo) => ({ ...photo, url: photoUrl(photo.id) })),
@@ -436,6 +437,7 @@ function DiaryEditorForm() {
         title: form.title.trim(),
         body,
         date: form.date,
+        time: form.time,
         paper: form.paper,
         paperColor: form.paperColor ?? '',
         mood: form.mood,
@@ -513,6 +515,8 @@ function DiaryEditorForm() {
                   <path d="M16 3v4M8 3v4M3 11h18" />
                 </svg>
               </label>
+              <input type="time" aria-label="笔记时刻" className="bg-transparent text-[13px]"
+                value={form.time ?? ''} onChange={event => set('time', event.target.value)} />
             </div>
 
             <input

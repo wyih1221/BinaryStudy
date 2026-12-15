@@ -28,6 +28,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	Plan       json.RawMessage         `json:"notePlan,omitempty"`
 	Summary    string                  `json:"summary"`
 	Message    string                  `json:"message"`
 	Note       *diaryInput             `json:"note,omitempty"`
@@ -100,7 +101,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	var input struct {
 		Message              string
-		ReplaceFromMessageID int64 `json:"replaceFromMessageId"`
+		Draft                string `json:"draft"`
+		ReplaceFromMessageID int64  `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
 	var replaceIsFirst bool
@@ -111,7 +113,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var compact []assistantContextMessage
 	history := []assistantContextMessage{}
 	if !test {
-		if !bindAccountInput(c, &input) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+		if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
+			badAccountInput(c, "提问或草稿内容过长")
 			return nil, false
 		}
 		input.Message = strings.TrimSpace(input.Message)
@@ -144,7 +148,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			assistantConversationFailure(c, err)
 			return nil, false
 		}
-		compact, history = splitHistory(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message))
+		compact, history = splitHistory(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft))
 		if len(compact) > 0 {
 			through = compact[len(compact)-1].ID
 		}
@@ -158,6 +162,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var grant *assistantNoteGrant
 	revoke := func() {}
 	if !test {
+		run["draft"] = input.Draft
 		run["agents"] = files.Agents
 		run["memory"] = files.Memory
 		run["summary"] = summary
@@ -193,9 +198,16 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
+	if len(reply.Plan) > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0) {
+		return nil, "笔记操作冲突", nil
+	}
 	var note *diaryInput
 	if reply.Note != nil {
-		note = &diaryInput{Title: reply.Note.Title, Body: reply.Note.Body, Paper: reply.Note.Paper, Date: prep.activity.Date}
+		note = &diaryInput{Title: reply.Note.Title, Body: reply.Note.Body, Paper: "cream", Date: prep.activity.Date, EntryTime: reply.Note.EntryTime, Mood: reply.Note.Mood, Tags: reply.Note.Tags}
+		if reply.Note.Date != "" {
+			note.Date = reply.Note.Date
+		}
+		setAssistantPaper(reply.Note.Paper, &note.Paper, &note.PaperColor)
 		if err := note.normalize(); err != nil || note.Title == "" || strings.TrimSpace(note.Body) == "" || reply.OpenNoteID != 0 || reply.EditNote != nil {
 			return nil, "助手生成的笔记有误，请重试", nil
 		}
@@ -214,6 +226,9 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	}
 	reply.Note = note
 	data, err := saveAssistantTurn(ctx, db, prep, reply)
+	if err == nil && len(reply.Plan) > 0 {
+		data["notePlan"] = reply.Plan
+	}
 	return data, "", err
 }
 
@@ -247,7 +262,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			defer prep.revoke()
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v5/run", bytes.NewReader(prep.payload))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v6/run", bytes.NewReader(prep.payload))
 			if err != nil {
 				accountFailure(c, err)
 				return
@@ -298,7 +313,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.revoke()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v5/stream", bytes.NewReader(prep.payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v6/stream", bytes.NewReader(prep.payload))
 		if err != nil {
 			accountFailure(c, err)
 			return

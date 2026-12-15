@@ -39,6 +39,7 @@ type diaryEntry struct {
 	Title      string       `json:"title"`
 	Body       string       `json:"body"`
 	Date       string       `json:"date"`
+	EntryTime  string       `json:"time"`
 	Paper      string       `json:"paper"`
 	PaperColor string       `json:"paperColor"`
 	Mood       string       `json:"mood"`
@@ -53,6 +54,7 @@ type diaryInput struct {
 	Title      string       `json:"title"`
 	Body       string       `json:"body"`
 	Date       string       `json:"date"`
+	EntryTime  string       `json:"time"`
 	Paper      string       `json:"paper"`
 	PaperColor string       `json:"paperColor"`
 	Mood       string       `json:"mood"`
@@ -70,7 +72,7 @@ var (
 	diaryTokenPattern = regexp.MustCompile(`\(photo:([A-Za-z0-9_-]{6,40})\)`)
 )
 
-const selectDiaryEntry = "SELECT id,title,body,entry_date,paper,COALESCE(paper_color,''),mood,tags,photos,deleted_at,created_at,updated_at FROM diary_entry"
+const selectDiaryEntry = "SELECT id,title,body,entry_date,COALESCE(entry_time,''),paper,COALESCE(paper_color,''),mood,tags,photos,deleted_at,created_at,updated_at FROM diary_entry"
 
 type diaryAction func(*gin.Context, context.Context, *sql.DB, int64) (any, error)
 
@@ -183,8 +185,8 @@ type diaryWriter interface {
 func insertDiaryEntry(ctx context.Context, db diaryWriter, owner int64, input diaryInput) (diaryEntry, error) {
 	tags, _ := json.Marshal(input.Tags)
 	photos, _ := json.Marshal(input.Photos)
-	result, err := db.ExecContext(ctx, "INSERT INTO diary_entry (owner_id,title,body,entry_date,paper,paper_color,mood,tags,photos,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
-		owner, input.Title, input.Body, input.Date, input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos)
+	result, err := db.ExecContext(ctx, "INSERT INTO diary_entry (owner_id,title,body,entry_date,entry_time,paper,paper_color,mood,tags,photos,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
+		owner, input.Title, input.Body, input.Date, nullIfEmpty(input.EntryTime), input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos)
 	if err != nil {
 		return diaryEntry{}, err
 	}
@@ -206,8 +208,8 @@ func diaryUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	}
 	tags, _ := json.Marshal(input.Tags)
 	photos, _ := json.Marshal(input.Photos)
-	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
-		input.Title, input.Body, input.Date, input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos, id, owner)
+	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
+		input.Title, input.Body, input.Date, nullIfEmpty(input.EntryTime), input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos, id, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -239,8 +241,14 @@ func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if entry.DeletedAt == nil {
 		return nil, diaryInputError("先移到最近删除，再永久删除")
 	}
-	if _, err = db.ExecContext(ctx, "DELETE FROM diary_entry WHERE id=? AND owner_id=?", id, owner); err != nil {
+	result, err := db.ExecContext(ctx, "DELETE FROM diary_entry WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, owner)
+	if err != nil {
 		return nil, err
+	}
+	if changed, err := result.RowsAffected(); err != nil {
+		return nil, err
+	} else if changed == 0 {
+		return nil, sql.ErrNoRows
 	}
 	ids := make([]string, 0, len(entry.Photos))
 	seen := make(map[string]bool)
@@ -376,7 +384,7 @@ func scanDiaryEntry(row diaryScanner) (diaryEntry, error) {
 	var date time.Time
 	var tags, photos []byte
 	var deleted sql.NullTime
-	if err := row.Scan(&entry.ID, &entry.Title, &entry.Body, &date, &entry.Paper, &entry.PaperColor, &entry.Mood,
+	if err := row.Scan(&entry.ID, &entry.Title, &entry.Body, &date, &entry.EntryTime, &entry.Paper, &entry.PaperColor, &entry.Mood,
 		&tags, &photos, &deleted, &entry.CreatedAt, &entry.UpdatedAt); err != nil {
 		return entry, err
 	}
@@ -432,6 +440,11 @@ func (input *diaryInput) normalize() error {
 	}
 	if _, err := time.Parse("2006-01-02", input.Date); err != nil {
 		return diaryInputError("日期格式不对")
+	}
+	if input.EntryTime != "" {
+		if _, err := time.Parse("15:04", input.EntryTime); err != nil || len(input.EntryTime) != 5 {
+			return diaryInputError("时间格式应为 HH:mm")
+		}
 	}
 	switch input.Paper {
 	case "cream", "rose", "blue", "mint":

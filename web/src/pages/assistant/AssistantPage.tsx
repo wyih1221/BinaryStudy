@@ -23,6 +23,8 @@ import {
   type Conversation,
   type Transcript,
 } from './assistantApi'
+import { readDrafts, type Draft } from '../diary/diaryStore'
+import { NotePlanDialog } from './NotePlanDialog'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
 
@@ -113,6 +115,8 @@ export function AssistantPage() {
     retry: false,
   })
 
+  const [attached, setAttached] = useState<Draft>()
+  const [plan, setPlan] = useState<Transcript['notePlan']>()
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<'new' | 'send' | 'edit'>()
   const [pendingUserText, setPendingUserText] = useState('')
@@ -156,6 +160,8 @@ export function AssistantPage() {
     return list.filter((item) => item.title.toLowerCase().includes(q))
   }, [history.data, searchQuery])
 
+  useEffect(() => { setAttached(undefined); setPlan(undefined) }, [owner])
+
   const hasMessages = !!(messages?.length || pendingUserText)
   const isStreaming = pending === 'send'
 
@@ -193,6 +199,7 @@ export function AssistantPage() {
 
   function selectConversation(id: number) {
     abortActiveStream(true)
+    setAttached(undefined)
     setParams({ conversation: String(id) })
     setMessage('')
     setError('')
@@ -235,6 +242,11 @@ export function AssistantPage() {
     const raw = (overrideText ?? message).trim()
     if (pending || !raw) return
 
+    const draft = overrideText === undefined ? attached : undefined
+    if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
+      setError('草稿已变化，请重新选择')
+      return
+    }
     const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
     sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
 
@@ -260,7 +272,8 @@ export function AssistantPage() {
 
       await streamConversationMessage(
         id,
-        { message: raw, replaceFromMessageId: options?.replaceFromMessageId },
+        { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
+          draft: draft && JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood }) },
         {
           onStatus(text) {
             setStreamStatus(text)
@@ -269,6 +282,8 @@ export function AssistantPage() {
             setStreamReply((prev) => prev + chunk)
           },
           onDone(turn) {
+            if (turn.notePlan) setPlan({ ...turn.notePlan, attached: draft && turn.notePlan.scope === 'draft' ? draft : undefined })
+            if (draft) setAttached(undefined)
             queryClient.setQueryData<Transcript>(key, (previous) => {
               if (!previous) return turn
               return {
@@ -765,9 +780,12 @@ export function AssistantPage() {
 
             <div className={styles.composerWrap}>
               <div className={styles.composerBox}>
+                {attached && <button className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
+                  <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
+                </button>}
                 <textarea ref={textareaRef} className={styles.composerInput} rows={1}
                   aria-label="消息" aria-describedby="assistant-status" maxLength={2000}
-                  placeholder={`向 ${name} 提问或输入指令…`}
+                  placeholder={`向 ${name} 提问，或试试“查看草稿”“给笔记加图片”…`}
                   value={message} disabled={composerDisabled} onChange={e => setMessage(e.target.value)}
                   onKeyDown={event => {
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending) {
@@ -784,6 +802,7 @@ export function AssistantPage() {
                           ? '当前为本地演示模式，支持流式输出与会话管理体验'
                           : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
                   </p>
+                  {!USE_MOCK && !pending && !attached && <button className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>草稿</button>}
                   {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
                   <button type="button" className="bh-btn bh-btn-grape shrink-0"
                     disabled={!isStreaming && (composerDisabled || !message.trim())}
@@ -797,6 +816,7 @@ export function AssistantPage() {
         </div>
       </div>
 
+      {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
       <Modal
         title="重命名对话"
         open={renameTarget != null}

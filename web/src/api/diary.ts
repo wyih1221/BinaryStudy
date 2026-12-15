@@ -18,6 +18,7 @@ export interface DiaryEntryDto {
   title: string
   body: string
   date: string
+  time?: string
   paper: string
   paperColor: string
   mood: string
@@ -32,6 +33,7 @@ export interface DiaryInput {
   title: string
   body: string
   date: string
+  time?: string
   paper: Paper
   paperColor: string
   mood: string
@@ -49,6 +51,7 @@ export function toDiaryEntry(dto: DiaryEntryDto): DiaryEntry {
     title: dto.title,
     body: dto.body,
     date: dto.date,
+    time: dto.time,
     paper: dto.paper as Paper,
     paperColor: dto.paperColor || undefined,
     mood: dto.mood,

@@ -15,6 +15,8 @@ import (
 )
 
 type assistantNoteEditInput struct {
+	Date        *string               `json:"date"`
+	EntryTime   *string               `json:"time"`
 	ID          int64                 `json:"id"`
 	Title       *string               `json:"title"`
 	Body        *string               `json:"body"`
@@ -32,7 +34,7 @@ type assistantBodyReplace struct {
 
 func (edit *assistantNoteEditInput) hasChanges() bool {
 	return (edit.Body == nil || edit.BodyReplace == nil) &&
-		(edit.Title != nil || edit.Body != nil || edit.BodyReplace != nil || edit.Tags != nil || edit.Mood != nil || edit.Paper != nil)
+		(edit.Date != nil || edit.EntryTime != nil || edit.Title != nil || edit.Body != nil || edit.BodyReplace != nil || edit.Tags != nil || edit.Mood != nil || edit.Paper != nil)
 }
 
 type assistantNoteChange struct {
@@ -88,6 +90,12 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 		return nil
 	}
 	proposed := diaryInput{Date: note.Date, Paper: note.Paper}
+	if input.Date != nil {
+		proposed.Date = *input.Date
+	}
+	if input.EntryTime != nil {
+		proposed.EntryTime = *input.EntryTime
+	}
 	if input.Title != nil {
 		proposed.Title = *input.Title
 	}
@@ -116,6 +124,12 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 		return nil
 	}
 	edit := assistantNoteEdit{Status: "pending"}
+	if input.Date != nil {
+		addAssistantNoteChange(&edit, "date", note.Date, proposed.Date)
+	}
+	if input.EntryTime != nil {
+		addAssistantNoteChange(&edit, "time", note.EntryTime, proposed.EntryTime)
+	}
 	if input.Title != nil {
 		addAssistantNoteChange(&edit, "title", note.Title, proposed.Title)
 	}
@@ -228,6 +242,10 @@ func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, ch
 	}
 	for _, change := range changes {
 		switch change.Field {
+		case "date":
+			err = applyAssistantChange(change, &note.Date)
+		case "time":
+			err = applyAssistantChange(change, &note.EntryTime)
 		case "title":
 			err = applyAssistantChange(change, &note.Title)
 		case "body":
@@ -248,7 +266,7 @@ func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, ch
 		}
 	}
 	tags, _ := json.Marshal(note.Tags)
-	_, err = tx.ExecContext(ctx, `UPDATE diary_entry SET title=?,body=?,tags=?,mood=?,paper=?,paper_color=?,updated_at=UTC_TIMESTAMP(3)
-		WHERE id=? AND owner_id=? AND deleted_at IS NULL`, note.Title, note.Body, tags, note.Mood, note.Paper, nullIfEmpty(note.PaperColor), id, owner)
+	_, err = tx.ExecContext(ctx, `UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,tags=?,mood=?,paper=?,paper_color=?,updated_at=UTC_TIMESTAMP(3)
+		WHERE id=? AND owner_id=? AND deleted_at IS NULL`, note.Title, note.Body, note.Date, nullIfEmpty(note.EntryTime), tags, note.Mood, note.Paper, nullIfEmpty(note.PaperColor), id, owner)
 	return note.Title, err
 }

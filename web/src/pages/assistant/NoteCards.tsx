@@ -5,7 +5,7 @@ import diaryStyles from '../diary/DiaryPage.module.css'
 import type { NoteEdit } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
-const noteFields = { title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
+const noteFields = { date: '日期', time: '时刻', title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
 const paperNames: Record<string, string> = { cream: '米白', blue: '浅蓝', rose: '浅粉', mint: '浅绿' }
 const editStatusLabels: Record<NoteEdit['status'], string> = {
   pending: '待确认',

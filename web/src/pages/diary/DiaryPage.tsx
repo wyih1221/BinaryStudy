@@ -610,7 +610,7 @@ export function DiaryPage() {
               <article className={styles.paperInline} data-reveal="item">
                 <header className={styles.paperHead}>
                   <time dateTime={currentDate}>
-                    {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })}
+                    {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })} {current.time}
                   </time>
                   <div className={styles.paperActions}>
                     {'savedAt' in current ? (
