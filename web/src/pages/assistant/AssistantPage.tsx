@@ -28,6 +28,8 @@ import { planDraftContext, serializeDraftSelection } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
+import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
+import { useFocusTimer } from '../focus/FocusTimerProvider'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
 
@@ -100,6 +102,7 @@ export function AssistantPage() {
   const name = useAssistantName()
   const owner = useAuth((state) => state.user?.id)
   const queryClient = useQueryClient()
+  const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
   const [params, setParams] = useSearchParams()
   const currentId = params.get('conversation')
   const historyKey = ['assistant-conversations', owner]
@@ -122,6 +125,7 @@ export function AssistantPage() {
   const [plan, setPlan] = useState<Transcript['notePlan']>()
   const [schedulePlan, setSchedulePlan] = useState<SchedulePlan>()
   const [mindMapPlan, setMindMapPlan] = useState<MindMapPlan>()
+  const [utilityPlan, setUtilityPlan] = useState<UtilityPlan>()
   const [localDraftNotice, setLocalDraftNotice] = useState<{ text: string; count: number } | null>(null)
   const [pendingDraftScope, setPendingDraftScope] = useState<{
     mode: 'disambiguate' | 'confirm-scope'
@@ -179,6 +183,7 @@ export function AssistantPage() {
     setPlan(undefined)
     setSchedulePlan(undefined)
     setMindMapPlan(undefined)
+    setUtilityPlan(undefined)
     setLocalDraftNotice(null)
     setPendingDraftScope(null)
   }, [owner])
@@ -395,6 +400,24 @@ export function AssistantPage() {
             if (turn.mindMapMutated) {
               void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
               void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
+            }
+            if (turn.fortuneMutated) {
+              void queryClient.invalidateQueries({ queryKey: ['fortune', owner] })
+            }
+            if (turn.focusMutated) {
+              void queryClient.invalidateQueries({ queryKey: ['focus', owner] })
+            }
+            if (turn.utilityPlan) {
+              const up = turn.utilityPlan
+              if (up.action === 'start_timer') {
+                startSession({ mode: up.mode, minutes: up.minutes, label: up.label })
+              } else if (up.action === 'pause_timer') {
+                pauseTimer()
+              } else if (up.action === 'resume_timer') {
+                resumeTimer()
+              } else {
+                setUtilityPlan(up)
+              }
             }
             if (attached && overrideText === undefined) setAttached(undefined)
             queryClient.setQueryData<Transcript>(key, (previous) => {
@@ -943,6 +966,7 @@ export function AssistantPage() {
       {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
       {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} close={() => setSchedulePlan(undefined)} />}
       {mindMapPlan && owner != null && <MindMapPlanDialog plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
+      {utilityPlan && owner != null && <UtilityPlanDialog plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
       <Modal
         open={pendingDraftScope !== null}
         wide

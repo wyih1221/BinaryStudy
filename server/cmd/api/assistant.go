@@ -33,6 +33,9 @@ type assistantReply struct {
 	ScheduleMutated bool                    `json:"scheduleMutated,omitempty"`
 	MindMapPlan     json.RawMessage         `json:"mindMapPlan,omitempty"`
 	MindMapMutated  bool                    `json:"mindMapMutated,omitempty"`
+	UtilityPlan     json.RawMessage         `json:"utilityPlan,omitempty"`
+	FortuneMutated  bool                    `json:"fortuneMutated,omitempty"`
+	FocusMutated    bool                    `json:"focusMutated,omitempty"`
 	Summary         string                  `json:"summary"`
 	Message         string                  `json:"message"`
 	Note            *diaryInput             `json:"note,omitempty"`
@@ -203,13 +206,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
 	planCount := 0
-	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan} {
+	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan, reply.UtilityPlan} {
 		if len(raw) > 0 {
 			planCount++
 		}
 	}
 	if planCount > 1 || (planCount > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0)) {
-		return nil, "笔记、课表或导图操作冲突", nil
+		return nil, "笔记、课表、导图或专注抽签操作冲突", nil
 	}
 	var note *diaryInput
 	if reply.Note != nil {
@@ -250,6 +253,15 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	}
 	if err == nil && reply.MindMapMutated {
 		data["mindMapMutated"] = true
+	}
+	if err == nil && len(reply.UtilityPlan) > 0 {
+		data["utilityPlan"] = reply.UtilityPlan
+	}
+	if err == nil && reply.FortuneMutated {
+		data["fortuneMutated"] = true
+	}
+	if err == nil && reply.FocusMutated {
+		data["focusMutated"] = true
 	}
 	return data, "", err
 }

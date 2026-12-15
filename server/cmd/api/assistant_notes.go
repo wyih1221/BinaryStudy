@@ -56,6 +56,8 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 			var invalid diaryInputError
 			var mmInvalid mindMapInputError
 			var mmForbidden mindMapForbiddenError
+			var fortInvalid fortuneInputError
+			var focusInvalid focusInputError
 			switch {
 			case errors.Is(err, errScheduleConflict):
 				w.WriteHeader(http.StatusConflict)
@@ -63,7 +65,7 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 				w.WriteHeader(http.StatusForbidden)
 			case errors.Is(err, sql.ErrNoRows):
 				w.WriteHeader(http.StatusNotFound)
-			case errors.As(err, &invalid) || errors.As(err, &mmInvalid):
+			case errors.As(err, &invalid) || errors.As(err, &mmInvalid) || errors.As(err, &fortInvalid) || errors.As(err, &focusInvalid):
 				w.WriteHeader(http.StatusBadRequest)
 			case err != nil:
 				w.WriteHeader(http.StatusInternalServerError)
@@ -97,6 +99,12 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 	})
 	handle("POST /mindmaps", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		return handleAssistantMindMap(ctx, db, grant, r.Body)
+	})
+	handle("POST /fortune", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantFortune(ctx, db, grant, r.Body)
+	})
+	handle("POST /focus", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantFocus(ctx, db, grant, r.Body)
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
 	go server.Serve(listener)

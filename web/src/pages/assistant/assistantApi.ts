@@ -29,6 +29,9 @@ export interface Transcript {
   scheduleMutated?: boolean
   mindMapPlan?: import('./MindMapPlanDialog').MindMapPlan
   mindMapMutated?: boolean
+  utilityPlan?: import('./UtilityPlanDialog').UtilityPlan
+  fortuneMutated?: boolean
+  focusMutated?: boolean
   conversation: Conversation
   messages: ChatMessage[]
 }

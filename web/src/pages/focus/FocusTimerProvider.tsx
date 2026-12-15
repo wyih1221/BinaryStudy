@@ -175,10 +175,73 @@ function useFocusTimerState(userId: number | undefined) {
     }
   }
 
+  function startSession(opts?: { mode?: TimerMode; minutes?: number; label?: string }) {
+    if (timerActive || saving) {
+      toast('请先结束当前计时，再开始新的专注或休息')
+      return false
+    }
+    const nextMode = opts?.mode ?? 'focus'
+    const maxMins = nextMode === 'focus' ? MAX_FOCUS_MINUTES : MAX_BREAK_MINUTES
+    const defaultMins = nextMode === 'focus' ? focusMins : breakMins
+    const nextMins = opts?.minutes != null && Number.isFinite(opts.minutes)
+      ? Math.max(1, Math.min(maxMins, Math.floor(opts.minutes)))
+      : defaultMins
+    const nextSeconds = nextMins * 60
+    setMode(nextMode)
+    if (nextMode === 'focus') {
+      setFocusMins(nextMins)
+      setCustomFocus('')
+    } else {
+      setBreakMins(nextMins)
+      setCustomBreak(String(nextMins))
+    }
+    if (opts?.label !== undefined) {
+      setLabel(opts.label.trim().slice(0, 60))
+    }
+    setStartedAt(new Date().toISOString())
+    endAtRef.current = Date.now() + nextSeconds * 1000
+    setLeft(nextSeconds)
+    setRunning(true)
+    toast(`开始${nextMode === 'focus' ? '专注' : '休息'} ${nextMins} 分钟`)
+    return true
+  }
+
+  function pauseTimer() {
+    const endAt = endAtRef.current
+    if (endAt === null) {
+      toast('当前没有正在运行的计时器')
+      return false
+    }
+    const remaining = Math.ceil((endAt - Date.now()) / 1000)
+    if (remaining <= 0) return false
+    setLeft(remaining)
+    endAtRef.current = null
+    setRunning(false)
+    toast('已暂停')
+    return true
+  }
+
+  function resumeTimer() {
+    if (endAtRef.current !== null) {
+      toast('计时器已经在运行中')
+      return false
+    }
+    if (!timerActive) {
+      toast('当前没有已暂停的计时器')
+      return false
+    }
+    const nextLeft = left <= 0 ? totalSeconds : left
+    endAtRef.current = Date.now() + nextLeft * 1000
+    setLeft(nextLeft)
+    setRunning(true)
+    toast(`继续${mode === 'focus' ? '专注' : '休息'}`)
+    return true
+  }
+
   return {
     mode, minutes, custom: mode === 'focus' ? customFocus : customBreak, label, setLabel, left,
     totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
-    switchMode, pickPreset, applyCustom, toggle, endTimer,
+    switchMode, pickPreset, applyCustom, toggle, endTimer, startSession, pauseTimer, resumeTimer,
   }
 }
 

@@ -479,3 +479,53 @@ class StreamTest(unittest.TestCase):
         for bad in [{"action": "delete_map"}, {"action": "export", "id": 15}]:
             with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_mindmap", **bad)):
                 self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)
+
+    def test_fortune_and_focus_tools_and_utility_plan(self):
+        self.input["message"] = "帮我抽一签考研，再补记25分钟高数专注"
+        calls = [
+            tool_call("query_fortune", level="上上签"),
+            tool_call("draw_fortune", subject="考研", wish="顺利上岸"),
+            tool_call("query_focus", range="7d"),
+            tool_call("mutate_focus", label="高数刷题", planned_minutes=25, actual_seconds=1500, status="completed"),
+            {"content": "已为你抽签并补记 25 分钟高数专注。"},
+        ]
+
+        async def fake_gateway(access, path, payload):
+            if path == "/fortune":
+                if payload["action"] == "list":
+                    return {"items": [], "total": 0, "totalAll": 0}
+                return {"draw": {"id": 12, "level": "上上签", "title": "鹏程万里"}, "totalAll": 1}
+            if path == "/focus":
+                if payload["action"] == "list":
+                    return {"items": [], "total": 0, "stats": {"weekSeconds": 0}}
+                return {"session": {"id": 22, "label": "高数刷题", "actualSeconds": 1500}}
+            raise AssertionError(f"unexpected path {path}")
+
+        with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway):
+            response = self.client.post("/v7/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        data = response.json()
+        self.assertTrue(data["fortuneMutated"])
+        self.assertTrue(data["focusMutated"])
+        self.assertIn("抽签", data["message"])
+
+        for args in [
+            {"action": "start_timer", "mode": "focus", "minutes": 25, "label": "英语阅读"},
+            {"action": "pause_timer"},
+            {"action": "resume_timer"},
+            {"action": "end_timer"},
+            {"action": "delete_fortune", "id": 12},
+            {"action": "delete_focus", "keyword": "高数"},
+        ]:
+            async def step1(*_args, a=args, **_kwargs):
+                yield ("message", tool_call("plan_utility", **a))
+
+            with patch("main.complete_stream", side_effect=step1):
+                events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+            self.assertEqual("status", events[0][0])
+            self.assertEqual("done", events[1][0])
+            self.assertEqual(args["action"], events[1][1]["utilityPlan"]["action"])
+
+        for bad in [{"action": "delete_fortune"}, {"action": "delete_focus"}]:
+            with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_utility", **bad)):
+                self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)
