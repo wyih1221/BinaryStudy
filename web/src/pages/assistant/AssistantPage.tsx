@@ -24,7 +24,7 @@ import {
   type Transcript,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
-import { draftContext } from './notePlan'
+import { planDraftContext, serializeDraftSelection } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
@@ -118,6 +118,15 @@ export function AssistantPage() {
 
   const [attached, setAttached] = useState<Draft>()
   const [plan, setPlan] = useState<Transcript['notePlan']>()
+  const [localDraftNotice, setLocalDraftNotice] = useState<{ text: string; count: number } | null>(null)
+  const [pendingDraftScope, setPendingDraftScope] = useState<{
+    mode: 'disambiguate' | 'confirm-scope'
+    text: string
+    candidates: Draft[]
+    selectedIds: string[]
+    fromComposer: boolean
+    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean }
+  } | null>(null)
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<'new' | 'send' | 'edit'>()
   const [pendingUserText, setPendingUserText] = useState('')
@@ -161,7 +170,12 @@ export function AssistantPage() {
     return list.filter((item) => item.title.toLowerCase().includes(q))
   }, [history.data, searchQuery])
 
-  useEffect(() => { setAttached(undefined); setPlan(undefined) }, [owner])
+  useEffect(() => {
+    setAttached(undefined)
+    setPlan(undefined)
+    setLocalDraftNotice(null)
+    setPendingDraftScope(null)
+  }, [owner])
 
   const hasMessages = !!(messages?.length || pendingUserText)
   const isStreaming = pending === 'send'
@@ -238,16 +252,88 @@ export function AssistantPage() {
 
   async function send(
     overrideText?: string,
-    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean },
+    options?: {
+      replaceFromMessageId?: number
+      restoreInputOnAbort?: boolean
+      draftPayload?: string
+      attachedDraft?: Draft
+    },
   ) {
     const raw = (overrideText ?? message).trim()
     if (pending || !raw) return
 
-    const draft = overrideText === undefined ? attached : undefined
+    const draft = options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
     if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
       setError('草稿已变化，请重新选择')
       return
     }
+
+    let draftPayload = options?.draftPayload
+    let singleMatchedDraft = draft
+    if (!draft && draftPayload === undefined) {
+      const decision = planDraftContext(raw, messages?.at(-2)?.content)
+      if (decision.kind === 'local-count') {
+        if (overrideText === undefined) setMessage('')
+        setError('')
+        setLocalDraftNotice({
+          text: decision.count === 0
+            ? '当前浏览器的草稿箱是空的。'
+            : `当前浏览器共有 ${decision.count} 篇本机草稿（已在本机处理，未发送给模型）。`,
+          count: decision.count,
+        })
+        return
+      }
+      if (decision.kind === 'local-list') {
+        if (overrideText === undefined) setMessage('')
+        setError('')
+        if (decision.count === 0) {
+          setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
+        } else {
+          setLocalDraftNotice(null)
+          setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })
+        }
+        return
+      }
+      if (decision.kind === 'local-clear') {
+        if (overrideText === undefined) setMessage('')
+        setError('')
+        if (decision.count === 0) {
+          setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
+        } else {
+          setLocalDraftNotice(null)
+          setPlan({ scope: 'draft', action: 'delete', ids: [], query: '' })
+        }
+        return
+      }
+      if (decision.kind === 'disambiguate') {
+        setPendingDraftScope({
+          mode: 'disambiguate',
+          text: raw,
+          candidates: decision.matches,
+          selectedIds: [],
+          fromComposer: overrideText === undefined,
+          options: { replaceFromMessageId: options?.replaceFromMessageId, restoreInputOnAbort: options?.restoreInputOnAbort },
+        })
+        return
+      }
+      if (decision.kind === 'confirm-scope') {
+        setPendingDraftScope({
+          mode: 'confirm-scope',
+          text: raw,
+          candidates: decision.candidates,
+          selectedIds: decision.candidates.map((item) => item.id),
+          fromComposer: overrideText === undefined,
+          options: { replaceFromMessageId: options?.replaceFromMessageId, restoreInputOnAbort: options?.restoreInputOnAbort },
+        })
+        return
+      }
+      if (decision.kind === 'send') {
+        draftPayload = decision.payload
+        singleMatchedDraft = decision.drafts[0]
+      }
+    }
+
+    setLocalDraftNotice(null)
     const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
     sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
 
@@ -276,7 +362,7 @@ export function AssistantPage() {
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
           draft: draft
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
-            : draftContext(raw, messages?.at(-2)?.content) },
+            : draftPayload },
         {
           onStatus(text) {
             setStreamStatus(text)
@@ -285,8 +371,13 @@ export function AssistantPage() {
             setStreamReply((prev) => prev + chunk)
           },
           onDone(turn) {
-            if (turn.notePlan) setPlan({ ...turn.notePlan, attached: draft && turn.notePlan.scope === 'draft' ? draft : undefined })
-            if (draft) setAttached(undefined)
+            if (turn.notePlan) {
+              setPlan({
+                ...turn.notePlan,
+                attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
+              })
+            }
+            if (attached && overrideText === undefined) setAttached(undefined)
             queryClient.setQueryData<Transcript>(key, (previous) => {
               if (!previous) return turn
               return {
@@ -783,6 +874,17 @@ export function AssistantPage() {
 
             <div className={styles.composerWrap}>
               <div className={styles.composerBox}>
+                {localDraftNotice && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
+                    <span className="min-w-0 break-words">{localDraftNotice.text}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {localDraftNotice.count > 0 && (
+                        <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
+                      )}
+                      <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
+                    </div>
+                  </div>
+                )}
                 {attached && <button className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
                   <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
                 </button>}
@@ -820,6 +922,82 @@ export function AssistantPage() {
       </div>
 
       {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
+      <Modal
+        open={pendingDraftScope !== null}
+        wide
+        title={pendingDraftScope?.mode === 'disambiguate' ? '请选择要提问的草稿' : '确认发送给模型的草稿范围'}
+        onClose={() => setPendingDraftScope(null)}
+        footer={pendingDraftScope && (() => {
+          const chosen = pendingDraftScope.candidates.filter((item) => pendingDraftScope.selectedIds.includes(item.id))
+          return (
+            <>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPendingDraftScope(null)}>取消</button>
+              <button
+                type="button"
+                className="bh-btn bh-btn-grape"
+                disabled={!chosen.length}
+                onClick={() => {
+                  const currentList = readDrafts()
+                  const valid = chosen.filter((item) =>
+                    currentList.some((cur) => cur.id === item.id && cur.savedAt === item.savedAt),
+                  )
+                  const scope = pendingDraftScope
+                  setPendingDraftScope(null)
+                  if (valid.length !== chosen.length || !valid.length) {
+                    setError('草稿已变化，请重新选择')
+                    return
+                  }
+                  const payload = serializeDraftSelection(valid, currentList.length)
+                  if (scope.fromComposer) setMessage('')
+                  void send(scope.text, {
+                    ...scope.options,
+                    restoreInputOnAbort: scope.fromComposer,
+                    draftPayload: payload,
+                    attachedDraft: valid.length === 1 ? valid[0] : undefined,
+                  })
+                }}
+              >
+                确认并发送（{chosen.length} 篇）
+              </button>
+            </>
+          )
+        })()}
+      >
+        {pendingDraftScope && (() => {
+          const chosen = pendingDraftScope.candidates.filter((item) => pendingDraftScope.selectedIds.includes(item.id))
+          const totalChars = chosen.reduce((sum, item) => sum + item.body.length, 0)
+          return (
+            <>
+              <p className="bh-hint">
+                {pendingDraftScope.mode === 'disambiguate'
+                  ? '找到多篇可能匹配的草稿，仅会把你勾选的草稿内容发送给模型。'
+                  : '本次分析涉及多篇草稿，请确认要发送给模型的范围。'}
+                {` 已选 ${chosen.length}/${pendingDraftScope.candidates.length} 篇，约 ${totalChars} 字。`}
+              </p>
+              {pendingDraftScope.candidates.map((item) => {
+                const checked = pendingDraftScope.selectedIds.includes(item.id)
+                const title = item.title.trim() || '无标题'
+                return (
+                  <label key={item.id} className={`${styles.editCard} flex items-center gap-2 text-[13px]`} style={{ marginTop: 10 }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) => {
+                        const next = event.target.checked
+                          ? [...pendingDraftScope.selectedIds, item.id]
+                          : pendingDraftScope.selectedIds.filter((id) => id !== item.id)
+                        setPendingDraftScope({ ...pendingDraftScope, selectedIds: next })
+                      }}
+                    />
+                    <span className="min-w-0 flex-1 break-words font-bold">{title}</span>
+                    <span className="shrink-0 bh-hint">{item.date} · 约 {item.body.length} 字</span>
+                  </label>
+                )
+              })}
+            </>
+          )
+        })()}
+      </Modal>
       <Modal
         title="重命名对话"
         open={renameTarget != null}

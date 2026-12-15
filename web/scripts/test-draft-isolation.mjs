@@ -197,7 +197,11 @@ function resetEnv() {
   const ctxA = JSON.parse(draftContext('草稿里现在有什么内容？', undefined))
   assert.equal(ctxA.count, 1)
   assert.equal(ctxA.items.length, 1)
-  assert.equal(ctxA.items[0].body, '账号A的内容')
+  assert.equal(ctxA.items[0].title, '同名草稿')
+  assert.equal('body' in ctxA.items[0], false)
+
+  const readCtxA = JSON.parse(draftContext('总结《同名草稿》这篇草稿', undefined))
+  assert.equal(readCtxA.items[0].body, '账号A的内容')
 
   const targetsA = await targets({ scope: 'draft', action: 'list', ids: [], query: '' })
   assert.equal(targetsA.length, 1)
@@ -221,7 +225,11 @@ function resetEnv() {
   const ctxB = JSON.parse(draftContext('草稿里现在有什么内容？', undefined))
   assert.equal(ctxB.count, 1)
   assert.equal(ctxB.items.length, 1)
-  assert.equal(ctxB.items[0].body, '账号B的内容')
+  assert.equal(ctxB.items[0].title, '同名草稿')
+  assert.equal('body' in ctxB.items[0], false)
+
+  const readCtxB = JSON.parse(draftContext('总结《同名草稿》这篇草稿', undefined))
+  assert.equal(readCtxB.items[0].body, '账号B的内容')
 
   const targetsB = await targets({ scope: 'draft', action: 'list', ids: [], query: '' })
   assert.equal(targetsB.length, 1)
@@ -266,7 +274,8 @@ function resetEnv() {
 
   const ctxAfterClaimB = JSON.parse(draftContext('草稿里现在有什么内容？', undefined))
   assert.equal(ctxAfterClaimB.count, 1)
-  assert.equal(ctxAfterClaimB.items[0].body, '账号B的内容')
+  assert.equal(ctxAfterClaimB.items[0].title, '同名草稿')
+  assert.equal(JSON.parse(draftContext('总结《同名草稿》这篇草稿', undefined)).items[0].body, '账号B的内容')
 
   const claimByB = claimLegacyDraft(legacyDraft.legacyKey)
   assert.deepEqual(claimByB, { ok: false, status: 'not-found' })
@@ -584,7 +593,7 @@ function resetEnv() {
   migrateLegacyDrafts()
   assert.equal(JSON.parse(localStorage.getItem(QUARANTINED_DRAFT_KEY)).length, 3)
   assert.equal(JSON.parse(localStorage.getItem(UNCLAIMED_DRAFT_KEY)).length, 1)
-  assert.equal(draftContext('草稿里现在有什么内容？', undefined), JSON.stringify({ source: 'local-drafts', count: 0, items: [] }))
+  assert.equal(draftContext('草稿里现在有什么内容？', undefined), JSON.stringify({ source: 'local-drafts', mode: 'list', count: 0, items: [] }))
 
   assert.deepEqual(claimLegacyDraft('q-str'), { ok: false, status: 'not-found' })
   loginAs(userB)

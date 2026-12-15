@@ -239,6 +239,50 @@ class StreamTest(unittest.TestCase):
             self.assertIn("空的", reply["message"])
             self.assertNotIn("notePlan", reply)
 
+    def test_draft_scope_minimizes_model_payload(self):
+        with patch("main.complete", side_effect=AssertionError("Model called")), \
+                patch("main.complete_stream", side_effect=AssertionError("Model called")):
+            self.input["draft"] = json.dumps({"source": "local-drafts", "mode": "count", "count": 2, "items": []})
+            self.input["message"] = "我有几篇草稿？"
+            count_reply = self.client.post("/v6/run", json=self.input).json()
+            self.assertEqual(count_reply, {"message": "当前有 2 篇草稿。"})
+
+            self.input["draft"] = json.dumps({
+                "source": "local-drafts",
+                "mode": "list",
+                "count": 2,
+                "items": [{"title": "A", "date": "2026-12-10"}, {"title": "B", "date": "2026-12-11"}],
+            })
+            self.input["message"] = "看看我的草稿"
+            list_reply = self.client.post("/v6/run", json=self.input).json()
+            self.assertIn("A", list_reply["message"])
+            self.assertIn("B", list_reply["message"])
+
+            self.input["draft"] = json.dumps({"source": "local-drafts", "mode": "clear", "count": 2, "items": []})
+            self.input["message"] = "帮我清空草稿箱"
+            clear_reply = parse_sse(self.client.post("/v6/stream", json=self.input).text)[-1][1]
+            self.assertEqual(clear_reply["notePlan"], {"action": "delete", "scope": "draft", "query": "", "ids": []})
+
+        self.input["draft"] = json.dumps({
+            "source": "local-drafts",
+            "mode": "single",
+            "count": 2,
+            "items": [{"title": "A", "body": "正文A"}],
+        }, ensure_ascii=False)
+        self.input["message"] = "总结《A》这篇草稿"
+        captured = {}
+
+        async def fake_complete(api_key, messages, tools, **kwargs):
+            captured["messages"] = messages
+            return {"content": "已总结A"}
+
+        with patch("main.complete", side_effect=fake_complete):
+            reply = self.client.post("/v6/run", json=self.input).json()
+        self.assertEqual(reply["message"], "已总结A")
+        joined = json.dumps(captured["messages"], ensure_ascii=False)
+        self.assertIn("正文A", joined)
+        self.assertNotIn("正文B", joined)
+
     def test_draft_context_and_photo_stream(self):
         self.input["draft"] = "本机草稿正文"
         async def stream(key, messages, tools, **kwargs):
