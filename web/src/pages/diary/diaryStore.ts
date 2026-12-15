@@ -7,7 +7,10 @@ import type { NodeStyle } from '../mind-map/editor/model'
 const ENTRIES_KEY = 'bh.diary'
 export const DRAFT_KEY = 'bh.diary.draft'
 export const UNCLAIMED_DRAFT_KEY = 'bh.diary.draft.unclaimed'
+export const QUARANTINED_DRAFT_KEY = 'bh.diary.draft.quarantined'
 export const LEGACY_DRAFT_BACKUP_KEY = 'bh.diary.draft.legacyBackup'
+export const DRAFT_STORAGE_VERSION_KEY = 'bh.diary.draft.version'
+const DRAFT_STORAGE_VERSION = '2'
 const SKIP_DELETE_KEY = 'bh.diary.skipDeleteConfirmation'
 
 export const papers = { cream: '奶油米', rose: '樱花粉', blue: '天空蓝', mint: '薄荷绿' } as const
@@ -128,9 +131,28 @@ export function computeStreak(entries: DiaryEntry[], today: Date): number {
   return streak
 }
 
+export interface CorruptedDraftStorage {
+  key: string
+  raw: string
+}
+
 export type ClaimLegacyDraftResult =
   | { ok: true; status: 'claimed' | 'already-claimed'; draft: Draft }
-  | { ok: false; status: 'unauthenticated' | 'not-found' | 'storage-error' }
+  | { ok: false; status: 'unauthenticated' | 'not-found' | 'storage-error' | 'corrupted-storage' }
+
+export interface ClaimLegacyDraftOptions {
+  knownNoteIds?: ReadonlySet<number> | readonly number[]
+}
+
+export interface WriteDraftOptions {
+  expectedSavedAt?: number
+}
+
+export interface MigrateLegacyDraftsResult {
+  ok: boolean
+  migrated: boolean
+  corrupted: boolean
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -140,7 +162,7 @@ function readStorage(key: string): string | null {
   }
 }
 
-function writeStorageList(key: string, list: Draft[]) {
+function writeStorageList(key: string, list: unknown[]) {
   if (list.length) localStorage.setItem(key, JSON.stringify(list))
   else localStorage.removeItem(key)
 }
@@ -149,136 +171,282 @@ function hasValidOwner(draft: { ownerId?: unknown }): draft is { ownerId: number
   return typeof draft.ownerId === 'number' && Number.isFinite(draft.ownerId)
 }
 
+function hasMissingOwner(draft: object): boolean {
+  return !Object.prototype.hasOwnProperty.call(draft, 'ownerId') || (draft as { ownerId?: unknown }).ownerId === undefined
+}
+
 function isOwnerDraft(draft: Draft, owner: number | undefined): boolean {
   return owner !== undefined && Number.isFinite(owner) && draft.ownerId === owner
 }
 
 function legacyFingerprint(
-  draft: Pick<Draft, 'id' | 'at' | 'savedAt' | 'title' | 'body' | 'legacyKey'>,
+  draft: Pick<Draft, 'id' | 'at' | 'savedAt' | 'time' | 'title' | 'body' | 'paper' | 'paperColor' | 'mood' | 'tags' | 'photos' | 'legacyKey'>,
   rawDate: string,
 ): string {
   if (typeof draft.legacyKey === 'string' && draft.legacyKey) return draft.legacyKey
-  const payload = JSON.stringify([draft.id, draft.at, draft.savedAt, rawDate, draft.title, draft.body])
-  let hash = 0x811c9dc5
+  const payload = JSON.stringify([
+    draft.id,
+    draft.at,
+    draft.savedAt,
+    rawDate,
+    draft.time ?? '',
+    draft.title,
+    draft.body,
+    draft.paper,
+    draft.paperColor ?? '',
+    draft.mood,
+    draft.tags,
+    draft.photos,
+  ])
+  let hash = 0xcbf29ce484222325n
   for (let i = 0; i < payload.length; i += 1) {
-    hash ^= payload.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
+    hash ^= BigInt(payload.charCodeAt(i))
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n)
   }
-  return `${draft.id}:${draft.savedAt}:${(hash >>> 0).toString(36)}`
+  return `${draft.id}:${draft.savedAt}:${hash.toString(36)}`
 }
 
-function parseDraftList(raw: string | null): Draft[] {
+type ParsedDraftStorage =
+  | { ok: true; owned: Draft[]; unowned: Draft[]; quarantined: Array<Record<string, unknown>> }
+  | { ok: false; raw: string }
+
+function parseDraftStorage(raw: string | null): ParsedDraftStorage {
+  if (raw === null) return { ok: true, owned: [], unowned: [], quarantined: [] }
+  let stored: unknown
   try {
-    if (!raw) return []
-    const stored = JSON.parse(raw) as unknown
-    return (Array.isArray(stored) ? stored : [stored]).flatMap((item) => {
-      if (!item || typeof item !== 'object') return []
-      const draft = item as Omit<Partial<Draft>, 'tags'> & { tags?: unknown }
-      if (typeof draft.body !== 'string' || typeof draft.title !== 'string') return []
-      const at = typeof draft.at === 'number' && Number.isFinite(draft.at) ? draft.at : null
-      const id = typeof draft.id === 'string' && draft.id ? draft.id : (at === null ? 'new' : String(at))
-      const ownerId = hasValidOwner(draft) ? draft.ownerId : undefined
-      const savedAt = typeof draft.savedAt === 'number' && Number.isFinite(draft.savedAt) ? draft.savedAt : 0
-      const rawTags = draft.tags
-      const tags = Array.isArray(rawTags)
-        ? rawTags.filter((tag): tag is string => typeof tag === 'string')
-        : typeof rawTags === 'string'
-          ? rawTags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean)
-          : []
-      const photos = Array.isArray(draft.photos) ? draft.photos : []
-      const paper = (typeof draft.paper === 'string' && draft.paper in papers ? draft.paper : 'cream') as Paper
-      const mood = typeof draft.mood === 'string' ? draft.mood : ''
-      const rawDate = typeof draft.date === 'string' ? draft.date : ''
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-        ? rawDate
-        : format(savedAt > 0 ? new Date(savedAt) : new Date(), 'yyyy-MM-dd')
-      const normalized: Draft = {
-        ...draft,
-        id,
-        at,
-        ownerId,
-        title: draft.title,
-        body: draft.body,
-        date,
-        paper,
-        photos,
-        mood,
-        tags,
-        savedAt,
-      }
-      if (ownerId === undefined) normalized.legacyKey = legacyFingerprint(normalized, rawDate)
-      return [normalized]
-    }).sort((a, b) => b.savedAt - a.savedAt)
+    stored = JSON.parse(raw)
   } catch {
-    return []
+    return { ok: false, raw }
   }
+  if (!stored || typeof stored !== 'object') return { ok: false, raw }
+  const list = Array.isArray(stored) ? stored : [stored]
+  const owned: Draft[] = []
+  const unowned: Draft[] = []
+  const quarantined: Array<Record<string, unknown>> = []
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false, raw }
+    const rawObj = item as Record<string, unknown>
+    if (typeof rawObj.title !== 'string' || typeof rawObj.body !== 'string') return { ok: false, raw }
+    const { title, body } = rawObj
+
+    if (!hasValidOwner(rawObj) && !hasMissingOwner(rawObj)) {
+      quarantined.push(rawObj)
+      continue
+    }
+
+    const draft = rawObj as Omit<Partial<Draft>, 'tags'> & { tags?: unknown }
+    const at = typeof draft.at === 'number' && Number.isFinite(draft.at) ? draft.at : null
+    const id = typeof draft.id === 'string' && draft.id ? draft.id : (at === null ? 'new' : String(at))
+    const ownerId = hasValidOwner(draft) ? draft.ownerId : undefined
+    const savedAt = typeof draft.savedAt === 'number' && Number.isFinite(draft.savedAt) ? draft.savedAt : 0
+    const rawTags = draft.tags
+    const tags = Array.isArray(rawTags)
+      ? rawTags.filter((tag): tag is string => typeof tag === 'string')
+      : typeof rawTags === 'string'
+        ? rawTags.split(/[,，、]/).map((tag) => tag.trim()).filter(Boolean)
+        : []
+    const photos = Array.isArray(draft.photos) ? draft.photos : []
+    const paper = (typeof draft.paper === 'string' && draft.paper in papers ? draft.paper : 'cream') as Paper
+    const mood = typeof draft.mood === 'string' ? draft.mood : ''
+    const rawDate = typeof draft.date === 'string' ? draft.date : ''
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : format(savedAt > 0 ? new Date(savedAt) : new Date(), 'yyyy-MM-dd')
+    const normalized: Draft = {
+      ...draft,
+      id,
+      at,
+      ownerId,
+      title,
+      body,
+      date,
+      paper,
+      photos,
+      mood,
+      tags,
+      savedAt,
+    }
+    if (ownerId === undefined) {
+      normalized.legacyKey = legacyFingerprint(normalized, rawDate)
+      unowned.push(normalized)
+    } else {
+      owned.push(normalized)
+    }
+  }
+
+  owned.sort((a, b) => b.savedAt - a.savedAt)
+  unowned.sort((a, b) => b.savedAt - a.savedAt)
+  return { ok: true, owned, unowned, quarantined }
 }
 
-function syncLegacyDrafts(): { owned: Draft[]; unclaimed: Draft[]; unmigrated: Draft[] } {
-  const rawMain = readStorage(DRAFT_KEY)
-  const rawUnclaimed = readStorage(UNCLAIMED_DRAFT_KEY)
-  const parsedMain = parseDraftList(rawMain)
-  const owned = parsedMain.filter((draft) => hasValidOwner(draft))
-  const incomingUnowned = parsedMain.filter((draft) => !hasValidOwner(draft))
-  const existingUnclaimed = parseDraftList(rawUnclaimed).filter((draft) => !hasValidOwner(draft))
+type ParsedQuarantinedStorage =
+  | { ok: true; items: Array<Record<string, unknown>> }
+  | { ok: false; raw: string }
 
-  const claimedKeys = new Set(
-    owned.map((draft) => draft.legacyKey).filter((key): key is string => Boolean(key)),
-  )
+function parseQuarantinedStorage(raw: string | null): ParsedQuarantinedStorage {
+  if (raw === null) return { ok: true, items: [] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ok: false, raw }
+  }
+  if (!Array.isArray(parsed)) return { ok: false, raw }
+  const items: Array<Record<string, unknown>> = []
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { ok: false, raw }
+    items.push(entry as Record<string, unknown>)
+  }
+  return { ok: true, items }
+}
+
+function dedupeUnclaimed(list: Draft[], claimedKeys: Set<string>): Draft[] {
   const seenKeys = new Set<string>()
-  const mergedUnclaimed: Draft[] = []
-  for (const draft of [...existingUnclaimed, ...incomingUnowned]) {
+  const merged: Draft[] = []
+  for (const draft of list) {
     const key = draft.legacyKey ?? draft.id
     if (claimedKeys.has(key) || seenKeys.has(key)) continue
     seenKeys.add(key)
-    mergedUnclaimed.push(draft)
+    merged.push(draft)
   }
-  mergedUnclaimed.sort((a, b) => b.savedAt - a.savedAt)
+  merged.sort((a, b) => b.savedAt - a.savedAt)
+  return merged
+}
 
-  if (incomingUnowned.length > 0) {
+function dedupeQuarantined(list: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const seen = new Set<string>()
+  const merged: Array<Record<string, unknown>> = []
+  for (const item of list) {
+    const sig = JSON.stringify(item)
+    if (seen.has(sig)) continue
+    seen.add(sig)
+    merged.push(item)
+  }
+  return merged
+}
+
+export function readCorruptedDraftStorage(): CorruptedDraftStorage | null {
+  const rawMain = readStorage(DRAFT_KEY)
+  const main = parseDraftStorage(rawMain)
+  if (!main.ok) return { key: DRAFT_KEY, raw: main.raw }
+
+  const rawUnclaimed = readStorage(UNCLAIMED_DRAFT_KEY)
+  const unclaimed = parseDraftStorage(rawUnclaimed)
+  if (!unclaimed.ok) return { key: UNCLAIMED_DRAFT_KEY, raw: unclaimed.raw }
+
+  const rawQuarantined = readStorage(QUARANTINED_DRAFT_KEY)
+  const quarantined = parseQuarantinedStorage(rawQuarantined)
+  if (!quarantined.ok) return { key: QUARANTINED_DRAFT_KEY, raw: quarantined.raw }
+
+  return null
+}
+
+export function migrateLegacyDrafts(): MigrateLegacyDraftsResult {
+  const rawMain = readStorage(DRAFT_KEY)
+  const rawUnclaimed = readStorage(UNCLAIMED_DRAFT_KEY)
+  const rawQuarantined = readStorage(QUARANTINED_DRAFT_KEY)
+  const main = parseDraftStorage(rawMain)
+  const unclaimed = parseDraftStorage(rawUnclaimed)
+  const quarantined = parseQuarantinedStorage(rawQuarantined)
+  if (!main.ok || !unclaimed.ok || !quarantined.ok) {
+    return { ok: false, migrated: false, corrupted: true }
+  }
+
+  const claimedKeys = new Set(
+    main.owned.map((draft) => draft.legacyKey).filter((key): key is string => Boolean(key)),
+  )
+  const mergedUnclaimed = dedupeUnclaimed([...unclaimed.unowned, ...main.unowned], claimedKeys)
+  const mergedQuarantined = dedupeQuarantined([...quarantined.items, ...main.quarantined])
+
+  if (
+    readStorage(DRAFT_STORAGE_VERSION_KEY) === DRAFT_STORAGE_VERSION
+    && main.unowned.length === 0
+    && main.quarantined.length === 0
+    && mergedUnclaimed.length === unclaimed.unowned.length
+  ) {
+    return { ok: true, migrated: false, corrupted: false }
+  }
+
+  if (main.unowned.length > 0 || main.quarantined.length > 0) {
     try {
       // 仅首次迁移时保留原始草稿文本副本，不覆盖已有备份
       if (localStorage.getItem(LEGACY_DRAFT_BACKUP_KEY) === null && rawMain !== null) {
         localStorage.setItem(LEGACY_DRAFT_BACKUP_KEY, rawMain)
       }
       writeStorageList(UNCLAIMED_DRAFT_KEY, mergedUnclaimed)
-      writeStorageList(DRAFT_KEY, owned)
+      writeStorageList(QUARANTINED_DRAFT_KEY, mergedQuarantined)
+      writeStorageList(DRAFT_KEY, main.owned)
+      localStorage.setItem(DRAFT_STORAGE_VERSION_KEY, DRAFT_STORAGE_VERSION)
+      return { ok: true, migrated: true, corrupted: false }
     } catch {
-      return { owned, unclaimed: mergedUnclaimed, unmigrated: incomingUnowned }
-    }
-  } else if (mergedUnclaimed.length !== existingUnclaimed.length) {
-    try {
-      writeStorageList(UNCLAIMED_DRAFT_KEY, mergedUnclaimed)
-    } catch {
-      /* 隐私模式或配额不足时保留内存结果 */
+      return { ok: false, migrated: false, corrupted: false }
     }
   }
 
-  return { owned, unclaimed: mergedUnclaimed, unmigrated: [] }
+  try {
+    const cleaned = mergedUnclaimed.length !== unclaimed.unowned.length
+    if (cleaned) writeStorageList(UNCLAIMED_DRAFT_KEY, mergedUnclaimed)
+    localStorage.setItem(DRAFT_STORAGE_VERSION_KEY, DRAFT_STORAGE_VERSION)
+    return { ok: true, migrated: cleaned, corrupted: false }
+  } catch {
+    return { ok: false, migrated: false, corrupted: false }
+  }
 }
 
 export function readDrafts(): Draft[] {
   const owner = useAuth.getState().user?.id
-  const { owned } = syncLegacyDrafts()
-  return owned.filter((draft) => isOwnerDraft(draft, owner))
+  if (owner === undefined || !Number.isFinite(owner)) return []
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  return main.ok ? main.owned.filter((draft) => isOwnerDraft(draft, owner)) : []
 }
 
 export function readUnclaimedDrafts(): Draft[] {
-  return syncLegacyDrafts().unclaimed
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  const unclaimed = parseDraftStorage(readStorage(UNCLAIMED_DRAFT_KEY))
+  const owned = main.ok ? main.owned : []
+  const claimedKeys = new Set(
+    owned.map((draft) => draft.legacyKey).filter((key): key is string => Boolean(key)),
+  )
+  return dedupeUnclaimed(
+    [...(unclaimed.ok ? unclaimed.unowned : []), ...(main.ok ? main.unowned : [])],
+    claimedKeys,
+  )
+}
+
+export function readQuarantinedDrafts(): Array<Record<string, unknown>> {
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  const quarantined = parseQuarantinedStorage(readStorage(QUARANTINED_DRAFT_KEY))
+  return dedupeQuarantined([
+    ...(quarantined.ok ? quarantined.items : []),
+    ...(main.ok ? main.quarantined : []),
+  ])
 }
 
 export function readLegacyDraftBackup(): string | null {
   return readStorage(LEGACY_DRAFT_BACKUP_KEY)
 }
 
-export function writeDraft(draft: Draft): boolean {
+export function writeDraft(draft: Draft, options?: WriteDraftOptions): boolean {
   const owner = useAuth.getState().user?.id
   if (owner === undefined || !Number.isFinite(owner)) return false
+  const mig = migrateLegacyDrafts()
+  if (mig.corrupted) return false
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  if (!main.ok) return false
+
+  if (options?.expectedSavedAt !== undefined) {
+    const existing = main.owned.find(
+      (item) => isOwnerDraft(item, owner) && (item.id === draft.id || (draft.at !== null && item.at === draft.at)),
+    )
+    if (existing && existing.savedAt > options.expectedSavedAt) return false
+  }
+
   try {
-    const { owned, unmigrated } = syncLegacyDrafts()
-    const remaining = owned.filter(
+    const remaining = main.owned.filter(
       (item) => !isOwnerDraft(item, owner) || (item.id !== draft.id && (draft.at === null || item.at !== draft.at)),
     )
+    const unmigrated = mig.ok ? [] : [...main.unowned, ...main.quarantined]
     localStorage.setItem(DRAFT_KEY, JSON.stringify([{ ...draft, ownerId: owner }, ...remaining, ...unmigrated]))
     return true
   } catch {
@@ -289,11 +457,16 @@ export function writeDraft(draft: Draft): boolean {
 export function clearDraft(id: string, at: Draft['at'] = null): boolean {
   const owner = useAuth.getState().user?.id
   if (owner === undefined || !Number.isFinite(owner)) return false
+  const mig = migrateLegacyDrafts()
+  if (mig.corrupted) return false
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  if (!main.ok) return false
+
   try {
-    const { owned, unmigrated } = syncLegacyDrafts()
-    const remaining = owned.filter(
+    const remaining = main.owned.filter(
       (item) => !isOwnerDraft(item, owner) || (item.id !== id && (at === null || item.at !== at)),
     )
+    const unmigrated = mig.ok ? [] : [...main.unowned, ...main.quarantined]
     writeStorageList(DRAFT_KEY, [...remaining, ...unmigrated])
     return true
   } catch {
@@ -301,16 +474,23 @@ export function clearDraft(id: string, at: Draft['at'] = null): boolean {
   }
 }
 
-export function claimLegacyDraft(keyOrId: string): ClaimLegacyDraftResult {
+export function claimLegacyDraft(keyOrId: string, options?: ClaimLegacyDraftOptions): ClaimLegacyDraftResult {
   const owner = useAuth.getState().user?.id
   if (owner === undefined || !Number.isFinite(owner)) {
     return { ok: false, status: 'unauthenticated' }
   }
-  const { owned, unclaimed, unmigrated } = syncLegacyDrafts()
-  if (unmigrated.length > 0) {
-    return { ok: false, status: 'storage-error' }
+  const mig = migrateLegacyDrafts()
+  if (mig.corrupted) return { ok: false, status: 'corrupted-storage' }
+  if (!mig.ok) return { ok: false, status: 'storage-error' }
+
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  const unclaimedParsed = parseDraftStorage(readStorage(UNCLAIMED_DRAFT_KEY))
+  if (!main.ok || !unclaimedParsed.ok) {
+    return { ok: false, status: 'corrupted-storage' }
   }
 
+  const owned = main.owned
+  const unclaimed = unclaimedParsed.unowned
   const target = unclaimed.find((draft) => draft.legacyKey === keyOrId || draft.id === keyOrId)
   if (!target) {
     const existing = owned.find(
@@ -329,15 +509,24 @@ export function claimLegacyDraft(keyOrId: string): ClaimLegacyDraftResult {
     try {
       writeStorageList(UNCLAIMED_DRAFT_KEY, cleaned)
     } catch {
-      /* 下次读取时会自动清理 */
+      /* 下次迁移或读取时会自动去重 */
     }
     return { ok: true, status: 'already-claimed', draft: existingByKey }
   }
 
   const ownerDrafts = owned.filter((draft) => isOwnerDraft(draft, owner))
+  const knownSet = options?.knownNoteIds ? new Set(options.knownNoteIds) : null
+  const canKeepAt = target.at !== null
+    && Boolean(knownSet?.has(target.at))
+    && !ownerDrafts.some((draft) => draft.at === target.at)
+  const resolvedAt = canKeepAt ? target.at : null
+
   const baseKey = target.legacyKey ?? target.id
   let resolvedId = target.id
-  if (ownerDrafts.some((draft) => draft.id === resolvedId)) {
+  if (
+    (!canKeepAt && target.at !== null && target.id === String(target.at))
+    || ownerDrafts.some((draft) => draft.id === resolvedId)
+  ) {
     resolvedId = `legacy-${baseKey}`
     let suffix = 1
     while (ownerDrafts.some((draft) => draft.id === resolvedId)) {
@@ -345,7 +534,7 @@ export function claimLegacyDraft(keyOrId: string): ClaimLegacyDraftResult {
       resolvedId = `legacy-${baseKey}-${suffix}`
     }
   }
-  const resolvedAt = target.at !== null && ownerDrafts.some((draft) => draft.at === target.at) ? null : target.at
+
   const claimed: Draft = {
     ...target,
     id: resolvedId,
@@ -375,13 +564,18 @@ export function claimLegacyDraft(keyOrId: string): ClaimLegacyDraftResult {
 export function remapDrafts(map: Record<string, number>) {
   const owner = useAuth.getState().user?.id
   if (owner === undefined || !Number.isFinite(owner)) return
+  const mig = migrateLegacyDrafts()
+  if (mig.corrupted) return
+  const main = parseDraftStorage(readStorage(DRAFT_KEY))
+  if (!main.ok) return
+
   try {
-    const { owned, unmigrated } = syncLegacyDrafts()
-    const drafts = owned.map((draft) => {
+    const drafts = main.owned.map((draft) => {
       if (!isOwnerDraft(draft, owner) || draft.at === null) return draft
       const mapped = map[String(draft.at)]
       return mapped ? { ...draft, at: mapped, id: String(mapped) } : draft
     })
+    const unmigrated = mig.ok ? [] : [...main.unowned, ...main.quarantined]
     writeStorageList(DRAFT_KEY, [...drafts, ...unmigrated])
   } catch {
     /* 隐私模式忽略 */

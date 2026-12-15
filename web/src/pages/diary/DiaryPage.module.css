@@ -1539,19 +1539,28 @@ span.photoFrame { display: inline-block; }
   font-variant-numeric: tabular-nums;
 }
 
-.unclaimedExcerpt {
-  display: -webkit-box;
+.unclaimedStats {
   margin: 4px 0 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
   color: var(--j-muted);
   font-size: var(--j-text-small);
-  line-height: 1.55;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .unclaimedItem button {
+  flex: none;
+}
+
+.corruptedBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--err);
+  border-radius: var(--r-lg);
+  background: var(--j-tint);
+}
+
+.corruptedBanner button {
   flex: none;
 }
 
@@ -1563,24 +1572,10 @@ span.photoFrame { display: inline-block; }
 }
 
 .claimMeta {
-  margin: 10px 0 8px;
+  margin: 10px 0 0;
   color: var(--ink-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.claimPreview {
-  margin: 0;
-  padding: 10px 12px;
-  max-height: 180px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--cream);
-  color: var(--ink);
-  font: 13px/1.6 var(--font-cn);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* ---------- 窄屏 ---------- */
@@ -1667,8 +1662,8 @@ span.photoFrame { display: inline-block; }
   .paperPicker { padding-top: 0; }
   .photoAdd { justify-self: start; }
   .unclaimedSection { padding: 14px; }
-  .unclaimedItem { flex-direction: column; align-items: stretch; gap: 10px; }
-  .unclaimedItem button { align-self: flex-end; }
+  .unclaimedItem, .corruptedBanner { flex-direction: column; align-items: stretch; gap: 10px; }
+  .unclaimedItem button, .corruptedBanner button { align-self: flex-end; }
 }
 
 @media (prefers-reduced-motion: reduce) {

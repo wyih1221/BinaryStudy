@@ -24,13 +24,20 @@ import {
   claimLegacyDraft,
   clearDraft,
   computeStreak,
+  DRAFT_KEY,
   entryDate,
+  migrateLegacyDrafts,
   moodIcons,
+  QUARANTINED_DRAFT_KEY,
+  readCorruptedDraftStorage,
   readDrafts,
+  readQuarantinedDrafts,
   readSkipDelete,
   readUnclaimedDrafts,
   sortEntries,
+  UNCLAIMED_DRAFT_KEY,
   writeSkipDelete,
+  type CorruptedDraftStorage,
   type DiaryEntry,
   type Draft,
   type Photo,
@@ -51,6 +58,10 @@ function recordDate(record: DiaryEntry | Draft) {
 
 function recordId(record: DiaryEntry | Draft) {
   return 'savedAt' in record ? record.id : String(record.at)
+}
+
+function draftChars(draft: Draft) {
+  return draft.body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s/g, '').length
 }
 
 /** 列表摘要只留文字，去掉 Markdown 符号和图片占位 */
@@ -90,6 +101,8 @@ export function DiaryPage() {
   const loadError = diaryQuery.isError && !diaryQuery.data
   const [drafts, setDrafts] = useState(readDrafts)
   const [unclaimedDrafts, setUnclaimedDrafts] = useState(readUnclaimedDrafts)
+  const [quarantinedCount, setQuarantinedCount] = useState(() => readQuarantinedDrafts().length)
+  const [corruptedStorage, setCorruptedStorage] = useState<CorruptedDraftStorage | null>(readCorruptedDraftStorage)
   const [pendingClaim, setPendingClaim] = useState<Draft | null>(null)
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
@@ -266,10 +279,31 @@ export function DiaryPage() {
   }, [tagKey, tagsOpen, showDrafts, viewMode, current?.at])
 
   useEffect(() => {
+    migrateLegacyDrafts()
     setDrafts(readDrafts())
     setUnclaimedDrafts(readUnclaimedDrafts())
+    setQuarantinedCount(readQuarantinedDrafts().length)
+    setCorruptedStorage(readCorruptedDraftStorage())
     setPendingClaim(null)
   }, [userId, showDrafts])
+
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== null && ![DRAFT_KEY, UNCLAIMED_DRAFT_KEY, QUARANTINED_DRAFT_KEY].includes(event.key)) return
+      const nextUnclaimed = readUnclaimedDrafts()
+      setDrafts(readDrafts())
+      setUnclaimedDrafts(nextUnclaimed)
+      setQuarantinedCount(readQuarantinedDrafts().length)
+      setCorruptedStorage(readCorruptedDraftStorage())
+      setPendingClaim((prev) => {
+        if (!prev) return null
+        const prevKey = prev.legacyKey ?? prev.id
+        return nextUnclaimed.some((item) => (item.legacyKey ?? item.id) === prevKey) ? prev : null
+      })
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
   useEffect(() => {
@@ -361,17 +395,24 @@ export function DiaryPage() {
 
   function confirmClaim() {
     if (!pendingClaim) return
-    const result = claimLegacyDraft(pendingClaim.legacyKey ?? pendingClaim.id)
+    const knownNoteIds = diaryQuery.isSuccess
+      ? entries.filter((entry) => !entry.deleted).map((entry) => entry.at)
+      : undefined
+    const result = claimLegacyDraft(pendingClaim.legacyKey ?? pendingClaim.id, { knownNoteIds })
     setDrafts(readDrafts())
     setUnclaimedDrafts(readUnclaimedDrafts())
+    setQuarantinedCount(readQuarantinedDrafts().length)
+    setCorruptedStorage(readCorruptedDraftStorage())
     setPendingClaim(null)
     if (!result.ok) {
       toast(
-        result.status === 'not-found'
-          ? '这篇旧草稿已被处理或不存在'
-          : result.status === 'unauthenticated'
-            ? '请先登录后再认领草稿'
-            : '认领失败，请稍后重试',
+        result.status === 'corrupted-storage'
+          ? '本地草稿数据异常，已停止覆盖，请先导出异常数据'
+          : result.status === 'not-found'
+            ? '这篇旧草稿已被处理或不存在'
+            : result.status === 'unauthenticated'
+              ? '请先登录后再认领草稿'
+              : '认领失败，请稍后重试',
         'error',
       )
       return
@@ -380,6 +421,17 @@ export function DiaryPage() {
       result.status === 'already-claimed' ? '这篇草稿已在当前账号的草稿箱中' : '已认领到当前账号的草稿箱',
       'ok',
     )
+  }
+
+  function exportCorruptedData() {
+    if (!corruptedStorage) return
+    const blob = new Blob([corruptedStorage.raw], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'bh-diary-draft-corrupted.txt'
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   async function confirmDelete() {
@@ -584,8 +636,19 @@ export function DiaryPage() {
           </aside>
 
           <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
-            {viewMode === 'grid' && (visible.length > 0 || (showDrafts && unclaimedDrafts.length > 0)) ? (
-              <div className={showDrafts && unclaimedDrafts.length > 0 ? styles.draftGroups : undefined}>
+            {viewMode === 'grid' && (visible.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
+              <div className={showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0) ? styles.draftGroups : undefined}>
+                {showDrafts && corruptedStorage !== null && (
+                  <section className={styles.corruptedBanner} role="alert" aria-label="本机草稿数据异常">
+                    <div className={styles.unclaimedMeta}>
+                      <strong className={styles.unclaimedTitle}>检测到本机草稿存储异常（{corruptedStorage.key}）</strong>
+                      <p className={styles.unclaimedHint}>
+                        为避免误覆盖可能可恢复的内容，已暂停自动迁移和草稿写入。请先导出异常数据备份后再排查处理。
+                      </p>
+                    </div>
+                    <button type="button" className="bh-btn bh-btn-ghost" onClick={exportCorruptedData}>导出异常数据</button>
+                  </section>
+                )}
                 {showDrafts && unclaimedDrafts.length > 0 && (
                   <section className={styles.unclaimedSection} aria-label="待认领的本机草稿">
                     <header className={styles.unclaimedHead}>
@@ -593,14 +656,14 @@ export function DiaryPage() {
                       <span>{unclaimedDrafts.length} 篇</span>
                     </header>
                     <p className={styles.unclaimedHint}>
-                      这些草稿来自旧版本且未绑定账号，认领前不会进入当前账号列表，助手也无法读取。确认属于当前账号后再认领，迁移前副本已保留在本机。
+                      这些旧版本草稿缺少账号归属信息，系统无法自动验证原始归属。认领前不会进入当前账号列表，助手也无法读取；请仅在确认标题与时间属于当前账号时认领，迁移前副本已保留在本机。
                     </p>
                     <ul className={styles.unclaimedList}>
                       {unclaimedDrafts.map((draft) => {
                         const key = draft.legacyKey ?? draft.id
                         const date = recordDate(draft)
                         const title = draft.title.trim() || '无标题'
-                        const excerpt = plainText(draft.body) || '（无正文）'
+                        const chars = draftChars(draft)
                         return (
                           <li key={key} className={styles.unclaimedItem}>
                             <div className={styles.unclaimedMeta}>
@@ -611,7 +674,9 @@ export function DiaryPage() {
                                   {draft.savedAt > 0 ? ` · ${format(draft.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
                                 </span>
                               </div>
-                              <p className={styles.unclaimedExcerpt}>{excerpt}</p>
+                              <p className={styles.unclaimedStats}>
+                                约 {chars} 字{draft.photos.length > 0 ? ` · 含 ${draft.photos.length} 张图` : ''}
+                              </p>
                             </div>
                             <button
                               type="button"
@@ -625,6 +690,11 @@ export function DiaryPage() {
                       })}
                     </ul>
                   </section>
+                )}
+                {showDrafts && quarantinedCount > 0 && (
+                  <p className={styles.unclaimedHint}>
+                    另有 {quarantinedCount} 条归属字段异常的本机记录已隔离保护，不会开放认领。
+                  </p>
                 )}
                 {visible.length > 0 ? (
                   <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
@@ -847,13 +917,14 @@ export function DiaryPage() {
         {pendingClaim && (
           <>
             <p className="bh-modal-text">
-              将把「{pendingClaim.title.trim() || '无标题'}」归入{user?.username ? `账号「${user.username}」` : '当前账号'}的草稿箱。认领后其他账号将不可见，迁移前副本仍保留在本机。
+              旧版本草稿缺少账号归属信息，系统无法自动验证原始归属。请确认「{pendingClaim.title.trim() || '无标题'}」属于{user?.username ? `账号「${user.username}」` : '当前账号'}后再认领；认领后将移入当前账号草稿箱，其他账号将不可见，迁移前副本仍保留在本机。
             </p>
             <p className={styles.claimMeta}>
               日期：{recordDate(pendingClaim)}
               {pendingClaim.savedAt > 0 ? ` · 保存于 ${format(pendingClaim.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
+              {` · 约 ${draftChars(pendingClaim)} 字`}
+              {pendingClaim.photos.length > 0 ? ` · 含 ${pendingClaim.photos.length} 张图` : ''}
             </p>
-            <pre className={styles.claimPreview}>{pendingClaim.body.trim() || '（无正文）'}</pre>
           </>
         )}
       </Modal>

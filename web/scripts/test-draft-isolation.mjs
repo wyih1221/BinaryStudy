@@ -47,10 +47,15 @@ export { useAuth } from './src/stores/auth.ts'
 export {
   DRAFT_KEY,
   UNCLAIMED_DRAFT_KEY,
+  QUARANTINED_DRAFT_KEY,
   LEGACY_DRAFT_BACKUP_KEY,
+  DRAFT_STORAGE_VERSION_KEY,
   readDrafts,
   readUnclaimedDrafts,
+  readQuarantinedDrafts,
+  readCorruptedDraftStorage,
   readLegacyDraftBackup,
+  migrateLegacyDrafts,
   writeDraft,
   clearDraft,
   remapDrafts,
@@ -82,9 +87,13 @@ const {
   useAuth,
   readDrafts,
   readUnclaimedDrafts,
+  readQuarantinedDrafts,
+  readCorruptedDraftStorage,
   readLegacyDraftBackup,
+  migrateLegacyDrafts,
   writeDraft,
   clearDraft,
+  remapDrafts,
   claimLegacyDraft,
   draftContext,
   targets,
@@ -93,11 +102,15 @@ const {
 
 const DRAFT_KEY = mod.DRAFT_KEY ?? 'bh.diary.draft'
 const UNCLAIMED_DRAFT_KEY = mod.UNCLAIMED_DRAFT_KEY ?? 'bh.diary.draft.unclaimed'
+const QUARANTINED_DRAFT_KEY = mod.QUARANTINED_DRAFT_KEY ?? 'bh.diary.draft.quarantined'
 const LEGACY_DRAFT_BACKUP_KEY = mod.LEGACY_DRAFT_BACKUP_KEY ?? 'bh.diary.draft.legacyBackup'
+const DRAFT_STORAGE_VERSION_KEY = mod.DRAFT_STORAGE_VERSION_KEY ?? 'bh.diary.draft.version'
 
 assert.equal(mod.DRAFT_KEY, 'bh.diary.draft')
 assert.equal(mod.UNCLAIMED_DRAFT_KEY, 'bh.diary.draft.unclaimed')
+assert.equal(mod.QUARANTINED_DRAFT_KEY, 'bh.diary.draft.quarantined')
 assert.equal(mod.LEGACY_DRAFT_BACKUP_KEY, 'bh.diary.draft.legacyBackup')
+assert.equal(mod.DRAFT_STORAGE_VERSION_KEY, 'bh.diary.draft.version')
 
 const userA = {
   id: 1,
@@ -214,10 +227,19 @@ function resetEnv() {
   assert.equal(targetsB.length, 1)
   assert.equal(targetsB[0].body, '账号B的内容')
 
+  // Pure read-only getters must NOT mutate storage before explicit migration
+  assert.equal(localStorage.getItem(DRAFT_KEY), rawBefore)
+  assert.equal(localStorage.getItem(LEGACY_DRAFT_BACKUP_KEY), null)
+  assert.equal(localStorage.getItem(UNCLAIMED_DRAFT_KEY), null)
+  assert.equal(localStorage.getItem(DRAFT_STORAGE_VERSION_KEY), null)
+
+  const mig = migrateLegacyDrafts()
+  assert.deepEqual(mig, { ok: true, migrated: true, corrupted: false })
   assert.equal(localStorage.getItem(LEGACY_DRAFT_BACKUP_KEY), rawBefore)
   assert.equal(readLegacyDraftBackup(), rawBefore)
   assert.equal(JSON.parse(localStorage.getItem(UNCLAIMED_DRAFT_KEY)).length, 1)
   assert.equal(JSON.parse(localStorage.getItem(DRAFT_KEY)).length, 2)
+  assert.equal(localStorage.getItem(DRAFT_STORAGE_VERSION_KEY), '2')
 
   // 2. Claiming by A & invisibility to B
   loginAs(userA)
@@ -309,6 +331,7 @@ function resetEnv() {
   const unclaimed = readUnclaimedDrafts()
   assert.equal(unclaimed.length, 1)
   assert.equal(unclaimed[0].title, '单对象旧草稿')
+  assert.deepEqual(migrateLegacyDrafts(), { ok: true, migrated: true, corrupted: false })
   assert.equal(readLegacyDraftBackup(), rawSingle)
 }
 
@@ -505,6 +528,213 @@ function resetEnv() {
   assert.equal(unclaimed.length, 1)
   assert.equal(unclaimed[0].title, '配额测试旧稿')
   assert.equal(localStorage.getItem(DRAFT_KEY), rawQuota)
+}
+
+// 5. Corrupted storage protection
+{
+  for (const corruptedRaw of ['{not valid json', '"just-a-string"', JSON.stringify([{ title: 'ok' }])]) {
+    resetEnv()
+    localStorage.setItem(DRAFT_KEY, corruptedRaw)
+    loginAs(userA)
+
+    assert.deepEqual(readDrafts(), [])
+    assert.deepEqual(readCorruptedDraftStorage(), { key: DRAFT_KEY, raw: corruptedRaw })
+    assert.deepEqual(migrateLegacyDrafts(), { ok: false, migrated: false, corrupted: true })
+    assert.equal(
+      writeDraft({
+        id: 'new-safe',
+        at: null,
+        title: '不应覆盖',
+        body: '正文',
+        date: '2026-12-15',
+        paper: 'cream',
+        photos: [],
+        mood: '',
+        tags: [],
+        savedAt: 1700000050000,
+      }),
+      false,
+    )
+    assert.equal(clearDraft('new-safe'), false)
+    assert.deepEqual(claimLegacyDraft('new-safe'), { ok: false, status: 'corrupted-storage' })
+    remapDrafts({ '1': 2 })
+    assert.equal(localStorage.getItem(DRAFT_KEY), corruptedRaw, 'corrupted raw storage must remain intact')
+  }
+}
+
+// 6. Abnormal ownerId quarantine (never treated as unclaimed legacy)
+{
+  resetEnv()
+  localStorage.setItem(
+    DRAFT_KEY,
+    JSON.stringify([
+      { id: 'q-str', ownerId: '2', at: null, title: '字符串归属', body: '私人内容1', date: '2026-12-10', savedAt: 1700000001000 },
+      { id: 'q-null', ownerId: null, at: null, title: '空归属', body: '私人内容2', date: '2026-12-10', savedAt: 1700000002000 },
+      { id: 'q-obj', ownerId: {}, at: null, title: '对象归属', body: '私人内容3', date: '2026-12-10', savedAt: 1700000003000 },
+      { id: 'leg-ok', at: null, title: '真旧稿', body: '旧稿内容', date: '2026-12-01', savedAt: 1700000000500 },
+    ]),
+  )
+
+  loginAs(userA)
+  assert.equal(readDrafts().length, 0)
+  assert.equal(readUnclaimedDrafts().length, 1)
+  assert.equal(readUnclaimedDrafts()[0].id, 'leg-ok')
+  assert.equal(readQuarantinedDrafts().length, 3)
+
+  migrateLegacyDrafts()
+  assert.equal(JSON.parse(localStorage.getItem(QUARANTINED_DRAFT_KEY)).length, 3)
+  assert.equal(JSON.parse(localStorage.getItem(UNCLAIMED_DRAFT_KEY)).length, 1)
+  assert.equal(draftContext('草稿里现在有什么内容？', undefined), JSON.stringify({ source: 'local-drafts', count: 0, items: [] }))
+
+  assert.deepEqual(claimLegacyDraft('q-str'), { ok: false, status: 'not-found' })
+  loginAs(userB)
+  assert.equal(readDrafts().length, 0)
+  assert.deepEqual(claimLegacyDraft('q-str'), { ok: false, status: 'not-found' })
+}
+
+// 7. Full-content fingerprint (different tags/mood/paper/time/photos do NOT collide)
+{
+  resetEnv()
+  localStorage.setItem(
+    DRAFT_KEY,
+    JSON.stringify([
+      {
+        id: 'same',
+        at: null,
+        title: '同标题',
+        body: '同正文',
+        date: '2026-12-10',
+        time: '09:00',
+        paper: 'cream',
+        mood: '平静',
+        tags: ['数据结构'],
+        photos: [],
+        savedAt: 1700000001000,
+      },
+      {
+        id: 'same',
+        at: null,
+        title: '同标题',
+        body: '同正文',
+        date: '2026-12-10',
+        time: '09:00',
+        paper: 'cream',
+        mood: '平静',
+        tags: ['操作系统'],
+        photos: [],
+        savedAt: 1700000001000,
+      },
+      {
+        id: 'same',
+        at: null,
+        title: '同标题',
+        body: '同正文',
+        date: '2026-12-10',
+        time: '10:00',
+        paper: 'rose',
+        mood: '开心',
+        tags: ['数据结构'],
+        photos: [{ id: 'p1', name: 'a.png' }],
+        savedAt: 1700000001000,
+      },
+    ]),
+  )
+
+  loginAs(userA)
+  const unclaimed = readUnclaimedDrafts()
+  assert.equal(unclaimed.length, 3, 'all 3 legacy drafts with different metadata must stay distinct')
+  assert.equal(new Set(unclaimed.map((d) => d.legacyKey)).size, 3)
+
+  migrateLegacyDrafts()
+  assert.equal(JSON.parse(localStorage.getItem(UNCLAIMED_DRAFT_KEY)).length, 3)
+}
+
+// 8. Note association validation on claim (knownNoteIds)
+{
+  resetEnv()
+  localStorage.setItem(
+    DRAFT_KEY,
+    JSON.stringify([
+      { id: '42', at: 42, title: '关联42-未验证', body: 'A', date: '2026-12-01', savedAt: 1700000001000 },
+      { id: '99', at: 99, title: '关联99-已验证', body: 'B', date: '2026-12-01', savedAt: 1700000002000 },
+    ]),
+  )
+
+  loginAs(userA)
+  const unclaimed = readUnclaimedDrafts()
+  const d42 = unclaimed.find((d) => d.at === 42)
+  const d99 = unclaimed.find((d) => d.at === 99)
+
+  const res42 = claimLegacyDraft(d42.legacyKey, { knownNoteIds: [99] })
+  assert.equal(res42.ok, true)
+  assert.equal(res42.draft.at, null, 'unverified note association must detach to standalone draft')
+  assert.notEqual(res42.draft.id, '42')
+
+  const res99 = claimLegacyDraft(d99.legacyKey, { knownNoteIds: [99] })
+  assert.equal(res99.ok, true)
+  assert.equal(res99.draft.at, 99, 'verified note association should be preserved')
+}
+
+// 9. Multi-tab expectedSavedAt conflict guard
+{
+  resetEnv()
+  loginAs(userA)
+  assert.equal(
+    writeDraft({
+      id: 'tab-draft',
+      at: null,
+      title: 'v1',
+      body: '内容v1',
+      date: '2026-12-15',
+      paper: 'cream',
+      photos: [],
+      mood: '',
+      tags: [],
+      savedAt: 1000,
+    }),
+    true,
+  )
+  // Tab B saves newer version (savedAt: 2000)
+  assert.equal(
+    writeDraft(
+      {
+        id: 'tab-draft',
+        at: null,
+        title: 'v2',
+        body: '内容v2',
+        date: '2026-12-15',
+        paper: 'cream',
+        photos: [],
+        mood: '',
+        tags: [],
+        savedAt: 2000,
+      },
+      { expectedSavedAt: 1000 },
+    ),
+    true,
+  )
+  // Stale Tab A tries to overwrite with expectedSavedAt: 1000 -> rejected
+  assert.equal(
+    writeDraft(
+      {
+        id: 'tab-draft',
+        at: null,
+        title: 'stale-v1',
+        body: '旧覆盖',
+        date: '2026-12-15',
+        paper: 'cream',
+        photos: [],
+        mood: '',
+        tags: [],
+        savedAt: 2500,
+      },
+      { expectedSavedAt: 1000 },
+    ),
+    false,
+  )
+  const drafts = readDrafts()
+  assert.equal(drafts.length, 1)
+  assert.equal(drafts[0].title, 'v2')
 }
 
 console.log('✓ test-draft-isolation passed')

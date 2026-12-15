@@ -194,7 +194,7 @@ export async function executePlan(item: Target, plan: NotePlan, files: File[], i
   await updatePhotos(input, item, plan, files, index)
   checkDraft()
   if (plan.scope === 'draft' && draft && plan.action !== 'publish') {
-    if (!writeDraft({ ...item, ...input, savedAt: Date.now() })) throw new Error('本机草稿保存失败')
+    if (!writeDraft({ ...item, ...input, savedAt: Date.now() }, plan.action === 'create' ? undefined : { expectedSavedAt: item.savedAt })) throw new Error('本机草稿保存失败')
     return '/notes/drafts/' + encodeURIComponent(item.id)
   }
   const id = draft ? item.at : item.id

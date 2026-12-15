@@ -28,6 +28,7 @@ import {
   papers,
   preparePhoto,
   presetTags,
+  readCorruptedDraftStorage,
   readDrafts,
   writeDraft,
   type Draft,
@@ -238,10 +239,22 @@ function DiaryEditorForm() {
       toast('写点什么或添加一张照片再存草稿吧', 'error')
       return false
     }
-    const ok = writeDraft({ ...form, savedAt: Date.now() })
-    if (ok) setTouched(false)
-    toast(ok ? '草稿已保存' : '草稿保存失败，请检查本地空间', ok ? 'ok' : 'error')
-    return ok
+    const nextSavedAt = Math.max(Date.now(), form.savedAt + 1)
+    const ok = writeDraft({ ...form, savedAt: nextSavedAt }, { expectedSavedAt: form.savedAt })
+    if (ok) {
+      setForm((current) => ({ ...current, savedAt: nextSavedAt }))
+      setTouched(false)
+      toast('草稿已保存', 'ok')
+      return true
+    }
+    const corrupted = readCorruptedDraftStorage()
+    toast(
+      corrupted
+        ? '本地草稿数据异常，已停止覆盖，请先在草稿箱导出异常数据'
+        : '草稿保存失败（可能已在其他标签页更新或本地空间不足）',
+      'error',
+    )
+    return false
   }
 
   function leave() {
