@@ -218,6 +218,27 @@ class StreamTest(unittest.TestCase):
             with patch("main.complete", new_callable=AsyncMock, return_value=call):
                 self.assertEqual(self.client.post("/v6/run", json=self.input).status_code, 422)
 
+    def test_draft_overview_and_clear_use_current_snapshot(self):
+        self.input["draft"] = json.dumps({"source": "local-drafts", "count": 1,
+                                          "items": [{"title": "栈", "body": "先进后出"}]})
+        self.input["history"] = [{"role": "assistant", "content": "我无法查看你界面里的草稿"}]
+        with patch("main.complete", side_effect=AssertionError("Model called")), \
+                patch("main.complete_stream", side_effect=AssertionError("Model called")):
+            for text in ("草稿里现在有什么内容？", "看看我的草稿"):
+                self.input["message"] = text
+                reply = self.client.post("/v6/run", json=self.input).json()
+                self.assertIn("栈", reply["message"])
+                self.assertIn("先进后出", reply["message"])
+                self.assertNotIn("notePlan", reply)
+            for text in ("帮我清空草稿箱", "把草稿全部清除", "清除"):
+                self.input["message"] = text
+                reply = parse_sse(self.client.post("/v6/stream", json=self.input).text)[-1][1]
+                self.assertEqual(reply["notePlan"], {"action": "delete", "scope": "draft", "query": "", "ids": []})
+            self.input["draft"] = json.dumps({"source": "local-drafts", "count": 0, "items": []})
+            reply = self.client.post("/v6/run", json=self.input).json()
+            self.assertIn("空的", reply["message"])
+            self.assertNotIn("notePlan", reply)
+
     def test_draft_context_and_photo_stream(self):
         self.input["draft"] = "本机草稿正文"
         async def stream(key, messages, tools, **kwargs):

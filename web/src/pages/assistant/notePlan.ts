@@ -35,13 +35,31 @@ export interface NotePlan {
 
 export type Target = Draft | DiaryEntryDto
 
+export function draftContext(text: string, previous: string | undefined) {
+  const followUp = previous?.includes('草稿') && /^(?:请|帮我|把|那|再|直接)*(?:清空|清除|删除|删掉|全删|全部删|第.{1,3}篇|它们|这篇|那篇)(?:它们|这些|全部|所有|掉|吧|了|的内容|写了什么|是什么|[？?。！!])*$/.test(text)
+  if (!followUp && (!text.includes('草稿') || /(?:新建|创建|保存为|存为|写一篇|存个|存成|不要读取|不要查看).*草稿/.test(text))) return undefined
+  const drafts = readDrafts()
+  const items = []
+  let remaining = 180000
+  for (const draft of drafts) {
+    const { title, body, date, tags, mood, time } = draft
+    const excerpt = body.slice(0, 24000)
+    const item = { title, date, tags, mood, time, body: excerpt, truncated: excerpt.length < body.length, photos: draft.photos?.length }
+    const size = new TextEncoder().encode(JSON.stringify(item)).length
+    if (size > remaining) break
+    remaining -= size
+    items.push(item)
+  }
+  return JSON.stringify({ source: 'local-drafts', count: drafts.length, items })
+}
+
 export async function targets(plan: NotePlan): Promise<Target[]> {
   if (plan.action === 'create') {
     return [{ id: crypto.randomUUID(), at: null, title: '', body: '', date: format(new Date(), 'yyyy-MM-dd'),
       paper: 'cream', photos: [], mood: '', tags: [], savedAt: Date.now() }]
   }
   if (plan.attached) return [plan.attached]
-  const list = plan.scope === 'draft' ? readDrafts().filter(d => d.ownerId !== undefined) : plan.ids.length
+  const list = plan.scope === 'draft' ? readDrafts() : plan.ids.length
     ? await Promise.all([...new Set(plan.ids)].map(id => diaryApi.detail(id)))
     : (await diaryApi.list(plan.scope)).items
   const query = plan.query.trim().toLowerCase()

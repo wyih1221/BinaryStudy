@@ -76,7 +76,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
       </>}>
       {destructive && <p role="alert" style={{ color: 'var(--err)' }}>删除后无法恢复，请核对勾选内容。</p>}
       {plan.action === 'delete' && plan.scope === 'active' && <p className="bh-hint">选中的笔记将移到最近删除。</p>}
-      {plan.scope === 'draft' && <p className="bh-hint">仅显示当前账号的本机草稿。旧草稿请先在笔记页重新保存。发布后会清除对应草稿，有原笔记的草稿将覆盖原文。</p>}
+      {plan.scope === 'draft' && <p className="bh-hint">与笔记页共用本机草稿。发布后会清除对应草稿，有原笔记的草稿将覆盖原文。</p>}
       {plan.scope !== 'draft' && !plan.ids.length && rows && !create && <p className="bh-hint">在该分组最近 1000 篇内匹配，共 {rows.length} 篇。</p>}
       {['create', 'edit', 'publish'].includes(plan.action) && Object.entries(fields).map(([key, title]) => {
         const value = plan[key as keyof typeof fields]
@@ -105,7 +105,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
             {!create && <div className="flex items-center gap-2 text-[13px]">
               {!list && !result && <input type="checkbox" aria-label={'选择' + title} disabled={busy || !available?.includes(i)}
                 checked={selected.includes(i)} onChange={e => setSelected(e.target.checked ? [...selected, i] : selected.filter(id => id !== i))} />}
-              <span className="min-w-0 break-words font-bold">{title}</span>
+              <span className="min-w-0 break-words font-bold">{title}{'savedAt' in item && item.ownerId === undefined && '（本机旧草稿）'}</span>
               <span className="shrink-0">{item.date} {item.time}</span>
               {!busy && !result && <Link className="shrink-0 underline" to={href}>打开</Link>}
             </div>}

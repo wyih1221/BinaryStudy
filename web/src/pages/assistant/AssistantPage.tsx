@@ -24,6 +24,7 @@ import {
   type Transcript,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
+import { draftContext } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
@@ -243,7 +244,7 @@ export function AssistantPage() {
     if (pending || !raw) return
 
     const draft = overrideText === undefined ? attached : undefined
-    if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
+    if (draft && ((draft.ownerId !== undefined && draft.ownerId !== owner) || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
       setError('草稿已变化，请重新选择')
       return
     }
@@ -273,7 +274,9 @@ export function AssistantPage() {
       await streamConversationMessage(
         id,
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
-          draft: draft && JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood }) },
+          draft: draft
+            ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
+            : draftContext(raw, messages?.at(-2)?.content) },
         {
           onStatus(text) {
             setStreamStatus(text)
