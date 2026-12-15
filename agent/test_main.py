@@ -356,3 +356,81 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("status", events[1][0])
         self.assertEqual("done", events[2][0])
         self.assertEqual({"id": 91, "title": "新标题"}, events[2][1]["editNote"])
+
+    def test_schedule_query_and_mutate_v7(self):
+        self.input["message"] = "周二第1-2节加一门编译原理"
+        calls = [
+            tool_call("query_schedule", operation="overview"),
+            tool_call("mutate_schedule", operation="add_course", course_name="编译原理",
+                      meetings=[{"day": 2, "start": 1, "end": 2, "weeks": [1, 2], "room": "D101"}]),
+            {"content": "已添加《编译原理》，与《数据结构》有时间冲突。"},
+        ]
+
+        async def fake_gateway(access, path, payload):
+            self.assertEqual(path, "/schedule")
+            if payload["operation"] == "overview":
+                return {"revision": 1, "active": "t1", "tables": [{"id": "t1", "name": "大三上"}]}
+            return {"revision": 2, "mutated": True, "conflicts": ["数据结构"]}
+
+        with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway):
+            response = self.client.post("/v7/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        data = response.json()
+        self.assertTrue(data["scheduleMutated"])
+        self.assertIn("编译原理", data["message"])
+
+    def test_schedule_plan_validation_and_actions(self):
+        for args in [
+            {"action": "delete_course", "query": "编译原理"},
+            {"action": "delete_table", "table_name": "大三上"},
+            {"action": "edit_periods", "periods": [{"start": "08:00", "end": "08:45"}]},
+            {"action": "export", "format": "ics"},
+            {"action": "import"},
+        ]:
+            async def step1(*_args, a=args, **_kwargs):
+                yield ("message", tool_call("plan_schedule", **a))
+
+            with patch("main.complete_stream", side_effect=step1):
+                events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+            self.assertEqual("status", events[0][0])
+            self.assertEqual("done", events[1][0])
+            self.assertEqual(args["action"], events[1][1]["schedulePlan"]["action"])
+
+        for bad in [
+            {"action": "edit_periods", "periods": [{"start": "09:00", "end": "08:00"}]},
+            {"action": "export"},
+        ]:
+            with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_schedule", **bad)):
+                self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)
+
+    def test_calendar_query_combines_gateway_and_lunar(self):
+        self.input["message"] = "2026-10-01 有什么安排和黄历？"
+        captured = {}
+
+        async def fake_stream(_key, messages, _tools, **_kwargs):
+            if len(messages) == 2:
+                yield ("message", tool_call("query_calendar", date="2026-10-01", include_almanac=True))
+                return
+            captured["tool_msg"] = json.loads(messages[-1]["content"])
+            yield ("delta", "10月1日是国庆节，无课程。")
+            yield ("message", {"content": "10月1日是国庆节，无课程。"})
+
+        async def fake_gateway(access, path, payload):
+            self.assertEqual(path, "/calendar")
+            return {
+                "from": "2026-10-01",
+                "to": "2026-10-01",
+                "tableId": "t1",
+                "tableName": "大三上",
+                "courses": [],
+                "notes": [{"id": 5, "title": "假期计划", "date": "2026-10-01"}],
+            }
+
+        with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data", side_effect=fake_gateway):
+            events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+        self.assertEqual("done", events[-1][0])
+        lunar = captured["tool_msg"]["lunar"][0]
+        self.assertEqual("2026-10-01", lunar["date"])
+        self.assertIn("国庆节", lunar["festivals"])
+        self.assertEqual("休", lunar["holiday"]["status"])
+        self.assertIn("yi", lunar["almanac"])

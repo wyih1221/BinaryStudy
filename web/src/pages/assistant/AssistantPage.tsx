@@ -26,6 +26,7 @@ import {
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
+import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
 
@@ -118,6 +119,7 @@ export function AssistantPage() {
 
   const [attached, setAttached] = useState<Draft>()
   const [plan, setPlan] = useState<Transcript['notePlan']>()
+  const [schedulePlan, setSchedulePlan] = useState<SchedulePlan>()
   const [localDraftNotice, setLocalDraftNotice] = useState<{ text: string; count: number } | null>(null)
   const [pendingDraftScope, setPendingDraftScope] = useState<{
     mode: 'disambiguate' | 'confirm-scope'
@@ -173,6 +175,7 @@ export function AssistantPage() {
   useEffect(() => {
     setAttached(undefined)
     setPlan(undefined)
+    setSchedulePlan(undefined)
     setLocalDraftNotice(null)
     setPendingDraftScope(null)
   }, [owner])
@@ -376,6 +379,12 @@ export function AssistantPage() {
                 ...turn.notePlan,
                 attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
               })
+            }
+            if (turn.schedulePlan) {
+              setSchedulePlan(turn.schedulePlan)
+            }
+            if (turn.scheduleMutated) {
+              void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
             }
             if (attached && overrideText === undefined) setAttached(undefined)
             queryClient.setQueryData<Transcript>(key, (previous) => {
@@ -922,6 +931,7 @@ export function AssistantPage() {
       </div>
 
       {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
+      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} close={() => setSchedulePlan(undefined)} />}
       <Modal
         open={pendingDraftScope !== null}
         wide

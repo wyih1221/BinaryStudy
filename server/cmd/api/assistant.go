@@ -28,12 +28,14 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
-	Plan       json.RawMessage         `json:"notePlan,omitempty"`
-	Summary    string                  `json:"summary"`
-	Message    string                  `json:"message"`
-	Note       *diaryInput             `json:"note,omitempty"`
-	OpenNoteID int64                   `json:"openNoteId,omitempty"`
-	EditNote   *assistantNoteEditInput `json:"editNote,omitempty"`
+	Plan            json.RawMessage         `json:"notePlan,omitempty"`
+	SchedulePlan    json.RawMessage         `json:"schedulePlan,omitempty"`
+	ScheduleMutated bool                    `json:"scheduleMutated,omitempty"`
+	Summary         string                  `json:"summary"`
+	Message         string                  `json:"message"`
+	Note            *diaryInput             `json:"note,omitempty"`
+	OpenNoteID      int64                   `json:"openNoteId,omitempty"`
+	EditNote        *assistantNoteEditInput `json:"editNote,omitempty"`
 }
 
 type assistantPreparedRun struct {
@@ -198,8 +200,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
-	if len(reply.Plan) > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0) {
-		return nil, "笔记操作冲突", nil
+	if (len(reply.Plan) > 0 || len(reply.SchedulePlan) > 0) && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0 || (len(reply.Plan) > 0 && len(reply.SchedulePlan) > 0)) {
+		return nil, "笔记或课表操作冲突", nil
 	}
 	var note *diaryInput
 	if reply.Note != nil {
@@ -228,6 +230,12 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	data, err := saveAssistantTurn(ctx, db, prep, reply)
 	if err == nil && len(reply.Plan) > 0 {
 		data["notePlan"] = reply.Plan
+	}
+	if err == nil && len(reply.SchedulePlan) > 0 {
+		data["schedulePlan"] = reply.SchedulePlan
+	}
+	if err == nil && reply.ScheduleMutated {
+		data["scheduleMutated"] = true
 	}
 	return data, "", err
 }
@@ -262,7 +270,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			defer prep.revoke()
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v6/run", bytes.NewReader(prep.payload))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/run", bytes.NewReader(prep.payload))
 			if err != nil {
 				accountFailure(c, err)
 				return
@@ -313,7 +321,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.revoke()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v6/stream", bytes.NewReader(prep.payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/stream", bytes.NewReader(prep.payload))
 		if err != nil {
 			accountFailure(c, err)
 			return

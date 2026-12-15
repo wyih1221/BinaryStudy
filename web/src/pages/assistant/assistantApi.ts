@@ -25,6 +25,8 @@ export interface ChatMessage {
 
 export interface Transcript {
   notePlan?: import('./notePlan').NotePlan
+  schedulePlan?: import('./SchedulePlanDialog').SchedulePlan
+  scheduleMutated?: boolean
   conversation: Conversation
   messages: ChatMessage[]
 }

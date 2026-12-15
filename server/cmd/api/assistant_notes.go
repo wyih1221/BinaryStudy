@@ -42,45 +42,54 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 	}
 	tools := &assistantNoteTools{port: listener.Addr().(*net.TCPAddr).Port}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /notes", func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		value, granted := tools.grants.Load(token)
-		if !ok || !granted {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
+	handle := func(path string, fn func(context.Context, *assistantNoteGrant, *http.Request) (any, error)) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			value, granted := tools.grants.Load(token)
+			if !ok || !granted {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			data, err := fn(ctx, value.(*assistantNoteGrant), r)
+			var invalid diaryInputError
+			switch {
+			case errors.Is(err, errScheduleConflict):
+				w.WriteHeader(http.StatusConflict)
+			case errors.Is(err, sql.ErrNoRows):
+				w.WriteHeader(http.StatusNotFound)
+			case errors.As(err, &invalid):
+				w.WriteHeader(http.StatusBadRequest)
+			case err != nil:
+				w.WriteHeader(http.StatusInternalServerError)
+			default:
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(data)
+			}
+		})
+	}
+	handle("POST /notes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		var query assistantNoteQuery
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&query); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
+			return nil, diaryInputError("请求格式无效")
 		}
-		grant := value.(*assistantNoteGrant)
-		var data any
-		var err error
 		switch query.Operation {
 		case "search":
-			data, err = grant.search(ctx, db, query)
+			return grant.search(ctx, db, query)
 		case "read", "recent":
-			data, err = grant.read(ctx, db, query)
+			return grant.read(ctx, db, query)
 		default:
-			err = diaryInputError("未知笔记操作")
+			return nil, diaryInputError("未知笔记操作")
 		}
-		var invalid diaryInputError
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			w.WriteHeader(http.StatusNotFound)
-		case errors.As(err, &invalid):
-			w.WriteHeader(http.StatusBadRequest)
-		case err != nil:
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(data)
-		}
+	})
+	handle("POST /schedule", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantSchedule(ctx, db, grant, r.Body)
+	})
+	handle("POST /calendar", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantCalendar(ctx, db, grant, r.Body)
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
 	go server.Serve(listener)
