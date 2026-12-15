@@ -434,3 +434,48 @@ class StreamTest(unittest.TestCase):
         self.assertIn("国庆节", lunar["festivals"])
         self.assertEqual("休", lunar["holiday"]["status"])
         self.assertIn("yi", lunar["almanac"])
+
+    def test_mindmap_query_mutate_and_plan(self):
+        self.input["message"] = "新建一张《操作系统复盘》导图并加一个进程管理分支"
+        calls = [
+            tool_call("query_mindmap", operation="list", scope="mine"),
+            tool_call(
+                "mutate_mindmap",
+                operation="create",
+                title="操作系统复盘",
+                subject="操作系统",
+                branches=[{"topic": "进程管理", "children": [{"topic": "调度算法"}]}],
+            ),
+            {"content": "已创建思维导图《操作系统复盘》。"},
+        ]
+
+        async def fake_gateway(access, path, payload):
+            self.assertEqual(path, "/mindmaps")
+            if payload["operation"] == "list":
+                return {"items": []}
+            return {"id": 15, "title": "操作系统复盘", "nodeCount": 3, "url": "/mind-map/15", "mutated": True}
+
+        with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway):
+            response = self.client.post("/v7/run", json=self.input)
+        self.assertEqual(200, response.status_code, response.text)
+        data = response.json()
+        self.assertTrue(data["mindMapMutated"])
+        self.assertIn("操作系统复盘", data["message"])
+
+        for args in [
+            {"action": "delete_map", "id": 15},
+            {"action": "delete_nodes", "id": 15, "query": "调度"},
+            {"action": "export", "id": 15, "format": "md"},
+        ]:
+            async def step1(*_args, a=args, **_kwargs):
+                yield ("message", tool_call("plan_mindmap", **a))
+
+            with patch("main.complete_stream", side_effect=step1):
+                events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+            self.assertEqual("status", events[0][0])
+            self.assertEqual("done", events[1][0])
+            self.assertEqual(args["action"], events[1][1]["mindMapPlan"]["action"])
+
+        for bad in [{"action": "delete_map"}, {"action": "export", "id": 15}]:
+            with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_mindmap", **bad)):
+                self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)

@@ -27,6 +27,8 @@ export interface Transcript {
   notePlan?: import('./notePlan').NotePlan
   schedulePlan?: import('./SchedulePlanDialog').SchedulePlan
   scheduleMutated?: boolean
+  mindMapPlan?: import('./MindMapPlanDialog').MindMapPlan
+  mindMapMutated?: boolean
   conversation: Conversation
   messages: ChatMessage[]
 }

@@ -27,6 +27,7 @@ import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
+import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
 
@@ -120,6 +121,7 @@ export function AssistantPage() {
   const [attached, setAttached] = useState<Draft>()
   const [plan, setPlan] = useState<Transcript['notePlan']>()
   const [schedulePlan, setSchedulePlan] = useState<SchedulePlan>()
+  const [mindMapPlan, setMindMapPlan] = useState<MindMapPlan>()
   const [localDraftNotice, setLocalDraftNotice] = useState<{ text: string; count: number } | null>(null)
   const [pendingDraftScope, setPendingDraftScope] = useState<{
     mode: 'disambiguate' | 'confirm-scope'
@@ -176,6 +178,7 @@ export function AssistantPage() {
     setAttached(undefined)
     setPlan(undefined)
     setSchedulePlan(undefined)
+    setMindMapPlan(undefined)
     setLocalDraftNotice(null)
     setPendingDraftScope(null)
   }, [owner])
@@ -385,6 +388,13 @@ export function AssistantPage() {
             }
             if (turn.scheduleMutated) {
               void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+            }
+            if (turn.mindMapPlan) {
+              setMindMapPlan(turn.mindMapPlan)
+            }
+            if (turn.mindMapMutated) {
+              void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+              void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
             }
             if (attached && overrideText === undefined) setAttached(undefined)
             queryClient.setQueryData<Transcript>(key, (previous) => {
@@ -932,6 +942,7 @@ export function AssistantPage() {
 
       {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
       {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} close={() => setSchedulePlan(undefined)} />}
+      {mindMapPlan && owner != null && <MindMapPlanDialog plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
       <Modal
         open={pendingDraftScope !== null}
         wide

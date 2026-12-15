@@ -54,12 +54,16 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 			defer cancel()
 			data, err := fn(ctx, value.(*assistantNoteGrant), r)
 			var invalid diaryInputError
+			var mmInvalid mindMapInputError
+			var mmForbidden mindMapForbiddenError
 			switch {
 			case errors.Is(err, errScheduleConflict):
 				w.WriteHeader(http.StatusConflict)
+			case errors.As(err, &mmForbidden):
+				w.WriteHeader(http.StatusForbidden)
 			case errors.Is(err, sql.ErrNoRows):
 				w.WriteHeader(http.StatusNotFound)
-			case errors.As(err, &invalid):
+			case errors.As(err, &invalid) || errors.As(err, &mmInvalid):
 				w.WriteHeader(http.StatusBadRequest)
 			case err != nil:
 				w.WriteHeader(http.StatusInternalServerError)
@@ -90,6 +94,9 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 	})
 	handle("POST /calendar", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		return handleAssistantCalendar(ctx, db, grant, r.Body)
+	})
+	handle("POST /mindmaps", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantMindMap(ctx, db, grant, r.Body)
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
 	go server.Serve(listener)
