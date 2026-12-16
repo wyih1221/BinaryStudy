@@ -1,0 +1,1573 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能助手页 · 去顶栏重构 PM（6 版）</title>
+  <style>
+    :root {
+      /* 沿用 web/src/styles/tokens.css 令牌 */
+      --v3-bg: #eef2ff;
+      --cream: #f3f4f6;
+      --cream-deep: #e5e7eb;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --err: #ef4444;
+      --err-soft: #fee2e2;
+
+      --line: #e5e7eb;
+      --line-strong: #d1d5db;
+
+      --shadow-soft: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 8px 20px -10px rgba(79, 70, 229, 0.15);
+      --shadow-float: 0 10px 30px -12px rgba(79, 70, 229, 0.28);
+
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+      /* 全页严格 5 档字号：24 / 20 / 16 / 13 / 12 px */
+      --fs-xl: 24px;
+      --fs-lg: 20px;
+      --fs-md: 16px;
+      --fs-sm: 13px;
+      --fs-xs: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* ---------- PM 外框 ---------- */
+    .pm-board {
+      width: min(calc(100% - 32px), 1760px);
+      margin: 0 auto;
+      padding: 20px 0 48px;
+    }
+
+    .pm-header {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 18px 20px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--shadow-soft);
+    }
+
+    .pm-header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .pm-header h1 {
+      margin: 0;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .pm-header p {
+      margin: 0;
+      color: var(--ink-faint);
+      font-size: var(--fs-sm);
+    }
+
+    .pm-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pm-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pm-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      text-decoration: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .pm-nav a:hover {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+    }
+
+    .pm-seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      gap: 2px;
+    }
+
+    .pm-seg button {
+      height: 26px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .pm-seg button[aria-pressed='true'] {
+      background: var(--grape);
+      color: var(--paper);
+    }
+
+    .pm-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (min-width: 1480px) {
+      .pm-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .pm-option {
+      min-width: 0;
+      scroll-margin-top: 12px;
+    }
+
+    .pm-option-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+
+    .pm-option-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--grape);
+      color: var(--paper);
+      font-size: var(--fs-xs);
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .pm-option-title h2 {
+      margin: 0;
+      font-size: var(--fs-md);
+      font-weight: 800;
+    }
+
+    .pm-ref {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+
+    .pm-option-sub {
+      margin: 2px 0 0 32px;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      width: 100%;
+    }
+
+    /* ---------- 预览画框（统一 560px 高，模拟去掉顶栏后的全高工作区） ---------- */
+    .stage-frame {
+      position: relative;
+      height: 560px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      box-shadow: var(--shadow-soft);
+    }
+
+    /* 通用原子 */
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--grape);
+      color: var(--paper);
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-primary:hover { background: var(--grape-deep); }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-ghost:hover {
+      border-color: var(--line-strong);
+      background: var(--cream);
+    }
+
+    .btn-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 26px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-text:hover {
+      background: var(--cream);
+      color: var(--ink);
+    }
+
+    .icon-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-faint);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover {
+      background: var(--cream);
+      color: var(--ink);
+    }
+
+    .send-round {
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--grape);
+      color: var(--paper);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .send-round:hover { background: var(--grape-deep); }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+    }
+    .search-box input {
+      border: 0;
+      outline: 0;
+      background: transparent;
+      width: 100%;
+      font-size: var(--fs-xs);
+      color: var(--ink);
+    }
+
+    .truncate {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 视图切换控制 */
+    .stage-frame[data-view='welcome'] .view-chat { display: none !important; }
+    .stage-frame[data-view='chat'] .view-welcome { display: none !important; }
+
+    /* 共享对话气泡 / 笔记卡片 */
+    .msg-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      width: 100%;
+      max-width: 660px;
+      margin: 0 auto;
+    }
+    .msg-user-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+    .msg-user {
+      max-width: 82%;
+      padding: 10px 14px;
+      border-radius: 16px 16px 4px 16px;
+      background: var(--grape-soft);
+      border: 1px solid var(--grape-soft2);
+      color: var(--ink);
+      font-size: var(--fs-md);
+      line-height: 1.55;
+    }
+    .msg-bot-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .msg-bot-body {
+      font-size: var(--fs-md);
+      line-height: 1.65;
+      color: var(--ink);
+    }
+    .msg-bot-body p { margin: 0 0 8px; }
+    .msg-bot-body ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+    .msg-bot-body li { margin-bottom: 4px; }
+
+    .note-link-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper-2);
+      text-decoration: none;
+      color: var(--ink);
+    }
+    .note-link-icon {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      flex-shrink: 0;
+    }
+    .note-link-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .note-link-meta span {
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+    .note-link-meta strong {
+      font-size: var(--fs-sm);
+      font-weight: 700;
+    }
+
+    .turn-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* 共享欢迎卡片网格 */
+    .welcome-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      width: 100%;
+    }
+    .prompt-tile {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper-2);
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .prompt-tile:hover {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+    }
+    .prompt-tile-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .prompt-tile-head svg { color: var(--grape); flex-shrink: 0; }
+    .prompt-tile p {
+      margin: 0;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+      line-height: 1.45;
+    }
+
+    /* 共享底部输入框 */
+    .composer-card {
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 10px 12px 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      background: var(--paper);
+      box-shadow: 0 2px 10px -4px rgba(30, 27, 75, 0.08);
+    }
+    .composer-card:focus-within {
+      border-color: var(--grape);
+      box-shadow: 0 0 0 3px var(--grape-soft2);
+    }
+    .composer-textarea {
+      width: 100%;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      font-size: var(--fs-md);
+      line-height: 1.5;
+      min-height: 26px;
+      padding: 2px 4px;
+    }
+    .composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .composer-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .composer-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .composer-hint {
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+
+    /* ======================================================================
+       方案 A：shadcn/ui Chatbot Template（沉浸全高双栏 · 极简白底）
+       ====================================================================== */
+    .opt-a {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      height: 100%;
+      transition: grid-template-columns 0.2s ease;
+    }
+    .opt-a[data-collapsed='true'] {
+      grid-template-columns: 0 minmax(0, 1fr);
+    }
+    .opt-a-side {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      background: var(--paper-2);
+      border-right: 1px solid var(--line);
+    }
+    .opt-a[data-collapsed='true'] .opt-a-side { border-right-color: transparent; }
+    .opt-a-side-top {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+    }
+    .opt-a-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 8px 12px;
+    }
+    .opt-a-group-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 8px 4px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+    }
+    .hist-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      font-size: var(--fs-sm);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .hist-item:hover { background: var(--cream); }
+    .hist-item.is-active {
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-weight: 700;
+    }
+    .hist-item-actions {
+      display: none;
+      align-items: center;
+      gap: 2px;
+    }
+    .hist-item:hover .hist-item-actions,
+    .hist-item.is-active .hist-item-actions { display: flex; }
+
+    .opt-a-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--paper);
+    }
+    .opt-a-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 46px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .opt-a-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .opt-a-title {
+      font-size: var(--fs-sm);
+      font-weight: 700;
+    }
+    .opt-a-feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 20px 12px;
+      display: flex;
+      flex-direction: column;
+    }
+    .opt-a-welcome {
+      margin: auto;
+      width: 100%;
+      max-width: 620px;
+      text-align: center;
+    }
+    .opt-a-welcome h3 {
+      margin: 0 0 6px;
+      font-size: var(--fs-lg);
+      font-weight: 800;
+    }
+    .opt-a-welcome > p {
+      margin: 0 0 18px;
+      font-size: var(--fs-sm);
+      color: var(--ink-faint);
+    }
+    .opt-a-composer-wrap {
+      padding: 8px 20px 14px;
+      background: var(--paper);
+    }
+
+    /* ======================================================================
+       方案 B：prompt-kit / Claude 风格（欢迎态居中输入框 + 轻量浮动顶栏）
+       ====================================================================== */
+    .opt-b {
+      display: grid;
+      grid-template-columns: 216px minmax(0, 1fr);
+      height: 100%;
+      background: var(--paper-2);
+      transition: grid-template-columns 0.2s ease;
+    }
+    .opt-b[data-collapsed='true'] { grid-template-columns: 0 minmax(0, 1fr); }
+    .opt-b-side {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      padding: 12px 10px;
+      gap: 8px;
+    }
+    .opt-b[data-collapsed='true'] .opt-b-side {
+      padding-left: 0;
+      padding-right: 0;
+      border-right-color: transparent;
+    }
+    .opt-b-main {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--paper-2);
+    }
+    .opt-b-float-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px 4px;
+      flex-shrink: 0;
+    }
+    .float-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .float-pill:hover { border-color: var(--line-strong); }
+    .opt-b-center-welcome {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 20px 28px;
+      gap: 16px;
+    }
+    .opt-b-greeting {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+    }
+    .opt-b-spark {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      background: var(--grape-soft);
+      color: var(--grape);
+    }
+    .opt-b-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 640px;
+    }
+    .chip-prompt {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--paper);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip-prompt:hover {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+    }
+    .opt-b-chat-feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 20px;
+    }
+    .opt-b-chat-composer {
+      padding: 8px 20px 14px;
+    }
+
+    /* ======================================================================
+       方案 C：assistant-ui 悬浮双卡工作台（左右独立圆角卡片）
+       ====================================================================== */
+    .opt-c {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 10px;
+      height: 100%;
+      padding: 12px;
+      background: var(--cream);
+      transition: grid-template-columns 0.2s ease;
+    }
+    .opt-c[data-collapsed='true'] {
+      grid-template-columns: 0 minmax(0, 1fr);
+      gap: 0;
+    }
+    .opt-c-card {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      box-shadow: var(--shadow-soft);
+    }
+    .opt-c[data-collapsed='true'] .opt-c-side {
+      border: 0;
+      box-shadow: none;
+    }
+    .opt-c-side-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 12px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .opt-c-side-head strong {
+      font-size: var(--fs-sm);
+      font-weight: 800;
+    }
+    .opt-c-stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 48px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+
+    /* ======================================================================
+       方案 D：shadcn-chatbot-kit 窄图标轨 + 专注宽流（避免双侧栏挤压）
+       ====================================================================== */
+    .opt-d {
+      position: relative;
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      height: 100%;
+      background: var(--paper);
+    }
+    .opt-d-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 0;
+      border-right: 1px solid var(--line);
+      background: var(--paper-2);
+    }
+    .rail-btn {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .rail-btn:hover {
+      background: var(--cream);
+      color: var(--ink);
+    }
+    .rail-btn.is-primary {
+      background: var(--grape);
+      color: var(--paper);
+    }
+    .rail-btn.is-primary:hover { background: var(--grape-deep); }
+    .opt-d-drawer {
+      position: absolute;
+      inset: 0 auto 0 52px;
+      width: 240px;
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      box-shadow: var(--shadow-float);
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      padding: 12px;
+      gap: 8px;
+    }
+    .opt-d[data-drawer='true'] .opt-d-drawer { display: flex; }
+    .opt-d-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .opt-d-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 46px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .opt-d-welcome-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      text-align: left;
+    }
+
+    /* ======================================================================
+       方案 E：Base UI / Bento 轻胶囊工作区（淡紫侧栏 + 助手头像消息流）
+       ====================================================================== */
+    .opt-e {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      height: 100%;
+      background: var(--paper);
+      transition: grid-template-columns 0.2s ease;
+    }
+    .opt-e[data-collapsed='true'] { grid-template-columns: 0 minmax(0, 1fr); }
+    .opt-e-side {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      background: var(--grape-soft);
+      border-right: 1px solid var(--grape-soft2);
+      padding: 12px 10px;
+      gap: 8px;
+    }
+    .opt-e[data-collapsed='true'] .opt-e-side {
+      padding-left: 0;
+      padding-right: 0;
+      border-right-color: transparent;
+    }
+    .opt-e-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      font-size: var(--fs-sm);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .opt-e-item:hover { background: rgba(255, 255, 255, 0.65); }
+    .opt-e-item.is-active {
+      background: var(--paper);
+      color: var(--grape-deep);
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(79, 70, 229, 0.1);
+    }
+    .count-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .bot-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .bot-avatar {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 10px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: var(--fs-xs);
+      font-weight: 800;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    /* ======================================================================
+       方案 F：transitions.dev 零常驻侧栏 · 单栏专注书桌（抽屉收纳历史）
+       ====================================================================== */
+    .opt-f {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      background: var(--paper);
+    }
+    .opt-f-bar {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      height: 50px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .opt-f-bar-left { justify-self: start; }
+    .opt-f-bar-center {
+      justify-self: center;
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      max-width: 240px;
+    }
+    .opt-f-bar-right { justify-self: end; }
+    .opt-f-drawer {
+      position: absolute;
+      inset: 50px auto 0 0;
+      width: 268px;
+      background: var(--paper-2);
+      border-right: 1px solid var(--line);
+      box-shadow: var(--shadow-float);
+      z-index: 12;
+      display: none;
+      flex-direction: column;
+      padding: 12px;
+      gap: 8px;
+    }
+    .opt-f[data-drawer='true'] .opt-f-drawer { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-header">
+      <div class="pm-header-top">
+        <div>
+          <h1>智能助手页 · 去顶栏重构 PM（6 版）</h1>
+          <p>移除原顶部「小小彦 + 自定义名称 + 虚线分割线」页头，释放垂直空间并参考开源 AI 对话组件库重构工作台布局。</p>
+        </div>
+        <div class="pm-seg" role="group" aria-label="全局状态切换">
+          <button type="button" data-global-view="welcome" aria-pressed="true">全部：欢迎空态</button>
+          <button type="button" data-global-view="chat" aria-pressed="false">全部：对话态</button>
+        </div>
+      </div>
+      <div class="pm-toolbar">
+        <nav class="pm-nav" aria-label="方案快速跳转">
+          <a href="#opt-a">A · shadcn 双栏白底</a>
+          <a href="#opt-b">B · Claude 居中输入</a>
+          <a href="#opt-c">C · assistant-ui 双卡</a>
+          <a href="#opt-d">D · 窄图标轨 + 宽流</a>
+          <a href="#opt-e">E · Base UI 轻胶囊</a>
+          <a href="#opt-f">F · 单栏专注抽屉</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="pm-grid">
+      <!-- ==================== A ==================== -->
+      <section id="opt-a" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">A</span>
+            <h2>沉浸全高双栏 · 极简白底</h2>
+            <span class="pm-ref">shadcn/ui Chatbot</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-a">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">无外层套壳，左侧按时间分组的历史栏 + 右侧纯白对话流与 46px 极简顶栏，信息密度最接近原生桌面 AI 客户端。</p>
+        </div>
+        <div id="frame-a" class="stage-frame" data-view="welcome">
+          <div class="opt-a" data-collapsed="false">
+            <aside class="opt-a-side">
+              <div class="opt-a-side-top">
+                <button type="button" class="btn-primary" style="width:100%">＋ 新建对话</button>
+                <div class="search-box">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="text" placeholder="搜索历史对话" aria-label="搜索历史对话">
+                </div>
+              </div>
+              <div class="opt-a-list">
+                <div class="opt-a-group-label">
+                  <span>今天</span>
+                  <button type="button" class="btn-text" style="height:20px;padding:0 4px">管理</button>
+                </div>
+                <div class="hist-item is-active">
+                  <span class="truncate" style="flex:1">栈与队列区别梳理</span>
+                  <span class="hist-item-actions">
+                    <button type="button" class="icon-btn" title="重命名" aria-label="重命名">✎</button>
+                    <button type="button" class="icon-btn" title="删除" aria-label="删除">×</button>
+                  </span>
+                </div>
+                <div class="hist-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="opt-a-group-label"><span>近 7 天</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <section class="opt-a-main">
+              <header class="opt-a-bar">
+                <div class="opt-a-bar-left">
+                  <button type="button" class="btn-ghost" data-toggle-collapse>历史</button>
+                  <span class="opt-a-title truncate">栈与队列区别梳理</span>
+                </div>
+                <button type="button" class="btn-ghost">＋ 新对话</button>
+              </header>
+              <div class="opt-a-feed">
+                <div class="opt-a-welcome view-welcome">
+                  <h3>你好，我是 小小彦</h3>
+                  <p>汇总今日做题与专注记录、检索修改个人笔记，或随时解答专业课知识点。</p>
+                  <div class="welcome-grid" data-slot="prompts"></div>
+                </div>
+                <div class="msg-stream view-chat" data-slot="chat"></div>
+              </div>
+              <div class="opt-a-composer-wrap" data-slot="composer"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== B ==================== -->
+      <section id="opt-b" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">B</span>
+            <h2>欢迎态居中输入 + 轻浮动角标</h2>
+            <span class="pm-ref">prompt-kit / Claude</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-b">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">取消硬分割顶栏改用轻浮动胶囊；欢迎态把问候语、输入框与 4 个快捷词胶囊垂直居中，进入对话后输入框自然落底。</p>
+        </div>
+        <div id="frame-b" class="stage-frame" data-view="welcome">
+          <div class="opt-b" data-collapsed="false">
+            <aside class="opt-b-side">
+              <button type="button" class="btn-primary" style="width:100%">＋ 新建对话</button>
+              <div class="search-box">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="text" placeholder="搜索对话" aria-label="搜索对话">
+              </div>
+              <div class="opt-a-group-label" style="padding-left:4px;padding-right:4px">
+                <span>近期对话 (4)</span>
+                <button type="button" class="btn-text" style="height:20px;padding:0 4px">管理</button>
+              </div>
+              <div style="flex:1;overflow-y:auto;display:grid;gap:3px;align-content:start">
+                <div class="hist-item is-active"><span class="truncate" style="flex:1">栈与队列区别梳理</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <section class="opt-b-main">
+              <div class="opt-b-float-bar">
+                <button type="button" class="float-pill" data-toggle-collapse>
+                  <span>☰</span>
+                  <span class="truncate" style="max-width:170px">栈与队列区别梳理</span>
+                </button>
+                <button type="button" class="float-pill">＋ 新对话</button>
+              </div>
+              <div class="opt-b-center-welcome view-welcome">
+                <div class="opt-b-greeting">
+                  <span class="opt-b-spark" aria-hidden="true">✦</span>
+                  <span>你好，我是 小小彦</span>
+                </div>
+                <div style="width:100%" data-slot="composer"></div>
+                <div class="opt-b-pills">
+                  <button type="button" class="chip-prompt">✎ 总结今日学习</button>
+                  <button type="button" class="chip-prompt">▤ 查看今日进度</button>
+                  <button type="button" class="chip-prompt">⌕ 检索个人笔记</button>
+                  <button type="button" class="chip-prompt">? 知识点答疑</button>
+                </div>
+              </div>
+              <div class="opt-b-chat-feed view-chat">
+                <div class="msg-stream" data-slot="chat"></div>
+              </div>
+              <div class="opt-b-chat-composer view-chat" data-slot="composer"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== C ==================== -->
+      <section id="opt-c" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">C</span>
+            <h2>悬浮双卡工作台（左右独立圆角卡片）</h2>
+            <span class="pm-ref">assistant-ui / Linear</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-c">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">保留 BinaryStudy 标志性的圆角卡片质感，仅把原顶部页头去掉，改为左右两张悬浮白卡并排。</p>
+        </div>
+        <div id="frame-c" class="stage-frame" data-view="welcome">
+          <div class="opt-c" data-collapsed="false">
+            <aside class="opt-c-card opt-c-side">
+              <div class="opt-c-side-head">
+                <strong>对话历史 (4)</strong>
+                <button type="button" class="btn-text">管理</button>
+              </div>
+              <div style="padding:10px 10px 6px;display:grid;gap:8px">
+                <button type="button" class="btn-primary" style="width:100%">＋ 新建对话</button>
+                <div class="search-box">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="text" placeholder="搜索历史对话" aria-label="搜索历史对话">
+                </div>
+              </div>
+              <div style="flex:1;overflow-y:auto;padding:4px 8px 10px;display:grid;gap:3px;align-content:start">
+                <div class="hist-item is-active"><span class="truncate" style="flex:1">栈与队列区别梳理</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <section class="opt-c-card">
+              <header class="opt-c-stage-head">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                  <button type="button" class="btn-ghost" data-toggle-collapse>历史</button>
+                  <span class="opt-a-title truncate">小小彦 · 栈与队列区别梳理</span>
+                </div>
+                <button type="button" class="btn-ghost">＋ 新对话</button>
+              </header>
+              <div class="opt-a-feed">
+                <div class="opt-a-welcome view-welcome">
+                  <h3>你好，我是 小小彦</h3>
+                  <p>汇总今日做题与专注记录、检索修改个人笔记，或随时解答专业课知识点。</p>
+                  <div class="welcome-grid" data-slot="prompts"></div>
+                </div>
+                <div class="msg-stream view-chat" data-slot="chat"></div>
+              </div>
+              <div class="opt-a-composer-wrap" data-slot="composer"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== D ==================== -->
+      <section id="opt-d" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">D</span>
+            <h2>窄图标轨 + 专注宽流（避免双侧栏挤压）</h2>
+            <span class="pm-ref">shadcn-chatbot-kit</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-d">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">适配站点左侧已有 260px 全局导航：默认收起历史为 52px 极窄图标轨（点击展开抽屉），把 94% 宽度让给对话阅读。</p>
+        </div>
+        <div id="frame-d" class="stage-frame" data-view="welcome">
+          <div class="opt-d" data-drawer="false">
+            <nav class="opt-d-rail" aria-label="快捷工具轨">
+              <button type="button" class="rail-btn is-primary" title="新建对话" aria-label="新建对话">＋</button>
+              <button type="button" class="rail-btn" data-toggle-drawer title="展开历史对话" aria-label="展开历史对话">☰</button>
+              <button type="button" class="rail-btn" data-toggle-drawer title="搜索历史" aria-label="搜索历史">⌕</button>
+            </nav>
+            <aside class="opt-d-drawer">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <strong style="font-size:13px">历史对话 (4)</strong>
+                <button type="button" class="btn-text" data-toggle-drawer>收起</button>
+              </div>
+              <div class="search-box">
+                <input type="text" placeholder="搜索历史对话" aria-label="搜索历史对话">
+              </div>
+              <div style="flex:1;overflow-y:auto;display:grid;gap:3px;align-content:start">
+                <div class="hist-item is-active"><span class="truncate" style="flex:1">栈与队列区别梳理</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <section class="opt-d-main">
+              <header class="opt-d-head">
+                <span class="opt-a-title truncate">栈与队列区别梳理</span>
+                <button type="button" class="btn-ghost">＋ 新对话</button>
+              </header>
+              <div class="opt-a-feed">
+                <div class="opt-a-welcome view-welcome" style="max-width:660px">
+                  <div class="opt-d-welcome-head">
+                    <span class="opt-b-spark" style="width:42px;height:42px;font-size:20px" aria-hidden="true">✦</span>
+                    <div>
+                      <h3 style="margin:0 0 2px">你好，我是 小小彦</h3>
+                      <p style="margin:0;color:var(--ink-faint);font-size:13px">可以汇总做题与专注、检索修改笔记，或解答专业课问题。</p>
+                    </div>
+                  </div>
+                  <div class="welcome-grid" data-slot="prompts"></div>
+                </div>
+                <div class="msg-stream view-chat" data-slot="chat"></div>
+              </div>
+              <div class="opt-a-composer-wrap" data-slot="composer"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== E ==================== -->
+      <section id="opt-e" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">E</span>
+            <h2>淡紫侧栏 + 助手头像消息流</h2>
+            <span class="pm-ref">Base UI / beautifului</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-e">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">用站点标志性淡紫（--grape-soft）区分历史栏与主白区，选中态用白底悬浮胶囊；助手回复带「彦」字头像标识。</p>
+        </div>
+        <div id="frame-e" class="stage-frame" data-view="welcome">
+          <div class="opt-e" data-collapsed="false">
+            <aside class="opt-e-side">
+              <button type="button" class="btn-primary" style="width:100%">＋ 新建对话</button>
+              <div class="search-box">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="text" placeholder="搜索历史" aria-label="搜索历史">
+              </div>
+              <div class="opt-a-group-label" style="padding-left:4px;padding-right:4px">
+                <span>近期对话</span>
+                <button type="button" class="btn-text" style="height:20px;padding:0 4px">管理</button>
+              </div>
+              <div style="flex:1;overflow-y:auto;display:grid;gap:4px;align-content:start">
+                <div class="opt-e-item is-active"><span class="truncate" style="flex:1">栈与队列区别梳理</span></div>
+                <div class="opt-e-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="opt-e-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="opt-e-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <section class="opt-a-main">
+              <header class="opt-a-bar">
+                <div class="opt-a-bar-left">
+                  <button type="button" class="btn-ghost" data-toggle-collapse>历史</button>
+                  <span class="opt-a-title truncate">栈与队列区别梳理</span>
+                  <span class="count-pill">4 条记录</span>
+                </div>
+                <button type="button" class="btn-ghost">＋ 新对话</button>
+              </header>
+              <div class="opt-a-feed">
+                <div class="opt-a-welcome view-welcome">
+                  <h3>你好，我是 小小彦</h3>
+                  <p>汇总今日做题与专注记录、检索修改个人笔记，或随时解答专业课知识点。</p>
+                  <div class="welcome-grid" data-slot="prompts"></div>
+                </div>
+                <div class="msg-stream view-chat" data-slot="chat-avatar"></div>
+              </div>
+              <div class="opt-a-composer-wrap" data-slot="composer"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== F ==================== -->
+      <section id="opt-f" class="pm-option">
+        <div class="pm-option-head">
+          <div class="pm-option-title">
+            <span class="pm-badge">F</span>
+            <h2>零常驻侧栏 · 单栏专注书桌</h2>
+            <span class="pm-ref">transitions.dev / rareui</span>
+          </div>
+          <div class="pm-seg" data-card-seg="frame-f">
+            <button type="button" data-set-view="welcome" aria-pressed="true">欢迎态</button>
+            <button type="button" data-set-view="chat" aria-pressed="false">对话态</button>
+          </div>
+          <p class="pm-option-sub">彻底去掉常驻对话侧栏，历史对话收纳进左上角抽屉，中间单栏居中阅读与输入，视觉最安静。</p>
+        </div>
+        <div id="frame-f" class="stage-frame" data-view="welcome">
+          <div class="opt-f" data-drawer="false">
+            <header class="opt-f-bar">
+              <div class="opt-f-bar-left">
+                <button type="button" class="btn-ghost" data-toggle-drawer>
+                  <span>☰ 历史对话</span>
+                  <span class="count-pill" style="height:18px;padding:0 6px">4</span>
+                </button>
+              </div>
+              <span class="opt-f-bar-center truncate">栈与队列区别梳理</span>
+              <div class="opt-f-bar-right">
+                <button type="button" class="btn-primary" style="height:30px;padding:0 12px;font-size:12px">＋ 新对话</button>
+              </div>
+            </header>
+            <aside class="opt-f-drawer">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <strong style="font-size:13px">近期对话 (4)</strong>
+                <button type="button" class="btn-text" data-toggle-drawer>关闭</button>
+              </div>
+              <div class="search-box">
+                <input type="text" placeholder="搜索历史对话" aria-label="搜索历史对话">
+              </div>
+              <div style="flex:1;overflow-y:auto;display:grid;gap:3px;align-content:start">
+                <div class="hist-item is-active"><span class="truncate" style="flex:1">栈与队列区别梳理</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">今日学习总结与错题复盘</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">操作系统进程调度笔记</span></div>
+                <div class="hist-item"><span class="truncate" style="flex:1">计算机网络 TCP 拥塞控制</span></div>
+              </div>
+            </aside>
+            <div class="opt-a-feed">
+              <div class="opt-a-welcome view-welcome">
+                <h3>你好，我是 小小彦</h3>
+                <p>汇总今日做题与专注记录、检索修改个人笔记，或随时解答专业课知识点。</p>
+                <div class="welcome-grid" data-slot="prompts"></div>
+              </div>
+              <div class="msg-stream view-chat" data-slot="chat"></div>
+            </div>
+            <div class="opt-a-composer-wrap" data-slot="composer"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 复用模板：通过 JS 注入，避免 6 份重复 HTML -->
+  <template id="tpl-prompts">
+    <button type="button" class="prompt-tile">
+      <span class="prompt-tile-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        总结今日学习
+      </span>
+      <p>汇总今天的做题与专注，生成一篇浅蓝色笔记</p>
+    </button>
+    <button type="button" class="prompt-tile">
+      <span class="prompt-tile-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        查看今日进度
+      </span>
+      <p>统计今天完成的题目数量与专注时长</p>
+    </button>
+    <button type="button" class="prompt-tile">
+      <span class="prompt-tile-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        检索个人笔记
+      </span>
+      <p>按标题、关键词或日期找回之前写过的笔记</p>
+    </button>
+    <button type="button" class="prompt-tile">
+      <span class="prompt-tile-head">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        知识点答疑
+      </span>
+      <p>梳理数据结构中栈和队列的核心区别与应用场景</p>
+    </button>
+  </template>
+
+  <template id="tpl-chat">
+    <div class="msg-user-wrap">
+      <div class="msg-user">帮我梳理一下数据结构中栈和队列的核心区别</div>
+      <div class="turn-actions">
+        <button type="button" class="btn-text">复制</button>
+        <button type="button" class="btn-text">编辑并重发</button>
+      </div>
+    </div>
+    <div class="msg-bot-wrap">
+      <div class="msg-bot-body">
+        <p><strong>栈（Stack）</strong>与<strong>队列（Queue）</strong>都是受限线性表，核心差异在于读写顺序与典型用途：</p>
+        <ul>
+          <li><strong>进出规则</strong>：栈是后进先出（LIFO），仅在栈顶操作；队列是先进先出（FIFO），队尾入、队头出。</li>
+          <li><strong>典型场景</strong>：栈用于函数调用栈、表达式求值、DFS；队列用于任务缓冲、BFS、层序遍历。</li>
+        </ul>
+      </div>
+      <a class="note-link-card" href="#notes-demo" onclick="return false">
+        <span class="note-link-icon" aria-hidden="true">▤</span>
+        <span class="note-link-meta">
+          <span>关联笔记</span>
+          <strong>数据结构核心概念速记 →</strong>
+        </span>
+      </a>
+      <div class="turn-actions">
+        <button type="button" class="btn-text">复制</button>
+        <button type="button" class="btn-text">重新生成</button>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-chat-avatar">
+    <div class="msg-user-wrap">
+      <div class="msg-user">帮我梳理一下数据结构中栈和队列的核心区别</div>
+      <div class="turn-actions">
+        <button type="button" class="btn-text">复制</button>
+        <button type="button" class="btn-text">编辑并重发</button>
+      </div>
+    </div>
+    <div class="bot-row">
+      <span class="bot-avatar" aria-hidden="true">彦</span>
+      <div class="msg-bot-wrap" style="min-width:0">
+        <div class="msg-bot-body">
+          <p><strong>栈（Stack）</strong>与<strong>队列（Queue）</strong>都是受限线性表，核心差异在于读写顺序与典型用途：</p>
+          <ul>
+            <li><strong>进出规则</strong>：栈是后进先出（LIFO），仅在栈顶操作；队列是先进先出（FIFO），队尾入、队头出。</li>
+            <li><strong>典型场景</strong>：栈用于函数调用栈、表达式求值、DFS；队列用于任务缓冲、BFS、层序遍历。</li>
+          </ul>
+        </div>
+        <a class="note-link-card" href="#notes-demo" onclick="return false">
+          <span class="note-link-icon" aria-hidden="true">▤</span>
+          <span class="note-link-meta">
+            <span>关联笔记</span>
+            <strong>数据结构核心概念速记 →</strong>
+          </span>
+        </a>
+        <div class="turn-actions">
+          <button type="button" class="btn-text">复制</button>
+          <button type="button" class="btn-text">重新生成</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-composer">
+    <div class="composer-card">
+      <textarea class="composer-textarea" rows="1" placeholder="向 小小彦 提问，或试试“查看草稿”“给笔记加图片”…"></textarea>
+      <div class="composer-foot">
+        <div class="composer-left">
+          <button type="button" class="btn-text">草稿</button>
+          <span class="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+        </div>
+        <div class="composer-right">
+          <button type="button" class="send-round" aria-label="发送" title="发送">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    (function () {
+      const mount = (selector, tplId) => {
+        const tpl = document.getElementById(tplId)
+        document.querySelectorAll(selector).forEach((el) => {
+          el.appendChild(tpl.content.cloneNode(true))
+        })
+      }
+      mount('[data-slot="prompts"]', 'tpl-prompts')
+      mount('[data-slot="chat"]', 'tpl-chat')
+      mount('[data-slot="chat-avatar"]', 'tpl-chat-avatar')
+      mount('[data-slot="composer"]', 'tpl-composer')
+
+      function setFrameView(frameId, view) {
+        const frame = document.getElementById(frameId)
+        if (!frame) return
+        frame.setAttribute('data-view', view)
+        document.querySelectorAll(`[data-card-seg="${frameId}"] button`).forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.setView === view))
+        })
+      }
+
+      document.querySelectorAll('[data-card-seg] button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const seg = btn.closest('[data-card-seg]')
+          setFrameView(seg.dataset.cardSeg, btn.dataset.setView)
+        })
+      })
+
+      document.querySelectorAll('[data-global-view]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const view = btn.dataset.globalView
+          document.querySelectorAll('[data-global-view]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b === btn))
+          })
+          document.querySelectorAll('.stage-frame').forEach((frame) => {
+            setFrameView(frame.id, view)
+          })
+        })
+      })
+
+      document.querySelectorAll('[data-toggle-collapse]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const root = btn.closest('[data-collapsed]')
+          if (!root) return
+          const next = root.getAttribute('data-collapsed') === 'true' ? 'false' : 'true'
+          root.setAttribute('data-collapsed', next)
+        })
+      })
+
+      document.querySelectorAll('[data-toggle-drawer]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const root = btn.closest('[data-drawer]')
+          if (!root) return
+          const next = root.getAttribute('data-drawer') === 'true' ? 'false' : 'true'
+          root.setAttribute('data-drawer', next)
+        })
+      })
+    })()
+  </script>
+</body>
+</html>
