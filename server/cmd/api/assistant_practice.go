@@ -1,0 +1,69 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+)
+
+type assistantPracticeMistake struct {
+	ID          string          `json:"id"`
+	Subject     string          `json:"subject"`
+	Chapter     string          `json:"chapter"`
+	Stem        string          `json:"stem"`
+	Options     json.RawMessage `json:"options"`
+	Chosen      string          `json:"chosen"`
+	Answer      string          `json:"answer"`
+	Explanation string          `json:"explanation"`
+	AnsweredAt  time.Time       `json:"answeredAt"`
+}
+
+func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, body io.ReadCloser, now time.Time) (any, error) {
+	var input struct {
+		Period string `json:"period"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || (input.Period != "recent" && input.Period != "today") {
+		return nil, diaryInputError("错题查询范围无效")
+	}
+	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
+		return nil, err
+	}
+
+	filter := "user_id=? AND is_correct=0"
+	args := []any{grant.owner}
+	if input.Period == "today" {
+		local := now.In(statsLocation)
+		start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, statsLocation)
+		filter += " AND created_at>=? AND created_at<?"
+		args = append(args, start.UTC(), start.AddDate(0, 0, 1).UTC())
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT r.question_id,d.subject,d.chapter,d.stem,d.options,r.chosen,q.answer,d.explanation,r.created_at
+		FROM answer_record r
+		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE `+filter+` GROUP BY question_id) latest ON latest.id=r.id
+		JOIN practice_question q ON q.id=r.question_id
+		JOIN practice_question_detail d ON d.question_id=q.id
+		ORDER BY r.created_at DESC,r.id DESC LIMIT 5`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []assistantPracticeMistake{}
+	for rows.Next() {
+		var item assistantPracticeMistake
+		if err := rows.Scan(&item.ID, &item.Subject, &item.Chapter, &item.Stem, &item.Options, &item.Chosen, &item.Answer, &item.Explanation, &item.AnsweredAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"period": input.Period, "limit": 5, "items": items}, nil
+}

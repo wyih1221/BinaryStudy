@@ -106,6 +106,9 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 	handle("POST /focus", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		return handleAssistantFocus(ctx, db, grant, r.Body)
 	})
+	handle("POST /practice-mistakes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return handleAssistantPracticeMistakes(ctx, db, grant, r.Body, time.Now())
+	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
 	go server.Serve(listener)
 	return tools, nil

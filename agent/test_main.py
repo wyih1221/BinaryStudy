@@ -357,6 +357,31 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("done", events[2][0])
         self.assertEqual({"id": 91, "title": "新标题"}, events[2][1]["editNote"])
 
+    def test_practice_review_can_save_a_note_from_actual_mistakes(self):
+        self.input["message"] = "分析今天做错的题并保存一篇复习笔记"
+        mistake = {"id": "exam-2009-01", "chosen": "A", "answer": "B"}
+        note = {"title": "错题复习", "body": "缓冲区先进先出，正确选 B。", "paper": "cream"}
+
+        async def fake_stream(_key, messages, tools, **_kwargs):
+            offered = {tool["function"]["name"] for tool in tools}
+            if messages[-1]["role"] == "user":
+                self.assertIn("review_practice_mistakes", offered)
+                self.assertNotIn("create_note", offered)
+                yield ("message", tool_call("review_practice_mistakes", period="today"))
+            else:
+                self.assertEqual([mistake], json.loads(messages[-1]["content"])["items"])
+                self.assertIn("create_note", offered)
+                yield ("message", tool_call("create_note", **note))
+
+        with patch("main.complete_stream", side_effect=fake_stream), \
+                patch("main.gateway_data", new_callable=AsyncMock, return_value={"items": [mistake]}) as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(("/practice-mistakes", {"period": "today"}), gateway.await_args.args[1:])
+        event, result = parse_sse(response.text)[-1]
+        self.assertEqual("done", event)
+        self.assertEqual(note["body"], result["note"]["body"])
+
     def test_schedule_query_and_mutate_v7(self):
         self.input["message"] = "周二第1-2节加一门编译原理"
         calls = [
