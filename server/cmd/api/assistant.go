@@ -37,6 +37,7 @@ type assistantReply struct {
 	FortuneMutated  bool                    `json:"fortuneMutated,omitempty"`
 	FocusMutated    bool                    `json:"focusMutated,omitempty"`
 	Summary         string                  `json:"summary"`
+	Title           string                  `json:"title,omitempty"`
 	Message         string                  `json:"message"`
 	Note            *diaryInput             `json:"note,omitempty"`
 	OpenNoteID      int64                   `json:"openNoteId,omitempty"`
@@ -173,6 +174,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		run["agents"] = files.Agents
 		run["memory"] = files.Memory
 		run["summary"] = summary
+		run["needTitle"] = revision == 0 || (input.ReplaceFromMessageID > 0 && replaceIsFirst)
 		if through > 0 {
 			run["compact"] = compact
 		}

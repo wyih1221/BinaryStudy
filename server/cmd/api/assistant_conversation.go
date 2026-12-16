@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -22,8 +23,9 @@ var (
 )
 
 type assistantConversation struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 type assistantMessage struct {
@@ -45,7 +47,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 	const path = "/api/assistant/conversations"
 	router.POST(path+"/:id/messages/:messageId/note-edit", accountEndpoint(db, secret, assistantNoteEditAction(db)))
 	router.GET(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
-		rows, err := db.QueryContext(ctx, "SELECT id,title FROM assistant_conversation WHERE owner_id=? ORDER BY updated_at DESC,id DESC", owner)
+		rows, err := db.QueryContext(ctx, "SELECT id,title,updated_at FROM assistant_conversation WHERE owner_id=? ORDER BY updated_at DESC,id DESC", owner)
 		if err != nil {
 			return err
 		}
@@ -53,9 +55,11 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		items := []assistantConversation{}
 		for rows.Next() {
 			var item assistantConversation
-			if err := rows.Scan(&item.ID, &item.Title); err != nil {
+			var updatedAt time.Time
+			if err := rows.Scan(&item.ID, &item.Title, &updatedAt); err != nil {
 				return err
 			}
+			item.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 			items = append(items, item)
 		}
 		if err := rows.Err(); err != nil {
@@ -65,7 +69,10 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		return nil
 	}))
 	router.POST(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
-		conversation := assistantConversation{Title: "新会话"}
+		conversation := assistantConversation{
+			Title:     "新会话",
+			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		}
 		result, err := db.ExecContext(ctx, "INSERT INTO assistant_conversation (owner_id,title,updated_at) VALUES (?,?,UTC_TIMESTAMP(3))", owner, conversation.Title)
 		if err != nil {
 			return err
@@ -292,6 +299,24 @@ func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, afterID, b
 	return history, nil
 }
 
+func sanitizeConversationTitle(raw string) string {
+	text := strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(raw)
+	text = strings.Join(strings.Fields(text), " ")
+	for {
+		trimmed := strings.Trim(text, "\"'“”‘’「」『』《》 ")
+		trimmed = strings.TrimRight(trimmed, "。！？!?.,，；;:： ")
+		if trimmed == text {
+			break
+		}
+		text = trimmed
+	}
+	runes := []rune(text)
+	if len(runes) > 60 {
+		return strings.TrimSpace(string(runes[:60]))
+	}
+	return text
+}
+
 func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, error) {
 	owner, version, revision := prep.owner, prep.version, prep.revision
 	conversation, content := prep.conversation, prep.message
@@ -307,8 +332,12 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		return nil, err
 	}
 	if revision == 0 || (replaceFromID > 0 && replaceIsFirst) {
-		title := []rune(content)
-		conversation.Title = string(title[:min(len(title), 60)])
+		if candidate := sanitizeConversationTitle(reply.Title); candidate != "" {
+			conversation.Title = candidate
+		} else {
+			title := []rune(content)
+			conversation.Title = string(title[:min(len(title), 60)])
+		}
 	}
 	if replaceFromID > 0 {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM assistant_message WHERE conversation_id=? AND id>=?", conversation.ID, replaceFromID); err != nil {

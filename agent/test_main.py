@@ -554,3 +554,42 @@ class StreamTest(unittest.TestCase):
         for bad in [{"action": "delete_fortune"}, {"action": "delete_focus"}]:
             with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_utility", **bad)):
                 self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)
+
+    def test_stream_extracts_chunked_title_tag_and_strips_deltas(self):
+        async def step1(*_args, **_kwargs):
+            for chunk in ["[[TI", "TLE: 《栈与队列", "区别》。]]\n", "栈是后进先出，", "队列是先进先出。"]:
+                yield ("delta", chunk)
+            yield ("message", {"role": "assistant", "content": "[[TITLE: 《栈与队列区别》。]]\n栈是后进先出，队列是先进先出。"})
+
+        payload = {**self.input, "needTitle": True}
+        with patch("main.complete_stream", side_effect=step1):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        deltas = "".join(data["content"] for name, data in events if name == "delta")
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("栈是后进先出，队列是先进先出。", deltas)
+        self.assertEqual("栈与队列区别", done["title"])
+        self.assertEqual("栈是后进先出，队列是先进先出。", done["message"])
+
+    def test_stream_without_title_tag_falls_back_cleanly(self):
+        async def step1(*_args, **_kwargs):
+            for chunk in ["栈是后进先出，", "队列是先进先出。"]:
+                yield ("delta", chunk)
+            yield ("message", {"role": "assistant", "content": "栈是后进先出，队列是先进先出。"})
+
+        payload = {**self.input, "needTitle": True}
+        with patch("main.complete_stream", side_effect=step1):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        deltas = "".join(data["content"] for name, data in events if name == "delta")
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("栈是后进先出，队列是先进先出。", deltas)
+        self.assertNotIn("title", done)
+
+    def test_run_extracts_title_tag(self):
+        payload = {**self.input, "needTitle": True}
+        reply = {"role": "assistant", "content": "[[TITLE: 二叉树遍历总结]]\n前序、中序、后序。"}
+        with patch("main.complete", new_callable=AsyncMock, return_value=reply):
+            res = self.client.post("/v7/run", json=payload)
+        self.assertEqual(200, res.status_code)
+        data = res.json()
+        self.assertEqual("二叉树遍历总结", data["title"])
+        self.assertEqual("前序、中序、后序。", data["message"])

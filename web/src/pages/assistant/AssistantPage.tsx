@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '../../components/Modal'
 import { SearchInput } from '../../components/SearchInput'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
 import iconStyles from '../../components/CardIconButton.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
-import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAssistantName } from '../../stores/assistant'
@@ -94,6 +93,35 @@ function PromptIcon({ id }: { id: (typeof starterPrompts)[number]['id'] }) {
   )
 }
 
+function groupConversations(list: Conversation[]) {
+  if (!list.some((item) => item.updatedAt)) {
+    return list.length ? [{ label: '近期对话', items: list }] : []
+  }
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const weekStart = todayStart - 6 * 86400 * 1000
+  const today: Conversation[] = []
+  const week: Conversation[] = []
+  const earlier: Conversation[] = []
+
+  for (const item of list) {
+    const ts = item.updatedAt ? Date.parse(item.updatedAt) : NaN
+    if (Number.isNaN(ts) || ts >= todayStart) {
+      today.push(item)
+    } else if (ts >= weekStart) {
+      week.push(item)
+    } else {
+      earlier.push(item)
+    }
+  }
+
+  return [
+    { label: '今天', items: today },
+    { label: '近 7 天', items: week },
+    { label: '更早', items: earlier },
+  ].filter((group) => group.items.length > 0)
+}
+
 export function AssistantPage() {
   const [deletion, setDeletion] = useState<{ title: string; content: string; onOk: () => Promise<void> } | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -178,6 +206,8 @@ export function AssistantPage() {
     return list.filter((item) => item.title.toLowerCase().includes(q))
   }, [history.data, searchQuery])
 
+  const groupedHistory = useMemo(() => groupConversations(filteredHistory), [filteredHistory])
+
   useEffect(() => {
     setAttached(undefined)
     setPlan(undefined)
@@ -191,7 +221,7 @@ export function AssistantPage() {
   const hasMessages = !!(messages?.length || pendingUserText)
   const isStreaming = pending === 'send'
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = messageListRef.current
     if (!list) return
     list.scrollTop = hasMessages ? list.scrollHeight : 0
@@ -622,103 +652,171 @@ export function AssistantPage() {
   const allFilteredSelected =
     filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
 
+  const composerNode = (
+    <div className={styles.composerBox}>
+      {localDraftNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
+          <span className="min-w-0 break-words">{localDraftNotice.text}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {localDraftNotice.count > 0 && (
+              <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
+            )}
+            <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
+          </div>
+        </div>
+      )}
+      {attached && (
+        <button type="button" className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
+          <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
+        </button>
+      )}
+      <textarea
+        ref={textareaRef}
+        className={styles.composerInput}
+        rows={1}
+        aria-label="消息"
+        aria-describedby="assistant-status"
+        maxLength={2000}
+        placeholder={`向 ${name} 提问，例如总结今日学习、检索笔记或答疑…`}
+        value={message}
+        disabled={composerDisabled}
+        onChange={(e) => setMessage(e.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending) {
+            event.preventDefault()
+            void send()
+          }
+        }}
+      />
+      <div className={styles.composerFooter}>
+        <div className={styles.composerMeta}>
+          <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
+            {error ||
+              (isStreaming
+                ? '助手正在生成，点击右侧停止按钮可随时取消…'
+                : USE_MOCK
+                  ? '本地演示模式'
+                  : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
+          </p>
+        </div>
+        <div className={styles.composerActions}>
+          {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
+          <button
+            type="button"
+            className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
+            aria-label={isStreaming ? '停止生成' : '发送消息'}
+            title={isStreaming ? '停止' : '发送'}
+            disabled={!isStreaming && (composerDisabled || !message.trim())}
+            onClick={() => (isStreaming ? cancelStreaming() : void send())}
+          >
+            {isStreaming ? (
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5" />
+                <path d="m5 12 7-7 7 7" />
+              </svg>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
-        <div className={`v3-page-head ${styles.heading}`}>
-          <h1 className="v41-page-title flex items-center gap-2.5">
-            <PageTitleIcon route="/assistant" />
-            <span>{name}</span>
-          </h1>
-          <Link
-            to="/settings#assistant-name"
-            className="bh-btn bh-btn-grape"
-          >
-            自定义名称
-          </Link>
-        </div>
-
         <div
           className={`v3-card ${styles.workspace}`}
           data-sidebar-open={sidebarOpen ? 'true' : 'false'}
           data-drawer-open={drawerOpen ? 'true' : 'false'}
         >
-          <button
-            type="button"
-            className={styles.drawerBackdrop}
-            aria-label="关闭会话历史"
-            onClick={() => setDrawerOpen(false)}
-          />
+        <button
+          type="button"
+          className={styles.drawerBackdrop}
+          aria-label="关闭会话历史"
+          onClick={() => setDrawerOpen(false)}
+        />
 
-          <aside className={styles.sidebar} aria-label="会话历史">
-            <div className={styles.sidebarTop}>
-              <button
-                type="button"
-                className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
-                disabled={!!pending}
-                onClick={() => void startConversation()}
-              >
-                <span aria-hidden="true">＋</span>
-                <span>{pending === 'new' ? '正在新建…' : '新建对话'}</span>
-              </button>
-              <div className={styles.sidebarSearchWrap}>
-                <SearchInput
-                  type="search"
-                  aria-label="搜索历史对话"
-                  onClear={() => setSearchQuery('')}
-                  placeholder="搜索历史对话"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
+        <aside className={styles.sidebar} aria-label="会话历史">
+          <div className={styles.sidebarTop}>
+            <button
+              type="button"
+              className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
+              disabled={!!pending}
+              onClick={() => void startConversation()}
+            >
+              <span aria-hidden="true">＋</span>
+              <span>{pending === 'new' ? '正在新建…' : '新建对话'}</span>
+            </button>
+            <div className={styles.sidebarSearchWrap}>
+              <SearchInput
+                type="search"
+                aria-label="搜索历史对话"
+                onClear={() => setSearchQuery('')}
+                placeholder="搜索历史对话"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
             </div>
+          </div>
 
-            <div className={styles.sidebarSection}>
-              <span>近期对话 {historyCount > 0 ? `(${historyCount})` : ''}</span>
-              {historyCount > 0 && (
-                <button className={styles.textAction}
-                  onClick={() => {
-                    setManageMode((v) => !v)
-                    setSelectedIds([])
+          {manageMode && historyCount > 0 && (
+            <div className={styles.manageBar}>
+              <label className="flex items-center gap-1.5 text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !allFilteredSelected && filteredHistory.some((item) => selectedIds.includes(item.id))
                   }}
-                >
-                  {manageMode ? '完成' : '管理'}
+                  onChange={(e) => setSelectedIds(e.target.checked ? filteredHistory.map((item) => item.id) : [])}
+                />
+                全选
+              </label>
+              <div className={styles.manageActions}>
+                <button type="button" className={styles.textAction} disabled={!selectedIds.length} onClick={() => confirmBatchDelete(false)}>
+                  删除（{selectedIds.length}）
                 </button>
-              )}
-            </div>
-
-            {manageMode && historyCount > 0 && (
-              <div className={styles.manageBar}>
-                <label className="flex items-center gap-1.5 text-[12px]">
-                  <input type="checkbox" checked={allFilteredSelected}
-                    ref={el => { if (el) el.indeterminate = !allFilteredSelected && filteredHistory.some(item => selectedIds.includes(item.id)) }}
-                    onChange={e => setSelectedIds(e.target.checked ? filteredHistory.map(item => item.id) : [])} />
-                  全选
-                </label>
-                <div className={styles.manageActions}>
-                  <button className={styles.textAction} disabled={!selectedIds.length} onClick={() => confirmBatchDelete(false)}>
-                    删除（{selectedIds.length}）
-                  </button>
-                  <button className={styles.textAction} style={{ color: 'var(--err)' }} onClick={() => confirmBatchDelete(true)}>清空</button>
-                </div>
+                <button type="button" className={styles.textAction} style={{ color: 'var(--err)' }} onClick={() => confirmBatchDelete(true)}>
+                  清空
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className={styles.historyListWrap}>
-              {history.isError && (
-                <p className={styles.historyError} role="alert">
-                  {history.error instanceof Error ? history.error.message : '会话历史加载失败'}
-                </p>
-              )}
-              {filteredHistory.length > 0 ? (
-                manageMode ? (
+          <div className={styles.historyListWrap}>
+            {history.isError && (
+              <p className={styles.historyError} role="alert">
+                {history.error instanceof Error ? history.error.message : '会话历史加载失败'}
+              </p>
+            )}
+            {filteredHistory.length > 0 ? (
+              manageMode ? (
+                <>
+                  <div className={styles.sidebarGroupHead}>
+                    <span>近期对话 ({historyCount})</span>
+                    <button
+                      type="button"
+                      className={styles.textAction}
+                      onClick={() => {
+                        setManageMode(false)
+                        setSelectedIds([])
+                      }}
+                    >
+                      完成
+                    </button>
+                  </div>
                   <ul className={styles.manageList}>
                     {filteredHistory.map((item) => {
                       const checked = selectedIds.includes(item.id)
                       return (
                         <li key={item.id}>
                           <label className={styles.manageItem}>
-                            <input type="checkbox"
+                            <input
+                              type="checkbox"
                               checked={checked}
                               onChange={(e) =>
                                 setSelectedIds((prev) =>
@@ -732,134 +830,189 @@ export function AssistantPage() {
                       )
                     })}
                   </ul>
-                ) : (
-                  <ul className={styles.manageList}>
-                    {filteredHistory.map(item => (
-                      <li key={item.id} className="flex min-w-0 items-center gap-1">
-                        <button className={styles.historyItemBtn} disabled={!!pending}
-                          aria-current={String(item.id) === currentId} onClick={() => selectConversation(item.id)}>
-                          <span className={styles.manageItemTitle} title={item.title}>{item.title}</span>
+                </>
+              ) : (
+                groupedHistory.map((group, groupIdx) => (
+                  <div key={group.label} className={styles.sidebarGroup}>
+                    <div className={styles.sidebarGroupHead}>
+                      <span>{group.label}</span>
+                      {groupIdx === 0 && historyCount > 0 && (
+                        <button
+                          type="button"
+                          className={styles.textAction}
+                          onClick={() => {
+                            setManageMode(true)
+                            setSelectedIds([])
+                          }}
+                        >
+                          管理
                         </button>
-                        <button className={iconStyles.button} aria-label={`重命名「${item.title}」`} title="重命名" onClick={() => openRenameModal(item)}>
-                          <PromptIcon id="summary" />
-                        </button>
-                        <DeleteIconButton aria-label={`删除「${item.title}」`} title="删除对话" onClick={() => confirmDeleteSingle(item)} />
-                      </li>
-                    ))}
-                  </ul>
-                )
-              ) : !history.isLoading && !history.isError ? (
-                <p className={styles.historyEmpty}>{searchQuery.trim() ? '无匹配对话' : '暂无历史对话'}</p>
-              ) : null}
-            </div>
-          </aside>
+                      )}
+                    </div>
+                    <ul className={styles.manageList}>
+                      {group.items.map((item) => {
+                        const isActive = String(item.id) === currentId
+                        return (
+                          <li key={item.id} className={styles.historyRow} data-active={isActive ? 'true' : 'false'}>
+                            <button
+                              type="button"
+                              className={styles.historyItemBtn}
+                              disabled={!!pending}
+                              aria-current={isActive ? 'true' : undefined}
+                              onClick={() => selectConversation(item.id)}
+                            >
+                              <span className={styles.manageItemTitle} title={item.title}>{item.title}</span>
+                            </button>
+                            <div className={styles.historyRowActions}>
+                              <button
+                                type="button"
+                                className={iconStyles.button}
+                                aria-label={`重命名「${item.title}」`}
+                                title="重命名"
+                                onClick={() => openRenameModal(item)}
+                              >
+                                <PromptIcon id="summary" />
+                              </button>
+                              <DeleteIconButton aria-label={`删除「${item.title}」`} title="删除对话" onClick={() => confirmDeleteSingle(item)} />
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                ))
+              )
+            ) : !history.isLoading && !history.isError ? (
+              <p className={styles.historyEmpty}>{searchQuery.trim() ? '无匹配对话' : '暂无历史对话'}</p>
+            ) : null}
+          </div>
+        </aside>
 
-          <section className={styles.stage} aria-label="助手对话">
-            <header className={styles.stageHeader}>
-              <div className={styles.stageHeaderLeft}>
-                <button
-                  type="button"
-                  className="bh-btn bh-btn-ghost shrink-0 gap-1.5"
-                  onClick={toggleHistoryPane}
-                  aria-label="切换会话历史栏"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect width="18" height="18" x="3" y="3" rx="2" />
-                    <path d="M9 3v18" />
-                  </svg>
-                  <span className={styles.sidebarToggleText}>历史对话</span>
-                  {historyCount > 0 && <span className={styles.sidebarCount}>{historyCount}</span>}
-                </button>
-                <div className={styles.stageTitleGroup}>
-                  <span className={styles.stageTitle}>{currentConversation?.title || `${name} · 新对话`}</span>
-                  {currentConversation && (
-                    <button className={iconStyles.button} title="重命名对话" aria-label="重命名对话" onClick={() => openRenameModal(currentConversation)}>
-                      <PromptIcon id="summary" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
+        <section className={styles.stage} aria-label="助手对话">
+          <header className={styles.floatBar}>
+            <div className={styles.floatPill}>
               <button
                 type="button"
-                className={`bh-btn bh-btn-ghost ${styles.headerNewBtn}`}
-                disabled={!!pending}
-                onClick={() => void startConversation()}
+                className={styles.floatToggleBtn}
+                onClick={toggleHistoryPane}
+                aria-label="切换会话历史栏"
+                title="切换会话历史栏"
               >
-                <span aria-hidden="true">＋</span>
-                <span>新对话</span>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M9 3v18" />
+                </svg>
               </button>
-            </header>
+              <span className={styles.floatTitle}>{currentConversation?.title || `${name} · 新对话`}</span>
+              {currentConversation && (
+                <button
+                  type="button"
+                  className={iconStyles.button}
+                  title="重命名对话"
+                  aria-label="重命名对话"
+                  onClick={() => openRenameModal(currentConversation)}
+                >
+                  <PromptIcon id="summary" />
+                </button>
+              )}
+            </div>
+          </header>
 
-            <div
-              className={styles.feed}
-              ref={messageListRef}
-              onScroll={handleFeedScroll}
-              role="log"
-              aria-label="对话消息"
-              tabIndex={0}
-            >
-              <div className={styles.feedInner}>
-                {currentId != null && transcript.isError ? (
-                  <div className={styles.stateBox}>
-                    <p className={styles.stateError} role="alert">
-                      {transcript.error instanceof Error ? transcript.error.message : '会话加载失败'}
-                    </p>
-                  </div>
-                ) : currentId != null && transcript.isLoading && !USE_MOCK && !pendingUserText ? (
-                  <div className={styles.stateBox}>
-                    <p role="status">正在加载会话…</p>
-                  </div>
-                ) : hasMessages ? (
+          {currentId != null && transcript.isError ? (
+            <div className={styles.stateBox}>
+              <p className={styles.stateError} role="alert">
+                {transcript.error instanceof Error ? transcript.error.message : '会话加载失败'}
+              </p>
+            </div>
+          ) : currentId != null && transcript.isLoading && !USE_MOCK && !pendingUserText ? (
+            <div className={styles.stateBox}>
+              <p role="status">正在加载会话…</p>
+            </div>
+          ) : hasMessages ? (
+            <>
+              <div
+                className={styles.feed}
+                ref={messageListRef}
+                onScroll={handleFeedScroll}
+                role="log"
+                aria-label="对话消息"
+                tabIndex={0}
+              >
+                <div className={styles.feedInner}>
                   <div className={styles.messageList}>
                     {messages?.map((item, idx) => (
                       <div key={item.id} className={styles.messageRow} data-role={item.role}>
                         {item.role === 'user' ? (
                           editingMessageId === item.id ? (
                             <div className={styles.editUserBox}>
-                              <textarea className="bh-input" style={{ height: 'auto' }} rows={4} aria-label="编辑消息" maxLength={2000}
-                                value={editingMessageText} onChange={e => setEditingMessageText(e.target.value)} />
+                              <textarea
+                                className="bh-input"
+                                style={{ height: 'auto' }}
+                                rows={4}
+                                aria-label="编辑消息"
+                                maxLength={2000}
+                                value={editingMessageText}
+                                onChange={(e) => setEditingMessageText(e.target.value)}
+                              />
                               <div className={styles.editUserActions}>
-                                <button className="bh-btn bh-btn-ghost" onClick={() => setEditingMessageId(null)}>取消</button>
-                                <button className="bh-btn bh-btn-grape" disabled={!editingMessageText.trim() || !!pending}
-                                  onClick={() => void send(editingMessageText, { replaceFromMessageId: item.id, restoreInputOnAbort: false })}>
+                                <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setEditingMessageId(null)}>取消</button>
+                                <button
+                                  type="button"
+                                  className="bh-btn bh-btn-grape"
+                                  disabled={!editingMessageText.trim() || !!pending}
+                                  onClick={() => void send(editingMessageText, { replaceFromMessageId: item.id, restoreInputOnAbort: false })}
+                                >
                                   保存并重发
                                 </button>
                               </div>
                             </div>
-                          ) : <div className={styles.userBubble}>{item.content}</div>
+                          ) : (
+                            <div className={styles.userBubble}>{item.content}</div>
+                          )
                         ) : (
                           <div className={styles.bubbleContent}>
                             <MarkdownReply content={item.content} />
                             {item.noteEdit && (
-                              <NoteEditCard noteEdit={item.noteEdit} disabled={!!pending}
-                                onAction={action => void handleNoteEditAction(item.id, action)} />
+                              <NoteEditCard
+                                noteEdit={item.noteEdit}
+                                disabled={!!pending}
+                                onAction={(action) => void handleNoteEditAction(item.id, action)}
+                              />
                             )}
                             {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}
                           </div>
                         )}
                         {editingMessageId !== item.id && (
                           <div className={styles.turnActions}>
-                            <button className={styles.textAction} onClick={() => void copyContent(item.id, item.content)}>
+                            <button type="button" className={styles.textAction} onClick={() => void copyContent(item.id, item.content)}>
                               {copiedId === item.id ? '已复制' : '复制'}
                             </button>
                             {item.role === 'user' ? (
-                              <button className={styles.textAction} disabled={!!pending} onClick={() => {
-                                setEditingMessageId(item.id)
-                                setEditingMessageText(item.content)
-                              }}>编辑并重发</button>
+                              <button
+                                type="button"
+                                className={styles.textAction}
+                                disabled={!!pending}
+                                onClick={() => {
+                                  setEditingMessageId(item.id)
+                                  setEditingMessageText(item.content)
+                                }}
+                              >
+                                编辑并重发
+                              </button>
                             ) : (
-                              <button className={styles.textAction} disabled={!!pending} onClick={() => handleRegenerate(idx)}>重新生成</button>
+                              <button type="button" className={styles.textAction} disabled={!!pending} onClick={() => handleRegenerate(idx)}>
+                                重新生成
+                              </button>
                             )}
                           </div>
                         )}
@@ -872,94 +1025,44 @@ export function AssistantPage() {
                       </>
                     )}
                   </div>
-                ) : (
-                  <div className={styles.welcome}>
-                    <div className={styles.welcomeBadge} aria-hidden="true">
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M7.9 20.5 2 22l1.5-5.9a10 10 0 1 1 4.4 4.4Z" />
-                        <path d="M8 12h.01M12 12h.01M16 12h.01" />
-                      </svg>
-                    </div>
-                    <h2 className={styles.welcomeTitle}>你好，我是 {name}</h2>
-                    <p className={styles.welcomeSub}>
-                      我可以汇总你的今日做题与专注记录、检索与修改个人学习笔记，也能随时为你解答专业课知识点。
-                    </p>
-                    <div className={styles.promptGrid}>
-                      {starterPrompts.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={styles.promptCard}
-                          disabled={!!pending || (currentId != null && !transcript.data && !USE_MOCK)}
-                          onClick={() => handleStarterClick(item.prompt)}
-                        >
-                          <span className={styles.promptCardHead}>
-                            <PromptIcon id={item.id} />
-                            <span>{item.title}</span>
-                          </span>
-                          <p className={styles.promptCardDesc}>{item.desc}</p>
-                        </button>
-                      ))}
-                    </div>
+                </div>
+
+                {showScrollBottom && (
+                  <div className={styles.scrollBottomWrap}>
+                    <button type="button" className="bh-btn bh-btn-ghost pointer-events-auto" onClick={scrollToBottom}>
+                      <span>回到底部</span>
+                    </button>
                   </div>
                 )}
               </div>
 
-              {showScrollBottom && hasMessages && (
-                <div className={styles.scrollBottomWrap}>
-                  <button type="button" className="bh-btn bh-btn-ghost pointer-events-auto" onClick={scrollToBottom}>
-                    <span>回到底部</span>
+              <div className={styles.composerWrap}>{composerNode}</div>
+            </>
+          ) : (
+            <div className={styles.welcomeCenter}>
+              <div className={styles.welcomeHeading}>
+                <span className={styles.welcomeSpark} aria-hidden="true">✦</span>
+                <h1 className={styles.welcomeTitle}>你好，我是 {name}</h1>
+              </div>
+              <div className={styles.welcomeComposer}>{composerNode}</div>
+              <div className={styles.promptPills}>
+                {starterPrompts.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={styles.promptPill}
+                    title={item.desc}
+                    disabled={!!pending || (currentId != null && !transcript.data && !USE_MOCK)}
+                    onClick={() => handleStarterClick(item.prompt)}
+                  >
+                    <PromptIcon id={item.id} />
+                    <span>{item.title}</span>
                   </button>
-                </div>
-              )}
-            </div>
-
-            <div className={styles.composerWrap}>
-              <div className={styles.composerBox}>
-                {localDraftNotice && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
-                    <span className="min-w-0 break-words">{localDraftNotice.text}</span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {localDraftNotice.count > 0 && (
-                        <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
-                      )}
-                      <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
-                    </div>
-                  </div>
-                )}
-                {attached && <button className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
-                  <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
-                </button>}
-                <textarea ref={textareaRef} className={styles.composerInput} rows={1}
-                  aria-label="消息" aria-describedby="assistant-status" maxLength={2000}
-                  placeholder={`向 ${name} 提问，或试试“查看草稿”“给笔记加图片”…`}
-                  value={message} disabled={composerDisabled} onChange={e => setMessage(e.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending) {
-                      event.preventDefault()
-                      void send()
-                    }
-                  }} />
-                <div className={styles.composerFooter}>
-                  <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
-                    {error ||
-                      (isStreaming
-                        ? '助手正在生成，点击右侧停止按钮可随时取消…'
-                        : USE_MOCK
-                          ? '当前为本地演示模式，支持流式输出与会话管理体验'
-                          : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
-                  </p>
-                  {!USE_MOCK && !pending && !attached && <button className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>草稿</button>}
-                  {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
-                  <button type="button" className="bh-btn bh-btn-grape shrink-0"
-                    disabled={!isStreaming && (composerDisabled || !message.trim())}
-                    onClick={() => isStreaming ? cancelStreaming() : void send()}>
-                    {isStreaming ? '停止' : '发送'}
-                  </button>
-                </div>
+                ))}
               </div>
             </div>
-          </section>
+          )}
+        </section>
         </div>
       </div>
 

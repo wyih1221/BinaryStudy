@@ -4,6 +4,7 @@ import { getToken } from '../../lib/token'
 export interface Conversation {
   id: number
   title: string
+  updatedAt?: string
 }
 
 export interface NoteEdit {
@@ -53,7 +54,7 @@ const mockConversations = new Map<number, Transcript>([
   [
     101,
     {
-      conversation: { id: 101, title: '栈和队列的核心区别' },
+      conversation: { id: 101, title: '栈和队列的核心区别', updatedAt: new Date().toISOString() },
       messages: [
         { id: 1001, role: 'user', content: '帮我梳理一下数据结构中栈和队列的核心区别' },
         {
@@ -68,7 +69,7 @@ const mockConversations = new Map<number, Transcript>([
   [
     102,
     {
-      conversation: { id: 102, title: '今日学习总结与笔记' },
+      conversation: { id: 102, title: '今日学习总结与笔记', updatedAt: new Date(Date.now() - 3 * 86400 * 1000).toISOString() },
       messages: [
         { id: 1003, role: 'user', content: '总结我今天的学习，写成一篇浅蓝色笔记' },
         { id: 1004, role: 'assistant', content: '已为你整理今日学习并生成浅蓝色笔记。', noteId: 1, noteTitle: '今日复盘笔记' },
@@ -107,7 +108,7 @@ export async function listConversations(): Promise<Conversation[]> {
 export async function createConversation(): Promise<Conversation> {
   if (USE_MOCK) {
     const id = mockNextConvId++
-    const conversation = { id, title: '新会话' }
+    const conversation = { id, title: '新会话', updatedAt: new Date().toISOString() }
     mockConversations.set(id, { conversation, messages: [] })
     return conversation
   }
