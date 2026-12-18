@@ -2,15 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
 import { SearchInput } from '../../components/SearchInput'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
+import tagChipStyles from '../../components/TagChip.module.css'
 import type { QuestionLevel } from '../../data/types'
+import type { TagGroup } from './libraryTagOrder'
 import styles from './LibraryFilterPanel.module.css'
 
 type TagTabKey = 'chapter' | 'topic' | 'year' | 'type'
-
-export interface TagGroup {
-  subject: string
-  values: string[]
-}
+type ChipTone = 'blue' | 'amber' | 'orange' | 'red' | undefined
 
 interface LibraryFilterPanelProps {
   subjects: string[]
@@ -37,7 +36,6 @@ interface LibraryFilterPanelProps {
   hasFilter: boolean
   onReset: () => void
   resultCount: number
-  onSearch: () => void
 }
 
 const QUESTION_TYPES = ['选择题', '综合题']
@@ -49,11 +47,14 @@ const DIFFICULTY_COLORS: Record<string, string> = {
   未标注: 'var(--ink-faint)',
 }
 
-const TAB_COLORS: Record<TagTabKey, string> = {
-  chapter: '#3b82f6',
-  topic: '#6366f1',
-  year: '#f97316',
-  type: '#10b981',
+function difficultyTone(level: string): ChipTone {
+  if (level === '较难') return 'red'
+  if (level === '中等') return 'amber'
+  return undefined
+}
+
+function tabTone(tab: TagTabKey): ChipTone {
+  return tab === 'chapter' || tab === 'topic' ? 'blue' : 'orange'
 }
 
 export function LibraryFilterPanel({
@@ -81,7 +82,6 @@ export function LibraryFilterPanel({
   hasFilter,
   onReset,
   resultCount,
-  onSearch,
 }: LibraryFilterPanelProps) {
   const [diffOpen, setDiffOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -168,38 +168,38 @@ export function LibraryFilterPanel({
     ...selectedDifficulties.map((level) => ({
       key: `diff:${level}`,
       label: levelLabel(level as QuestionLevel),
-      color: DIFFICULTY_COLORS[level] ?? 'var(--grape)',
+      tone: difficultyTone(level),
       onRemove: () => onToggleDifficulty(level),
     })),
     ...selectedChapters.map((val) => ({
       key: `chapter:${val}`,
       label: val,
-      color: TAB_COLORS.chapter,
+      tone: tabTone('chapter'),
       onRemove: () => onToggleChapter(val),
     })),
     ...selectedTopics.map((val) => ({
       key: `topic:${val}`,
       label: val,
-      color: TAB_COLORS.topic,
+      tone: tabTone('topic'),
       onRemove: () => onToggleTopic(val),
     })),
     ...selectedYears.map((val) => ({
       key: `year:${val}`,
       label: `${val} 年`,
-      color: TAB_COLORS.year,
+      tone: tabTone('year'),
       onRemove: () => onToggleYear(val),
     })),
     ...selectedTypes.map((val) => ({
       key: `type:${val}`,
       label: val,
-      color: TAB_COLORS.type,
+      tone: tabTone('type'),
       onRemove: () => onToggleType(val),
     })),
     ...(favoritesOnly
       ? [{
           key: 'fav',
           label: '只看收藏',
-          color: 'var(--mango-deep)',
+          tone: 'amber' as ChipTone,
           onRemove: onToggleFavorites,
         }]
       : []),
@@ -216,22 +216,23 @@ export function LibraryFilterPanel({
         <div className={styles.row}>
           <span className={styles.label}>所属科目</span>
           <div className={styles.block}>
-            <div className={styles.groupPill} role="group" aria-label="所属科目">
+            <SegmentedSlider variant="gray" className={styles.subjectSlider} role="radiogroup" aria-label="所属科目">
               {subjects.map((item) => {
                 const on = item === subject
                 return (
                   <button
                     key={item}
                     type="button"
-                    className={`${styles.pillItem}${on ? ` ${styles.pillItemOn}` : ''}`}
+                    role="radio"
                     aria-pressed={on}
+                    aria-checked={on}
                     onClick={() => onSubjectChange(item)}
                   >
                     {item}
                   </button>
                 )
               })}
-            </div>
+            </SegmentedSlider>
             <button
               type="button"
               className={`${styles.favBtn}${favoritesOnly ? ` ${styles.favBtnOn}` : ''}`}
@@ -322,7 +323,7 @@ export function LibraryFilterPanel({
           <div className={styles.block}>
             {selectedChips.length > 0 ? (
               selectedChips.map((chip) => (
-                <span key={chip.key} className={styles.chip} style={{ backgroundColor: chip.color }}>
+                <span key={chip.key} className={`${tagChipStyles.chip} ${styles.removableChip}`} data-tone={chip.tone}>
                   {chip.label}
                   <button
                     type="button"
@@ -336,7 +337,7 @@ export function LibraryFilterPanel({
               ))
             ) : (
               <span className={styles.emptyHint}>
-                暂无，可在上方进行多维度筛选，例如：中等（难度）、栈与队列（章节）、2025 年（年份）。
+                暂无，可在上方进行多维度筛选，例如：中等（难度）、栈（章节）、2025 年（年份）。
               </span>
             )}
           </div>
@@ -346,21 +347,13 @@ export function LibraryFilterPanel({
           <div className={styles.count}>
             共计 <b>{resultCount}</b> 条结果
           </div>
-          <div className={styles.resultActions}>
-            {hasFilter && (
+          {hasFilter && (
+            <div className={styles.resultActions}>
               <button type="button" className={styles.clearLink} onClick={onReset}>
                 清除筛选
               </button>
-            )}
-            <button type="button" className={`bh-btn bh-btn-grape ${styles.searchBtn}`} onClick={onSearch}>
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
-                strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              搜索
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -385,9 +378,6 @@ export function LibraryFilterPanel({
                   onClick={() => setModalTab(tab.key)}
                 >
                   <span>{tab.label}</span>
-                  {tab.selected.length > 0 && (
-                    <span className={styles.tabBadge}>{tab.selected.length}</span>
-                  )}
                 </button>
               )
             })}
@@ -428,8 +418,8 @@ export function LibraryFilterPanel({
                   tab.selected.map((val) => (
                     <span
                       key={`${tab.key}:${val}`}
-                      className={styles.chip}
-                      style={{ backgroundColor: TAB_COLORS[tab.key] }}
+                      className={`${tagChipStyles.chip} ${styles.removableChip}`}
+                      data-tone={tabTone(tab.key)}
                     >
                       {tab.key === 'year' ? `${val} 年` : val}
                       <button

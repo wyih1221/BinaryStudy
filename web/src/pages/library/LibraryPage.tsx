@@ -12,7 +12,7 @@ import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
 import { LibraryFilterPanel } from './LibraryFilterPanel'
-import type { TagGroup } from './LibraryFilterPanel'
+import { buildOrderedTagGroups } from './libraryTagOrder'
 import { PracticePaperBuilder, practicePaperModes } from './PracticePaperBuilder'
 import type { PracticePaperMode } from './PracticePaperBuilder'
 import type { PracticePaperDetail } from '../../api/practicePapers'
@@ -71,25 +71,10 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     event.returnValue = true
   })
 
-  const { chapterGroups, topicGroups } = useMemo(() => {
-    const activeSubjects = subject === '全部' ? subjects.filter((item) => item !== '全部') : [subject]
-    const nextChapters: TagGroup[] = []
-    const nextTopics: TagGroup[] = []
-    for (const subj of activeSubjects) {
-      const chapSet = new Set<string>()
-      const topicSet = new Set<string>()
-      for (const q of questions) {
-        if (q.subject !== subj) continue
-        if (q.chapter) chapSet.add(q.chapter)
-        for (const t of q.topics ?? []) {
-          if (t) topicSet.add(t)
-        }
-      }
-      if (chapSet.size > 0) nextChapters.push({ subject: subj, values: [...chapSet] })
-      if (topicSet.size > 0) nextTopics.push({ subject: subj, values: [...topicSet] })
-    }
-    return { chapterGroups: nextChapters, topicGroups: nextTopics }
-  }, [questions, subjects, subject])
+  const { chapterGroups, topicGroups } = useMemo(() => ({
+    chapterGroups: buildOrderedTagGroups(questions, subjects, subject, (q) => (q.chapter ? [q.chapter] : [])),
+    topicGroups: buildOrderedTagGroups(questions, subjects, subject, (q) => q.topics ?? []),
+  }), [questions, subjects, subject])
   const years = [...new Set(questions.flatMap((question) => question.year ? [question.year] : []))].sort((a, b) => b - a)
   const difficulties = [...new Set(questions.map((q) => q.level))]
     .sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b))
@@ -233,7 +218,6 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               hasFilter={hasFilter}
               onReset={resetFilters}
               resultCount={shown.length}
-              onSearch={() => listTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             />
 
             {!selecting && <div className={styles.toolbar} aria-label="组卷操作">
