@@ -106,7 +106,7 @@ export function LibraryPage() {
 
   const shown = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
-    const matchesCode = /^\d{4}$/.test(kw) && questions.some((q) => libraryQuestionCode(q) === kw)
+    const matchesCode = /^\d{7}$/.test(kw) && questions.some((q) => libraryQuestionCode(q) === kw)
     return questions.filter((q) => {
       if (favoritesOnly && !favorites.includes(q.id)) return false
       if (subject !== '全部' && q.subject !== subject) return false
@@ -397,6 +397,7 @@ export function LibraryPage() {
                             {q.year !== undefined && (
                               <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>
                             )}
+                            <span className={tagChipStyles.chip} data-tone="orange">{q.type === '综合题' ? '综合题' : '选择题'}</span>
                             {q.number !== undefined && (
                               <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
                             )}
@@ -404,7 +405,7 @@ export function LibraryPage() {
                         </span>
                       </>
                     )
-                    return selecting ? (
+                    return selecting && q.type !== '综合题' ? (
                       <label key={q.id} className={`bh-lib-item ${styles.selectable}`}>
                         <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
                           aria-label={`选择第 ${number} 题`} />

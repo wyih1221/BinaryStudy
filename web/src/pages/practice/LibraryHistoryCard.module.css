@@ -91,3 +91,20 @@
   gap: 6px;
   min-width: 0;
 }
+
+.sideStack {
+  display: grid;
+  gap: 12px;
+}
+
+.pagerNav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pagerNav :global(.bh-btn) {
+  width: 100%;
+  justify-content: center;
+}
+

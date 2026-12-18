@@ -68,11 +68,17 @@ func ReadAsset(path string) ([]byte, error) {
 }
 
 func load() map[string]Question {
-	questions := make(map[string]Question, 720)
+	questions := make(map[string]Question, 846)
 	for year := 2009; year <= 2026; year++ {
-		for number := 1; number <= 40; number++ {
+		for number := 1; number <= 47; number++ {
 			id := fmt.Sprintf("exam-%d-%02d", year, number)
-			question, err := readQuestion(id)
+			var names []string
+			if number <= 40 {
+				names = []string{"题干", "A", "B", "C", "D", "解析"}
+			} else {
+				names = []string{"题干", "解析"}
+			}
+			question, err := readQuestion(id, names)
 			if err != nil {
 				panic(err)
 			}
@@ -82,14 +88,13 @@ func load() map[string]Question {
 	return questions
 }
 
-func readQuestion(id string) (Question, error) {
+func readQuestion(id string, names []string) (Question, error) {
 	data, err := files.ReadFile("questions/" + id + ".md")
 	if err != nil {
 		return Question{}, err
 	}
 	text := string(data)
 	headings := sectionHeading.FindAllStringSubmatchIndex(text, -1)
-	names := []string{"题干", "A", "B", "C", "D", "解析"}
 	if len(headings) != len(names) {
 		return Question{}, fmt.Errorf("%s: Markdown 缺少固定章节或章节重复", id)
 	}
@@ -115,6 +120,9 @@ func readQuestion(id string) (Question, error) {
 			}
 		}
 		bodies[i] = imageLink.ReplaceAllString(body, "${1}/api/exam-assets/${2})")
+	}
+	if len(names) == 2 {
+		return Question{Stem: bodies[0], Options: []Option{}, Explanation: bodies[1]}, nil
 	}
 	q := Question{Stem: bodies[0], Explanation: bodies[5]}
 	for i, key := range names[1:5] {

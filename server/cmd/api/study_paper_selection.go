@@ -16,7 +16,7 @@ type officialQuestionCriteria struct {
 }
 
 func (filter officialQuestionCriteria) query() (string, []any) {
-	query := " FROM practice_question_detail d WHERE d.exam_year IS NOT NULL"
+	query := " FROM practice_question_detail d WHERE d.exam_year IS NOT NULL AND d.question_type<>'综合题'"
 	var args []any
 	if filter.subject != "" {
 		query += " AND d.subject=?"

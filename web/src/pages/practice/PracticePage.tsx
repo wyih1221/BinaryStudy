@@ -18,7 +18,7 @@ import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { libraryMinePath, libraryOfficialPath, practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 import historyStyles from './LibraryHistoryCard.module.css'
@@ -108,31 +108,33 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
   )
 }
 
-function QuestionHistoryCard({ questionId, isCustom }: { questionId?: string; isCustom: boolean }) {
+function QuestionHistoryCard({ questionId, isCustom, isComprehensive }: { questionId?: string; isCustom: boolean; isComprehensive?: boolean }) {
   const userId = useAuth((s) => s.user?.id)
   const savedAnswers = usePracticeStore((s) => s.answers)
   const query = useQuery({
     queryKey: ['question-history', userId, questionId],
     queryFn: () => practiceApi.questionHistory(questionId!),
-    enabled: !USE_MOCK && !isCustom && Boolean(questionId),
+    enabled: !USE_MOCK && !isCustom && !isComprehensive && Boolean(questionId),
   })
 
   const items: QuestionHistoryItem[] = useMemo(() => {
-    if (isCustom || !questionId) return []
+    if (isCustom || isComprehensive || !questionId) return []
     if (!USE_MOCK) return query.data?.items ?? []
     const rec = savedAnswers[questionId]
     return rec ? [{ pick: rec.pick, ok: rec.ok, at: rec.at, source: rec.source?.title ?? '单题练习' }] : []
-  }, [isCustom, questionId, query.data?.items, savedAnswers])
+  }, [isCustom, isComprehensive, questionId, query.data?.items, savedAnswers])
 
   const okCount = items.filter((item) => item.ok).length
   const wrongCount = items.length - okCount
   const summary = isCustom
     ? '自建题'
-    : !USE_MOCK && query.isLoading
-      ? '加载中'
-      : items.length > 0
-        ? `共 ${items.length} 次 · 对 ${okCount} / 错 ${wrongCount}`
-        : '0 次'
+    : isComprehensive
+      ? '暂不可作答'
+      : !USE_MOCK && query.isLoading
+        ? '加载中'
+        : items.length > 0
+          ? `共 ${items.length} 次 · 对 ${okCount} / 错 ${wrongCount}`
+          : '0 次'
 
   return (
     <div className="bh-sheet">
@@ -142,6 +144,8 @@ function QuestionHistoryCard({ questionId, isCustom }: { questionId?: string; is
       </div>
       {isCustom ? (
         <div className={historyStyles.empty}>自建题暂无作答记录</div>
+      ) : isComprehensive ? (
+        <div className={historyStyles.empty}>综合题暂不支持作答</div>
       ) : !USE_MOCK && query.isLoading ? (
         <div className={historyStyles.empty}>正在加载历史记录…</div>
       ) : !USE_MOCK && query.isError ? (
@@ -188,7 +192,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
 }) {
   const customQuestion = library && 'customQuestion' in library ? library.customQuestion : undefined
   const libraryCode = library && 'code' in library ? library.code : undefined
-  const catalog = usePracticeStore((state) => state.questions)
+  const allCatalog = usePracticeStore((state) => state.questions)
+  const catalog = useMemo(
+    () => (library ? allCatalog : allCatalog.filter((q) => q.type !== '综合题')),
+    [allCatalog, library],
+  )
   const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -524,6 +532,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
                       {question.year !== undefined && (
                         <span className={tagChipStyles.chip} data-tone="orange">{question.year} 年</span>
                       )}
+                      <span className={tagChipStyles.chip} data-tone="orange">{question.type === '综合题' ? '综合题' : '选择题'}</span>
                       {question.number !== undefined && (
                         <span className={tagChipStyles.chip} data-tone="orange">第 {question.number} 题</span>
                       )}
@@ -579,20 +588,22 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
 
             <QuestionMarkdown className="bh-q-stem" text={customQuestion?.stem ?? question?.stem ?? '这个科目下暂时没有题目'} figures={question?.figures} />
 
-            <div className="bh-q-opts">
-              {options.map((o) => (
-                <button
-                  key={o.key}
-                  type="button"
-                  className={choiceClass(o.key)}
-                  disabled={Boolean(library) || Boolean(record) || busy || attempt?.submitted || expired}
-                  onClick={() => handlePick(o.key)}
-                >
-                  {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{o.key}</span>}
-                  <QuestionMarkdown text={o.text} figures={o.figures} />
-                </button>
-              ))}
-            </div>
+            {options.length > 0 && (
+              <div className="bh-q-opts">
+                {options.map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    className={choiceClass(o.key)}
+                    disabled={Boolean(library) || Boolean(record) || busy || attempt?.submitted || expired}
+                    onClick={() => handlePick(o.key)}
+                  >
+                    {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{o.key}</span>}
+                    <QuestionMarkdown text={o.text} figures={o.figures} />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {!library && (showingAi ? (
               <div className="bh-q-result is-ai">
@@ -678,7 +689,40 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
           </section>
 
           <aside className="bh-q-side">
-            {library ? <QuestionHistoryCard questionId={question?.id} isCustom={Boolean(customQuestion)} /> : <AnswerSheet
+            {library ? (
+              <div className={historyStyles.sideStack}>
+                <QuestionHistoryCard
+                  questionId={question?.id}
+                  isCustom={Boolean(customQuestion)}
+                  isComprehensive={question?.type === '综合题'}
+                />
+                {!customQuestion && question && (() => {
+                  const idx = allCatalog.findIndex((item) => item.id === question.id)
+                  const prevQ = idx > 0 ? allCatalog[idx - 1] : undefined
+                  const nextQ = idx >= 0 && idx < allCatalog.length - 1 ? allCatalog[idx + 1] : undefined
+                  return (
+                    <div className={historyStyles.pagerNav}>
+                      <button
+                        type="button"
+                        className="bh-btn bh-btn-ghost"
+                        disabled={!prevQ}
+                        onClick={() => prevQ && navigate(libraryQuestionPath(prevQ))}
+                      >
+                        ← 上一题
+                      </button>
+                      <button
+                        type="button"
+                        className="bh-btn bh-btn-ghost"
+                        disabled={!nextQ}
+                        onClick={() => nextQ && navigate(libraryQuestionPath(nextQ))}
+                      >
+                        下一题 →
+                      </button>
+                    </div>
+                  )
+                })()}
+              </div>
+            ) : <AnswerSheet
               items={list}
               answers={answers}
               cur={cur}

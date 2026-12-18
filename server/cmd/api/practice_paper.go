@@ -66,10 +66,10 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	all := practicePaper{Key: "all", Title: "全部题目"}
 	years, mine := []practicePaper{}, []practicePaper{}
 	attempts := []practiceAttemptSummary{}
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM practice_question_detail d WHERE "+catalogScope).Scan(&all.Count); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM practice_question_detail d WHERE d.question_type<>'综合题' AND "+catalogScope).Scan(&all.Count); err != nil {
 		return nil, err
 	}
-	err := scanPracticeRows(ctx, tx, "SELECT exam_year,COUNT(*),MIN(question_type='单选题') FROM practice_question_detail WHERE exam_year IS NOT NULL GROUP BY exam_year ORDER BY exam_year DESC", func(rows *sql.Rows) error {
+	err := scanPracticeRows(ctx, tx, "SELECT exam_year,COUNT(*),MIN(question_type='单选题') FROM practice_question_detail WHERE exam_year IS NOT NULL AND question_type<>'综合题' GROUP BY exam_year ORDER BY exam_year DESC", func(rows *sql.Rows) error {
 		var year int
 		var choicesOnly bool
 		var paper practicePaper
@@ -121,7 +121,7 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int) ([]string, bool, error) {
 	var ids []string
 	choicesOnly := true
-	query := "SELECT d.question_id,d.question_type FROM practice_question_detail d WHERE "
+	query := "SELECT d.question_id,d.question_type FROM practice_question_detail d WHERE d.question_type<>'综合题' AND "
 	var args []any
 	if year == 0 {
 		query += catalogScope + " ORDER BY d.sort_order,d.question_id"

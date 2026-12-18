@@ -20,9 +20,10 @@ export const classAttemptPattern = classPaperPattern + '/attempts/:attemptId'
 export const libraryQuestionPattern = '/library/:questionCode'
 export const libraryCustomQuestionPattern = libraryMinePath + '/:customQuestionId'
 
-export function libraryQuestionCode({ year, number }: Question) {
+export function libraryQuestionCode({ year, number, type }: Question) {
   if (year === undefined || number === undefined) return undefined
-  return String(year % 100).padStart(2, '0') + String(number).padStart(2, '0')
+  const typeDigit = type === '综合题' ? '1' : '0'
+  return String(year) + typeDigit + String(number).padStart(2, '0')
 }
 
 export const libraryQuestionPath = (question: Question) =>
