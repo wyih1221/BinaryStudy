@@ -1,8 +1,9 @@
 import { SearchInput } from '../../components/SearchInput'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { format, parseISO } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Pagination } from '../../components/Pagination'
@@ -82,11 +83,20 @@ export function FocusPage() {
     switchMode, pickPreset, applyCustom, toggle, endTimer,
   } = useFocusTimer()
 
-  const [filters, setFilters] = useState<FocusListFilters>(initialFocusFilters)
-  const [keywordDraft, setKeywordDraft] = useState('')
-  const [page, setPage] = useState(1)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const range = searchParams.get('range')
+  const keyword = searchParams.get('keyword')?.trim() ?? ''
+  const filters: FocusListFilters = {
+    range: RANGE_OPTIONS.find((option) => option.value === range)?.value ?? initialFocusFilters.range,
+    keyword,
+  }
+  const [keywordDraft, setKeywordDraft] = useState(keyword)
+  const previousRecordVersion = useRef(recordVersion)
   const [deletingId, setDeletingId] = useState<number | null>(null)
 
+  const rawPage = searchParams.get('page')
+  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
+  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
   const sessionsQuery = useQuery(focusSessionsQuery(userId, filters, page))
   const items = sessionsQuery.data?.items ?? []
   const total = sessionsQuery.data?.total ?? 0
@@ -94,23 +104,49 @@ export function FocusPage() {
   const stats = sessionsQuery.data?.stats
   const hasFilter = filters.range !== 'all' || filters.keyword !== ''
 
-  useEffect(() => setPage(1), [recordVersion])
+  useEffect(() => setKeywordDraft(keyword), [keyword])
 
-  function applyRange(range: FocusRange) {
-    setFilters((prev) => ({ ...prev, range }))
-    setPage(1)
+  useEffect(() => {
+    const savedRecord = previousRecordVersion.current !== recordVersion
+    previousRecordVersion.current = recordVersion
+    const resolvedPage = savedRecord ? 1 : sessionsQuery.data ? Math.min(requestedPage, pageCount) : page
+    const canonicalPage = resolvedPage > 1 ? String(resolvedPage) : null
+    if (!savedRecord && !sessionsQuery.data && requestedPage !== page) return
+    if (rawPage === canonicalPage && searchParams.getAll('page').length <= 1) return
+
+    const params = new URLSearchParams(searchParams)
+    if (canonicalPage) params.set('page', canonicalPage)
+    else params.delete('page')
+    setSearchParams(params, { replace: true })
+  }, [page, pageCount, rawPage, recordVersion, requestedPage, searchParams, sessionsQuery.data, setSearchParams])
+
+  function setPage(next: number) {
+    const params = new URLSearchParams(searchParams)
+    if (next > 1) params.set('page', String(next))
+    else params.delete('page')
+    setSearchParams(params)
+  }
+
+  function applyFilters(next: FocusListFilters) {
+    const params = new URLSearchParams(searchParams)
+    params.delete('page')
+    if (next.range !== initialFocusFilters.range) params.set('range', next.range)
+    else params.delete('range')
+    if (next.keyword) params.set('keyword', next.keyword)
+    else params.delete('keyword')
+    if (params.toString() !== searchParams.toString()) setSearchParams(params)
   }
 
   function applyKeyword(event: React.FormEvent) {
     event.preventDefault()
-    setFilters((prev) => ({ ...prev, keyword: keywordDraft.trim() }))
-    setPage(1)
+    const nextKeyword = keywordDraft.trim()
+    setKeywordDraft(nextKeyword)
+    applyFilters({ ...filters, keyword: nextKeyword })
   }
 
   function resetFilters() {
     setKeywordDraft('')
-    setFilters(initialFocusFilters)
-    setPage(1)
+    applyFilters(initialFocusFilters)
   }
 
   async function removeRecord(item: FocusSession) {
@@ -118,7 +154,6 @@ export function FocusPage() {
     setDeletingId(item.id)
     try {
       await focusApi.remove(item.id)
-      if (items.length === 1 && page > 1) setPage(page - 1)
       await queryClient.invalidateQueries({ queryKey: ['focus', userId] })
       toast('已删除这条专注记录', 'ok')
     } catch (error) {
@@ -376,7 +411,7 @@ export function FocusPage() {
                 type="button"
                 className={styles.pillBtn}
                 aria-pressed={filters.range === option.value}
-                onClick={() => applyRange(option.value)}
+                onClick={() => applyFilters({ ...filters, range: option.value })}
               >
                 {option.label}
               </button>
@@ -394,7 +429,7 @@ export function FocusPage() {
                 重试
               </button>
             </div>
-          ) : sessionsQuery.isPending ? (
+          ) : sessionsQuery.isPending || requestedPage > pageCount ? (
             <div className={styles.emptyBox} aria-busy="true">
               正在读取专注记录…
             </div>
