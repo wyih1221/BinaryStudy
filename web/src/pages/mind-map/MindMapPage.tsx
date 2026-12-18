@@ -164,7 +164,23 @@ export function MindMapPage() {
       )
     })
   }, [allItems, keyword, scope, subjectFilter])
-  const pagination = useListPagination(filteredItems, JSON.stringify([scope, subjectFilter, keyword]))
+  const [hubGrid, setHubGrid] = useState<HTMLDivElement | null>(null)
+  const [columns, setColumns] = useState(1)
+
+  useLayoutEffect(() => {
+    if (!hubGrid) return
+
+    const measureColumns = () => {
+      const tracks = getComputedStyle(hubGrid).gridTemplateColumns
+      setColumns(tracks.split(' ').length)
+    }
+    measureColumns()
+    const observer = new ResizeObserver(measureColumns)
+    observer.observe(hubGrid)
+    return () => observer.disconnect()
+  }, [hubGrid])
+
+  const pagination = useListPagination(filteredItems, JSON.stringify([scope, subjectFilter, keyword]), columns * 3)
 
   function openCreateModal() {
     setFormTitle('')
@@ -352,7 +368,7 @@ export function MindMapPage() {
                 {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
               </div>
             ) : (
-              <div className={styles.hubGrid}>
+              <div ref={setHubGrid} className={styles.hubGrid}>
                 {pagination.items.map(({ item, title, tags }) => {
                   const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
                   const visibleTags = tags.slice(0, 2)

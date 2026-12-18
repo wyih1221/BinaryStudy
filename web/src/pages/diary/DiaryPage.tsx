@@ -147,7 +147,17 @@ export function DiaryPage() {
   const visible = scoped.filter((entry) => (!day || query || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
-  const pagination = useListPagination(visible, JSON.stringify([scope, day, tagFilter, search]))
+  const [columns, setColumns] = useState(2)
+
+  useLayoutEffect(() => {
+    const narrowWall = window.matchMedia('(max-width: 640px)')
+    const syncColumns = () => setColumns(narrowWall.matches ? 1 : 2)
+    syncColumns()
+    narrowWall.addEventListener('change', syncColumns)
+    return () => narrowWall.removeEventListener('change', syncColumns)
+  }, [])
+
+  const pagination = useListPagination(visible, JSON.stringify([scope, day, tagFilter, search]), columns * 3)
   const current = !at || invalidLink ? undefined : (showDrafts && !noteId
     ? drafts.find((entry) => entry.id === at)
     : entries.find((entry) => String(entry.at) === at && Boolean(entry.deleted) === showDeleted))
@@ -704,14 +714,13 @@ export function DiaryPage() {
                       const date = recordDate(entry)
                       const title = entry.title || '无标题'
                       const isLatest = pagination.offset + index === 0
-                      const isFeatured = scope === 'all' && isLatest && visible.length > 1
                       const entryTags = entry.tags ?? []
                       const shownTags = entryTags.slice(0, entryTagLimit)
                       const excerpt = plainText(entry.body)
                       return (
                         <article
                           key={recordId(entry)}
-                          className={`${styles.wallCard} ${isFeatured ? styles.wallCardFeatured : ''}`}
+                          className={styles.wallCard}
                           data-paper={entry.paper ?? 'cream'}
                           style={paperColorStyle(entry.paperColor)}
                           onClick={() => {

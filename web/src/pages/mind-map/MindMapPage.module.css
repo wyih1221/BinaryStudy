@@ -218,6 +218,8 @@
 .hubGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  grid-template-rows: repeat(3, 1fr);
+  align-content: start;
   gap: 16px;
 }
 
