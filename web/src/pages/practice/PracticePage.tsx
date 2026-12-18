@@ -5,12 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
 import type { PracticeAttempt } from '../../api/practicePapers'
+import { customQuestionTypes } from '../../api/customQuestions'
+import type { CustomQuestion } from '../../api/customQuestions'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
-import type { AnswerRecord, Question } from '../../data/types'
+import { libraryMinePath, libraryOfficialPath, practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
+import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 
 const ANSWER_CARD_PAGE_SIZE = 30
@@ -105,16 +107,19 @@ export function PracticePage() {
   return <PracticeOverview section={mine ? 'mine' : 'official'} />
 }
 
-export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
+export function PracticeQuestions({ attempt, questionId, updateAttempt, library }: {
   attempt?: PracticeAttempt & { questions: Question[] }
   questionId?: string
   updateAttempt?: (changes: Partial<PracticeAttempt>) => void
+  library?: { code: string } | { customQuestion: CustomQuestion }
 }) {
+  const customQuestion = library && 'customQuestion' in library ? library.customQuestion : undefined
+  const libraryCode = library && 'code' in library ? library.code : undefined
   const catalog = usePracticeStore((state) => state.questions)
   const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const redoAll = !attempt && !questionId && searchParams.get('mode') === 'redo-all'
+  const redoAll = !library && !attempt && !questionId && searchParams.get('mode') === 'redo-all'
   const legacyQuestion = catalog.some((question) => question.id === questionId)
     ? undefined
     : historicalQuestions.find((question) => question.id === questionId)
@@ -154,6 +159,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted))
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
+  const [customRecord, setCustomRecord] = useState<AnswerRecord>()
 
   useEffect(() => {
     setRedoId(questionId && searchParams.get('redo') === '1' ? questionId : null)
@@ -175,7 +181,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
     setCardPage(Math.floor(Math.max(cur, 0) / ANSWER_CARD_PAGE_SIZE) + 1)
   }, [cur, subject])
 
-  const question = list[cur]
+  const question = customQuestion ? undefined : list[cur]
+  const options: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
+    ? customQuestion.type === 'judge'
+      ? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]
+      : customQuestion.options ?? []
+    : question?.options ?? []
+  const correctAnswer = customQuestion ? customQuestion.answer : question?.answer
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
@@ -185,7 +197,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
   const remaining = deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
   const expired = remaining === 0
   const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
-  const record = question && redoId !== question.id ? answers[question.id] : undefined
+  const record = customQuestion ? customRecord : question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
   // 切题时清掉 AI 讲题内容
@@ -216,15 +228,20 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
 
   function choiceClass(key: string): string {
     let cls = 'bh-opt'
-    if (record && question) {
-      if (key === question.answer) cls += ' is-right'
+    if (record) {
+      if (key === correctAnswer) cls += ' is-right'
       else if (key === record.pick) cls += ' is-wrong'
     }
     return cls
   }
 
   async function handlePick(key: string) {
-    if (!question || record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (customQuestion) {
+      setCustomRecord({ pick: key, ok: key === correctAnswer, at: Date.now() })
+      return
+    }
+    if (!question) return
     setSavingAnswer(true)
     try {
       const result = await answerQuestion(question, key, attempt?.id ?? (redoAll ? round?.id : undefined))
@@ -336,8 +353,19 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
     void submitAttempt()
   }, [expired, submitted, busy, submitAttempt])
 
-  const answerOption = question?.options.find((o) => o.key === question.answer)
-  const pickedOption = record && question ? question.options.find((o) => o.key === record.pick) : undefined
+  const answerOption = options.find((o) => o.key === correctAnswer)
+  const pickedOption = record ? options.find((o) => o.key === record.pick) : undefined
+  const analysis = customQuestion ? customQuestion.analysis : question?.ai
+  const answerAnalysis = <>
+    {answerOption?.analysis && (
+      <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={answerOption.analysis} /></div>
+    )}
+    {analysis ? (
+      <div className={`bh-q-result-text${answerOption?.analysis ? ' is-ai' : ''}`}>
+        <b>{answerOption?.analysis ? 'AI 讲题' : '解析'}</b><QuestionMarkdown text={analysis} />
+      </div>
+    ) : !answerOption?.analysis ? <p className="bh-q-result-text">暂无解析</p> : null}
+  </>
   const showingAi = question !== undefined && aiFor === question.id
   const inWrong = question ? wrong.some((item) => item.id === question.id) : false
 
@@ -360,23 +388,23 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
-              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? (questionId ? '单题练习' : '练习')}</span>
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? (library || questionId ? '单题练习' : '练习')}</span>
             </h1>
-            <p className="bh-prac-sub">
+            {!library && <p className="bh-prac-sub">
               {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
-            </p>
+            </p>}
             {!submitted && remaining !== null && (
               expired ? <p className="bh-prac-sub" role="status">练习时间已到{submitting ? '，正在自动交卷…' : '，请交卷查看结果'}</p>
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
             )}
           </div>
-          <Link className="bh-btn bh-btn-ghost" to={attempt ? practiceHome : '/mistakes'}>
-            {attempt ? '返回练习' : '错题本 →'}
+          <Link className="bh-btn bh-btn-ghost" to={library ? (customQuestion ? libraryMinePath : libraryOfficialPath) : attempt ? practiceHome : '/mistakes'}>
+            {library ? '返回题库' : attempt ? '返回练习' : '错题本 →'}
           </Link>
         </div>
 
-        {!attempt && <div className="bh-prac-bar">
+        {!library && !attempt && <div className="bh-prac-bar">
           <div className="bh-chips bh-prac-subjects">
             {subjects.map((s) => (
               <button
@@ -402,16 +430,18 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
         <div className="bh-prac">
           <section className="bh-q-card" ref={questionRef} style={{ scrollMarginTop: 76 }}>
             <div className="bh-q-top">
-              <span className="bh-q-idx">
+              {library ? (libraryCode && <span className="bh-q-idx"><b>{libraryCode}</b></span>) : <span className="bh-q-idx">
                 第 <b>{number}</b> 题<em> / 共 {list.length}</em>
-              </span>
-              <span className="bh-q-tag is-type">{question?.type ?? ''}</span>
+              </span>}
+              <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
               {question && <LevelTag level={question.level} />}
+              {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
               <span className="bh-q-sub">
-                {question ? `${question.subject} · ${question.chapter}` : ''}
+                {customQuestion ? [customQuestion.subject, customQuestion.chapter].filter(Boolean).join(' · ')
+                  : question ? `${question.subject} · ${question.chapter}` : ''}
                 {question?.year !== undefined ? ` · ${question.year} 年` : ''}
               </span>
-              <button
+              {!customQuestion && <button
                 type="button"
                 className={`bh-q-fav${isFavorite ? ' is-on' : ''}`}
                 aria-label="收藏本题"
@@ -432,13 +462,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                 >
                   <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
                 </svg>
-              </button>
+              </button>}
             </div>
 
-            <QuestionMarkdown className="bh-q-stem" text={question ? question.stem : '这个科目下暂时没有题目'} figures={question?.figures} />
+            <QuestionMarkdown className="bh-q-stem" text={customQuestion?.stem ?? question?.stem ?? '这个科目下暂时没有题目'} figures={question?.figures} />
 
             <div className="bh-q-opts">
-              {question?.options.map((o) => (
+              {options.map((o) => (
                 <button
                   key={o.key}
                   type="button"
@@ -446,7 +476,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                   disabled={Boolean(record) || busy || attempt?.submitted || expired}
                   onClick={() => handlePick(o.key)}
                 >
-                  <span className="bh-opt-k">{o.key}</span>
+                  {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{o.key}</span>}
                   <QuestionMarkdown text={o.text} figures={o.figures} />
                 </button>
               ))}
@@ -480,7 +510,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                       {record.ok ? <path d="m4.5 12.5 5 5 10-11" /> : <><path d="m6 6 12 12" /><path d="M18 6 6 18" /></>}
                     </svg>
                     <b>{record.ok ? '回答正确' : '回答错误'}</b>
-                    {!record.ok && <span>正确答案 {question?.answer}</span>}
+                    {!library && !record.ok && <span>正确答案 {question?.answer}</span>}
                   </span>
                   <span className="bh-q-result-actions">
                     {!record.ok && question && (
@@ -490,32 +520,40 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                           <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
                     )}
                     {!attempt && <button type="button" onClick={() => {
-                      if (!question) return
-                      setRedoId(question.id)
+                      if (customQuestion) setCustomRecord(undefined)
+                      else if (question) setRedoId(question.id)
                       setAiFor(null)
                     }}>重做</button>}
                   </span>
                 </div>
 
-                {!record.ok && pickedOption?.analysis && (
+                {!library && !record.ok && pickedOption?.analysis && (
                   <div className="bh-q-result-note">你选了 {record.pick}<QuestionMarkdown text={pickedOption.analysis} /></div>
                 )}
-                {answerOption?.analysis ? (
-                  <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={answerOption.analysis} /></div>
-                ) : null}
-                {question?.ai ? (
-                  answerOption?.analysis ? (
-                    <div className="bh-q-result-text is-ai"><b>AI 讲题</b><QuestionMarkdown text={question.ai} /></div>
-                  ) : (
-                    <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={question.ai} /></div>
-                  )
-                ) : !answerOption?.analysis ? (
-                  <p className="bh-q-result-text">暂无解析</p>
-                ) : null}
+                {!library && answerAnalysis}
               </div>
             ) : null}
 
-            <div className="bh-q-foot">
+            {library ? (
+              <details className="bh-q-result">
+                <summary className="cursor-pointer">答案解析</summary>
+                {correctAnswer && <div className="bh-q-result-text">
+                  <b>正确答案</b>
+                  {customQuestion?.type === 'judge' ? answerOption?.text : <QuestionMarkdown text={correctAnswer} />}
+                </div>}
+                {customQuestion?.referenceAnswer && <div className="bh-q-result-text">
+                  <b>参考答案</b><QuestionMarkdown text={customQuestion.referenceAnswer} />
+                </div>}
+                {customQuestion?.scorePoints && <div className="bh-q-result-text">
+                  <b>评分点</b>
+                  <ol>{customQuestion.scorePoints.map((point, index) => <li key={index}>{point}</li>)}</ol>
+                </div>}
+                {record && !record.ok && pickedOption?.analysis && (
+                  <div className="bh-q-result-note">你选了 {record.pick}<QuestionMarkdown text={pickedOption.analysis} /></div>
+                )}
+                {answerAnalysis}
+              </details>
+            ) : <div className="bh-q-foot">
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || cur === 0} onClick={goPrev}>← 上一题</button>
               <div className="bh-q-foot-main">
                 {!attempt && <button
@@ -527,11 +565,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                 </button>}
                 <button type="button" className="bh-btn bh-btn-grape" disabled={busy || cur >= list.length - 1} onClick={goNext}>下一题 →</button>
               </div>
-            </div>
+            </div>}
           </section>
 
           <aside className="bh-q-side">
-            <AnswerSheet
+            {library ? <div className="bh-sheet" /> : <AnswerSheet
               items={list}
               answers={answers}
               cur={cur}
@@ -544,12 +582,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
               onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
               onSubmit={() => setSubmitOpen(true)}
-            />
+            />}
           </aside>
         </div>
       </div>
 
-      <Modal
+      {!library && <Modal
         open={submitOpen}
         title={attempt && !attempt.submitted ? '确认交卷' : '交卷结果'}
         onClose={() => !submitting && setSubmitOpen(false)}
@@ -587,7 +625,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
               : '全部完成，继续保持。'}
           </p>
         </div>
-      </Modal>
+      </Modal>}
     </main>
   )
 }

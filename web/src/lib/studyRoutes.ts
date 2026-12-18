@@ -1,3 +1,5 @@
+import type { Question } from '../data/types'
+
 export const practiceMinePath = '/practice/mine'
 export const libraryMinePath = '/library/mine'
 export const mindMapMinePath = '/mind-map/mine'
@@ -15,7 +17,17 @@ export type CalendarMode = (typeof calendarModes)[number]
 export type ClassSection = 'tasks' | 'members' | 'requests'
 export const classPaperPattern = '/classes/:classId/papers/:paperId'
 export const classAttemptPattern = classPaperPattern + '/attempts/:attemptId'
+export const libraryQuestionPattern = '/library/:questionCode'
+export const libraryCustomQuestionPattern = libraryMinePath + '/:customQuestionId'
 
+export function libraryQuestionCode({ year, number }: Question) {
+  if (year === undefined || number === undefined) return undefined
+  return String(year % 100).padStart(2, '0') + String(number).padStart(2, '0')
+}
+
+export const libraryQuestionPath = (question: Question) =>
+  '/library/' + encodeURIComponent(libraryQuestionCode(question) ?? question.id)
+export const libraryCustomQuestionPath = (id: number) => libraryMinePath + '/' + id
 export const practiceQuestionPath = (id: string) => '/practice/questions/' + encodeURIComponent(id)
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)
 export const practicePaperPath = (id: string) => '/practice/papers/' + encodeURIComponent(id)

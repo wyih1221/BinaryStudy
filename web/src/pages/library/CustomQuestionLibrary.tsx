@@ -1,6 +1,7 @@
 import { SearchInput } from '../../components/SearchInput'
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import {
   customQuestionApi, customQuestionPageSize, customQuestionTypes, customSubjects,
   initialCustomQuestionFilters,
@@ -11,6 +12,7 @@ import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
 import { QuestionTags } from '../../components/QuestionTags'
 import { toast } from '../../lib/toast'
+import { libraryCustomQuestionPath } from '../../lib/studyRoutes'
 import { useAuth } from '../../stores/auth'
 import { blankCustomQuestion, CustomQuestionEditor } from './CustomQuestionEditor'
 import styles from './CustomQuestions.module.css'
@@ -182,11 +184,11 @@ export function CustomQuestionLibrary() {
                   <span>{customQuestionTypes[item.type]}</span><span>{item.subject}</span>
                   {item.chapter && <span>{item.chapter}</span>}<span>难度 {item.difficulty}</span>
                 </div>
-                <button type="button" className={styles.stem} onClick={() => setSelected(item.id)}>{item.stem}</button>
+                <Link className={styles.stem} to={libraryCustomQuestionPath(item.id)}>{item.stem}</Link>
                 <QuestionTags topics={item.topics} />
               </div>
               <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setSelected(item.id)}
-                aria-label={'查看题目 ' + item.id}>查看</button>
+                aria-label={'管理题目 ' + item.id}>管理</button>
             </article>
           ))}
           <Pagination page={page} pageCount={pageCount} label="自建题分页底部" onChange={changePage} />

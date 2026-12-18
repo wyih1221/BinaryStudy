@@ -14,7 +14,7 @@ import { queryClient } from './lib/queryClient'
 import { runWithNativeLoading } from './lib/nativeLoading'
 import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
-  classSectionPatterns, legacyStudyPath, libraryMinePath, libraryOfficialPath, mindMapMinePath,
+  classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceMinePath, practiceOfficialPath,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
@@ -41,6 +41,7 @@ const FocusPage = lazyPage(() => import('./pages/focus/FocusPage').then((module)
 const FortunePage = lazyPage(() => import('./pages/fortune/FortunePage').then((module) => ({ default: module.FortunePage })))
 const ForgotPasswordPage = lazyPage(() => import('./pages/forgot/ForgotPassword').then((module) => ({ default: module.ForgotPasswordPage })))
 const LibraryPage = lazyPage(() => import('./pages/library/LibraryPage').then((module) => ({ default: module.LibraryPage })))
+const LibraryQuestionPage = lazyPage(() => import('./pages/library/LibraryQuestionPage').then((module) => ({ default: module.LibraryQuestionPage })))
 const LoginPage = lazyPage(() => import('./pages/login/Login').then((module) => ({ default: module.LoginPage })))
 const MistakesPage = lazyPage(() => import('./pages/mistakes/MistakesPage').then((module) => ({ default: module.MistakesPage })))
 const MindMapPage = lazyPage(() => import('./pages/mind-map/MindMapPage').then((module) => ({ default: module.MindMapPage })))
@@ -71,6 +72,8 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: libraryOfficialPath, Page: LibraryPage, practice: true },
   { path: libraryMinePath, Page: LibraryPage, practice: true },
   { path: '/library/select', Page: LibraryPage, practice: true },
+  { path: libraryQuestionPattern, Page: LibraryQuestionPage, practice: true },
+  { path: libraryCustomQuestionPattern, Page: LibraryQuestionPage },
   { path: '/classes', Page: ClassesPage },
   { path: classesMinePath, Page: ClassesPage },
   { path: classesLobbyPath, Page: ClassesPage },
@@ -155,7 +158,7 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
   const page = findPage(effectivePath, authenticated)
   if (!page) return
 
-  const route = SHELL_ROUTES.find((item) => item.Page === page.Page)
+  const route = SHELL_ROUTES.find((item) => item === page)
   const tasks: Promise<unknown>[] = [page.Page.preload()]
 
   if (page.Page === DashboardPage) {

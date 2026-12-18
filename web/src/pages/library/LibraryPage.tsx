@@ -8,9 +8,8 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { libraryMinePath, libraryOfficialPath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
-import type { Question } from '../../data/types'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
@@ -22,11 +21,6 @@ type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
 const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
 const SELECTION_PATH = '/library/select'
-
-function questionCode({ year, number }: Question) {
-  if (year === undefined || number === undefined) return undefined
-  return String(year % 100).padStart(2, '0') + String(number).padStart(2, '0')
-}
 
 interface FilterSelectProps {
   label: string
@@ -73,8 +67,6 @@ export function LibraryPage() {
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>([])
-  const [preview, setPreview] = useState<Question | null>(null)
-  const previewCode = preview && questionCode(preview)
 
   useEffect(() => {
     if (!selecting) {
@@ -114,7 +106,7 @@ export function LibraryPage() {
 
   const shown = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
-    const matchesCode = /^\d{4}$/.test(kw) && questions.some((q) => questionCode(q) === kw)
+    const matchesCode = /^\d{4}$/.test(kw) && questions.some((q) => libraryQuestionCode(q) === kw)
     return questions.filter((q) => {
       if (favoritesOnly && !favorites.includes(q.id)) return false
       if (subject !== '全部' && q.subject !== subject) return false
@@ -122,7 +114,7 @@ export function LibraryPage() {
       if (year && q.year !== Number(year)) return false
       if (chapter !== '全部' && q.chapter !== chapter) return false
       if (difficulty !== '全部' && q.level !== difficulty) return false
-      if (matchesCode) return questionCode(q) === kw
+      if (matchesCode) return libraryQuestionCode(q) === kw
       if (kw && ![q.stem, q.subject, q.chapter, q.ai, ...q.options.map((option) => option.analysis)]
         .some((text) => text.toLowerCase().includes(kw))) return false
       return true
@@ -387,7 +379,7 @@ export function LibraryPage() {
                 <div className="bh-lib-list">
                   {pagination.items.map((q, i) => {
                     const number = pagination.offset + i + 1
-                    const code = questionCode(q)
+                    const code = libraryQuestionCode(q)
                     const subjectTags = new Set([q.subject, q.chapter, ...(q.topics ?? [])])
                     const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
                     const details = (
@@ -419,10 +411,9 @@ export function LibraryPage() {
                         {details}
                       </label>
                     ) : (
-                      <button key={q.id} type="button" className={`bh-lib-item ${styles.previewButton}`}
-                        onClick={() => setPreview(q)}>
+                      <Link key={q.id} to={libraryQuestionPath(q)} className="bh-lib-item">
                         {details}
-                      </button>
+                      </Link>
                     )
                   })}
                 </div>
@@ -450,23 +441,6 @@ export function LibraryPage() {
           </div>
         )}
       </div>
-      {preview && (
-        <Modal open wide className={styles.previewModal} title={previewCode ? `题目 ${previewCode}` : '题目预览'}
-          onClose={() => setPreview(null)}>
-          <QuestionMarkdown className={styles.previewStem} text={preview.stem} figures={preview.figures} />
-          {preview.options.length > 0 && (
-            <ul className={styles.previewOptions}>
-              {preview.options.map((option) => (
-                <li key={option.key}>
-                  <b>{option.key}.</b>
-                  <QuestionMarkdown text={option.text} figures={option.figures} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {preview.ai && <><b>答案 {preview.answer} · 解析</b><QuestionMarkdown text={preview.ai} /></>}
-        </Modal>
-      )}
       {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
         filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
         onClose={() => setPaperMode(null)} onSaved={() => { if (paperMode === 'manual') setSelected([]) }} />}
