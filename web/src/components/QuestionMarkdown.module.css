@@ -54,10 +54,15 @@
 
 .content img {
   display: block;
-  max-width: max(100%, 42rem);
+  max-width: 100%;
   height: auto;
   margin-block: 0.5em;
   background: white;
+}
+
+.content img[data-exam-figure='comprehensive'] {
+  zoom: 0.48;
+  max-width: 100%;
 }
 
 .content :global(.katex) {
@@ -89,5 +94,21 @@
 }
 
 .compact > div > :not(:first-child, :has(img)) {
+  display: none;
+}
+
+.singleLine > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.singleLine p {
+  display: inline;
+  margin: 0;
+}
+
+.singleLine img,
+.singleLine br {
   display: none;
 }

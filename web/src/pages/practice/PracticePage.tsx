@@ -471,7 +471,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
               <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {attempt?.paper.title ?? (library ? (libraryCode ? `题目${libraryCode}` : `题目${customQuestion?.id ?? ''}`) : questionId ? '单题练习' : '练习')}
+                {attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
               </span>
             </h1>
             {!library && <p className="bh-prac-sub">

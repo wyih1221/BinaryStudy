@@ -20,7 +20,8 @@ marked.use({
     image(token) {
       const text = escapeHtml(token.text)
       if (!/^\/api\/exam-assets\/exam-\d{4}-\d{2}\/[a-z\d.-]+\.(?:svg|png|jpg)$/i.test(token.href)) return text
-      return `<img src="${escapeHtml(apiBase + token.href)}" alt="${text}" loading="lazy">`
+      const kind = /\/exam-\d{4}-4[1-7]\//.test(token.href) ? ' data-exam-figure="comprehensive"' : ''
+      return `<img src="${escapeHtml(apiBase + token.href)}" alt="${text}" loading="lazy"${kind}>`
     },
     link(token) {
       const text = this.parser.parseInline(token.tokens)
@@ -35,14 +36,18 @@ interface Props {
   figures?: string[]
   className?: string
   compact?: boolean
+  singleLine?: boolean
 }
 
-export function QuestionMarkdown({ text, figures, className, compact }: Props) {
-  const html = marked.parse(text, { async: false })
+export function QuestionMarkdown({ text, figures, className, compact, singleLine }: Props) {
+  const source = singleLine
+    ? text.replace(/!\[[^\]\n]*\]\([^\)\n]+\)/g, ' ').replace(/\s*\n+\s*/g, ' ').trim()
+    : text
+  const html = marked.parse(source, { async: false })
   return (
-    <div className={[styles.content, compact && styles.compact, className].filter(Boolean).join(' ')}>
+    <div className={[styles.content, compact && styles.compact, singleLine && styles.singleLine, className].filter(Boolean).join(' ')}>
       <div dangerouslySetInnerHTML={{ __html: html }} />
-      <ExamFigures figures={figures} />
+      {!singleLine && <ExamFigures figures={figures} />}
     </div>
   )
 }

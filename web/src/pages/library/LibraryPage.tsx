@@ -394,8 +394,8 @@ export function LibraryPage() {
                     const details = (
                       <>
                         {code && <span className={`bh-lib-no ${styles.questionCode}`}>{code}</span>}
-                        <span className="bh-lib-main">
-                          <QuestionMarkdown className="bh-lib-stem" text={q.stem} figures={q.figures} compact />
+                        <span className="bh-lib-main min-w-0 overflow-hidden">
+                          <QuestionMarkdown className="bh-lib-stem" text={q.stem} singleLine />
                           <span className={styles.questionTags}>
                             {q.level !== '未标注' && (
                               <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
