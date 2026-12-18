@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方题库 / 我的题库 / 组卷按钮位置重构 · PM 候选方案（A–H）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* 严格控制全页 5 种字号: 20px / 15px / 13px / 12px / 11px */
+    .pm-board {
+      width: min(calc(100% - 32px), 1240px);
+      margin: 0 auto;
+      padding: 20px 0 64px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      margin-bottom: 24px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.3; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .pm-nav a {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+    }
+    .pm-mode-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+    html.dark .pm-mode-toggle button.is-on { color: #161629; }
+
+    /* 候选列表 */
+    .pm-list { display: grid; gap: 32px; }
+    .pm-item { scroll-margin-top: 90px; min-width: 0; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--grape);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      flex: none;
+    }
+    html.dark .pm-badge { color: #161629; }
+    .pm-item-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+    .pm-item-head span { font-size: 12px; color: var(--ink-faint); }
+
+    /* 独立预览画布 */
+    .preview-stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--v3-bg, var(--cream));
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      padding: 20px 24px 18px;
+      box-shadow: 0 12px 30px -14px rgba(16, 24, 40, 0.18);
+      transition: max-width .22s ease;
+    }
+    body.is-mobile .preview-stage {
+      max-width: 390px;
+      padding: 14px 12px;
+      border-radius: 16px;
+    }
+
+    /* 公共基础组件（贴合现有 SegmentedSlider + FilterCard + PaperButtons） */
+    .seg-gray {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .seg-gray::-webkit-scrollbar { display: none; }
+    .seg-gray button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .seg-gray button.is-on {
+      background: var(--grape);
+      color: #fff;
+      box-shadow: 0 2px 8px color-mix(in srgb, var(--grape) 30%, transparent);
+    }
+    html.dark .seg-gray button.is-on { color: #161629; }
+
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .btn-pill:hover { border-color: var(--grape); color: var(--grape); }
+    .btn-pill.is-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--grape) 25%, transparent);
+    }
+    html.dark .btn-pill.is-primary { color: #161629; }
+
+    /* shadcn 风格连体按钮组 (ButtonGroup) */
+    .btn-group {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--paper);
+      overflow: hidden;
+      max-width: 100%;
+    }
+    .btn-group button {
+      border: 0;
+      border-right: 1px solid var(--line);
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      height: 32px;
+      padding: 0 12px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .btn-group button:last-child { border-right: 0; }
+    .btn-group button:hover { background: var(--grape-soft); color: var(--grape); }
+    .btn-group button.is-primary {
+      background: var(--grape);
+      color: #fff;
+    }
+    html.dark .btn-group button.is-primary { color: #161629; }
+
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    body.is-mobile .actions-row .btn-pill {
+      flex: 1 0 auto;
+    }
+
+    /* 模拟现有筛选卡 */
+    .f-card {
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      box-shadow: var(--sh-3);
+      display: grid;
+      gap: 12px;
+    }
+    body.is-mobile .f-card { padding: 14px; }
+    .f-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      min-width: 0;
+    }
+    body.is-mobile .f-row { flex-direction: column; gap: 6px; }
+    .f-label {
+      flex: none;
+      min-width: 36px;
+      padding-top: 5px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    body.is-mobile .f-label { padding-top: 0; font-size: 12px; color: var(--ink-soft); }
+    .f-block {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+    .f-select, .f-search {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--line-strong);
+      background: var(--cream);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .f-tag-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--grape);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+    }
+    .f-empty { font-size: 12px; color: var(--ink-faint); padding-top: 5px; }
+    body.is-mobile .f-empty { padding-top: 0; }
+    .f-divider {
+      border-top: 1px dashed var(--line-strong);
+      padding-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .f-count { font-size: 12px; color: var(--ink-soft); }
+    .f-count strong { font-size: 15px; font-weight: 800; color: var(--ink); margin: 0 3px; }
+
+    /* 模拟列表首条，用于体现“组卷/筛选/列表”的衔接距离 */
+    .q-sample {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .q-no {
+      padding: 2px 7px;
+      border-radius: 7px;
+      background: var(--grape-soft);
+      color: var(--grape);
+      font-size: 11px;
+      font-weight: 800;
+      flex: none;
+    }
+    .q-stem {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 各方案专属布局 */
+    .bar-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .page-head-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .page-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .page-title-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* 方案 C: 卡片顶栏 */
+    .f-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    /* 方案 F: 白色统一控制条 */
+    .toolbar-surface {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      box-shadow: var(--sh-3);
+    }
+    .toolbar-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      margin-right: 2px;
+    }
+
+    /* 方案 H: 右侧组卷操作栏（宽屏并排，窄屏上下） */
+    .split-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 236px;
+      gap: 12px;
+      align-items: stretch;
+    }
+    body.is-mobile .split-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .paper-rail {
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      box-shadow: var(--sh-3);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .paper-rail-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .paper-rail-stack {
+      display: grid;
+      gap: 8px;
+    }
+    .paper-rail-btn {
+      width: 100%;
+      text-align: left;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--cream);
+      color: var(--ink);
+      cursor: pointer;
+      display: grid;
+      gap: 2px;
+    }
+    .paper-rail-btn:hover { border-color: var(--grape); }
+    .paper-rail-btn.is-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+    }
+    html.dark .paper-rail-btn.is-primary { color: #161629; }
+    .paper-rail-btn strong { font-size: 12px; font-weight: 700; }
+    .paper-rail-btn span { font-size: 11px; opacity: 0.78; }
+    body.is-mobile .paper-rail-stack {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    body.is-mobile .paper-rail-btn span { display: none; }
+    body.is-mobile .paper-rail-btn { text-align: center; padding: 8px 6px; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>官方题库 / 我的题库 / 组卷按钮位置重构 · PM 候选（A–H）</h1>
+        <p>对比 8 种空间排布：解决当前「来源在最顶、组卷掉在筛选卡下方」的视觉割裂与纵向占位</p>
+      </div>
+      <div class="pm-controls">
+        <nav class="pm-nav" aria-label="方案跳转">
+          <a href="#plan-a">A</a>
+          <a href="#plan-b">B</a>
+          <a href="#plan-c">C</a>
+          <a href="#plan-d">D</a>
+          <a href="#plan-e">E</a>
+          <a href="#plan-f">F</a>
+          <a href="#plan-g">G</a>
+          <a href="#plan-h">H</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口切换">
+          <button type="button" class="is-on" data-view="desktop">桌面宽度</button>
+          <button type="button" data-view="mobile">390px 手机</button>
+        </div>
+        <div class="pm-mode-toggle" role="group" aria-label="主题切换">
+          <button type="button" class="is-on" data-theme="light">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="pm-list">
+
+      <!-- 方案 A -->
+      <section id="plan-a" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">A</span>
+          <h2>顶栏双端对齐（来源左置 + 组卷右置）</h2>
+          <span>把组卷上提到筛选卡上方，与「官方题库 / 我的题库」左右平齐，筛选卡底部只留结果统计</span>
+        </div>
+        <div class="preview-stage">
+          <div class="bar-between">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+            <div class="actions-row">
+              <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+              <button type="button" class="btn-pill">按筛选结果组卷</button>
+              <button type="button" class="btn-pill">随机组卷</button>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 B -->
+      <section id="plan-b" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">B</span>
+          <h2>标题行融合 + 筛选卡底栏合流</h2>
+          <span>「官方题库 / 我的题库」并入页面标题行；三个组卷按钮收进筛选卡底栏，紧邻「846 条结果」</span>
+        </div>
+        <div class="preview-stage">
+          <div class="page-head-inline">
+            <div class="page-title-group">
+              <h3 class="page-title">题库</h3>
+              <div class="seg-gray">
+                <button type="button" class="is-on">官方题库</button>
+                <button type="button">我的题库</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+              <div class="actions-row">
+                <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+                <button type="button" class="btn-pill">按筛选结果组卷</button>
+                <button type="button" class="btn-pill">随机组卷</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 C -->
+      <section id="plan-c" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">C</span>
+          <h2>筛选卡顶栏合流（Single Card Header）</h2>
+          <span>把「官方题库 / 我的题库」和三个组卷按钮都收进筛选卡顶栏，消除卡片外部零散控件</span>
+        </div>
+        <div class="preview-stage">
+          <div class="f-card">
+            <div class="f-card-head">
+              <div class="seg-gray">
+                <button type="button" class="is-on">官方题库</button>
+                <button type="button">我的题库</button>
+              </div>
+              <div class="actions-row">
+                <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+                <button type="button" class="btn-pill">按筛选结果组卷</button>
+                <button type="button" class="btn-pill">随机组卷</button>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 D -->
+      <section id="plan-d" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">D</span>
+          <h2>底栏连体按钮组（shadcn ButtonGroup）</h2>
+          <span>顶部左置来源切换；筛选卡底栏右侧用连体按钮组承载 3 个组卷入口，减少独立胶囊的散乱感</span>
+        </div>
+        <div class="preview-stage">
+          <div class="bar-between">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+              <div class="btn-group" role="group" aria-label="组卷操作">
+                <button type="button" class="is-primary">手动选题组卷</button>
+                <button type="button">按筛选结果组卷</button>
+                <button type="button">随机组卷</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 E -->
+      <section id="plan-e" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">E</span>
+          <h2>筛选卡纯净化 + 列表工具条（结果数与组卷同行）</h2>
+          <span>筛选卡只负责条件输入；把「共计 846 条结果」移出筛选卡，与 3 个组卷按钮组成列表正上方的工具条</span>
+        </div>
+        <div class="preview-stage">
+          <div class="bar-between">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+          </div>
+
+          <div class="bar-between" style="margin: 12px 0 10px;">
+            <span class="f-count">共计 <strong>846</strong> 条结果</span>
+            <div class="actions-row">
+              <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+              <button type="button" class="btn-pill">按筛选结果组卷</button>
+              <button type="button" class="btn-pill">随机组卷</button>
+            </div>
+          </div>
+
+          <div class="q-sample" style="margin-top: 0;">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 F -->
+      <section id="plan-f" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">F</span>
+          <h2>顶部独立控制条（Toolbar Surface）</h2>
+          <span>顶部一张轻量白底工具条承载「来源切换 + 组卷」，与下方筛选卡、题目列表形成三段清晰层次</span>
+        </div>
+        <div class="preview-stage">
+          <div class="toolbar-surface">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+            <div class="actions-row">
+              <span class="toolbar-label">组卷</span>
+              <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+              <button type="button" class="btn-pill">按筛选结果组卷</button>
+              <button type="button" class="btn-pill">随机组卷</button>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 G -->
+      <section id="plan-g" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">G</span>
+          <h2>最小改动演进：顶部来源左置 + 组卷收入筛选卡底栏</h2>
+          <span>保留当前所有控件样式与顺序，仅将 3 个组卷按钮从卡外移入底栏右侧，与「共计 846 条结果」同行</span>
+        </div>
+        <div class="preview-stage">
+          <div class="bar-between">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+          </div>
+
+          <div class="f-card">
+            <div class="f-row">
+              <span class="f-label">科目</span>
+              <div class="f-block">
+                <div class="seg-gray">
+                  <button type="button" class="is-on">全部</button>
+                  <button type="button">数据结构</button>
+                  <button type="button">计算机组成原理</button>
+                  <button type="button">操作系统</button>
+                </div>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">条件</span>
+              <div class="f-block">
+                <span class="f-select">题目难度范围 ▾</span>
+                <span class="f-tag-btn">知识点/年份/题型</span>
+                <span class="f-search">搜索题号、题干或解析</span>
+              </div>
+            </div>
+            <div class="f-row">
+              <span class="f-label">已选</span>
+              <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+            </div>
+            <div class="f-divider">
+              <span class="f-count">共计 <strong>846</strong> 条结果</span>
+              <div class="actions-row">
+                <button type="button" class="btn-pill is-primary">手动选题组卷</button>
+                <button type="button" class="btn-pill">按筛选结果组卷</button>
+                <button type="button" class="btn-pill">随机组卷</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 方案 H -->
+      <section id="plan-h" class="pm-item">
+        <div class="pm-item-head">
+          <span class="pm-badge">H</span>
+          <h2>双栏并行：左侧筛选卡 + 右侧组卷操作卡</h2>
+          <span>桌面端利用横向宽度将 3 个组卷入口做成右侧竖排卡片（附带简短说明），高度压缩到最低</span>
+        </div>
+        <div class="preview-stage">
+          <div class="bar-between">
+            <div class="seg-gray">
+              <button type="button" class="is-on">官方题库</button>
+              <button type="button">我的题库</button>
+            </div>
+            <span class="f-count">共计 <strong>846</strong> 条结果</span>
+          </div>
+
+          <div class="split-layout">
+            <div class="f-card">
+              <div class="f-row">
+                <span class="f-label">科目</span>
+                <div class="f-block">
+                  <div class="seg-gray">
+                    <button type="button" class="is-on">全部</button>
+                    <button type="button">数据结构</button>
+                    <button type="button">计算机组成原理</button>
+                    <button type="button">操作系统</button>
+                  </div>
+                </div>
+              </div>
+              <div class="f-row">
+                <span class="f-label">条件</span>
+                <div class="f-block">
+                  <span class="f-select">题目难度范围 ▾</span>
+                  <span class="f-tag-btn">知识点/年份/题型</span>
+                  <span class="f-search">搜索题号、题干或解析</span>
+                </div>
+              </div>
+              <div class="f-row">
+                <span class="f-label">已选</span>
+                <div class="f-block"><span class="f-empty">暂无已选择的标签，可在上方进行选择</span></div>
+              </div>
+            </div>
+
+            <aside class="paper-rail" aria-label="组卷操作">
+              <div class="paper-rail-title">
+                <span>快速组卷</span>
+              </div>
+              <div class="paper-rail-stack">
+                <button type="button" class="paper-rail-btn is-primary">
+                  <strong>手动选题组卷</strong>
+                  <span>进入勾选模式自选题目</span>
+                </button>
+                <button type="button" class="paper-rail-btn">
+                  <strong>按筛选结果组卷</strong>
+                  <span>直接基于当前 846 题生成</span>
+                </button>
+                <button type="button" class="paper-rail-btn">
+                  <strong>随机组卷</strong>
+                  <span>按设定题量随机抽取</span>
+                </button>
+              </div>
+            </aside>
+          </div>
+
+          <div class="q-sample">
+            <span class="q-no">0001</span>
+            <span class="q-stem">下列关于栈和队列的叙述中，正确的是……</span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-view]').forEach((b) => b.classList.remove('is-on'))
+        btn.classList.add('is-on')
+        document.body.classList.toggle('is-mobile', btn.dataset.view === 'mobile')
+      })
+    })
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-theme]').forEach((b) => b.classList.remove('is-on'))
+        btn.classList.add('is-on')
+        document.documentElement.classList.toggle('dark', btn.dataset.theme === 'dark')
+      })
+    })
+  </script>
+</body>
+</html>

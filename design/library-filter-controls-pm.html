@@ -1,0 +1,1661 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方题库 · 按钮与选择菜单重构 PM（A–H）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* 严格控制全页 5 种字号: 20px / 15px / 13px / 12px / 11px */
+    .pm-board {
+      width: min(calc(100% - 32px), 1240px);
+      margin: 0 auto;
+      padding: 20px 0 110px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 60;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      margin-bottom: 26px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.3; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .pm-nav a {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+    }
+    .pm-mode-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+    html.dark .pm-mode-toggle button.is-on { color: #161629; }
+
+    .pm-list { display: grid; gap: 42px; }
+    .pm-item { scroll-margin-top: 90px; min-width: 0; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--grape);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    html.dark .pm-badge { color: #161629; }
+    .pm-item-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+    .pm-item-head span { font-size: 12px; color: var(--ink-faint); }
+
+    .preview-stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      padding: 20px 22px 16px;
+      box-shadow: 0 12px 30px -14px rgba(16, 24, 40, 0.16);
+      position: relative;
+      overflow: visible;
+      transition: max-width .22s ease;
+    }
+    body.is-mobile .preview-stage {
+      max-width: 390px;
+      padding: 12px;
+      border-radius: 16px;
+    }
+
+    .stage-status {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line-strong);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+    .stage-status b { color: var(--ink); }
+    .reset-btn {
+      border: 0;
+      background: transparent;
+      color: var(--grape-deep);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .reset-btn:hover { background: var(--grape-soft); }
+
+    /* 通用容器 & 弹出菜单基础 */
+    .surface {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: var(--shadow-soft);
+      display: grid;
+      gap: 12px;
+    }
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .flex-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    .pop-anchor { position: relative; display: inline-flex; }
+    .popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 50;
+      min-width: 220px;
+      max-width: min(300px, 85vw);
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: 0 14px 32px -8px rgba(16, 24, 40, 0.24);
+      padding: 6px;
+      display: grid;
+      gap: 4px;
+    }
+    body.is-mobile .popover { left: 0; right: auto; max-width: 310px; }
+    .pop-search {
+      width: 100%;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+      margin-bottom: 2px;
+    }
+    .pop-search:focus { border-color: var(--grape); }
+    .pop-list { max-height: 210px; overflow-y: auto; display: grid; gap: 2px; }
+    .pop-opt {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: left;
+    }
+    .pop-opt:hover { background: var(--grape-soft); color: var(--grape-deep); }
+    .pop-opt.is-on { background: var(--grape-soft); color: var(--grape-deep); font-weight: 800; }
+    .pop-check {
+      width: 15px; height: 15px; border-radius: 4px;
+      border: 1.5px solid var(--line-strong);
+      display: inline-grid; place-items: center;
+      font-size: 11px; flex: none;
+    }
+    .pop-opt.is-on .pop-check { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .pop-opt.is-on .pop-check { color: #161629; }
+    .pop-foot {
+      border-top: 1px solid var(--line);
+      padding-top: 4px;
+      margin-top: 2px;
+      display: flex;
+      justify-content: center;
+    }
+    .pop-foot button {
+      width: 100%; border: 0; background: transparent; padding: 5px;
+      border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--ink-faint); cursor: pointer;
+    }
+    .pop-foot button:hover { background: var(--cream); color: var(--ink); }
+
+    .search-inp {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 210px;
+    }
+    .search-inp svg { position: absolute; left: 10px; color: var(--ink-faint); pointer-events: none; }
+    .search-inp input {
+      width: 100%;
+      height: 34px;
+      padding: 0 12px 0 32px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .search-inp input:focus { border-color: var(--grape); background: var(--paper); }
+
+    /* 通用药丸按钮 */
+    .pill-btn {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: .14s ease;
+    }
+    .pill-btn:hover { border-color: var(--grape); color: var(--grape-deep); }
+    .pill-btn.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .pill-btn.is-on { color: #161629; }
+    .pill-btn.is-fav.is-on { background: var(--mango-soft); border-color: var(--mango); color: var(--mango-deep); }
+
+    /* ================= A · shadcn/ui Faceted Popover ================= */
+    .a-seg {
+      display: inline-flex;
+      flex-wrap: wrap;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .a-seg button {
+      border: 0; background: transparent; padding: 5px 11px; border-radius: 7px;
+      font-size: 12px; font-weight: 700; color: var(--ink-faint); cursor: pointer;
+    }
+    .a-seg button.is-on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .a-dashed-btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px dashed var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .a-dashed-btn:hover, .a-dashed-btn.is-open { border-color: var(--grape); background: var(--grape-soft); }
+    .a-dashed-btn.is-active { border-style: solid; border-color: var(--grape); }
+    .a-vdiv { width: 1px; height: 14px; background: var(--line-strong); }
+    .a-badge {
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    /* ================= B · Linear 级联「+ 添加筛选」胶囊构建器 ================= */
+    .b-chip {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 12px;
+      background: var(--paper);
+    }
+    .b-chip-k { padding: 4px 8px; background: var(--paper-2); color: var(--ink-faint); font-weight: 700; border-right: 1px solid var(--line); }
+    .b-chip-op { padding: 4px 6px; color: var(--ink-faint); border-right: 1px solid var(--line); }
+    .b-chip-v { padding: 4px 8px; color: var(--grape-deep); font-weight: 800; cursor: pointer; background: var(--grape-soft); border: 0; font-size: 12px; }
+    .b-chip-x { padding: 4px 7px; border: 0; border-left: 1px solid var(--line); background: var(--paper); color: var(--ink-faint); cursor: pointer; font-weight: 700; }
+    .b-chip-x:hover { background: var(--err-soft); color: var(--err); }
+    .b-add-btn {
+      height: 30px; padding: 0 11px; border-radius: 8px;
+      border: 1px dashed var(--grape); background: var(--grape-soft); color: var(--grape-deep);
+      font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+
+    /* ================= C · 高频外显矩阵 ================= */
+    .c-matrix { display: grid; gap: 10px; }
+    .c-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .c-label { font-size: 11px; font-weight: 800; color: var(--ink-faint); min-width: 36px; }
+    .c-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+    .c-seg {
+      display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper-2);
+    }
+    .c-seg button {
+      border: 0; border-right: 1px solid var(--line); background: transparent;
+      padding: 4px 10px; font-size: 12px; font-weight: 700; color: var(--ink-soft); cursor: pointer;
+    }
+    .c-seg button:last-child { border-right: 0; }
+    .c-seg button.is-on { background: var(--grape); color: #fff; }
+    html.dark .c-seg button.is-on { color: #161629; }
+
+    /* ================= D · 聚合 Mega-Popover ================= */
+    .d-trigger {
+      height: 34px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink);
+      font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .d-trigger.is-on { border-color: var(--grape); background: var(--grape-soft); color: var(--grape-deep); }
+    .d-mega {
+      margin-top: 4px;
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+      display: none;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .d-mega.is-open { display: grid; }
+    body.is-mobile .d-mega { grid-template-columns: minmax(0, 1fr); }
+    .d-col-title { font-size: 11px; font-weight: 800; color: var(--ink-faint); margin: 0 0 8px; }
+    .d-grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+
+    /* ================= E · Base UI 拼接式分组选择条 ================= */
+    .e-attached {
+      display: inline-flex;
+      flex-wrap: wrap;
+      border: 1px solid var(--line-strong);
+      border-radius: 11px;
+      background: var(--paper);
+      overflow: visible;
+    }
+    .e-seg-item { position: relative; border-right: 1px solid var(--line); }
+    .e-seg-item:last-child { border-right: 0; }
+    body.is-mobile .e-attached { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    body.is-mobile .e-seg-item { border-right: 0; border-bottom: 1px solid var(--line); }
+    .e-seg-btn {
+      height: 34px; padding: 0 11px; border: 0; background: transparent;
+      color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; width: 100%; justify-content: space-between;
+    }
+    .e-seg-btn:hover { background: var(--paper-2); }
+    .e-seg-btn.is-active { background: var(--grape-soft); color: var(--grape-deep); font-weight: 800; }
+    .e-seg-k { color: var(--ink-faint); font-weight: 600; }
+    .e-cnt { font-size: 11px; opacity: .7; }
+
+    /* ================= F · 浮动双行标签选择器 ================= */
+    .f-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .f-picker {
+      min-width: 118px;
+      height: 44px;
+      padding: 4px 12px;
+      border-radius: 11px;
+      border: 1.5px solid var(--line);
+      background: var(--paper-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: .14s ease;
+    }
+    .f-picker:hover, .f-picker.is-open { border-color: var(--grape); background: var(--paper); }
+    .f-picker.is-active { border-color: var(--grape); background: var(--grape-soft); }
+    .f-picker-k { display: block; font-size: 11px; color: var(--ink-faint); line-height: 1.1; }
+    .f-picker-v { display: block; font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.25; }
+    .f-year-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 4px; }
+    .f-year-cell {
+      padding: 6px 4px; border-radius: 7px; border: 1px solid var(--line); background: var(--paper-2);
+      font-size: 12px; font-weight: 700; color: var(--ink); cursor: pointer; text-align: center;
+    }
+    .f-year-cell.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .f-year-cell.is-on { color: #161629; }
+
+    /* ================= G · 侧滑/底滑筛选抽屉 ================= */
+    .g-stage-wrap { position: relative; min-height: 110px; }
+    .g-drawer {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1.5px solid var(--grape);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: var(--shadow-float);
+      display: none;
+      gap: 12px;
+    }
+    .g-drawer.is-open { display: grid; }
+    .g-drawer-cols {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    body.is-mobile .g-drawer-cols { grid-template-columns: minmax(0, 1fr); }
+
+    /* ================= H · 命令式 Token 搜索筛选框 ================= */
+    .h-cmd-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      border: 1.5px solid var(--line-strong);
+      background: var(--paper);
+      min-height: 44px;
+    }
+    .h-cmd-bar:focus-within { border-color: var(--grape); box-shadow: 0 0 0 3px var(--grape-soft); }
+    .h-token {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 7px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .h-token button { border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 800; padding: 0 2px; }
+    .h-cmd-input {
+      flex: 1 1 160px;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+      font-family: inherit;
+      height: 28px;
+    }
+
+    /* ================= ★ 洛谷同款多维筛选卡 & 选择标签弹窗 ================= */
+    .lg-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-soft);
+      display: grid;
+      gap: 14px;
+    }
+    .lg-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+    body.is-mobile .lg-row { flex-direction: column; gap: 6px; }
+    .lg-label {
+      flex: none;
+      min-width: 64px;
+      padding-top: 4px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .lg-block {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .lg-group-pill {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 2px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--sky) 14%, var(--paper));
+      gap: 2px;
+    }
+    .lg-pill-item {
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: .14s ease;
+    }
+    .lg-pill-item:hover { color: var(--grape-deep); }
+    .lg-pill-item.is-on { background: var(--sky); color: #fff; }
+    .lg-fav-item {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .lg-fav-item:hover { background: var(--cream); }
+    .lg-fav-item.is-on { background: var(--mango-soft); color: var(--mango-deep); border-color: var(--mango); }
+
+    .lg-combo-btn {
+      width: 164px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .lg-combo-btn:hover, .lg-combo-btn.is-open { border-color: var(--sky); }
+    .lg-combo-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 55;
+      width: 178px;
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      box-shadow: 0 10px 26px -6px rgba(16, 24, 40, 0.24);
+      padding: 4px 0;
+      display: grid;
+    }
+    .lg-combo-opt {
+      width: 100%;
+      padding: 6px 12px;
+      border: 0;
+      background: transparent;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+    }
+    .lg-combo-opt:hover { background: var(--cream); }
+
+    .lg-tag-btn {
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .lg-tag-btn:hover { border-color: var(--sky); color: var(--sky); }
+
+    .lg-search-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex: 1 1 210px;
+      max-width: 260px;
+    }
+    .lg-search-wrap input {
+      width: 100%;
+      height: 32px;
+      padding: 0 28px 0 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .lg-search-wrap input:focus { border-color: var(--sky); }
+    .lg-search-wrap svg { position: absolute; right: 9px; color: var(--ink-faint); pointer-events: none; }
+
+    .lg-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 4px 2px;
+      white-space: nowrap;
+    }
+    .lg-check-box {
+      width: 14px; height: 14px; border-radius: 3px;
+      border: 1.5px solid var(--line-strong);
+      display: inline-grid; place-items: center;
+      font-size: 11px; color: #fff;
+    }
+    .lg-check.is-on .lg-check-box { background: var(--sky); border-color: var(--sky); }
+
+    .lg-selected-empty { font-size: 12px; color: var(--ink-faint); line-height: 1.6; }
+    .lg-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .lg-chip button {
+      border: 0; background: transparent; color: inherit;
+      font-size: 12px; font-weight: 800; cursor: pointer; padding: 0 2px; opacity: .85;
+    }
+    .lg-chip button:hover { opacity: 1; }
+
+    .lg-result {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 4px;
+    }
+    .lg-count { font-size: 13px; color: var(--ink-soft); }
+    .lg-count b { font-size: 18px; color: var(--ink); font-weight: 800; margin: 0 3px; }
+    .lg-clear-link {
+      border: 0; background: transparent; color: var(--sky);
+      font-size: 12px; font-weight: 700; cursor: pointer; padding: 4px 6px;
+    }
+    .lg-clear-link:hover { text-decoration: underline; }
+    .lg-search-btn {
+      height: 32px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--sky);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .lg-search-btn:hover { filter: brightness(0.94); }
+
+    /* 选择标签弹窗 */
+    .lg-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(15, 23, 42, 0.56);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .lg-modal {
+      width: min(740px, 100%);
+      max-height: 84vh;
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .lg-modal-head {
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+    }
+    .lg-modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+    .lg-modal-x {
+      border: 0; background: transparent; color: var(--ink-faint);
+      font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px;
+    }
+    .lg-modal-bar {
+      padding: 8px 18px 0;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .lg-modal-tabs { display: flex; flex-wrap: wrap; gap: 14px; }
+    .lg-modal-tab {
+      border: 0;
+      background: transparent;
+      padding: 6px 2px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .lg-modal-tab.is-on { color: var(--ink); }
+    .lg-modal-tab.is-on::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+      height: 2px; background: var(--sky);
+    }
+    .lg-tab-badge {
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+      background: var(--err); color: #fff; font-size: 11px; font-weight: 800;
+      display: inline-grid; place-items: center;
+    }
+    .lg-modal-ac {
+      position: relative;
+      margin-bottom: 8px;
+      width: 210px;
+    }
+    .lg-modal-ac input {
+      width: 100%; height: 30px; padding: 0 10px;
+      border: 1px solid var(--line-strong); border-radius: 6px;
+      background: var(--paper-2); color: var(--ink); font-size: 12px; outline: none;
+    }
+    .lg-modal-ac input:focus { border-color: var(--sky); }
+    .lg-ac-list {
+      position: absolute; top: calc(100% + 4px); right: 0; z-index: 20;
+      width: 230px; max-height: 200px; overflow-y: auto;
+      background: var(--paper); border: 1px solid var(--line-strong);
+      border-radius: 8px; box-shadow: var(--shadow-soft); padding: 4px;
+    }
+    .lg-modal-body {
+      padding: 14px 18px;
+      overflow-y: auto;
+      display: grid;
+      gap: 12px;
+      max-height: 360px;
+    }
+    .lg-tag-wall { display: flex; flex-wrap: wrap; gap: 8px; }
+    .lg-tag-item {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .lg-tag-item:hover { border-color: var(--sky); color: var(--sky); }
+    .lg-tag-item.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .lg-tag-item.is-on { color: #161629; }
+    .lg-modal-foot {
+      padding: 10px 18px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: flex-end;
+    }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>官方题库 · 按钮与选择菜单重构 PM（A–H）</h1>
+        <p>全部采用真实可交互的自定义弹窗、指令构建器、外显矩阵、Mega 面板、拼接条与抽屉（零原生 select）；支持桌面 / 390px 与浅色 / 深色切换。</p>
+      </div>
+      <div class="pm-controls">
+        <nav class="pm-nav" aria-label="方案导航">
+          <a href="#opt-luogu" style="border-color:var(--grape);color:var(--grape-deep);background:var(--grape-soft);">★ 洛谷同款</a>
+          <a href="#opt-a">A · Faceted 菜单</a>
+          <a href="#opt-b">B · 添加筛选构建器</a>
+          <a href="#opt-c">C · 高频外显矩阵</a>
+          <a href="#opt-d">D · Mega 面板</a>
+          <a href="#opt-e">E · 拼接选择条</a>
+          <a href="#opt-f">F · 双行大按钮</a>
+          <a href="#opt-g">G · 筛选抽屉</a>
+          <a href="#opt-h">H · Token 搜索框</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口切换">
+          <button type="button" class="is-on" data-vp="desktop">桌面视图</button>
+          <button type="button" data-vp="mobile">390px 手机</button>
+        </div>
+        <div class="pm-mode-toggle" role="group" aria-label="主题切换">
+          <button type="button" class="is-on" data-theme="light">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="pm-list" id="pm-list"></div>
+  </div>
+
+  <script>
+    const SUBJECTS = [
+      { name: '全部', count: 846, dot: '#4f46e5' },
+      { name: '数据结构', count: 224, dot: '#3b82f6' },
+      { name: '计算机组成原理', count: 212, dot: '#10b981' },
+      { name: '操作系统', count: 208, dot: '#f97316' },
+      { name: '计算机网络', count: 202, dot: '#f59e0b' },
+    ];
+    const OPTIONS = {
+      chapter: ['栈与队列', '树与二叉树', '图', '存储系统', '指令系统', '进程管理', '内存管理', '传输层', '网络层'],
+      topic: ['循环队列', 'AVL 平衡树', '拓扑排序', 'Cache 映射', '页面置换', 'PV 信号量', 'TCP 拥塞控制', 'CIDR 聚合'],
+      year: ['2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018'],
+      level: ['简单', '中等', '较难'],
+      type: ['选择题', '综合题'],
+    };
+    const DIM_META = {
+      chapter: { label: '章节', all: '全部章节', searchable: true },
+      topic: { label: '知识点', all: '全部知识点', searchable: true },
+      year: { label: '年份', all: '全部年份', searchable: false },
+      level: { label: '难度', all: '全部难度', searchable: false },
+      type: { label: '题型', all: '全部题型', searchable: false },
+    };
+
+    const SCHEMES = [
+      { id: 'opt-luogu', badge: '★', title: '洛谷同款多维筛选卡（luogu.com.cn/problem/list 1:1 移植）', desc: '左标签+右控件 4 行结构：所属科目胶囊组、题目难度范围多选下拉、章节/知识点/年份/题型弹窗（带 Tab 红点计数与全局标签搜索）、已选择彩色可删条与共计结果栏。' },
+      { id: 'opt-a', badge: 'A', title: 'shadcn/ui Faceted Popover（虚线按钮 + 内部搜索勾选）', desc: '科目改分段滑块；5 个筛选改为虚线 `+ 维度` 按钮，选中后内部出现竖线与彩色徽章，弹窗内带搜索框与统计数。' },
+      { id: 'opt-b', badge: 'B', title: 'Linear 级联「+ 添加筛选」胶囊构建器', desc: '彻底取消常驻 5 个下拉框！只留「+ 添加筛选」按钮，按需生成 `[年份 | 是 | 2025 | ×]` 三段式可编辑筛选条。' },
+      { id: 'opt-c', badge: 'C', title: '高频外显矩阵（干掉低基数下拉 · 一键直达）', desc: '难度（3项）、题型（2项）、近3年直接外显成彩色点胶囊/分段开关，零弹窗秒选；仅「章节/知识点」保留搜索弹窗。' },
+      { id: 'opt-d', badge: 'D', title: '聚合 Mega-Popover 超级筛选面板（Airbnb / Notion 风）', desc: '主行极简为「科目 + 收藏 + 搜索 + 筛选条件(N) ▾」，点击展开 4 列对齐的超级筛选矩阵（含年份网格与知识点云）。' },
+      { id: 'opt-e', badge: 'E', title: 'Base UI 拼接式分组选择条（Attached Segmented Bar）', desc: '科目按钮带题量角标；5 个筛选无缝焊成一条带 1px 内分割线的连续控制条，选中项自动高亮浅紫底。' },
+      { id: 'opt-f', badge: 'F', title: '浮动双行标签选择器（44px 触感大按钮 + 专属弹窗）', desc: '把 32px 窄框升级为 44px 双行大按钮（上小标签 + 下粗体当前值），年份弹 4×2 日历格，难度弹色标卡。' },
+      { id: 'opt-g', badge: 'G', title: '精简主栏 + 展开式筛选抽屉（Drawer / Sheet 风）', desc: '主栏只放科目、搜索与常用难度/题型，点击「全部筛选」滑出完整 5 维筛选抽屉，桌面与手机体验一致。' },
+      { id: 'opt-h', badge: 'H', title: '命令式 Token 搜索筛选框（GitHub / Raycast Query 风）', desc: '把搜索框和筛选菜单融为一体：点下方维度按钮直接往输入框插入可删除的彩色 Token（如 `年份:2025 ×`）。' },
+    ];
+
+    const STATE = {};
+    SCHEMES.forEach((s) => {
+      STATE[s.id] = {
+        subject: '全部',
+        favOnly: false,
+        keyword: '',
+        chapter: '',
+        topic: '',
+        year: '',
+        level: '',
+        type: '',
+        openPop: null,
+        popQuery: '',
+        bAddDim: null,
+        panelOpen: s.id === 'opt-d', // D 默认展开展示 Mega 面板，方便直观对比，可点击收起
+        lgLevels: [],
+        lgTags: { chapter: [], topic: [], year: [], type: [] },
+        lgSearchAnalysis: false,
+        lgModalOpen: false,
+        lgModalTab: 'chapter',
+        lgModalQuery: '',
+      };
+    });
+
+    function activeCount(st) {
+      return ['chapter', 'topic', 'year', 'level', 'type'].filter((k) => st[k]).length + (st.favOnly ? 1 : 0) + (st.subject !== '全部' ? 1 : 0);
+    }
+
+    function calcMatched(st) {
+      let n = 846;
+      if (st.subject !== '全部') n = Math.round(n * 0.25);
+      if (st.favOnly) n = Math.max(4, Math.round(n * 0.08));
+      if (st.chapter) n = Math.max(3, Math.round(n * 0.22));
+      if (st.topic) n = Math.max(2, Math.round(n * 0.35));
+      if (st.year) n = Math.max(2, Math.round(n * 0.14));
+      if (st.level) n = Math.max(2, Math.round(n * 0.33));
+      if (st.type) n = Math.max(1, Math.round(n * (st.type === '综合题' ? 0.18 : 0.82)));
+      if (st.keyword.trim()) n = Math.max(1, Math.round(n * 0.2));
+      if (st.lgLevels && st.lgLevels.length) n = Math.max(2, Math.round(n * 0.35 * st.lgLevels.length));
+      if (st.lgTags) {
+        const tc = Object.values(st.lgTags).reduce((a, b) => a + b.length, 0);
+        if (tc) n = Math.max(1, Math.round(n * Math.pow(0.35, Math.min(tc, 3))));
+      }
+      return n;
+    }
+
+    const LG_DIFF_META = [
+      { name: '简单', color: 'var(--mint)' },
+      { name: '中等', color: 'var(--mango)' },
+      { name: '较难', color: 'var(--err)' },
+    ];
+    const LG_TAG_TABS = [
+      { key: 'chapter', label: '章节', color: '#3b82f6' },
+      { key: 'topic', label: '知识点', color: '#6366f1' },
+      { key: 'year', label: '年份', color: '#f97316' },
+      { key: 'type', label: '题型', color: '#10b981' },
+    ];
+
+    function renderLuogu(id, st) {
+      const diffText = st.lgLevels.length
+        ? st.lgLevels.join(' ~ ')
+        : '<span style="color:var(--ink-faint)">题目难度范围</span>';
+      const allChosen = [];
+      st.lgLevels.forEach((lv) => {
+        const m = LG_DIFF_META.find((d) => d.name === lv);
+        allChosen.push({ kind: 'level', val: lv, label: lv, color: m ? m.color : 'var(--grape)' });
+      });
+      LG_TAG_TABS.forEach((t) => {
+        st.lgTags[t.key].forEach((v) => {
+          allChosen.push({ kind: t.key, val: v, label: t.key === 'year' ? `${v} 年` : v, color: t.color });
+        });
+      });
+      if (st.favOnly) allChosen.push({ kind: 'fav', val: 'fav', label: '只看收藏', color: 'var(--mango-deep)' });
+
+      const acQuery = st.lgModalQuery.trim().toLowerCase();
+      const acMatches = acQuery
+        ? LG_TAG_TABS.flatMap((t) => OPTIONS[t.key].filter((v) => v.toLowerCase().includes(acQuery)).map((v) => ({ tab: t.key, tabLabel: t.label, val: v })))
+        : [];
+
+      const totalModalTags = Object.values(st.lgTags).reduce((s, arr) => s + arr.length, 0);
+
+      return `
+        <div class="lg-card">
+          <div class="lg-row">
+            <span class="lg-label">所属科目</span>
+            <div class="lg-block">
+              <div class="lg-group-pill">
+                ${SUBJECTS.map((s) => `<button type="button" class="lg-pill-item${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name}</button>`).join('')}
+              </div>
+              <button type="button" class="lg-fav-item${st.favOnly ? ' is-on' : ''}" data-act="fav">☆ 只看收藏</button>
+            </div>
+          </div>
+
+          <div class="lg-row">
+            <span class="lg-label">筛选条件</span>
+            <div class="lg-block">
+              <div class="pop-anchor">
+                <button type="button" class="lg-combo-btn${st.openPop === 'lg-diff' ? ' is-open' : ''}" data-act="toggle-pop" data-dim="lg-diff">
+                  <span>${diffText}</span>
+                  <span style="font-size:11px;color:var(--ink-faint);">⌄</span>
+                </button>
+                ${st.openPop === 'lg-diff' ? `
+                  <div class="lg-combo-menu" data-pop>
+                    ${LG_DIFF_META.map((d) => {
+                      const on = st.lgLevels.includes(d.name);
+                      return `
+                        <button type="button" class="lg-combo-opt" style="color:${d.color}" data-act="lg-diff" data-val="${d.name}">
+                          <span>${d.name}</span>
+                          <span>${on ? '✓' : ''}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+
+              <button type="button" class="lg-tag-btn" data-act="lg-open-modal">
+                章节/知识点/年份/题型${totalModalTags ? ` (${totalModalTags})` : ''}
+              </button>
+
+              <span class="lg-label" style="min-width:auto;padding-top:0;">关键词</span>
+              <div class="lg-search-wrap">
+                <input type="search" placeholder="题号、题干、章节或解析" value="${st.keyword}" data-kw>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              </div>
+              <button type="button" class="lg-check${st.lgSearchAnalysis ? ' is-on' : ''}" data-act="lg-check">
+                <span class="lg-check-box">${st.lgSearchAnalysis ? '✓' : ''}</span>
+                <span>搜索解析</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="lg-row">
+            <span class="lg-label">已选择</span>
+            <div class="lg-block">
+              ${allChosen.length ? allChosen.map((c) => `
+                <span class="lg-chip" style="background:${c.color}">
+                  ${c.label}
+                  <button type="button" data-act="lg-rm-chip" data-kind="${c.kind}" data-val="${c.val}" aria-label="移除">×</button>
+                </span>
+              `).join('') : `
+                <span class="lg-selected-empty">暂无，可在上方进行多维度筛选，例如：中等（难度）、栈与队列（章节）、2025（年份）、循环队列（知识点）。</span>
+              `}
+            </div>
+          </div>
+
+          <div class="lg-result">
+            <div class="lg-count">共计 <b>${calcMatched(st)}</b> 条结果</div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button type="button" class="lg-clear-link" data-act="reset">清除筛选</button>
+              <button type="button" class="lg-search-btn" data-act="lg-search">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                搜索
+              </button>
+            </div>
+          </div>
+        </div>
+
+        ${st.lgModalOpen ? `
+          <div class="lg-modal-backdrop" data-act="lg-close-modal">
+            <div class="lg-modal" onclick="event.stopPropagation()">
+              <div class="lg-modal-head">
+                <h3>选择标签</h3>
+                <button type="button" class="lg-modal-x" data-act="lg-close-modal" aria-label="关闭">×</button>
+              </div>
+              <div class="lg-modal-bar">
+                <div class="lg-modal-tabs">
+                  ${LG_TAG_TABS.map((t) => {
+                    const cnt = st.lgTags[t.key].length;
+                    return `
+                      <button type="button" class="lg-modal-tab${st.lgModalTab === t.key ? ' is-on' : ''}" data-act="lg-modal-tab" data-val="${t.key}">
+                        <span>${t.label}</span>
+                        ${cnt ? `<span class="lg-tab-badge">${cnt}</span>` : ''}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="lg-modal-ac">
+                  <input type="search" placeholder="搜索全部标签" value="${st.lgModalQuery}" data-lg-msearch>
+                  ${acMatches.length ? `
+                    <div class="lg-ac-list">
+                      ${acMatches.map((m) => `
+                        <button type="button" class="pop-opt${st.lgTags[m.tab].includes(m.val) ? ' is-on' : ''}" data-act="lg-toggle-tag" data-tab="${m.tab}" data-val="${m.val}">
+                          <span>${m.val}</span>
+                          <span style="font-size:11px;color:var(--ink-faint)">${m.tabLabel}</span>
+                        </button>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+              <div class="lg-modal-body">
+                <div>
+                  <div style="font-size:12px;font-weight:700;color:var(--ink-faint);margin-bottom:8px;">已选标签（${totalModalTags}）</div>
+                  <div class="lg-tag-wall">
+                    ${totalModalTags ? LG_TAG_TABS.flatMap((t) => st.lgTags[t.key].map((v) => `
+                      <span class="lg-chip" style="background:${t.color}">
+                        ${t.key === 'year' ? `${v} 年` : v}
+                        <button type="button" data-act="lg-toggle-tag" data-tab="${t.key}" data-val="${v}">×</button>
+                      </span>
+                    `)).join('') : '<span style="font-size:12px;color:var(--ink-faint)">暂未选择标签，点击下方标签即可加入</span>'}
+                  </div>
+                </div>
+                <hr style="border:0;border-top:1px solid var(--line);margin:0;">
+                <div>
+                  <div style="font-size:12px;font-weight:700;color:var(--ink);margin-bottom:8px;">${LG_TAG_TABS.find((t) => t.key === st.lgModalTab).label}</div>
+                  <div class="lg-tag-wall">
+                    ${OPTIONS[st.lgModalTab].map((v) => {
+                      const on = st.lgTags[st.lgModalTab].includes(v);
+                      return `<button type="button" class="lg-tag-item${on ? ' is-on' : ''}" data-act="lg-toggle-tag" data-tab="${st.lgModalTab}" data-val="${v}">${st.lgModalTab === 'year' ? `${v} 年` : v}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+              </div>
+              <div class="lg-modal-foot">
+                <button type="button" class="lg-search-btn" data-act="lg-close-modal">确认</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function renderPopList(id, st, dim) {
+      const meta = DIM_META[dim];
+      const q = st.popQuery.trim().toLowerCase();
+      const items = OPTIONS[dim].filter((v) => !q || v.toLowerCase().includes(q));
+      return `
+        <div class="popover" data-pop>
+          ${meta.searchable ? `<input class="pop-search" type="search" placeholder="筛选${meta.label}..." value="${st.popQuery}" data-pop-search>` : ''}
+          ${dim === 'year' && id === 'opt-f' ? `
+            <div class="f-year-grid">
+              ${OPTIONS.year.map((y) => `<button type="button" class="f-year-cell${st.year === y ? ' is-on' : ''}" data-act="pick" data-dim="year" data-val="${y}">${y}</button>`).join('')}
+            </div>
+          ` : `
+            <div class="pop-list">
+              ${items.map((v) => {
+                const on = st[dim] === v;
+                return `
+                  <button type="button" class="pop-opt${on ? ' is-on' : ''}" data-act="pick" data-dim="${dim}" data-val="${v}">
+                    <span style="display:flex;align-items:center;gap:7px;">
+                      <span class="pop-check">${on ? '✓' : ''}</span>
+                      <span>${dim === 'year' ? `${v} 年` : v}</span>
+                    </span>
+                    <span style="font-size:11px;color:var(--ink-faint);">${(v.length * 13 + 17) % 60 + 8}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+          ${st[dim] ? `<div class="pop-foot"><button type="button" data-act="pick" data-dim="${dim}" data-val="">清除${meta.label}</button></div>` : ''}
+        </div>
+      `;
+    }
+
+    function searchBox(st) {
+      return `
+        <div class="search-inp">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="搜索题号、题干、章节或解析" value="${st.keyword}" data-kw>
+        </div>
+      `;
+    }
+
+    function renderA(id, st) {
+      return `
+        <div class="surface">
+          <div class="row-between">
+            <div class="flex-wrap">
+              <div class="a-seg">
+                ${SUBJECTS.map((s) => `<button type="button" class="${st.subject === s.name ? 'is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name}</button>`).join('')}
+              </div>
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">★ 只看收藏</button>
+            </div>
+            ${searchBox(st)}
+          </div>
+          <div class="flex-wrap">
+            ${Object.keys(DIM_META).map((dim) => {
+              const m = DIM_META[dim];
+              const val = st[dim];
+              const open = st.openPop === dim;
+              return `
+                <div class="pop-anchor">
+                  <button type="button" class="a-dashed-btn${val ? ' is-active' : ''}${open ? ' is-open' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                    <span>+ ${m.label}</span>
+                    ${val ? `<span class="a-vdiv"></span><span class="a-badge">${dim === 'year' ? `${val} 年` : val}</span>` : ''}
+                  </button>
+                  ${open ? renderPopList(id, st, dim) : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderB(id, st) {
+      const dims = Object.keys(DIM_META);
+      const activeDims = dims.filter((d) => st[d]);
+      return `
+        <div class="surface">
+          <div class="row-between">
+            <div class="flex-wrap">
+              ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name}</button>`).join('')}
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">☆ 只看收藏</button>
+            </div>
+            ${searchBox(st)}
+          </div>
+          <div class="flex-wrap">
+            ${activeDims.map((dim) => `
+              <div class="pop-anchor">
+                <div class="b-chip">
+                  <span class="b-chip-k">${DIM_META[dim].label}</span>
+                  <span class="b-chip-op">是</span>
+                  <button type="button" class="b-chip-v" data-act="toggle-pop" data-dim="${dim}">${dim === 'year' ? `${st[dim]} 年` : st[dim]}</button>
+                  <button type="button" class="b-chip-x" data-act="pick" data-dim="${dim}" data-val="" aria-label="移除">×</button>
+                </div>
+                ${st.openPop === dim ? renderPopList(id, st, dim) : ''}
+              </div>
+            `).join('')}
+            <div class="pop-anchor">
+              <button type="button" class="b-add-btn" data-act="toggle-pop" data-dim="add">+ 添加筛选</button>
+              ${st.openPop === 'add' ? `
+                <div class="popover" data-pop>
+                  ${!st.bAddDim ? `
+                    <div style="font-size:11px;font-weight:800;color:var(--ink-faint);padding:4px 6px;">选择筛选维度</div>
+                    ${dims.map((d) => `
+                      <button type="button" class="pop-opt" data-act="b-pick-dim" data-dim="${d}">
+                        <span>${DIM_META[d].label}</span>
+                        <span style="color:var(--ink-faint)">›</span>
+                      </button>
+                    `).join('')}
+                  ` : `
+                    <div style="display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;">
+                      <button type="button" class="reset-btn" data-act="b-back">‹ 返回</button>
+                      <b style="font-size:12px;">选择${DIM_META[st.bAddDim].label}</b>
+                      <span></span>
+                    </div>
+                    <div class="pop-list">
+                      ${OPTIONS[st.bAddDim].map((v) => `
+                        <button type="button" class="pop-opt${st[st.bAddDim] === v ? ' is-on' : ''}" data-act="pick" data-dim="${st.bAddDim}" data-val="${v}">
+                          <span>${st.bAddDim === 'year' ? `${v} 年` : v}</span>
+                        </button>
+                      `).join('')}
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderC(id, st) {
+      return `
+        <div class="surface c-matrix">
+          <div class="row-between">
+            <div class="c-line">
+              <span class="c-label">科目</span>
+              ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name}</button>`).join('')}
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">★ 只看收藏</button>
+            </div>
+            ${searchBox(st)}
+          </div>
+          <div class="c-line">
+            <span class="c-label">难度</span>
+            <div class="flex-wrap">
+              <button type="button" class="pill-btn${st.level === '' ? ' is-on' : ''}" data-act="pick" data-dim="level" data-val="">全部</button>
+              <button type="button" class="pill-btn${st.level === '简单' ? ' is-on' : ''}" data-act="pick" data-dim="level" data-val="简单"><span class="c-dot" style="background:var(--mint)"></span>简单</button>
+              <button type="button" class="pill-btn${st.level === '中等' ? ' is-on' : ''}" data-act="pick" data-dim="level" data-val="中等"><span class="c-dot" style="background:var(--mango)"></span>中等</button>
+              <button type="button" class="pill-btn${st.level === '较难' ? ' is-on' : ''}" data-act="pick" data-dim="level" data-val="较难"><span class="c-dot" style="background:var(--err)"></span>较难</button>
+            </div>
+            <span class="c-label" style="margin-left:6px;">题型</span>
+            <div class="c-seg">
+              ${['', '选择题', '综合题'].map((t) => `<button type="button" class="${st.type === t ? 'is-on' : ''}" data-act="pick" data-dim="type" data-val="${t}">${t || '全部'}</button>`).join('')}
+            </div>
+          </div>
+          <div class="c-line">
+            <span class="c-label">年份</span>
+            <div class="flex-wrap">
+              ${['', '2025', '2024', '2023'].map((y) => `<button type="button" class="pill-btn${st.year === y ? ' is-on' : ''}" data-act="pick" data-dim="year" data-val="${y}">${y ? `${y} 年` : '全部'}</button>`).join('')}
+              <div class="pop-anchor">
+                <button type="button" class="pill-btn${['2022','2021','2020','2019','2018'].includes(st.year) ? ' is-on' : ''}" data-act="toggle-pop" data-dim="year">
+                  ${['2022','2021','2020','2019','2018'].includes(st.year) ? `${st.year} 年 ▾` : '更早年份 ▾'}
+                </button>
+                ${st.openPop === 'year' ? renderPopList(id, st, 'year') : ''}
+              </div>
+            </div>
+            <span class="c-label" style="margin-left:6px;">定位</span>
+            ${['chapter', 'topic'].map((dim) => `
+              <div class="pop-anchor">
+                <button type="button" class="a-dashed-btn${st[dim] ? ' is-active' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                  ${st[dim] || DIM_META[dim].all} ▾
+                </button>
+                ${st.openPop === dim ? renderPopList(id, st, dim) : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderD(id, st) {
+      const cnt = ['chapter', 'topic', 'year', 'level', 'type'].filter((k) => st[k]).length;
+      return `
+        <div class="surface">
+          <div class="row-between">
+            <div class="flex-wrap">
+              ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}"><span class="c-dot" style="background:${s.dot}"></span>${s.name}</button>`).join('')}
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">★ 只看收藏</button>
+            </div>
+            <div class="flex-wrap">
+              ${searchBox(st)}
+              <button type="button" class="d-trigger${st.panelOpen || cnt ? ' is-on' : ''}" data-act="toggle-panel">
+                筛选条件 ${cnt ? `(${cnt})` : ''} ${st.panelOpen ? '▲' : '▾'}
+              </button>
+            </div>
+          </div>
+          <div class="d-mega${st.panelOpen ? ' is-open' : ''}">
+            <div>
+              <h4 class="d-col-title">章节</h4>
+              <div class="flex-wrap">
+                ${OPTIONS.chapter.slice(0, 6).map((c) => `<button type="button" class="pill-btn${st.chapter === c ? ' is-on' : ''}" data-act="pick" data-dim="chapter" data-val="${st.chapter === c ? '' : c}">${c}</button>`).join('')}
+              </div>
+            </div>
+            <div>
+              <h4 class="d-col-title">高频知识点</h4>
+              <div class="flex-wrap">
+                ${OPTIONS.topic.slice(0, 6).map((t) => `<button type="button" class="pill-btn${st.topic === t ? ' is-on' : ''}" data-act="pick" data-dim="topic" data-val="${st.topic === t ? '' : t}">${t}</button>`).join('')}
+              </div>
+            </div>
+            <div>
+              <h4 class="d-col-title">年份</h4>
+              <div class="d-grid-4">
+                ${OPTIONS.year.slice(0, 6).map((y) => `<button type="button" class="pill-btn${st.year === y ? ' is-on' : ''}" style="justify-content:center;" data-act="pick" data-dim="year" data-val="${st.year === y ? '' : y}">${y}</button>`).join('')}
+              </div>
+            </div>
+            <div style="display:grid;gap:8px;align-content:start;">
+              <div>
+                <h4 class="d-col-title">难度</h4>
+                <div class="flex-wrap">
+                  ${OPTIONS.level.map((l) => `<button type="button" class="pill-btn${st.level === l ? ' is-on' : ''}" data-act="pick" data-dim="level" data-val="${st.level === l ? '' : l}">${l}</button>`).join('')}
+                </div>
+              </div>
+              <div>
+                <h4 class="d-col-title">题型</h4>
+                <div class="flex-wrap">
+                  ${OPTIONS.type.map((t) => `<button type="button" class="pill-btn${st.type === t ? ' is-on' : ''}" data-act="pick" data-dim="type" data-val="${st.type === t ? '' : t}">${t}</button>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderE(id, st) {
+      return `
+        <div class="surface">
+          <div class="row-between">
+            <div class="flex-wrap">
+              ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name} <span class="e-cnt">${s.count}</span></button>`).join('')}
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">☆ 只看收藏</button>
+            </div>
+            ${searchBox(st)}
+          </div>
+          <div>
+            <div class="e-attached">
+              ${Object.keys(DIM_META).map((dim) => {
+                const m = DIM_META[dim];
+                const val = st[dim];
+                const open = st.openPop === dim;
+                return `
+                  <div class="e-seg-item">
+                    <button type="button" class="e-seg-btn${val ? ' is-active' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                      <span><span class="e-seg-k">${m.label}：</span>${val ? (dim === 'year' ? `${val} 年` : val) : '全部'}</span>
+                      <span style="font-size:11px;opacity:.6;">⌄</span>
+                    </button>
+                    ${open ? renderPopList(id, st, dim) : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderF(id, st) {
+      return `
+        <div class="surface">
+          <div class="row-between">
+            <div class="flex-wrap">
+              ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}"><span class="c-dot" style="background:${s.dot}"></span>${s.name}</button>`).join('')}
+              <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">★ 只看收藏</button>
+            </div>
+            ${searchBox(st)}
+          </div>
+          <div class="f-grid">
+            ${Object.keys(DIM_META).map((dim) => {
+              const m = DIM_META[dim];
+              const val = st[dim];
+              const open = st.openPop === dim;
+              return `
+                <div class="pop-anchor">
+                  <button type="button" class="f-picker${val ? ' is-active' : ''}${open ? ' is-open' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                    <div>
+                      <span class="f-picker-k">${m.label}</span>
+                      <span class="f-picker-v">${val ? (dim === 'year' ? `${val} 年` : val) : m.all}</span>
+                    </div>
+                    <span style="font-size:11px;color:var(--ink-faint);">▾</span>
+                  </button>
+                  ${open ? renderPopList(id, st, dim) : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderG(id, st) {
+      const cnt = ['chapter', 'topic', 'year', 'level', 'type'].filter((k) => st[k]).length;
+      return `
+        <div class="g-stage-wrap">
+          <div class="surface">
+            <div class="row-between">
+              <div class="flex-wrap">
+                ${SUBJECTS.map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${s.name}">${s.name}</button>`).join('')}
+                <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">☆ 只看收藏</button>
+              </div>
+              <div class="flex-wrap">
+                ${searchBox(st)}
+                ${['level', 'type'].map((dim) => `
+                  <div class="pop-anchor">
+                    <button type="button" class="a-dashed-btn${st[dim] ? ' is-active' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                      ${st[dim] || DIM_META[dim].all} ▾
+                    </button>
+                    ${st.openPop === dim ? renderPopList(id, st, dim) : ''}
+                  </div>
+                `).join('')}
+                <button type="button" class="d-trigger${st.panelOpen || cnt ? ' is-on' : ''}" data-act="toggle-panel">
+                  全部筛选 ${cnt ? `(${cnt})` : ''}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="g-drawer${st.panelOpen ? ' is-open' : ''}">
+            <div class="row-between">
+              <b style="font-size:13px;">全部筛选条件（5 维）</b>
+              <button type="button" class="reset-btn" data-act="toggle-panel">收起抽屉 ✕</button>
+            </div>
+            <div class="g-drawer-cols">
+              <div>
+                <h4 class="d-col-title">章节</h4>
+                <div class="flex-wrap">${OPTIONS.chapter.slice(0, 5).map((c) => `<button type="button" class="pill-btn${st.chapter === c ? ' is-on' : ''}" data-act="pick" data-dim="chapter" data-val="${st.chapter === c ? '' : c}">${c}</button>`).join('')}</div>
+              </div>
+              <div>
+                <h4 class="d-col-title">知识点</h4>
+                <div class="flex-wrap">${OPTIONS.topic.slice(0, 5).map((t) => `<button type="button" class="pill-btn${st.topic === t ? ' is-on' : ''}" data-act="pick" data-dim="topic" data-val="${st.topic === t ? '' : t}">${t}</button>`).join('')}</div>
+              </div>
+              <div>
+                <h4 class="d-col-title">年份</h4>
+                <div class="flex-wrap">${OPTIONS.year.slice(0, 6).map((y) => `<button type="button" class="pill-btn${st.year === y ? ' is-on' : ''}" data-act="pick" data-dim="year" data-val="${st.year === y ? '' : y}">${y}</button>`).join('')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderH(id, st) {
+      const tokens = [];
+      if (st.subject !== '全部') tokens.push({ dim: 'subject', label: `科目:${st.subject}` });
+      if (st.favOnly) tokens.push({ dim: 'fav', label: '★ 已收藏' });
+      Object.keys(DIM_META).forEach((d) => {
+        if (st[d]) tokens.push({ dim: d, label: `${DIM_META[d].label}:${st[d]}` });
+      });
+      return `
+        <div class="surface">
+          <div class="h-cmd-bar">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="var(--grape)" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            ${tokens.map((t) => `<span class="h-token">${t.label}<button type="button" data-act="rm-token" data-dim="${t.dim}" aria-label="删除">×</button></span>`).join('')}
+            <input class="h-cmd-input" type="search" placeholder="输入关键词，或点击下方维度快速插入条件..." value="${st.keyword}" data-kw>
+          </div>
+          <div class="flex-wrap">
+            ${SUBJECTS.slice(1).map((s) => `<button type="button" class="pill-btn${st.subject === s.name ? ' is-on' : ''}" data-act="subj" data-val="${st.subject === s.name ? '全部' : s.name}">${s.name}</button>`).join('')}
+            <button type="button" class="pill-btn is-fav${st.favOnly ? ' is-on' : ''}" data-act="fav">★ 收藏</button>
+            <span class="a-vdiv"></span>
+            ${Object.keys(DIM_META).map((dim) => `
+              <div class="pop-anchor">
+                <button type="button" class="a-dashed-btn${st[dim] ? ' is-active' : ''}" data-act="toggle-pop" data-dim="${dim}">
+                  ${DIM_META[dim].label} ▾
+                </button>
+                ${st.openPop === dim ? renderPopList(id, st, dim) : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    const RENDERERS = {
+      'opt-luogu': renderLuogu,
+      'opt-a': renderA, 'opt-b': renderB, 'opt-c': renderC, 'opt-d': renderD,
+      'opt-e': renderE, 'opt-f': renderF, 'opt-g': renderG, 'opt-h': renderH,
+    };
+
+    function mount() {
+      const root = document.getElementById('pm-list');
+      root.innerHTML = SCHEMES.map((s) => `
+        <section class="pm-item" id="${s.id}">
+          <div class="pm-item-head">
+            <span class="pm-badge">${s.badge}</span>
+            <h2>${s.title}</h2>
+            <span>${s.desc}</span>
+          </div>
+          <div class="preview-stage" data-scheme="${s.id}">
+            <div class="stage-body"></div>
+            ${s.id === 'opt-luogu' ? '' : `
+              <div class="stage-status">
+                <span class="status-text"></span>
+                <button type="button" class="reset-btn" data-act="reset">重置全部条件</button>
+              </div>
+            `}
+          </div>
+        </section>
+      `).join('');
+      SCHEMES.forEach((s) => renderOne(s.id));
+    }
+
+    function renderOne(id) {
+      const stage = document.querySelector(`.preview-stage[data-scheme="${id}"]`);
+      const st = STATE[id];
+      stage.querySelector('.stage-body').innerHTML = RENDERERS[id](id, st);
+      const statusEl = stage.querySelector('.status-text');
+      if (statusEl) {
+        const cnt = activeCount(st);
+        const matched = calcMatched(st);
+        statusEl.innerHTML = `已启用 <b>${cnt}</b> 项筛选 · 预计命中 <b>${matched}</b> / 846 题`;
+      }
+    }
+
+    document.getElementById('pm-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!btn || !stage) return;
+      e.stopPropagation();
+      const id = stage.dataset.scheme;
+      const st = STATE[id];
+      const act = btn.dataset.act;
+
+      if (act === 'subj') st.subject = btn.dataset.val;
+      else if (act === 'fav') st.favOnly = !st.favOnly;
+      else if (act === 'toggle-pop') {
+        const dim = btn.dataset.dim;
+        st.openPop = st.openPop === dim ? null : dim;
+        st.popQuery = '';
+        st.bAddDim = null;
+      } else if (act === 'pick') {
+        st[btn.dataset.dim] = btn.dataset.val;
+        st.openPop = null;
+        st.bAddDim = null;
+      } else if (act === 'b-pick-dim') {
+        st.bAddDim = btn.dataset.dim;
+      } else if (act === 'b-back') {
+        st.bAddDim = null;
+      } else if (act === 'toggle-panel') {
+        st.panelOpen = !st.panelOpen;
+      } else if (act === 'rm-token') {
+        const d = btn.dataset.dim;
+        if (d === 'subject') st.subject = '全部';
+        else if (d === 'fav') st.favOnly = false;
+        else st[d] = '';
+      } else if (act === 'lg-diff') {
+        const v = btn.dataset.val;
+        st.lgLevels = st.lgLevels.includes(v) ? st.lgLevels.filter((x) => x !== v) : [...st.lgLevels, v];
+      } else if (act === 'lg-open-modal') {
+        st.lgModalOpen = true;
+        st.openPop = null;
+      } else if (act === 'lg-close-modal') {
+        st.lgModalOpen = false;
+        st.lgModalQuery = '';
+      } else if (act === 'lg-modal-tab') {
+        st.lgModalTab = btn.dataset.val;
+      } else if (act === 'lg-toggle-tag') {
+        const tab = btn.dataset.tab;
+        const v = btn.dataset.val;
+        st.lgTags[tab] = st.lgTags[tab].includes(v) ? st.lgTags[tab].filter((x) => x !== v) : [...st.lgTags[tab], v];
+      } else if (act === 'lg-rm-chip') {
+        const { kind, val } = btn.dataset;
+        if (kind === 'level') st.lgLevels = st.lgLevels.filter((x) => x !== val);
+        else if (kind === 'fav') st.favOnly = false;
+        else st.lgTags[kind] = st.lgTags[kind].filter((x) => x !== val);
+      } else if (act === 'lg-check') {
+        st.lgSearchAnalysis = !st.lgSearchAnalysis;
+      } else if (act === 'reset') {
+        Object.assign(st, {
+          subject: '全部', favOnly: false, keyword: '', chapter: '', topic: '', year: '', level: '', type: '',
+          openPop: null, bAddDim: null, lgLevels: [], lgTags: { chapter: [], topic: [], year: [], type: [] },
+          lgSearchAnalysis: false, lgModalQuery: '',
+        });
+      }
+      renderOne(id);
+    });
+
+    document.getElementById('pm-list').addEventListener('input', (e) => {
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!stage) return;
+      const id = stage.dataset.scheme;
+      const st = STATE[id];
+      if (e.target.matches('[data-kw]')) {
+        const pos = e.target.selectionStart;
+        st.keyword = e.target.value;
+        renderOne(id);
+        const next = stage.querySelector('[data-kw]');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      } else if (e.target.matches('[data-pop-search]')) {
+        const pos = e.target.selectionStart;
+        st.popQuery = e.target.value;
+        renderOne(id);
+        const next = stage.querySelector('[data-pop-search]');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      } else if (e.target.matches('[data-lg-msearch]')) {
+        const pos = e.target.selectionStart;
+        st.lgModalQuery = e.target.value;
+        renderOne(id);
+        const next = stage.querySelector('[data-lg-msearch]');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-pop]') || e.target.closest('[data-act="toggle-pop"]')) return;
+      let changed = false;
+      SCHEMES.forEach((s) => {
+        if (STATE[s.id].openPop) {
+          STATE[s.id].openPop = null;
+          STATE[s.id].bAddDim = null;
+          renderOne(s.id);
+          changed = true;
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.body.classList.toggle('is-mobile', btn.dataset.vp === 'mobile');
+      });
+    });
+
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-theme]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.documentElement.classList.toggle('dark', btn.dataset.theme === 'dark');
+      });
+    });
+
+    mount();
+  </script>
+</body>
+</html>

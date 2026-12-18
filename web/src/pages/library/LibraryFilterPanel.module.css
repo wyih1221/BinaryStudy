@@ -10,6 +10,16 @@
   gap: 12px;
 }
 
+.cardHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
 .row {
   min-width: 0;
   display: flex;
@@ -20,7 +30,9 @@
 .label {
   flex: none;
   min-width: 40px;
-  padding-top: 5px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
@@ -102,7 +114,7 @@
   padding: 0 10px 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
-  background: var(--paper-2);
+  background: var(--cream);
   color: var(--ink);
   font: inherit;
   font-size: 12.5px;
@@ -118,7 +130,7 @@
 .comboBtn:hover,
 .comboBtnOpen {
   border-color: var(--grape);
-  background: var(--paper);
+  background: var(--grape-soft);
 }
 
 .comboPlaceholder {
@@ -160,11 +172,15 @@
 }
 
 .tagBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
   height: 34px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
-  background: var(--paper-2);
+  background: var(--cream);
   color: var(--ink-soft);
   font: inherit;
   font-size: 12.5px;
@@ -193,7 +209,9 @@
 
 /* Row 3: 已选择 */
 .emptyHint {
-  padding-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--ink-faint);
@@ -420,6 +438,7 @@
 }
 
 .selectedWall .emptyHint {
+  min-height: 0;
   padding-top: 0;
   line-height: 26px;
 }
@@ -441,6 +460,27 @@
   margin-bottom: 10px;
 }
 
+.modalBody :global(.bh-chip) {
+  background: var(--cream);
+  border: 1px solid var(--line);
+}
+
+.modalBody :global(.bh-chip:hover) {
+  border-color: var(--grape-soft2);
+  color: var(--grape-deep);
+}
+
+.modalBody :global(.bh-chip.is-on) {
+  background: var(--grape);
+  border-color: var(--grape);
+  color: #fff;
+  box-shadow: none;
+}
+
+:global(html.dark) .modalBody :global(.bh-chip.is-on) {
+  color: #161629;
+}
+
 @media (max-width: 640px) {
   .card {
     padding: 12px;
@@ -453,6 +493,7 @@
   }
 
   .label {
+    min-height: 0;
     padding-top: 0;
   }
 

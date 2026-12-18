@@ -1,0 +1,1517 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方题库页面重构 · PM 候选方案对比（A–F）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* 严格控制全页 5 种字号: 20px / 15px / 13px / 12px / 11px */
+    .pm-board {
+      width: min(calc(100% - 32px), 1600px);
+      margin: 0 auto;
+      padding: 20px 0 60px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      margin-bottom: 24px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.3; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pm-nav a {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+    }
+    .pm-mode-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+    html.dark .pm-mode-toggle button.is-on { color: #161629; }
+
+    /* 候选列表 */
+    .pm-list { display: grid; gap: 36px; }
+    .pm-item { scroll-margin-top: 90px; min-width: 0; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: var(--grape);
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+    }
+    html.dark .pm-badge { color: #161629; }
+    .pm-item-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+    .pm-item-head span { font-size: 12px; color: var(--ink-faint); }
+
+    /* 完整页面模拟框 */
+    .app-frame {
+      display: grid;
+      grid-template-columns: 212px minmax(0, 1fr);
+      min-height: 620px;
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 14px 36px -14px rgba(16, 24, 40, 0.2);
+      transition: max-width .22s ease;
+    }
+    body.is-mobile .app-frame {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 390px;
+      margin: 0 auto;
+    }
+    body.is-mobile .mock-sidebar { display: none; }
+    .mock-mobile-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      font-size: 15px;
+      font-weight: 800;
+    }
+    body.is-mobile .mock-mobile-bar { display: flex; }
+
+    .mock-sidebar {
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mock-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px 14px;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .mock-brand-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--grape), #6366f1);
+      display: inline-grid;
+      place-items: center;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .mock-nav-item {
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-faint);
+    }
+    .mock-nav-item.is-active {
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-weight: 800;
+    }
+
+    .mock-main {
+      padding: 22px 26px 28px;
+      min-width: 0;
+      position: relative;
+    }
+    body.is-mobile .mock-main { padding: 14px 12px 22px; }
+
+    /* 公共基础组件 */
+    .lib-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .lib-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      line-height: 1.3;
+    }
+    .lib-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+      transition: .15s ease;
+    }
+    .btn:hover { border-color: var(--grape); color: var(--grape-deep); background: var(--grape-soft); }
+    .btn-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--grape-deep); border-color: var(--grape-deep); color: #fff; }
+    html.dark .btn-primary { color: #161629; }
+    .btn-quiet {
+      border-color: transparent;
+      background: transparent;
+      color: var(--ink-faint);
+      padding: 0 8px;
+    }
+    .btn-quiet:hover { background: var(--grape-soft); color: var(--grape-deep); border-color: transparent; }
+    .btn-dashed { border-style: dashed; }
+
+    .seg-tabs {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .seg-tabs button {
+      border: 0;
+      background: transparent;
+      padding: 4px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .seg-tabs button.is-on {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(16, 24, 40, .08);
+    }
+
+    .search-box {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 180px;
+    }
+    .search-box svg {
+      position: absolute;
+      left: 10px;
+      color: var(--ink-faint);
+      pointer-events: none;
+    }
+    .search-box input {
+      width: 100%;
+      height: 32px;
+      padding: 0 26px 0 30px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--grape); }
+    .search-clear {
+      position: absolute;
+      right: 6px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: 13px;
+      cursor: pointer;
+      display: none;
+      padding: 2px 4px;
+    }
+    .search-clear.is-show { display: inline-block; }
+
+    .f-select {
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      outline: none;
+    }
+    .f-select:focus { border-color: var(--grape); }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chip:hover { border-color: var(--grape); color: var(--grape-deep); }
+    .chip.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .chip.is-on { color: #161629; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .tag-muted { background: var(--cream); color: var(--ink-faint); border: 1px solid var(--line); }
+    .tag-blue { background: color-mix(in srgb, #3b82f6 14%, var(--paper)); color: var(--sky); }
+    .tag-mint { background: var(--mint-soft); color: var(--mint-deep); }
+    .tag-amber { background: var(--mango-soft); color: var(--mango-deep); }
+    .tag-red { background: var(--err-soft); color: var(--err); }
+
+    .q-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      background: var(--cream);
+      padding: 2px 6px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .q-status {
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .q-status.is-ok { background: var(--mint-soft); color: var(--mint-deep); }
+    .q-status.is-wrong { background: var(--err-soft); color: var(--err); }
+    .q-status.is-todo { border: 1.5px dashed var(--line-strong); color: transparent; }
+
+    .fav-star {
+      border: 0;
+      background: transparent;
+      padding: 2px;
+      cursor: pointer;
+      color: var(--line-strong);
+      display: inline-flex;
+      align-items: center;
+    }
+    .fav-star.is-on { color: var(--mango); }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+    .pager-btns { display: flex; align-items: center; gap: 4px; }
+    .pager-btns button {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pager-btns button.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .pager-btns button.is-on { color: #161629; }
+
+    .reset-link {
+      border: 0;
+      background: transparent;
+      color: var(--grape-deep);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+    .reset-link:hover { text-decoration: underline; }
+
+    .empty-state {
+      padding: 36px 16px;
+      text-align: center;
+      color: var(--ink-faint);
+      font-size: 13px;
+      background: var(--paper);
+      border: 1px dashed var(--line-strong);
+      border-radius: 14px;
+    }
+    .empty-state b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
+
+    .scheme-toast {
+      position: sticky;
+      bottom: 10px;
+      margin: 10px auto 0;
+      width: fit-content;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: var(--shadow-soft);
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none;
+      transition: .18s ease;
+    }
+    .scheme-toast.is-show { opacity: 1; transform: translateY(0); }
+
+    /* ================= A · shadcn/ui Data Table ================= */
+    .a-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin: 12px 0;
+      padding: 10px 14px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      font-size: 12px;
+    }
+    .a-stat-item { display: flex; align-items: baseline; gap: 6px; color: var(--ink-faint); }
+    .a-stat-item b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .a-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .a-toolbar-left, .a-toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .a-table-wrap {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .a-table-head, .a-row {
+      display: grid;
+      grid-template-columns: 32px 76px minmax(0, 1fr) 150px 66px;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+    }
+    .a-table-head {
+      background: var(--paper-2);
+      border-bottom: 1px solid var(--line);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-faint);
+    }
+    .a-row {
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+      transition: background-color .12s ease;
+    }
+    .a-row:last-child { border-bottom: 0; }
+    .a-row:hover { background: var(--grape-soft); }
+    .a-stem {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .a-submeta { display: flex; gap: 6px; margin-top: 2px; font-size: 11px; color: var(--ink-faint); }
+    body.is-mobile .a-table-head { display: none; }
+    body.is-mobile .a-row {
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 10px 12px;
+    }
+    body.is-mobile .a-col-subject, body.is-mobile .a-col-diff { display: none; }
+
+    /* ================= B · Base UI 双栏工作台 ================= */
+    .b-layout {
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 16px;
+      margin-top: 14px;
+      align-items: start;
+    }
+    .b-sidebar {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      gap: 14px;
+    }
+    .b-group-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--ink-faint);
+      margin: 0 0 6px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .b-subj-list { display: grid; gap: 3px; }
+    .b-subj-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 9px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .b-subj-btn:hover { background: var(--cream); }
+    .b-subj-btn.is-on { background: var(--grape-soft); color: var(--grape-deep); font-weight: 800; }
+    .b-subj-btn span { font-size: 11px; color: var(--ink-faint); }
+    .b-mobile-filter-btn { display: none; }
+    body.is-mobile .b-layout { grid-template-columns: minmax(0, 1fr); }
+    body.is-mobile .b-sidebar { display: none; }
+    body.is-mobile .b-sidebar.is-open { display: grid; }
+    body.is-mobile .b-mobile-filter-btn { display: inline-flex; }
+    .b-stat-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    body.is-mobile .b-stat-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .b-stat-pill {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .b-stat-pill span { display: block; font-size: 11px; color: var(--ink-faint); }
+    .b-stat-pill b { font-size: 15px; font-weight: 800; }
+    .b-main-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .b-cards { display: grid; gap: 8px; }
+    .b-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .b-card:hover { border-color: var(--grape); }
+
+    /* ================= C · LeetCode 题库流 ================= */
+    .c-header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .c-progress-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .c-progress-bar {
+      width: 56px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--cream-deep);
+      overflow: hidden;
+    }
+    .c-progress-bar i { display: block; height: 100%; width: 28%; background: var(--mint); border-radius: 999px; }
+    .c-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .c-zebra {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .c-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+    .c-row:nth-child(even) { background: var(--paper-2); }
+    .c-row:hover { background: var(--grape-soft); }
+    .c-row-stem {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+    }
+    .c-row-meta { display: flex; align-items: center; gap: 6px; flex: none; }
+    body.is-mobile .c-row-meta .hide-sm { display: none; }
+
+    /* ================= D · Bento 顶部总览 + 精修卡片 ================= */
+    .d-bento {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 12px;
+      margin: 14px 0 12px;
+    }
+    body.is-mobile .d-bento { grid-template-columns: minmax(0, 1fr); }
+    .d-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .d-stat-tile {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .d-stat-tile span { font-size: 12px; color: var(--ink-faint); display: block; }
+    .d-stat-tile b { font-size: 20px; font-weight: 800; line-height: 1.2; }
+    .d-stat-dot { width: 10px; height: 10px; border-radius: 999px; }
+    .d-paper-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .d-paper-card h3 { margin: 0; font-size: 13px; font-weight: 800; }
+    .d-paper-card p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .d-filter-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: grid;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .d-list { display: grid; gap: 8px; }
+    .d-item {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 14px;
+      display: grid;
+      gap: 6px;
+    }
+    .d-item:hover { border-color: var(--grape); }
+    .d-item-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .d-item-stem {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ================= E · GitHub Issues / Linear 统一单卡 ================= */
+    .e-shell {
+      margin-top: 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow-soft);
+    }
+    .e-head-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .e-tool-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 14px;
+      background: var(--paper-2);
+      border-bottom: 1px solid var(--line);
+    }
+    .e-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .e-row:last-child { border-bottom: 0; }
+    .e-row:hover { background: var(--grape-soft); }
+    .e-foot-bar {
+      padding: 10px 14px;
+      background: var(--paper-2);
+      border-top: 1px solid var(--line);
+    }
+
+    /* ================= F · 科目进度大卡 + 双列卡片网格 ================= */
+    .f-subj-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    body.is-mobile .f-subj-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .f-subj-card {
+      text-align: left;
+      background: var(--paper);
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      padding: 11px 12px;
+      cursor: pointer;
+      transition: .15s ease;
+    }
+    .f-subj-card:hover { border-color: var(--grape); }
+    .f-subj-card.is-on { border-color: var(--grape); background: var(--grape-soft); }
+    .f-subj-card-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+    .f-subj-card-top b { font-size: 13px; color: var(--ink); }
+    .f-subj-card-top span { font-size: 11px; color: var(--ink-faint); }
+    .f-prog { height: 5px; border-radius: 999px; background: var(--cream-deep); overflow: hidden; }
+    .f-prog i { display: block; height: 100%; background: var(--grape); border-radius: 999px; }
+    .f-q-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    body.is-mobile .f-q-grid { grid-template-columns: minmax(0, 1fr); }
+    .f-q-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .f-q-card:hover { border-color: var(--grape); }
+    .f-q-stem {
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>官方题库页面重构 · PM 候选方案对比（A–F）</h1>
+        <p>均保留官方题库全部能力（来源切换、4 项统计、多维筛选、搜索、3 种组卷入口、题目列表与分页）；支持筛选联动与 390px 窄屏预览。</p>
+      </div>
+      <div class="pm-controls">
+        <nav class="pm-nav" aria-label="方案导航">
+          <a href="#opt-a">A · 数据表</a>
+          <a href="#opt-b">B · 双栏工作台</a>
+          <a href="#opt-c">C · 紧凑流</a>
+          <a href="#opt-d">D · Bento 精修</a>
+          <a href="#opt-e">E · 统一单卡</a>
+          <a href="#opt-f">F · 科目大卡网格</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口切换">
+          <button type="button" class="is-on" data-vp="desktop">桌面视图</button>
+          <button type="button" data-vp="mobile">390px 手机</button>
+        </div>
+        <div class="pm-mode-toggle" role="group" aria-label="主题切换">
+          <button type="button" class="is-on" data-theme="light">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="pm-list" id="pm-list"></div>
+  </div>
+
+  <script>
+    const STATS = { total: 768, done: 214, rate: 78, wrong: 19 };
+    const SUBJECTS = ['全部', '数据结构', '计算机组成原理', '操作系统', '计算机网络'];
+    const SUBJECT_META = [
+      { key: '数据结构', short: '数据结构', total: 210, done: 74 },
+      { key: '计算机组成原理', short: '计组', total: 198, done: 52 },
+      { key: '操作系统', short: '操作系统', total: 186, done: 56 },
+      { key: '计算机网络', short: '计网', total: 174, done: 32 },
+    ];
+    const QUESTIONS = [
+      { id: '2025001', subject: '数据结构', chapter: '栈与队列', topic: '循环队列', year: 2025, number: 1, type: '选择题', level: '简单', status: 'ok', fav: true, stem: '设循环队列的存储空间为 Q[0..20]，初始状态为 front=rear=20，经过一系列入队和退队操作后 front=14、rear=10，则队列中的元素个数为（ ）。' },
+      { id: '2025014', subject: '计算机组成原理', chapter: '存储系统', topic: 'Cache 映射', year: 2025, number: 14, type: '选择题', level: '中等', status: 'wrong', fav: true, stem: '某计算机按字节编址，主存容量 64MB，采用 4 路组相联 Cache，每块 64B，Cache 数据区总容量为 32KB，则主存地址中标记（Tag）字段的位数是（ ）。' },
+      { id: '2025027', subject: '操作系统', chapter: '内存管理', topic: '页面置换', year: 2025, number: 27, type: '选择题', level: '中等', status: 'ok', fav: false, stem: '某系统采用改进型 Clock 页面置换算法，若物理块数为 3，初始均为空，依次访问页面 1,2,3,4,1,2,5,1,2,3,4,5 时发生的缺页次数为（ ）。' },
+      { id: '2025036', subject: '计算机网络', chapter: '传输层', topic: 'TCP 拥塞控制', year: 2025, number: 36, type: '选择题', level: '较难', status: 'todo', fav: false, stem: '主机甲与主机乙之间已建立 TCP 连接，MSS=1KB，甲的拥塞窗口初始值为 1KB，慢开始门限为 16KB，若第 4 个 RTT 发生 3 个重复 ACK，则新门限为（ ）。' },
+      { id: '2024141', subject: '数据结构', chapter: '图', topic: '最短路径', year: 2024, number: 41, type: '综合题', level: '较难', status: 'todo', fav: true, stem: '已知带权有向图 G 采用邻接表存储，请设计算法判断 G 中是否存在唯一的拓扑序列，并分析算法的时间与空间复杂度。' },
+      { id: '2024008', subject: '数据结构', chapter: '树与二叉树', topic: '平衡二叉树', year: 2024, number: 8, type: '选择题', level: '中等', status: 'ok', fav: false, stem: '向一棵初始为空的 AVL 树中依次插入关键字 15, 22, 18, 9, 12, 30，在插入过程中发生 LR 型旋转的次数是（ ）。' },
+      { id: '2024023', subject: '操作系统', chapter: '进程管理', topic: 'PV 信号量', year: 2024, number: 23, type: '选择题', level: '较难', status: 'wrong', fav: true, stem: '有 3 个并发进程 P1、P2、P3 共享同一缓冲区，若要求 P1 写入后 P2 和 P3 均可读取且互不干扰，至少需要设置多少个信号量？' },
+      { id: '2023019', subject: '计算机组成原理', chapter: '指令系统', topic: '寻址方式', year: 2023, number: 19, type: '选择题', level: '简单', status: 'ok', fav: false, stem: '某指令字长为 16 位，采用扩展操作码编码方式，支持 4 种三地址指令、8 种二地址指令，则最多还能支持多少种一地址指令？' },
+      { id: '2023143', subject: '操作系统', chapter: '文件系统', topic: '索引节点', year: 2023, number: 43, type: '综合题', level: '中等', status: 'todo', fav: false, stem: '某文件系统采用混合索引分配方式，磁盘块大小为 4KB，每个盘块号占 4B，i-node 中有 10 个直接地址项、1 个一次间址和 1 个二次间址，求最大文件长度。' },
+      { id: '2022035', subject: '计算机网络', chapter: '网络层', topic: 'CIDR 聚合', year: 2022, number: 35, type: '选择题', level: '简单', status: 'ok', fav: false, stem: '将 4 个子网 192.168.16.0/24、192.168.17.0/24、192.168.18.0/24、192.168.19.0/24 进行路由聚合，聚合后的网络前缀为（ ）。' },
+    ];
+
+    const SCHEMES = [
+      { id: 'opt-a', badge: 'A', title: 'shadcn/ui Data Table（紧凑数据表 + Faceted Toolbar）', desc: '参考 shadcn/ui Tasks 列表：单行轻量统计条 + 虚线 Faceted 工具栏 + 规整表格式题行，信息密度最高、扫视最稳。' },
+      { id: 'opt-b', badge: 'B', title: 'Base UI 双栏工作台（左侧筛选面板 + 右侧题目流）', desc: '参考 Base UI 目录页：桌面端左侧 224px 常驻筛选面板，右侧专注题目流与组卷；手机端筛选折叠为抽屉。' },
+      { id: 'opt-c', badge: 'C', title: 'LeetCode 题库流（头部进度胶囊 + 斑马纹紧凑行）', desc: '参考 LeetCode Problemset：把页头、来源切换和进度条合进一行，斑马纹单行列表减少卡片边框噪音。' },
+      { id: 'opt-d', badge: 'D', title: 'Bento 顶部总览 + 轻卡片列表（现有风格精修版）', desc: '参考 Beautiful UI Bento Grid：左侧 2×2 统计小格 + 右侧独立「快捷组卷」卡，下方保留卡片列表但收敛标签色彩。' },
+      { id: 'opt-e', badge: 'E', title: 'GitHub Issues / Linear 统一单卡（顶栏筛选 + 分割线列表）', desc: '参考 GitHub Issues 与 Linear：整个题库收进一张统一容器卡内，顶栏统计、灰底筛选栏与 1px 分割线列表一体成型。' },
+      { id: 'opt-f', badge: 'F', title: '科目进度大卡导航 + 双列卡片网格（按科目推进型）', desc: '参考 shadcn/ui Card Grid：顶部 4 张可点击科目进度卡兼任统计与筛选，下方双列题目网格一眼扫更多题。' },
+    ];
+
+    const STATE = {};
+    SCHEMES.forEach((s) => {
+      STATE[s.id] = {
+        tab: 'official',
+        subject: '全部',
+        favOnly: false,
+        keyword: '',
+        year: '',
+        level: '全部',
+        type: '全部',
+        chapter: '全部',
+        mobileFilterOpen: false,
+      };
+    });
+
+    function filterQuestions(st) {
+      const kw = st.keyword.trim().toLowerCase();
+      return QUESTIONS.filter((q) => {
+        if (st.favOnly && !q.fav) return false;
+        if (st.subject !== '全部' && q.subject !== st.subject) return false;
+        if (st.year && q.year !== Number(st.year)) return false;
+        if (st.level !== '全部' && q.level !== st.level) return false;
+        if (st.type !== '全部' && q.type !== st.type) return false;
+        if (st.chapter !== '全部' && q.chapter !== st.chapter) return false;
+        if (kw && !`${q.id} ${q.stem} ${q.subject} ${q.chapter} ${q.topic}`.toLowerCase().includes(kw)) return false;
+        return true;
+      });
+    }
+
+    function hasActiveFilter(st) {
+      return st.subject !== '全部' || st.favOnly || st.keyword.trim() !== '' || st.year !== '' || st.level !== '全部' || st.type !== '全部' || st.chapter !== '全部';
+    }
+
+    function chaptersFor(st) {
+      return [...new Set(QUESTIONS.filter((q) => st.subject === '全部' || q.subject === st.subject).map((q) => q.chapter))];
+    }
+
+    function levelClass(level) {
+      if (level === '较难') return 'tag-red';
+      if (level === '中等') return 'tag-amber';
+      return 'tag-mint';
+    }
+
+    function statusIcon(status) {
+      if (status === 'ok') return '<span class="q-status is-ok" title="已做对">✓</span>';
+      if (status === 'wrong') return '<span class="q-status is-wrong" title="待复习错题">!</span>';
+      return '<span class="q-status is-todo" title="未作答">·</span>';
+    }
+
+    function favButton(q) {
+      return `<button type="button" class="fav-star${q.fav ? ' is-on' : ''}" data-action="toggle-fav" data-qid="${q.id}" title="收藏" aria-label="收藏">★</button>`;
+    }
+
+    function renderCommonHeader(id, st, compactTabs = false) {
+      return `
+        <div class="lib-head">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 class="lib-title">官方题库</h3>
+            ${compactTabs ? renderTabs(id, st) : ''}
+          </div>
+          <div class="lib-actions">
+            <button type="button" class="btn btn-quiet" data-action="toast" data-msg="已进入专注模式（演示）">⏱ 专注模式</button>
+            <button type="button" class="btn" data-action="toast" data-msg="跳转至「我的试卷」（演示）">我的试卷</button>
+          </div>
+        </div>
+        ${compactTabs ? '' : `<div style="margin-top:8px;">${renderTabs(id, st)}</div>`}
+      `;
+    }
+
+    function renderTabs(id, st) {
+      return `
+        <div class="seg-tabs" role="tablist" aria-label="题库来源">
+          <button type="button" class="${st.tab === 'official' ? 'is-on' : ''}" data-action="tab" data-val="official">官方题库</button>
+          <button type="button" class="${st.tab === 'mine' ? 'is-on' : ''}" data-action="tab" data-val="mine">我的题库</button>
+        </div>
+      `;
+    }
+
+    function renderSearch(st) {
+      return `
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="搜索题号、题干、章节..." value="${st.keyword}" data-field="keyword" aria-label="搜索题目">
+          <button type="button" class="search-clear${st.keyword ? ' is-show' : ''}" data-action="clear-kw" aria-label="清空">×</button>
+        </div>
+      `;
+    }
+
+    function renderSelects(st, includeSubject = false) {
+      const chaps = chaptersFor(st);
+      return `
+        ${includeSubject ? `
+          <select class="f-select" data-field="subject" aria-label="科目">
+            ${SUBJECTS.map((s) => `<option value="${s}" ${st.subject === s ? 'selected' : ''}>${s === '全部' ? '全部科目' : s}</option>`).join('')}
+          </select>
+        ` : ''}
+        <select class="f-select" data-field="chapter" aria-label="章节">
+          <option value="全部">全部章节</option>
+          ${chaps.map((c) => `<option value="${c}" ${st.chapter === c ? 'selected' : ''}>${c}</option>`).join('')}
+        </select>
+        <select class="f-select" data-field="year" aria-label="年份">
+          <option value="">全部年份</option>
+          ${[2025, 2024, 2023, 2022].map((y) => `<option value="${y}" ${st.year === String(y) ? 'selected' : ''}>${y} 年</option>`).join('')}
+        </select>
+        <select class="f-select" data-field="level" aria-label="难度">
+          <option value="全部">全部难度</option>
+          ${['简单', '中等', '较难'].map((l) => `<option value="${l}" ${st.level === l ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <select class="f-select" data-field="type" aria-label="题型">
+          <option value="全部">全部题型</option>
+          <option value="选择题" ${st.type === '选择题' ? 'selected' : ''}>选择题</option>
+          <option value="综合题" ${st.type === '综合题' ? 'selected' : ''}>综合题</option>
+        </select>
+      `;
+    }
+
+    function renderPaperActions(primaryGhost = false) {
+      return `
+        <button type="button" class="btn ${primaryGhost ? '' : 'btn-primary'}" data-action="toast" data-msg="已进入「手动选题组卷」模式">手动选题组卷</button>
+        <button type="button" class="btn" data-action="toast" data-msg="已按当前筛选条件打开组卷弹窗">按筛选结果组卷</button>
+        <button type="button" class="btn" data-action="toast" data-msg="已打开「随机组卷」配置">随机组卷</button>
+      `;
+    }
+
+    function renderPager(filteredLen) {
+      return `
+        <div class="pager">
+          <span>显示 1–${filteredLen} 题（演示集共 ${QUESTIONS.length} 题 · 正式库 ${STATS.total} 题）</span>
+          <div class="pager-btns">
+            <button type="button" disabled>‹</button>
+            <button type="button" class="is-on">1</button>
+            <button type="button" data-action="toast" data-msg="切换到第 2 页（演示）">2</button>
+            <button type="button" data-action="toast" data-msg="切换到第 3 页（演示）">3</button>
+            <button type="button" data-action="toast" data-msg="下一页（演示）">›</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderEmpty() {
+      return `
+        <div class="empty-state">
+          <b>没有匹配的题目</b>
+          换个关键词或重置筛选条件试试
+          <div style="margin-top:10px;"><button type="button" class="btn" data-action="reset">重置筛选</button></div>
+        </div>
+      `;
+    }
+
+    function renderMinePlaceholder() {
+      return `
+        <div class="empty-state" style="margin-top:14px;">
+          <b>已切换到「我的题库」标签</b>
+          本 PM 重点重构「官方题库」视图，点击上方「官方题库」切回查看。
+        </div>
+      `;
+    }
+
+    /* 各方案渲染函数 */
+    function renderA(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st) + renderMinePlaceholder();
+      return `
+        ${renderCommonHeader(id, st)}
+        <div class="a-stats">
+          <div class="a-stat-item"><span>题目总数</span><b>${STATS.total}</b></div>
+          <div class="a-stat-item"><span>已练题目</span><b>${STATS.done}</b></div>
+          <div class="a-stat-item"><span>正确率</span><b style="color:var(--mint-deep)">${STATS.rate}%</b></div>
+          <div class="a-stat-item"><span>待复习错题</span><b style="color:var(--err)">${STATS.wrong}</b></div>
+        </div>
+        <div class="a-toolbar">
+          <div class="a-toolbar-left">
+            ${renderSearch(st)}
+            ${renderSelects(st, true)}
+            <button type="button" class="btn btn-dashed${st.favOnly ? ' btn-primary' : ''}" data-action="toggle-fav-only">★ 只看收藏</button>
+            ${hasActiveFilter(st) ? `<button type="button" class="reset-link" data-action="reset">重置</button>` : ''}
+          </div>
+          <div class="a-toolbar-right">${renderPaperActions()}</div>
+        </div>
+        ${list.length ? `
+          <div class="a-table-wrap">
+            <div class="a-table-head">
+              <span>状态</span><span>题号</span><span>题目与知识点</span><span>科目 / 年份</span><span>难度</span>
+            </div>
+            ${list.map((q) => `
+              <div class="a-row" data-action="toast" data-msg="打开题目 ${q.id}">
+                <div>${statusIcon(q.status)}</div>
+                <div><span class="q-code">${q.id}</span></div>
+                <div style="min-width:0;">
+                  <div class="a-stem">${q.stem}</div>
+                  <div class="a-submeta">
+                    <span>${q.chapter}</span><span>·</span><span>${q.topic}</span><span>·</span><span>${q.type}</span>
+                  </div>
+                </div>
+                <div class="a-col-subject" style="font-size:12px;color:var(--ink-soft);">
+                  ${q.subject} · ${q.year}
+                </div>
+                <div class="a-col-diff" style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                  <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                  ${favButton(q)}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${renderPager(list.length)}
+        ` : renderEmpty()}
+      `;
+    }
+
+    function renderB(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st) + renderMinePlaceholder();
+      return `
+        ${renderCommonHeader(id, st)}
+        <div class="b-layout">
+          <aside class="b-sidebar${st.mobileFilterOpen ? ' is-open' : ''}">
+            <div>
+              <h4 class="b-group-title">科目分类</h4>
+              <div class="b-subj-list">
+                ${SUBJECTS.map((s) => {
+                  const cnt = s === '全部' ? QUESTIONS.length : QUESTIONS.filter((q) => q.subject === s).length;
+                  return `<button type="button" class="b-subj-btn${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}<span>${cnt}</span></button>`;
+                }).join('')}
+              </div>
+            </div>
+            <div>
+              <h4 class="b-group-title">快捷筛选</h4>
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" style="width:100%;justify-content:center;" data-action="toggle-fav-only">★ 只看收藏题目</button>
+            </div>
+            <div style="display:grid;gap:8px;">
+              <h4 class="b-group-title" style="margin:0;">属性条件</h4>
+              ${renderSelects(st, false)}
+              ${hasActiveFilter(st) ? `<button type="button" class="reset-link" style="text-align:left;" data-action="reset">重置全部条件</button>` : ''}
+            </div>
+          </aside>
+          <div style="min-width:0;">
+            <div class="b-stat-bar">
+              <div class="b-stat-pill"><span>题目总数</span><b>${STATS.total} 题</b></div>
+              <div class="b-stat-pill"><span>已练题目</span><b>${STATS.done} 题</b></div>
+              <div class="b-stat-pill"><span>正确率</span><b>${STATS.rate}%</b></div>
+              <div class="b-stat-pill"><span>待复习错题</span><b>${STATS.wrong} 道</b></div>
+            </div>
+            <div class="b-main-bar">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn b-mobile-filter-btn" data-action="toggle-b-drawer">筛选条件</button>
+                ${renderSearch(st)}
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${renderPaperActions()}</div>
+            </div>
+            ${list.length ? `
+              <div class="b-cards">
+                ${list.map((q) => `
+                  <div class="b-card">
+                    ${statusIcon(q.status)}
+                    <div style="flex:1 1 auto;min-width:0;">
+                      <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">
+                        <span class="q-code">${q.id}</span>
+                        <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                        <span class="tag tag-muted">${q.subject}</span>
+                        <span class="tag tag-muted">${q.chapter}</span>
+                        <span class="tag tag-muted">${q.year} · ${q.type}</span>
+                      </div>
+                      <div style="font-size:13px;font-weight:600;color:var(--ink);">${q.stem}</div>
+                    </div>
+                    ${favButton(q)}
+                  </div>
+                `).join('')}
+              </div>
+              ${renderPager(list.length)}
+            ` : renderEmpty()}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderC(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st, true) + renderMinePlaceholder();
+      return `
+        <div class="c-header-row">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 class="lib-title">官方题库</h3>
+            ${renderTabs(id, st)}
+            <div class="c-progress-pill" title="已练 / 总题数 · 正确率 · 待复习错题">
+              <span><b>${STATS.done}</b>/${STATS.total} 已练</span>
+              <span class="c-progress-bar"><i></i></span>
+              <span style="color:var(--mint-deep);font-weight:700;">${STATS.rate}%</span>
+              <span style="color:var(--err);font-weight:700;">${STATS.wrong} 错题</span>
+            </div>
+          </div>
+          <div class="lib-actions">
+            <button type="button" class="btn btn-quiet" data-action="toast" data-msg="已进入专注模式">⏱ 专注</button>
+            <button type="button" class="btn" data-action="toast" data-msg="打开我的试卷">我的试卷</button>
+          </div>
+        </div>
+        <div class="c-filter-bar">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s === '全部' ? '全部' : s.replace('计算机', '')}</button>`).join('')}
+            <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="toggle-fav-only">★ 收藏</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${renderSearch(st)}
+            ${renderSelects(st, false)}
+            ${hasActiveFilter(st) ? `<button type="button" class="reset-link" data-action="reset">重置</button>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <span style="font-size:12px;color:var(--ink-faint);">共筛出 <b style="color:var(--ink)">${list.length}</b> 题</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">${renderPaperActions()}</div>
+        </div>
+        ${list.length ? `
+          <div class="c-zebra">
+            ${list.map((q) => `
+              <div class="c-row">
+                ${statusIcon(q.status)}
+                <span class="q-code">${q.id}</span>
+                <span class="c-row-stem">${q.stem}</span>
+                <div class="c-row-meta">
+                  <span class="tag tag-muted hide-sm">${q.subject.replace('计算机', '')}</span>
+                  <span class="tag tag-muted hide-sm">${q.year}</span>
+                  <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                  ${favButton(q)}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${renderPager(list.length)}
+        ` : renderEmpty()}
+      `;
+    }
+
+    function renderD(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st) + renderMinePlaceholder();
+      return `
+        ${renderCommonHeader(id, st)}
+        <div class="d-bento">
+          <div class="d-stats-grid">
+            <div class="d-stat-tile"><div><span>题目总数</span><b>${STATS.total}</b></div><span class="d-stat-dot" style="background:var(--grape)"></span></div>
+            <div class="d-stat-tile"><div><span>已练题目</span><b>${STATS.done}</b></div><span class="d-stat-dot" style="background:var(--mint)"></span></div>
+            <div class="d-stat-tile"><div><span>正确率</span><b>${STATS.rate}%</b></div><span class="d-stat-dot" style="background:var(--peach)"></span></div>
+            <div class="d-stat-tile"><div><span>待复习错题</span><b>${STATS.wrong}</b></div><span class="d-stat-dot" style="background:var(--err)"></span></div>
+          </div>
+          <div class="d-paper-card">
+            <div>
+              <h3>组卷工作台</h3>
+              <p>支持手动勾选题库、按当前筛选条件或全库随机生成练习卷。</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">${renderPaperActions()}</div>
+          </div>
+        </div>
+        <div class="d-filter-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="toggle-fav-only">★ 只看收藏</button>
+            </div>
+            ${renderSearch(st)}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${renderSelects(st, false)}
+            ${hasActiveFilter(st) ? `<button type="button" class="reset-link" data-action="reset">重置筛选</button>` : ''}
+          </div>
+        </div>
+        ${list.length ? `
+          <div class="d-list">
+            ${list.map((q) => `
+              <div class="d-item">
+                <div class="d-item-top">
+                  ${statusIcon(q.status)}
+                  <span class="q-code">${q.id}</span>
+                  <span class="d-item-stem">${q.stem}</span>
+                  ${favButton(q)}
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-left:26px;">
+                  <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                  <span class="tag tag-blue">${q.subject}</span>
+                  <span class="tag tag-muted">${q.chapter} · ${q.topic}</span>
+                  <span class="tag tag-muted">${q.year} 年 · ${q.type}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${renderPager(list.length)}
+        ` : renderEmpty()}
+      `;
+    }
+
+    function renderE(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st) + renderMinePlaceholder();
+      return `
+        ${renderCommonHeader(id, st)}
+        <div class="e-shell">
+          <div class="e-head-bar">
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;">
+              <span>共 <b>${STATS.total}</b> 题</span>
+              <span>已练 <b style="color:var(--mint-deep)">${STATS.done}</b></span>
+              <span>正确率 <b>${STATS.rate}%</b></span>
+              <span>错题 <b style="color:var(--err)">${STATS.wrong}</b></span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">${renderPaperActions()}</div>
+          </div>
+          <div class="e-tool-bar">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${renderSearch(st)}
+              ${renderSelects(st, true)}
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="toggle-fav-only">★ 收藏</button>
+              ${hasActiveFilter(st) ? `<button type="button" class="reset-link" data-action="reset">重置</button>` : ''}
+            </div>
+            <span style="font-size:11px;color:var(--ink-faint);">当前 ${list.length} 条</span>
+          </div>
+          ${list.length ? `
+            <div>
+              ${list.map((q) => `
+                <div class="e-row">
+                  <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1 1 auto;">
+                    <div style="padding-top:2px;">${statusIcon(q.status)}</div>
+                    <div style="min-width:0;">
+                      <div style="font-size:13px;font-weight:700;color:var(--ink);">${q.stem}</div>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--ink-faint);">
+                        <span class="q-code">${q.id}</span>
+                        <span>${q.subject}</span><span>·</span><span>${q.chapter}</span><span>·</span><span>${q.year} ${q.type}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;flex:none;">
+                    <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                    ${favButton(q)}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="e-foot-bar">${renderPager(list.length)}</div>
+          ` : `<div style="padding:16px;">${renderEmpty()}</div>`}
+        </div>
+      `;
+    }
+
+    function renderF(id, st, list) {
+      if (st.tab === 'mine') return renderCommonHeader(id, st, true) + renderMinePlaceholder();
+      return `
+        <div class="lib-head">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 class="lib-title">官方题库</h3>
+            ${renderTabs(id, st)}
+            <span style="font-size:12px;color:var(--ink-faint);">总 ${STATS.total} · 已练 ${STATS.done} · 正确率 ${STATS.rate}% · 错题 ${STATS.wrong}</span>
+          </div>
+          <div class="lib-actions">
+            <button type="button" class="btn btn-quiet" data-action="toast" data-msg="已进入专注模式">⏱ 专注模式</button>
+            <button type="button" class="btn" data-action="toast" data-msg="打开我的试卷">我的试卷</button>
+          </div>
+        </div>
+        <div class="f-subj-grid">
+          ${SUBJECT_META.map((m) => {
+            const on = st.subject === m.key;
+            const pct = Math.round((m.done / m.total) * 100);
+            return `
+              <button type="button" class="f-subj-card${on ? ' is-on' : ''}" data-action="subject-toggle" data-val="${m.key}">
+                <div class="f-subj-card-top">
+                  <b>${m.short}</b>
+                  <span>${m.done}/${m.total} 题</span>
+                </div>
+                <div class="f-prog"><i style="width:${pct}%"></i></div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${renderSearch(st)}
+            ${renderSelects(st, false)}
+            <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="toggle-fav-only">★ 收藏</button>
+            ${hasActiveFilter(st) ? `<button type="button" class="reset-link" data-action="reset">全部科目</button>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">${renderPaperActions()}</div>
+        </div>
+        ${list.length ? `
+          <div class="f-q-grid">
+            ${list.map((q) => `
+              <div class="f-q-card">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    ${statusIcon(q.status)}
+                    <span class="q-code">${q.id}</span>
+                    <span class="tag ${levelClass(q.level)}">${q.level}</span>
+                  </div>
+                  ${favButton(q)}
+                </div>
+                <div class="f-q-stem">${q.stem}</div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="tag tag-blue">${q.subject.replace('计算机', '')}</span>
+                  <span class="tag tag-muted">${q.chapter}</span>
+                  <span class="tag tag-muted">${q.year} · ${q.type}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${renderPager(list.length)}
+        ` : `<div style="margin-top:12px;">${renderEmpty()}</div>`}
+      `;
+    }
+
+    const RENDERERS = {
+      'opt-a': renderA,
+      'opt-b': renderB,
+      'opt-c': renderC,
+      'opt-d': renderD,
+      'opt-e': renderE,
+      'opt-f': renderF,
+    };
+
+    function mountAll() {
+      const container = document.getElementById('pm-list');
+      container.innerHTML = SCHEMES.map((s) => `
+        <section class="pm-item" id="${s.id}">
+          <div class="pm-item-head">
+            <span class="pm-badge">${s.badge}</span>
+            <h2>${s.title}</h2>
+            <span>${s.desc}</span>
+          </div>
+          <div class="app-frame">
+            <aside class="mock-sidebar" aria-label="侧边导航">
+              <div class="mock-brand"><span class="mock-brand-dot">B</span> BinaryStudy</div>
+              <div class="mock-nav-item">首页</div>
+              <div class="mock-nav-item">练习</div>
+              <div class="mock-nav-item is-active">题库</div>
+              <div class="mock-nav-item">错题本</div>
+              <div class="mock-nav-item">学习日历</div>
+              <div class="mock-nav-item">笔记</div>
+              <div class="mock-nav-item">知识导图</div>
+            </aside>
+            <div style="min-width:0;">
+              <div class="mock-mobile-bar">
+                <span>☰ BinaryStudy</span>
+                <span style="font-size:12px;color:var(--ink-faint);">官方题库</span>
+              </div>
+              <main class="mock-main" data-scheme="${s.id}"></main>
+              <div class="scheme-toast" data-toast="${s.id}"></div>
+            </div>
+          </div>
+        </section>
+      `).join('');
+
+      SCHEMES.forEach((s) => renderScheme(s.id));
+    }
+
+    function renderScheme(id) {
+      const main = document.querySelector(`.mock-main[data-scheme="${id}"]`);
+      const st = STATE[id];
+      const list = filterQuestions(st);
+      main.innerHTML = RENDERERS[id](id, st, list);
+    }
+
+    let toastTimer = null;
+    function showToast(id, msg) {
+      const el = document.querySelector(`.scheme-toast[data-toast="${id}"]`);
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('is-show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('is-show'), 1800);
+    }
+
+    document.getElementById('pm-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      const main = e.target.closest('.mock-main[data-scheme]');
+      if (!btn || !main) return;
+      const id = main.dataset.scheme;
+      const st = STATE[id];
+      const act = btn.dataset.action;
+
+      if (act === 'tab') st.tab = btn.dataset.val;
+      else if (act === 'subject') { st.subject = btn.dataset.val; st.chapter = '全部'; }
+      else if (act === 'subject-toggle') { st.subject = st.subject === btn.dataset.val ? '全部' : btn.dataset.val; st.chapter = '全部'; }
+      else if (act === 'toggle-fav-only') st.favOnly = !st.favOnly;
+      else if (act === 'clear-kw') st.keyword = '';
+      else if (act === 'toggle-b-drawer') st.mobileFilterOpen = !st.mobileFilterOpen;
+      else if (act === 'reset') {
+        Object.assign(st, { subject: '全部', favOnly: false, keyword: '', year: '', level: '全部', type: '全部', chapter: '全部' });
+      } else if (act === 'toggle-fav') {
+        const q = QUESTIONS.find((item) => item.id === btn.dataset.qid);
+        if (q) {
+          q.fav = !q.fav;
+          SCHEMES.forEach((s) => renderScheme(s.id));
+          return;
+        }
+      } else if (act === 'toast') {
+        showToast(id, btn.dataset.msg);
+        return;
+      }
+      renderScheme(id);
+    });
+
+    document.getElementById('pm-list').addEventListener('input', (e) => {
+      const input = e.target.closest('[data-field="keyword"]');
+      const main = e.target.closest('.mock-main[data-scheme]');
+      if (!input || !main) return;
+      const id = main.dataset.scheme;
+      const pos = input.selectionStart;
+      STATE[id].keyword = input.value;
+      renderScheme(id);
+      const next = document.querySelector(`.mock-main[data-scheme="${id}"] [data-field="keyword"]`);
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+
+    document.getElementById('pm-list').addEventListener('change', (e) => {
+      const sel = e.target.closest('select[data-field]');
+      const main = e.target.closest('.mock-main[data-scheme]');
+      if (!sel || !main) return;
+      const id = main.dataset.scheme;
+      const field = sel.dataset.field;
+      STATE[id][field] = sel.value;
+      if (field === 'subject') STATE[id].chapter = '全部';
+      renderScheme(id);
+    });
+
+    document.querySelectorAll('[data-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.body.classList.toggle('is-mobile', btn.dataset.vp === 'mobile');
+      });
+    });
+
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-theme]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.documentElement.classList.toggle('dark', btn.dataset.theme === 'dark');
+      });
+    });
+
+    mountAll();
+  </script>
+</body>
+</html>

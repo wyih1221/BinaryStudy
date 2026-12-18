@@ -1,4 +1,3 @@
-.toolbar,
 .selection,
 .actions,
 .selectionBar {
@@ -8,8 +7,43 @@
   gap: 8px;
 }
 
-.toolbar {
-  padding: 12px 0;
+.topToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  min-height: 58px;
+  margin-top: 12px;
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+}
+
+.listSection {
+  margin-top: 12px;
+  scroll-margin-top: 76px;
+}
+
+.listCard {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+}
+
+.listCard :global(.bh-lib-item) {
+  background: var(--paper);
+  border-color: var(--line) !important;
+  box-shadow: var(--shadow-soft) !important;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+
+.listCard :global(.bh-lib-item:hover) {
+  transform: translateY(-2px);
 }
 
 :global(.v41-main) > .selectionPage:global(.app-page-content) {
@@ -48,7 +82,13 @@
 .questionCode:global(.bh-lib-no) {
   width: auto;
   min-width: 26px;
-  padding-inline: 6px;
+  padding-inline: 8px;
+  background: linear-gradient(135deg, var(--grape) 0%, var(--grape-deep) 100%);
+  color: #ffffff;
+}
+
+:global(html.dark) .questionCode:global(.bh-lib-no) {
+  color: #161629;
 }
 
 .selectable {

@@ -148,6 +148,39 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
 
   if (selecting && !hasSelectionEntry) return <Navigate to={libraryOfficialPath} replace />
 
+  const topBar = !selecting ? (
+    <>
+      <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
+        {TABS.map((tab) => {
+          const on = tab === active
+          return (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => {
+                if (!on) navigate(tab === '我的题库' ? libraryMinePath : libraryOfficialPath)
+              }}
+            >
+              {tab}
+            </button>
+          )
+        })}
+      </SegmentedSlider>
+      {isOfficial && (
+        <div className={styles.actions} aria-label="组卷操作">
+          <button type="button" className="bh-btn bh-btn-grape" disabled={!questions.length}
+            onClick={openSelection}>{practicePaperModes.manual}</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!shown.length}
+            onClick={() => setPaperMode('filtered')}>{practicePaperModes.filtered}</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!questions.length}
+            onClick={() => setPaperMode('random')}>{practicePaperModes.random}</button>
+        </div>
+      )}
+    </>
+  ) : null
+
   return (
     <main
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
@@ -168,30 +201,14 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
           )}
         </div>
 
-        {!selecting && <div className="bh-lib-tabs">
-          <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
-            {TABS.map((tab) => {
-              const on = tab === active
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => {
-                    if (!on) navigate(tab === '我的题库' ? libraryMinePath : libraryOfficialPath)
-                  }}
-                >
-                  {tab}
-                </button>
-              )
-            })}
-          </SegmentedSlider>
-        </div>}
+        {!isOfficial && topBar && (
+          <div className={styles.topToolbar}>{topBar}</div>
+        )}
 
         {isOfficial ? (
           <>
             <LibraryFilterPanel
+              header={topBar}
               subjects={subjects}
               subject={subject}
               onSubjectChange={(next) => {
@@ -241,62 +258,53 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               resultCount={shown.length}
             />
 
-            {!selecting && <div className={styles.toolbar} aria-label="组卷操作">
-              <div className={styles.actions}>
-                <button type="button" className="bh-btn bh-btn-grape" disabled={!questions.length}
-                  onClick={openSelection}>{practicePaperModes.manual}</button>
-                <button type="button" className="bh-btn bh-btn-ghost" disabled={!shown.length}
-                  onClick={() => setPaperMode('filtered')}>{practicePaperModes.filtered}</button>
-                <button type="button" className="bh-btn bh-btn-ghost" disabled={!questions.length}
-                  onClick={() => setPaperMode('random')}>{practicePaperModes.random}</button>
-              </div>
-            </div>}
-
             {shown.length ? (
-              <div ref={listTop} style={{ scrollMarginTop: 76 }}>
-                <div className="bh-lib-list">
-                  {pagination.items.map((q, i) => {
-                    const number = pagination.offset + i + 1
-                    const code = libraryQuestionCode(q)
-                    const subjectTags = new Set(
-                      [q.subject, ...(q.topics ?? [])].filter((tag) => tag && tag !== '综合应用题'),
-                    )
-                    const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
-                    const details = (
-                      <>
-                        {code && <span className={`bh-lib-no ${styles.questionCode}`}>{code}</span>}
-                        <span className="bh-lib-main min-w-0 overflow-hidden">
-                          <QuestionMarkdown className="bh-lib-stem" text={q.stem} singleLine />
-                          <span className={styles.questionTags}>
-                            {q.level !== '未标注' && (
-                              <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
-                            )}
-                            {[...subjectTags].map((tag) => (
-                              <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
-                            ))}
-                            {q.year !== undefined && (
-                              <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>
-                            )}
-                            <span className={tagChipStyles.chip} data-tone="orange">{q.type === '综合题' ? '综合题' : '选择题'}</span>
-                            {q.number !== undefined && (
-                              <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
-                            )}
+              <div ref={listTop} className={styles.listSection}>
+                <div className={styles.listCard}>
+                  <div className="bh-lib-list">
+                    {pagination.items.map((q, i) => {
+                      const number = pagination.offset + i + 1
+                      const code = libraryQuestionCode(q)
+                      const subjectTags = new Set(
+                        [q.subject, ...(q.topics ?? [])].filter((tag) => tag && tag !== '综合应用题'),
+                      )
+                      const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
+                      const details = (
+                        <>
+                          {code && <span className={`bh-lib-no ${styles.questionCode}`}>{code}</span>}
+                          <span className="bh-lib-main min-w-0 overflow-hidden">
+                            <QuestionMarkdown className="bh-lib-stem" text={q.stem} singleLine />
+                            <span className={styles.questionTags}>
+                              {q.level !== '未标注' && (
+                                <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
+                              )}
+                              {[...subjectTags].map((tag) => (
+                                <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
+                              ))}
+                              {q.year !== undefined && (
+                                <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>
+                              )}
+                              <span className={tagChipStyles.chip} data-tone="orange">{q.type === '综合题' ? '综合题' : '选择题'}</span>
+                              {q.number !== undefined && (
+                                <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
+                              )}
+                            </span>
                           </span>
-                        </span>
-                      </>
-                    )
-                    return selecting && q.type !== '综合题' ? (
-                      <label key={q.id} className={`bh-lib-item ${styles.selectable}`}>
-                        <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
-                          aria-label={`选择第 ${number} 题`} />
-                        {details}
-                      </label>
-                    ) : (
-                      <Link key={q.id} to={libraryQuestionPath(q)} className="bh-lib-item">
-                        {details}
-                      </Link>
-                    )
-                  })}
+                        </>
+                      )
+                      return selecting && q.type !== '综合题' ? (
+                        <label key={q.id} className={`bh-lib-item ${styles.selectable}`}>
+                          <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
+                            aria-label={`选择第 ${number} 题`} />
+                          {details}
+                        </label>
+                      ) : (
+                        <Link key={q.id} to={libraryQuestionPath(q)} className="bh-lib-item">
+                          {details}
+                        </Link>
+                      )
+                    })}
+                  </div>
                 </div>
                 <Pagination page={pagination.page} pageCount={pagination.pageCount} label="题库分页" onChange={goPage} />
               </div>

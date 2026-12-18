@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题目查看页重构 · PM 完整样式对比（library/0903）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <link rel="stylesheet" href="../web/node_modules/katex/dist/katex.min.css">
+  <style>
+    :root {
+      --pm-bar: #ffffff;
+      --pm-border: #d8dee9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    /* PM 顶部控制台 */
+    .pm-board {
+      width: min(calc(100% - 32px), 1600px);
+      margin: 0 auto;
+      padding: 20px 0 60px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 30;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      margin-bottom: 24px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 20px; font-weight: 800; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pm-nav a {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--cream); border: 1px solid var(--line); }
+    .pm-mode-toggle button {
+      border: 0; background: transparent; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; color: var(--ink-faint); cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+
+    /* 候选列表：上下全宽完整展示，避免挤成窄框 */
+    .pm-list { display: grid; gap: 36px; }
+    .pm-item { scroll-margin-top: 90px; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid; place-items: center;
+      width: 28px; height: 28px; border-radius: 9px;
+      background: var(--grape); color: #fff;
+      font-weight: 800; font-size: 15px;
+    }
+    .pm-item-head h2 { margin: 0; font-size: 18px; font-weight: 800; }
+    .pm-item-head span { font-size: 13px; color: var(--ink-faint); }
+
+    /* 完整页面模拟框（含左侧站内 Sidebar + 主视口） */
+    .app-frame {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      min-height: 600px;
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 14px 36px -14px rgba(16, 24, 40, 0.22);
+      transition: max-width .25s ease;
+    }
+    body.is-mobile .app-frame {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 390px;
+      margin: 0 auto;
+      min-height: 680px;
+    }
+    body.is-mobile .mock-sidebar { display: none; }
+    .mock-mobile-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      font-weight: 800;
+    }
+    body.is-mobile .mock-mobile-bar { display: flex; }
+
+    /* 模拟站内 Sidebar */
+    .mock-sidebar {
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mock-brand {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px 14px;
+      font-size: 16px; font-weight: 800; color: var(--ink);
+    }
+    .mock-brand-dot {
+      width: 24px; height: 24px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--grape), #6366f1);
+      display: inline-grid; place-items: center; color: #fff; font-size: 12px;
+    }
+    .mock-nav-item {
+      padding: 8px 12px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; color: var(--ink-faint);
+    }
+    .mock-nav-item.is-active {
+      background: var(--grape-soft); color: var(--grape-deep); font-weight: 800;
+    }
+
+    /* 主内容区 */
+    .mock-main {
+      padding: 24px 28px 34px;
+      min-width: 0;
+    }
+    body.is-mobile .mock-main { padding: 14px 12px 24px; }
+
+    /* 复用与增强公共组件 */
+    .q-math { font-family: 'KaTeX_Math', 'Times New Roman', serif; font-style: italic; }
+    .q-num { font-family: 'KaTeX_Main', 'Times New Roman', serif; }
+    .q-stem-text { font-size: 15px; line-height: 1.75; color: var(--ink); margin: 0; }
+    .q-fig-box {
+      margin: 14px 0;
+      padding: 12px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      text-align: center;
+    }
+    .q-fig-box img { max-width: 100%; height: auto; display: inline-block; }
+
+    /* 与题库列表完全一致的 TagChip 样式（来自 web/src/components/TagChip.module.css） */
+    .lib-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .lib-chip {
+      display: inline-block;
+      max-width: min(100%, 9em);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--mint-soft);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--mint-deep);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: middle;
+      line-height: 1.45;
+    }
+    .lib-chip[data-tone='blue'] {
+      background: color-mix(in srgb, #5284f5 16%, var(--paper));
+      color: color-mix(in srgb, #4d7cec 72%, var(--ink));
+    }
+    .lib-chip[data-tone='amber'] {
+      background: var(--mango-soft);
+      color: var(--mango-deep);
+    }
+    .lib-chip[data-tone='orange'] {
+      background: color-mix(in srgb, #f38335 16%, var(--paper));
+      color: color-mix(in srgb, #e56716 72%, var(--ink));
+    }
+    .lib-chip[data-tone='red'] {
+      background: color-mix(in srgb, #ed5555 16%, var(--paper));
+      color: color-mix(in srgb, #df3e3e 72%, var(--ink));
+    }
+
+    .fav-btn {
+      width: 32px; height: 32px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--paper);
+      color: var(--ink-faint); display: inline-grid; place-items: center;
+      cursor: pointer; transition: .15s;
+    }
+    .fav-btn:hover, .fav-btn.is-on { color: #f59e0b; border-color: #fcd34d; background: #fef3c7; }
+
+    /* 选项列表 */
+    .opt-list { display: grid; gap: 10px; margin-top: 16px; }
+    .opt-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+    body.is-mobile .opt-grid-2 { grid-template-columns: minmax(0, 1fr); }
+
+    .opt-item {
+      width: 100%;
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 14px; text-align: left; cursor: pointer;
+      transition: border-color .15s, background-color .15s, box-shadow .15s;
+    }
+    .opt-item:hover { border-color: var(--grape); background: var(--grape-soft); }
+    .opt-item.is-ok { border-color: var(--mint); background: var(--mint-soft); color: #065f46; }
+    .opt-item.is-bad { border-color: var(--err); background: var(--err-soft); color: #991b1b; }
+    .opt-key {
+      flex: none; width: 28px; height: 28px; border-radius: 9px;
+      background: var(--cream); color: var(--ink-soft);
+      display: inline-grid; place-items: center; font-weight: 800; font-size: 13px;
+    }
+    .opt-item.is-ok .opt-key { background: var(--mint); color: #fff; }
+    .opt-item.is-bad .opt-key { background: var(--err); color: #fff; }
+
+    /* 作答结果条（选中选项后出现） */
+    .answer-feedback {
+      display: none;
+      align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      margin-top: 14px; padding: 10px 14px;
+      border-radius: 12px; font-size: 13px; font-weight: 700;
+    }
+    .answer-feedback.is-show { display: flex; }
+    .answer-feedback.is-ok { background: var(--mint-soft); color: #065f46; border: 1px solid #a7f3d0; }
+    .answer-feedback.is-bad { background: var(--err-soft); color: #991b1b; border: 1px solid #fecaca; }
+    .feedback-actions { display: flex; gap: 8px; }
+    .feedback-actions button {
+      border: 1px solid currentColor; background: rgba(255,255,255,.7);
+      border-radius: 8px; padding: 3px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+
+    /* 默认收起的答案解析 */
+    details.q-analysis {
+      margin-top: 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper-2);
+      overflow: hidden;
+    }
+    details.q-analysis summary {
+      list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px;
+      font-weight: 800; font-size: 14px; color: var(--ink);
+      cursor: pointer; user-select: none;
+    }
+    details.q-analysis summary::-webkit-details-marker { display: none; }
+    details.q-analysis summary .sum-right { font-size: 12px; font-weight: 700; color: var(--grape); }
+    details.q-analysis[open] summary .sum-right::before { content: '收起解析 ▴'; }
+    details.q-analysis:not([open]) summary .sum-right::before { content: '展开解析 ▾'; }
+    details.q-analysis .analysis-content {
+      padding: 12px 16px 16px;
+      border-top: 1px dashed var(--line-strong);
+      font-size: 14px; line-height: 1.7;
+    }
+    .ans-ans-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 8px; margin-bottom: 8px;
+      background: var(--mint-soft); color: #065f46; font-weight: 800; font-size: 13px;
+    }
+
+    /* ========== 方案 A：居中专注单栏 ========== */
+    .layout-a .center-wrap { max-width: 780px; margin: 0 auto; }
+    .layout-a .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .layout-a .main-card { background: var(--paper); border-radius: 20px; padding: 24px; border: 1px solid var(--line); box-shadow: var(--shadow-soft); }
+    .layout-a .q-meta-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+
+    /* ========== 方案 B：左题右栏题目档案台 ========== */
+    .layout-b .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .layout-b .split-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; align-items: start; }
+    body.is-mobile .layout-b .split-grid { grid-template-columns: minmax(0, 1fr); }
+    .layout-b .card-box { background: var(--paper); border-radius: 20px; padding: 22px; border: 1px solid var(--line); box-shadow: var(--shadow-soft); }
+    .layout-b .side-box { background: var(--paper); border-radius: 20px; padding: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-soft); }
+    .layout-b .meta-kv { display: grid; gap: 10px; margin: 12px 0 16px; font-size: 13px; }
+    .layout-b .meta-row { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+    .layout-b .meta-row span { color: var(--ink-faint); }
+
+    /* ========== 方案 C：蓝调沉浸顶栏 + 2×2 选项 ========== */
+    .layout-c .center-wrap { max-width: 820px; margin: 0 auto; }
+    .layout-c .hero-head {
+      background: linear-gradient(135deg, #4b68ea, #3d5bd8);
+      color: #fff;
+      border-radius: 20px 20px 0 0;
+      padding: 18px 24px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    .layout-c .hero-head .q-code { font-size: 20px; font-weight: 800; color: #fff; }
+    .layout-c .hero-body {
+      background: var(--paper);
+      border: 1px solid var(--line); border-top: 0;
+      border-radius: 0 0 20px 20px;
+      padding: 24px;
+      box-shadow: var(--shadow-soft);
+    }
+
+    /* ========== 方案 D：一体化工具条面板 ========== */
+    .layout-d .panel-wrap { max-width: 820px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow-soft); }
+    .layout-d .panel-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 12px 20px; background: var(--paper-2); border-bottom: 1px solid var(--line);
+    }
+    .layout-d .panel-body { padding: 24px; }
+    .layout-d .panel-foot {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 12px 20px; background: var(--paper-2); border-top: 1px solid var(--line);
+    }
+
+    /* ========== 方案 E：贴纸硬投影双卡 ========== */
+    .layout-e .center-wrap { max-width: 800px; margin: 0 auto; }
+    .layout-e .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .layout-e .sticker {
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 4px 4px 0 var(--ink);
+    }
+    .layout-e .sticker + .sticker { margin-top: 16px; }
+
+    /* ========== 方案 F：极简文档阅读流 ========== */
+    .layout-f .doc-shell {
+      max-width: 800px; margin: 0 auto;
+      background: #fff; border: 1px solid var(--line); border-radius: 18px;
+      padding: 24px 28px;
+    }
+    .layout-f .doc-top {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
+    }
+    .layout-f .opt-item { border-radius: 10px; border-color: var(--line); }
+    .layout-f details.q-analysis { border-style: dashed; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>题目查看页重构 · PM 完整页面对比（示例：<code>library/0903</code>）</h1>
+        <p>完整展示含左侧导航、页面头部、题干与真实 SVG 附图、KaTeX 公式、作答反馈、收藏及默认收起的解析；支持桌面 / 390px 手机切换。</p>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <nav class="pm-nav" aria-label="方案跳转">
+          <a href="#plan-a">A 居中单栏</a>
+          <a href="#plan-b">B 信息侧栏</a>
+          <a href="#plan-c">C 蓝调顶栏</a>
+          <a href="#plan-d">D 工具条面板</a>
+          <a href="#plan-e">E 贴纸双卡</a>
+          <a href="#plan-f">F 极简文档流</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口宽度切换">
+          <button type="button" class="is-on" data-mode="desktop">桌面宽度</button>
+          <button type="button" data-mode="mobile">390px 手机</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="pm-list" id="pm-list"></div>
+  </div>
+
+  <template id="sidebar-tpl">
+    <aside class="mock-sidebar" aria-hidden="true">
+      <div class="mock-brand"><span class="mock-brand-dot">B</span>BinaryStudy</div>
+      <div class="mock-nav-item">首页概览</div>
+      <div class="mock-nav-item is-active">题库浏览</div>
+      <div class="mock-nav-item">专项练习</div>
+      <div class="mock-nav-item">错题本</div>
+      <div class="mock-nav-item">班级试卷</div>
+      <div class="mock-nav-item">AI 助手</div>
+    </aside>
+  </template>
+
+  <script>
+    const TAGS_HTML = `<span class="lib-tags">
+      <span class="lib-chip" data-tone="amber">中等</span>
+      <span class="lib-chip" data-tone="blue">数据结构</span>
+      <span class="lib-chip" data-tone="blue">二叉树遍历</span>
+      <span class="lib-chip" data-tone="orange">2009 年</span>
+      <span class="lib-chip" data-tone="orange">第 3 题</span>
+    </span>`
+    const STEM_HTML = `给定二叉树如右图所示。设 <span class="q-math">N</span> 代表二叉树的根，<span class="q-math">L</span> 代表根结点的左子树，<span class="q-math">R</span> 代表根结点的右子树。若遍历后的结点序列是 <span class="q-num">3</span>，<span class="q-num">1</span>，<span class="q-num">7</span>，<span class="q-num">5</span>，<span class="q-num">6</span>，<span class="q-num">2</span>，<span class="q-num">4</span>，则其遍历方式是（ ）。`
+    const FIG_HTML = `<div class="q-fig-box"><img src="../server/exambank/questions/exam-2009-03/stem-1.svg" alt="题目附图 1"></div>`
+    const OPTIONS = [
+      { key: 'A', text: '<span class="q-math">LRN</span>' },
+      { key: 'B', text: '<span class="q-math">NRL</span>' },
+      { key: 'C', text: '<span class="q-math">RLN</span>' },
+      { key: 'D', text: '<span class="q-math">RNL</span>' },
+    ]
+    const ANALYSIS_HTML = `分析遍历后的结点序列，可以看出根结点是在中间访问，而右子树结点在左子树之前，即遍历的方式是 <span class="q-math">RNL</span>。本题考查的遍历方法并不是二叉树的 <span class="q-num">3</span> 种基本遍历方式，对于考生而言，重要的是要掌握遍历的思想。`
+
+    function renderOptions(grid = false) {
+      return `<div class="${grid ? 'opt-grid-2' : 'opt-list'}">
+        ${OPTIONS.map(o => `<button type="button" class="opt-item" data-key="${o.key}"><span class="opt-key">${o.key}</span><span>${o.text}</span></button>`).join('')}
+      </div>
+      <div class="answer-feedback" role="status">
+        <span class="fb-text"></span>
+        <span class="feedback-actions">
+          <button type="button" class="fb-wrong" style="display:none">加入错题本</button>
+          <button type="button" class="fb-reset">重做</button>
+        </span>
+      </div>`
+    }
+
+    function renderAnalysis(title = '答案解析') {
+      return `<details class="q-analysis">
+        <summary><span>${title}</span><span class="sum-right"></span></summary>
+        <div class="analysis-content">
+          <div class="ans-ans-chip">正确答案：D</div>
+          <div>${ANALYSIS_HTML}</div>
+        </div>
+      </details>`
+    }
+
+    const plans = [
+      {
+        id: 'plan-a',
+        letter: 'A',
+        title: '居中专注单栏（移除空答题卡）',
+        desc: '单栏居中阅读，顶部返回与上下切题，最适合沉浸看题与做题。',
+        render: () => `<div class="layout-a">
+          <div class="center-wrap">
+            <div class="page-head">
+              <div class="d-flex align-items-center gap-2">
+                <a href="javascript:void(0)" class="bh-btn bh-btn-ghost">← 返回题库</a>
+                <h3 style="margin:0;font-size:18px;font-weight:800;">题目 0903</h3>
+              </div>
+              <div class="d-flex gap-2">
+                <button type="button" class="bh-btn bh-btn-ghost">← 上一题</button>
+                <button type="button" class="bh-btn bh-btn-ghost">下一题 →</button>
+              </div>
+            </div>
+            <section class="main-card">
+              <div class="q-meta-bar">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <span class="bh-q-idx"><b>0903</b></span>
+                  ${TAGS_HTML}
+                </div>
+                <button type="button" class="fav-btn" title="收藏本题">★</button>
+              </div>
+              <p class="q-stem-text">${STEM_HTML}</p>
+              ${FIG_HTML}
+              ${renderOptions(false)}
+              ${renderAnalysis('答案解析')}
+            </section>
+          </div>
+        </div>`
+      },
+      {
+        id: 'plan-b',
+        letter: 'B',
+        title: '左题右栏 · 题目档案工作台',
+        desc: '保留双栏布局，把原来的空答题卡替换成题目信息、解析与切题侧栏。',
+        render: () => `<div class="layout-b">
+          <div class="page-head">
+            <div class="d-flex align-items-center gap-2">
+              <h3 style="margin:0;font-size:20px;font-weight:800;">单题查看 · 0903</h3>
+            </div>
+            <a href="javascript:void(0)" class="bh-btn bh-btn-ghost">← 返回题库</a>
+          </div>
+          <div class="split-grid">
+            <section class="card-box">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-3 flex-wrap">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <span class="bh-q-idx"><b>0903</b></span>
+                  ${TAGS_HTML}
+                </div>
+                <button type="button" class="fav-btn" title="收藏本题">★</button>
+              </div>
+              <p class="q-stem-text">${STEM_HTML}</p>
+              ${FIG_HTML}
+              ${renderOptions(false)}
+            </section>
+            <aside class="side-box">
+              <h4 style="margin:0;font-size:15px;font-weight:800;">题目档案</h4>
+              <div class="meta-kv">
+                <div class="meta-row"><span>题号</span><b>0903</b></div>
+                <div class="meta-row"><span>科目</span><b>数据结构</b></div>
+                <div class="meta-row"><span>考点</span><b>二叉树遍历</b></div>
+                <div class="meta-row"><span>年份</span><b>2009 年第 3 题</b></div>
+              </div>
+              ${renderAnalysis('答案解析')}
+              <div class="d-grid gap-2 mt-3" style="grid-template-columns:1fr 1fr;">
+                <button type="button" class="bh-btn bh-btn-ghost">← 0902</button>
+                <button type="button" class="bh-btn bh-btn-grape">0904 →</button>
+              </div>
+            </aside>
+          </div>
+        </div>`
+      },
+      {
+        id: 'plan-c',
+        letter: 'C',
+        title: '蓝调渐变顶栏 + 2×2 网格选项',
+        desc: '沿用站内主色顶栏强化题号与标签识别，短选项用 2×2 排布减少纵向滚动。',
+        render: () => `<div class="layout-c">
+          <div class="center-wrap">
+            <div class="hero-head">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="q-code">题目 0903</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <button type="button" class="fav-btn" title="收藏本题">★</button>
+                <a href="javascript:void(0)" class="bh-btn bh-btn-ghost" style="background:#fff;color:var(--grape-deep);border-color:#fff;">← 返回题库</a>
+              </div>
+            </div>
+            <section class="hero-body">
+              <div class="mb-3">${TAGS_HTML}</div>
+              <p class="q-stem-text">${STEM_HTML}</p>
+              ${FIG_HTML}
+              ${renderOptions(true)}
+              ${renderAnalysis('答案解析')}
+            </section>
+          </div>
+        </div>`
+      },
+      {
+        id: 'plan-d',
+        letter: 'D',
+        title: '一体化工具条面板（Toolbar + Footer）',
+        desc: '头部工具条承载返回与元信息，底部栏承载切题与提示，界面规整对齐。',
+        render: () => `<div class="layout-d">
+          <div class="panel-wrap">
+            <div class="panel-toolbar">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="javascript:void(0)" class="bh-btn bh-btn-ghost">← 返回题库</a>
+                <span class="bh-q-idx"><b>0903</b></span>
+                ${TAGS_HTML}
+              </div>
+              <button type="button" class="fav-btn" title="收藏本题">★</button>
+            </div>
+            <div class="panel-body">
+              <p class="q-stem-text">${STEM_HTML}</p>
+              ${FIG_HTML}
+              ${renderOptions(false)}
+              ${renderAnalysis('答案解析')}
+            </div>
+            <div class="panel-foot">
+              <button type="button" class="bh-btn bh-btn-ghost">← 上一题 (0902)</button>
+              <span style="font-size:12px;color:var(--ink-faint);">点击选项可即时自测，解析默认收起</span>
+              <button type="button" class="bh-btn bh-btn-grape">下一题 (0904) →</button>
+            </div>
+          </div>
+        </div>`
+      },
+      {
+        id: 'plan-e',
+        letter: 'E',
+        title: '贴纸硬投影双卡（题干 / 作答分离）',
+        desc: '使用站内贴纸边框与硬投影，把题干附图和作答解析分为上下两卡，重点分明。',
+        render: () => `<div class="layout-e">
+          <div class="center-wrap">
+            <div class="page-head">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="javascript:void(0)" class="bh-btn bh-btn-ghost">← 返回题库</a>
+                <span class="bh-q-idx"><b>0903</b></span>
+                ${TAGS_HTML}
+              </div>
+              <button type="button" class="fav-btn" title="收藏本题">★</button>
+            </div>
+            <section class="sticker">
+              <p class="q-stem-text">${STEM_HTML}</p>
+              ${FIG_HTML}
+            </section>
+            <section class="sticker">
+              <div style="font-size:12px;font-weight:800;color:var(--ink-faint);margin-bottom:6px;">选择答案</div>
+              ${renderOptions(true)}
+              ${renderAnalysis('答案解析')}
+            </section>
+          </div>
+        </div>`
+      },
+      {
+        id: 'plan-f',
+        letter: 'F',
+        title: '极简文档阅读流（Clean Editorial）',
+        desc: '去重卡片嵌套，保留白色纸面与轻量分割线，适合长时间看题与复习解析。',
+        render: () => `<div class="layout-f">
+          <div class="doc-shell">
+            <div class="doc-top">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="javascript:void(0)" class="bh-btn bh-btn-ghost">← 返回题库</a>
+                <span style="font-size:16px;font-weight:800;">0903</span>
+                ${TAGS_HTML}
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <button type="button" class="fav-btn" title="收藏本题">★</button>
+                <button type="button" class="bh-btn bh-btn-ghost">下一题 →</button>
+              </div>
+            </div>
+            <p class="q-stem-text">${STEM_HTML}</p>
+            ${FIG_HTML}
+            ${renderOptions(false)}
+            ${renderAnalysis('答案解析')}
+          </div>
+        </div>`
+      },
+    ]
+
+    const listEl = document.getElementById('pm-list')
+    const sidebarTpl = document.getElementById('sidebar-tpl')
+
+    plans.forEach((plan) => {
+      const article = document.createElement('article')
+      article.className = 'pm-item'
+      article.id = plan.id
+      article.innerHTML = `
+        <div class="pm-item-head">
+          <span class="pm-badge">${plan.letter}</span>
+          <h2>${plan.title}</h2>
+          <span>${plan.desc}</span>
+        </div>
+        <div class="app-frame">
+          ${sidebarTpl.innerHTML}
+          <div class="mock-main-wrap">
+            <div class="mock-mobile-bar">
+              <span>BinaryStudy</span>
+              <span style="font-size:12px;color:var(--ink-faint);">390px 预览</span>
+            </div>
+            <main class="mock-main">${plan.render()}</main>
+          </div>
+        </div>
+      `
+      listEl.appendChild(article)
+    })
+
+    // 交互绑定：选项试做、重做、收藏
+    document.querySelectorAll('.pm-item').forEach((item) => {
+      const btns = item.querySelectorAll('.opt-item')
+      const fb = item.querySelector('.answer-feedback')
+      const fbText = item.querySelector('.fb-text')
+      const fbWrong = item.querySelector('.fb-wrong')
+      const fbReset = item.querySelector('.fb-reset')
+      const fav = item.querySelector('.fav-btn')
+
+      btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btns.forEach(b => b.classList.remove('is-ok', 'is-bad'))
+          fb.classList.remove('is-ok', 'is-bad')
+          const picked = btn.dataset.key
+          if (picked === 'D') {
+            btn.classList.add('is-ok')
+            fb.classList.add('is-show', 'is-ok')
+            fbText.textContent = '✓ 回答正确'
+            fbWrong.style.display = 'none'
+          } else {
+            btn.classList.add('is-bad')
+            item.querySelector('.opt-item[data-key="D"]')?.classList.add('is-ok')
+            fb.classList.add('is-show', 'is-bad')
+            fbText.textContent = `✕ 回答错误（你选了 ${picked}，正确答案 D）`
+            fbWrong.style.display = 'inline-block'
+          }
+        })
+      })
+
+      fbReset?.addEventListener('click', () => {
+        btns.forEach(b => b.classList.remove('is-ok', 'is-bad'))
+        fb.classList.remove('is-show', 'is-ok', 'is-bad')
+      })
+
+      fav?.addEventListener('click', () => fav.classList.toggle('is-on'))
+    })
+
+    // 桌面 / 390px 手机切换
+    document.querySelectorAll('.pm-mode-toggle button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pm-mode-toggle button').forEach(b => b.classList.remove('is-on'))
+        btn.classList.add('is-on')
+        document.body.classList.toggle('is-mobile', btn.dataset.mode === 'mobile')
+      })
+    })
+  </script>
+</body>
+</html>

@@ -1,0 +1,1002 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方题库顶部区域 · 大胆探索版 PM（A–G）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* 严格控制在 5 种字号: 28px / 18px / 14px / 12px / 11px */
+    .pm-board {
+      width: min(calc(100% - 32px), 1240px);
+      margin: 0 auto;
+      padding: 20px 0 64px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      margin-bottom: 26px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.3; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .pm-nav a {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+    }
+    .pm-mode-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+    html.dark .pm-mode-toggle button.is-on { color: #161629; }
+
+    .pm-list { display: grid; gap: 38px; }
+    .pm-item { scroll-margin-top: 90px; min-width: 0; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--grape);
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    html.dark .pm-badge { color: #161629; }
+    .pm-item-head h2 { margin: 0; font-size: 18px; font-weight: 800; }
+    .pm-item-head span { font-size: 12px; color: var(--ink-faint); }
+
+    .preview-stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 14px 34px -14px rgba(16, 24, 40, 0.2);
+      position: relative;
+      transition: max-width .22s ease;
+    }
+    body.is-mobile .preview-stage {
+      max-width: 390px;
+      padding: 12px;
+      border-radius: 16px;
+    }
+    .stage-tail {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line-strong);
+      text-align: center;
+      font-size: 11px;
+      color: var(--ink-faint);
+    }
+
+    .toast-pill {
+      position: absolute;
+      right: 18px;
+      bottom: 14px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: .16s ease;
+      z-index: 10;
+    }
+    .toast-pill.is-show { opacity: 1; transform: translateY(0); }
+
+    /* 通用表单 */
+    .b-select {
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .b-select-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .b-search {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 200px;
+    }
+    .b-search svg { position: absolute; left: 10px; color: var(--ink-faint); pointer-events: none; }
+    .b-search input {
+      width: 100%;
+      height: 34px;
+      padding: 0 12px 0 32px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .b-search input:focus { border-color: var(--grape); }
+
+    /* ================= A · 深空命令台 (Midnight Indigo Hero) ================= */
+    .a-hero {
+      background:
+        radial-gradient(circle at 85% 15%, rgba(129, 140, 248, 0.35), transparent 45%),
+        radial-gradient(circle at 12% 90%, rgba(16, 185, 129, 0.18), transparent 40%),
+        linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #4338ca 100%);
+      color: #fff;
+      border-radius: 16px;
+      padding: 20px 22px 34px;
+      position: relative;
+      overflow: hidden;
+    }
+    .a-hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(255,255,255,0.1) 1px, transparent 1px);
+      background-size: 18px 18px;
+      pointer-events: none;
+    }
+    .a-hero-top {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .a-hero-title { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.2; display: flex; align-items: center; gap: 10px; }
+    .a-glass-tabs {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    .a-glass-tabs button {
+      border: 0; background: transparent; color: rgba(255,255,255,0.78);
+      padding: 4px 12px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .a-glass-tabs button.is-on { background: #fff; color: #1e1b4b; }
+    .a-hero-btn {
+      height: 32px; padding: 0 12px; border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12);
+      color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .a-hero-btn:hover { background: rgba(255,255,255,0.24); }
+    .a-glass-stats {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    body.is-mobile .a-glass-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .a-glass-stat {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.16);
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .a-glass-stat span { display: block; font-size: 11px; color: rgba(255,255,255,0.76); }
+    .a-glass-stat b { font-size: 18px; font-weight: 800; color: #fff; }
+    .a-dock {
+      position: relative;
+      margin: -18px 14px 0;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow-float);
+      display: grid;
+      gap: 10px;
+    }
+    body.is-mobile .a-dock { margin: -16px 6px 0; }
+
+    /* ================= B · 瑞士编辑部网格 (Swiss Editorial) ================= */
+    .b-swiss {
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 4px;
+    }
+    .b-swiss-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1.5px solid var(--ink);
+    }
+    .b-swiss-title { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+    .b-swiss-tabs { display: inline-flex; border: 1.5px solid var(--ink); }
+    .b-swiss-tabs button {
+      border: 0; background: transparent; color: var(--ink);
+      padding: 5px 14px; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .b-swiss-tabs button.is-on { background: var(--ink); color: var(--paper); }
+    .b-swiss-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-bottom: 1.5px solid var(--ink);
+    }
+    body.is-mobile .b-swiss-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .b-swiss-cell {
+      padding: 12px 16px;
+      border-right: 1px solid var(--line-strong);
+    }
+    .b-swiss-cell:last-child { border-right: 0; }
+    body.is-mobile .b-swiss-cell:nth-child(2) { border-right: 0; }
+    body.is-mobile .b-swiss-cell:nth-child(-n+2) { border-bottom: 1px solid var(--line-strong); }
+    .b-swiss-cell span { display: block; font-size: 11px; font-weight: 700; color: var(--ink-faint); text-transform: uppercase; }
+    .b-swiss-cell b { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .b-swiss-controls {
+      padding: 12px 16px;
+      display: grid;
+      gap: 10px;
+      background: var(--paper-2);
+    }
+    .b-swiss-chip {
+      border: 1px solid var(--ink);
+      background: transparent;
+      color: var(--ink);
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .b-swiss-chip.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .b-swiss-chip.is-on { color: #161629; }
+    .b-swiss-btn {
+      height: 32px; padding: 0 12px;
+      border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink);
+      font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .b-swiss-btn.is-primary { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .b-swiss-btn.is-primary { color: #161629; }
+
+    /* ================= C · 新粗野触感贴纸 (Neo-Brutalism) ================= */
+    .c-brutal-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 12px;
+    }
+    .c-brutal-title { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.15; }
+    .c-brutal-btn {
+      height: 34px; padding: 0 14px;
+      border: 2px solid #1e1b4b; border-radius: 10px;
+      background: #fff; color: #1e1b4b;
+      font-size: 12px; font-weight: 800; cursor: pointer;
+      box-shadow: 3px 3px 0 #1e1b4b;
+      transition: transform .1s ease, box-shadow .1s ease;
+    }
+    .c-brutal-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #1e1b4b; }
+    .c-brutal-btn.is-grape { background: #6366f1; color: #fff; }
+    .c-brutal-btn.is-yellow { background: #fde047; color: #1e1b4b; }
+    .c-brutal-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    body.is-mobile .c-brutal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .c-brutal-tile {
+      border: 2px solid #1e1b4b;
+      border-radius: 12px;
+      padding: 10px 14px;
+      box-shadow: 4px 4px 0 #1e1b4b;
+      color: #1e1b4b;
+    }
+    .c-brutal-tile span { display: block; font-size: 11px; font-weight: 800; }
+    .c-brutal-tile b { font-size: 28px; font-weight: 800; line-height: 1.2; }
+    .c-brutal-box {
+      background: var(--paper);
+      border: 2px solid #1e1b4b;
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: 4px 4px 0 #1e1b4b;
+      display: grid;
+      gap: 10px;
+    }
+    .c-brutal-chip {
+      border: 2px solid #1e1b4b; border-radius: 999px;
+      background: #fff; color: #1e1b4b;
+      padding: 3px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .c-brutal-chip.is-on { background: #1e1b4b; color: #fde047; }
+
+    /* ================= D · 弥散光斑玻璃 Bento + SVG 进度环 ================= */
+    .d-mesh {
+      border-radius: 18px;
+      padding: 16px;
+      background:
+        radial-gradient(circle at 10% 10%, rgba(79, 70, 229, 0.22), transparent 45%),
+        radial-gradient(circle at 90% 20%, rgba(16, 185, 129, 0.2), transparent 45%),
+        radial-gradient(circle at 50% 90%, rgba(249, 115, 22, 0.16), transparent 50%),
+        var(--paper-2);
+      border: 1px solid var(--line);
+    }
+    .d-glass-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 1.1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    body.is-mobile .d-glass-grid { grid-template-columns: minmax(0, 1fr); }
+    .d-glass-card {
+      background: color-mix(in srgb, var(--paper) 78%, transparent);
+      backdrop-filter: blur(14px);
+      border: 1px solid color-mix(in srgb, var(--paper) 60%, var(--line-strong));
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .d-ring-wrap { display: flex; align-items: center; gap: 12px; }
+    .d-glass-bar {
+      margin-top: 10px;
+      background: color-mix(in srgb, var(--paper) 82%, transparent);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: grid;
+      gap: 8px;
+    }
+
+    /* ================= E · Spotlight 聚光灯搜索流 ================= */
+    .e-telemetry {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 12px;
+    }
+    .e-spotlight {
+      margin: 14px auto 12px;
+      max-width: 720px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .e-spotlight input {
+      width: 100%;
+      height: 44px;
+      padding: 0 64px 0 40px;
+      border-radius: 14px;
+      border: 1.5px solid var(--grape);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 14px;
+      font-family: inherit;
+      box-shadow: 0 8px 24px -10px rgba(79, 70, 229, 0.35);
+      outline: none;
+    }
+    .e-kbd {
+      position: absolute; right: 12px;
+      padding: 2px 7px; border-radius: 6px;
+      background: var(--cream); border: 1px solid var(--line-strong);
+      font-size: 11px; font-weight: 700; color: var(--ink-faint);
+    }
+    .e-subj-cards {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
+    }
+    body.is-mobile .e-subj-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .e-subj-card {
+      padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+      background: var(--paper); text-align: left; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--ink);
+    }
+    .e-subj-card.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .e-subj-card.is-on { color: #161629; }
+
+    /* ================= F · 备考冲刺战报 (Duolingo 3D) ================= */
+    .f-banner {
+      background: linear-gradient(120deg, var(--grape) 0%, #6366f1 100%);
+      color: #fff;
+      border-radius: 16px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .f-3d-btn {
+      height: 36px; padding: 0 14px;
+      border: 1.5px solid var(--line-strong);
+      border-bottom: 4px solid var(--line-strong);
+      border-radius: 12px;
+      background: var(--paper); color: var(--ink);
+      font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .f-3d-btn.is-primary {
+      background: var(--grape); border-color: var(--grape-deep);
+      border-bottom-color: #312e81; color: #fff;
+    }
+    .f-3d-btn.is-mint {
+      background: var(--mint); border-color: var(--mint-deep);
+      border-bottom-color: #047857; color: #fff;
+    }
+    .f-3d-btn:active { transform: translateY(2px); border-bottom-width: 2px; }
+    .f-prog-track {
+      height: 12px; border-radius: 999px; background: rgba(255,255,255,0.22); overflow: hidden; margin-top: 6px;
+    }
+    .f-prog-track i { display: block; height: 100%; width: 6%; background: #fde047; border-radius: 999px; }
+
+    /* ================= G · 极简建筑双主块 (Vercel Split) ================= */
+    .g-split {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    body.is-mobile .g-split { grid-template-columns: minmax(0, 1fr); }
+    .g-left { padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .g-right {
+      padding: 18px 20px;
+      background: var(--paper-2);
+      border-left: 1px solid var(--line);
+      display: grid;
+      gap: 10px;
+      align-content: center;
+    }
+    body.is-mobile .g-right { border-left: 0; border-top: 1px solid var(--line); }
+    .g-matrix { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .g-matrix-item span { display: block; font-size: 11px; color: var(--ink-faint); }
+    .g-matrix-item b { font-size: 28px; font-weight: 800; line-height: 1.15; }
+    .g-foot-filter {
+      padding: 10px 20px;
+      border-top: 1px solid var(--line);
+      background: var(--paper);
+      display: grid;
+      gap: 8px;
+      grid-column: 1 / -1;
+    }
+
+    /* 复用小胶囊 */
+    .pill-tabs {
+      display: inline-flex; padding: 3px; border-radius: 10px;
+      background: var(--cream); border: 1px solid var(--line); gap: 2px;
+    }
+    .pill-tabs button {
+      border: 0; background: transparent; padding: 4px 12px; border-radius: 7px;
+      font-size: 12px; font-weight: 700; color: var(--ink-faint); cursor: pointer;
+    }
+    .pill-tabs button.is-on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
+      border-radius: 999px; border: 1px solid var(--line); background: var(--paper);
+      color: var(--ink-soft); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .chip.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .chip.is-on { color: #161629; }
+    .btn-sm {
+      height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line);
+      background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .btn-sm.is-primary { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .btn-sm.is-primary { color: #161629; }
+    .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>官方题库顶部区域 · 大胆探索版 PM（A–G）</h1>
+        <p>跳出常规白卡堆叠，尝试深色命令台、瑞士粗线排版、新粗野贴纸、弥散玻璃、Spotlight、3D 游戏化与建筑双主块 7 种截然不同的视觉语言。</p>
+      </div>
+      <div class="pm-controls">
+        <nav class="pm-nav" aria-label="方案导航">
+          <a href="#opt-a">A · 深空命令台</a>
+          <a href="#opt-b">B · 瑞士粗线</a>
+          <a href="#opt-c">C · 新粗野贴纸</a>
+          <a href="#opt-d">D · 弥散玻璃环</a>
+          <a href="#opt-e">E · Spotlight</a>
+          <a href="#opt-f">F · 3D 战报</a>
+          <a href="#opt-g">G · 建筑双主块</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口切换">
+          <button type="button" class="is-on" data-vp="desktop">桌面视图</button>
+          <button type="button" data-vp="mobile">390px 手机</button>
+        </div>
+        <div class="pm-mode-toggle" role="group" aria-label="主题切换">
+          <button type="button" class="is-on" data-theme="light">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="pm-list" id="pm-list"></div>
+  </div>
+
+  <script>
+    const SUBJECTS = ['全部', '数据结构', '计算机组成原理', '操作系统', '计算机网络'];
+    const SCHEMES = [
+      { id: 'opt-a', badge: 'A', title: '深空命令台（Midnight Indigo Hero · Stripe / Linear 风）', desc: '深邃靛蓝渐变 Hero 横幅 + 毛玻璃指标块，搜索与组卷悬浮坞跨界压线嵌入，冲击力最强。' },
+      { id: 'opt-b', badge: 'B', title: '瑞士编辑部网格（Swiss Editorial · 零圆角粗线排版）', desc: '彻底去掉圆角白卡与阴影，用 1.5px 墨线与超大数字构建极高专业感与建筑秩序。' },
+      { id: 'opt-c', badge: 'C', title: '新粗野触感贴纸（Neo-Brutalism · Rare UI / Gumroad 风）', desc: '高饱和撞色块 + 2px 粗描边 + 4px 硬投影，按下去有真实物理回弹手感，年轻有活力。' },
+      { id: 'opt-d', badge: 'D', title: '弥散光斑玻璃 Bento + SVG 进度环（Apple Fitness 风）', desc: '柔和渐变光斑底座 + 毛玻璃 Bento 卡片，用 SVG 双环直观呈现 9/846 进度与 33% 正确率。' },
+      { id: 'opt-e', badge: 'E', title: 'Spotlight 聚光灯搜索流（Raycast / Notion 风）', desc: '把搜索框放大居C位并配 ⌘K 提示，顶部压缩为极细遥测条，5 科改用图标快捷卡。' },
+      { id: 'opt-f', badge: 'F', title: '备考冲刺战报（Duolingo 3D 触感游戏化风格）', desc: '顶部冲刺进度横幅 + 高亮错题提醒徽章，组卷按钮采用 3D 厚底立体按键。' },
+      { id: 'opt-g', badge: 'G', title: '极简建筑双主块（BeUI / Vercel Split Hero）', desc: '左半区大留白数字矩阵，右半区专职「搜索与组卷驾驶舱」，底部无边框过滤条一气呵成。' },
+    ];
+
+    const STATE = {};
+    SCHEMES.forEach((s) => {
+      STATE[s.id] = { tab: '官方题库', subject: '全部', favOnly: false, keyword: '' };
+    });
+
+    function selectsHtml() {
+      return `
+        <div class="b-select-row">
+          <select class="b-select" aria-label="章节"><option>全部章节</option><option>栈与队列</option><option>存储系统</option></select>
+          <select class="b-select" aria-label="知识点"><option>全部知识点</option><option>循环队列</option><option>Cache</option></select>
+          <select class="b-select" aria-label="年份"><option>全部年份</option><option>2025 年</option><option>2024 年</option></select>
+          <select class="b-select" aria-label="难度"><option>全部难度</option><option>简单</option><option>中等</option><option>较难</option></select>
+          <select class="b-select" aria-label="题型"><option>全部题型</option><option>选择题</option><option>综合题</option></select>
+        </div>
+      `;
+    }
+
+    function searchHtml(st, placeholder = '搜索题号、题干、章节或解析') {
+      return `
+        <div class="b-search">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="${placeholder}" value="${st.keyword}" data-field="kw">
+        </div>
+      `;
+    }
+
+    function renderA(st) {
+      return `
+        <div class="a-hero">
+          <div class="a-hero-top">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <h3 class="a-hero-title">官方题库</h3>
+              <div class="a-glass-tabs">
+                <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+                <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="a-hero-btn" data-action="toast" data-msg="进入专注模式">⏱ 专注模式</button>
+              <button type="button" class="a-hero-btn" data-action="toast" data-msg="打开我的试卷">我的试卷</button>
+            </div>
+          </div>
+          <div class="a-glass-stats">
+            <div class="a-glass-stat"><span>题目总数</span><b>846 题</b></div>
+            <div class="a-glass-stat"><span>已练题目</span><b>9 题</b></div>
+            <div class="a-glass-stat"><span>正确率</span><b>33 %</b></div>
+            <div class="a-glass-stat"><span>待复习错题</span><b>6 道</b></div>
+          </div>
+        </div>
+        <div class="a-dock">
+          <div class="row-between">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="fav">☆ 只看收藏</button>
+            </div>
+            ${searchHtml(st)}
+          </div>
+          <div class="row-between">
+            ${selectsHtml()}
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn-sm is-primary" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+              <button type="button" class="btn-sm" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+              <button type="button" class="btn-sm" data-action="toast" data-msg="随机组卷">随机组卷</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderB(st) {
+      return `
+        <div class="b-swiss">
+          <div class="b-swiss-top">
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+              <h3 class="b-swiss-title">官方题库</h3>
+              <div class="b-swiss-tabs">
+                <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+                <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="b-swiss-btn" data-action="toast" data-msg="专注模式">专注模式</button>
+              <button type="button" class="b-swiss-btn" data-action="toast" data-msg="我的试卷">我的试卷</button>
+            </div>
+          </div>
+          <div class="b-swiss-metrics">
+            <div class="b-swiss-cell"><span>TOTAL / 题目总数</span><b>846</b></div>
+            <div class="b-swiss-cell"><span>DONE / 已练题目</span><b>09</b></div>
+            <div class="b-swiss-cell"><span>ACCURACY / 正确率</span><b style="color:var(--grape)">33%</b></div>
+            <div class="b-swiss-cell"><span>REVIEW / 待复习错题</span><b style="color:var(--err)">06</b></div>
+          </div>
+          <div class="b-swiss-controls">
+            <div class="row-between">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${SUBJECTS.map((s) => `<button type="button" class="b-swiss-chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+                <button type="button" class="b-swiss-chip${st.favOnly ? ' is-on' : ''}" data-action="fav">★ 只看收藏</button>
+              </div>
+              ${searchHtml(st)}
+            </div>
+            <div class="row-between">
+              ${selectsHtml()}
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                <button type="button" class="b-swiss-btn is-primary" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+                <button type="button" class="b-swiss-btn" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+                <button type="button" class="b-swiss-btn" data-action="toast" data-msg="随机组卷">随机组卷</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderC(st) {
+      return `
+        <div class="c-brutal-head">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 class="c-brutal-title">官方题库</h3>
+            <div style="display:inline-flex;gap:6px;">
+              <button type="button" class="c-brutal-btn ${st.tab === '官方题库' ? 'is-yellow' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+              <button type="button" class="c-brutal-btn ${st.tab === '我的题库' ? 'is-yellow' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="c-brutal-btn" data-action="toast" data-msg="专注模式">⏱ 专注模式</button>
+            <button type="button" class="c-brutal-btn" data-action="toast" data-msg="我的试卷">我的试卷</button>
+          </div>
+        </div>
+        <div class="c-brutal-stats">
+          <div class="c-brutal-tile" style="background:#e0e7ff;"><span>题目总数</span><b>846 题</b></div>
+          <div class="c-brutal-tile" style="background:#a7f3d0;"><span>已练题目</span><b>9 题</b></div>
+          <div class="c-brutal-tile" style="background:#fed7aa;"><span>正确率</span><b>33 %</b></div>
+          <div class="c-brutal-tile" style="background:#fef08a;"><span>待复习错题</span><b>6 道</b></div>
+        </div>
+        <div class="c-brutal-box">
+          <div class="row-between">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${SUBJECTS.map((s) => `<button type="button" class="c-brutal-chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+              <button type="button" class="c-brutal-chip${st.favOnly ? ' is-on' : ''}" data-action="fav">★ 只看收藏</button>
+            </div>
+            ${searchHtml(st)}
+          </div>
+          <div class="row-between">
+            ${selectsHtml()}
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="c-brutal-btn is-grape" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+              <button type="button" class="c-brutal-btn" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+              <button type="button" class="c-brutal-btn" data-action="toast" data-msg="随机组卷">随机组卷</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderD(st) {
+      return `
+        <div class="d-mesh">
+          <div class="row-between">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:28px;font-weight:800;">官方题库</h3>
+              <div class="pill-tabs">
+                <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+                <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn-sm" data-action="toast" data-msg="专注模式">⏱ 专注模式</button>
+              <button type="button" class="btn-sm" data-action="toast" data-msg="我的试卷">我的试卷</button>
+            </div>
+          </div>
+          <div class="d-glass-grid">
+            <div class="d-glass-card d-ring-wrap">
+              <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--line)" stroke-width="6"/>
+                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--grape)" stroke-width="6" stroke-dasharray="163" stroke-dashoffset="155" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+                <circle cx="32" cy="32" r="18" fill="none" stroke="var(--line)" stroke-width="5"/>
+                <circle cx="32" cy="32" r="18" fill="none" stroke="var(--mint)" stroke-width="5" stroke-dasharray="113" stroke-dashoffset="75" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+              </svg>
+              <div>
+                <div style="font-size:11px;color:var(--ink-faint);">题库进度 · 正确率</div>
+                <div style="font-size:18px;font-weight:800;">9 / 846 题</div>
+                <div style="font-size:12px;color:var(--mint-deep);font-weight:700;">正确率 33%</div>
+              </div>
+            </div>
+            <div class="d-glass-card" style="display:flex;align-items:center;justify-content:space-between;">
+              <div>
+                <div style="font-size:11px;color:var(--ink-faint);">待复习错题</div>
+                <div style="font-size:28px;font-weight:800;color:var(--peach-deep);line-height:1.1;">6 道</div>
+                <div style="font-size:11px;color:var(--ink-faint);margin-top:2px;">建议优先回顾</div>
+              </div>
+              <button type="button" class="btn-sm" data-action="toast" data-msg="查看错题（演示）">去复习 →</button>
+            </div>
+            <div class="d-glass-card" style="display:grid;gap:6px;align-content:center;">
+              <button type="button" class="btn-sm is-primary" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <button type="button" class="btn-sm" data-action="toast" data-msg="按筛选结果组卷">筛选组卷</button>
+                <button type="button" class="btn-sm" data-action="toast" data-msg="随机组卷">随机组卷</button>
+              </div>
+            </div>
+          </div>
+          <div class="d-glass-bar">
+            <div class="row-between">
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+                <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="fav">☆ 只看收藏</button>
+              </div>
+              ${searchHtml(st)}
+            </div>
+            ${selectsHtml()}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderE(st) {
+      return `
+        <div class="e-telemetry">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <b style="font-size:18px;">官方题库</b>
+            <div class="pill-tabs">
+              <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+              <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+            </div>
+            <span style="color:var(--ink-faint);">846 题 · 已练 9 · 正确率 33% · 错题 6</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-sm" data-action="toast" data-msg="专注模式">⏱ 专注模式</button>
+            <button type="button" class="btn-sm" data-action="toast" data-msg="我的试卷">我的试卷</button>
+          </div>
+        </div>
+        <div class="e-spotlight">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--grape)" stroke-width="2.2" style="position:absolute;left:14px;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="搜索题号、题干、章节或解析..." value="${st.keyword}" data-field="kw">
+          <span class="e-kbd">⌘ K</span>
+        </div>
+        <div class="e-subj-cards">
+          ${SUBJECTS.map((s) => `<button type="button" class="e-subj-card${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+        </div>
+        <div class="row-between" style="background:var(--paper);padding:10px 12px;border-radius:12px;border:1px solid var(--line);">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="fav">★ 只看收藏</button>
+            ${selectsHtml()}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" class="btn-sm is-primary" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+            <button type="button" class="btn-sm" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+            <button type="button" class="btn-sm" data-action="toast" data-msg="随机组卷">随机组卷</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderF(st) {
+      return `
+        <div class="row-between" style="margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 style="margin:0;font-size:28px;font-weight:800;">官方题库</h3>
+            <div class="pill-tabs">
+              <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+              <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="f-3d-btn" data-action="toast" data-msg="专注模式">⏱ 专注模式</button>
+            <button type="button" class="f-3d-btn" data-action="toast" data-msg="我的试卷">我的试卷</button>
+          </div>
+        </div>
+        <div class="f-banner">
+          <div style="flex:1 1 260px;">
+            <div style="font-size:12px;opacity:.9;">408 真题冲刺进度：已练 <b>9</b> / 846 题 · 正确率 <b>33%</b></div>
+            <div class="f-prog-track"><i></i></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="background:#fde047;color:#1e1b4b;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:800;">待复习错题 6 道</span>
+          </div>
+        </div>
+        <div style="margin-top:12px;background:var(--paper);border:1.5px solid var(--line-strong);border-radius:16px;padding:12px;display:grid;gap:10px;">
+          <div class="row-between">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="fav">★ 只看收藏</button>
+            </div>
+            ${searchHtml(st)}
+          </div>
+          <div class="row-between">
+            ${selectsHtml()}
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="f-3d-btn is-primary" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+              <button type="button" class="f-3d-btn is-mint" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+              <button type="button" class="f-3d-btn" data-action="toast" data-msg="随机组卷">随机组卷</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderG(st) {
+      return `
+        <div class="g-split">
+          <div class="g-left">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 style="margin:0;font-size:28px;font-weight:800;">官方题库</h3>
+                <div class="pill-tabs">
+                  <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+                  <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-sm" data-action="toast" data-msg="专注模式">⏱ 专注</button>
+                <button type="button" class="btn-sm" data-action="toast" data-msg="我的试卷">我的试卷</button>
+              </div>
+            </div>
+            <div class="g-matrix">
+              <div class="g-matrix-item"><span>题目总数</span><b>846 题</b></div>
+              <div class="g-matrix-item"><span>已练题目</span><b style="color:var(--mint-deep)">9 题</b></div>
+              <div class="g-matrix-item"><span>正确率</span><b style="color:var(--peach-deep)">33 %</b></div>
+              <div class="g-matrix-item"><span>待复习错题</span><b style="color:var(--mango-deep)">6 道</b></div>
+            </div>
+          </div>
+          <div class="g-right">
+            <div style="font-size:12px;font-weight:800;color:var(--ink-faint);">搜索与组卷驾驶舱</div>
+            ${searchHtml(st)}
+            <button type="button" class="btn-sm is-primary" style="height:36px;" data-action="toast" data-msg="手动选题组卷">手动选题组卷</button>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button type="button" class="btn-sm" data-action="toast" data-msg="按筛选结果组卷">按筛选结果组卷</button>
+              <button type="button" class="btn-sm" data-action="toast" data-msg="随机组卷">随机组卷</button>
+            </div>
+          </div>
+          <div class="g-foot-filter">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${SUBJECTS.map((s) => `<button type="button" class="chip${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+              <button type="button" class="chip${st.favOnly ? ' is-on' : ''}" data-action="fav">☆ 只看收藏</button>
+            </div>
+            ${selectsHtml()}
+          </div>
+        </div>
+      `;
+    }
+
+    const RENDERERS = {
+      'opt-a': renderA, 'opt-b': renderB, 'opt-c': renderC, 'opt-d': renderD,
+      'opt-e': renderE, 'opt-f': renderF, 'opt-g': renderG,
+    };
+
+    function mount() {
+      const root = document.getElementById('pm-list');
+      root.innerHTML = SCHEMES.map((s) => `
+        <section class="pm-item" id="${s.id}">
+          <div class="pm-item-head">
+            <span class="pm-badge">${s.badge}</span>
+            <h2>${s.title}</h2>
+            <span>${s.desc}</span>
+          </div>
+          <div class="preview-stage" data-scheme="${s.id}">
+            <div class="stage-body"></div>
+            <div class="stage-tail">↓ 下方接「官方真题」题目列表</div>
+            <div class="toast-pill" data-toast="${s.id}"></div>
+          </div>
+        </section>
+      `).join('');
+      SCHEMES.forEach((s) => renderOne(s.id));
+    }
+
+    function renderOne(id) {
+      document.querySelector(`.preview-stage[data-scheme="${id}"] .stage-body`).innerHTML = RENDERERS[id](STATE[id]);
+    }
+
+    let timer = null;
+    function showToast(id, msg) {
+      const el = document.querySelector(`.toast-pill[data-toast="${id}"]`);
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('is-show');
+      clearTimeout(timer);
+      timer = setTimeout(() => el.classList.remove('is-show'), 1600);
+    }
+
+    document.getElementById('pm-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!btn || !stage) return;
+      const id = stage.dataset.scheme;
+      const st = STATE[id];
+      const act = btn.dataset.action;
+
+      if (act === 'tab') st.tab = btn.dataset.val;
+      else if (act === 'subject') st.subject = btn.dataset.val;
+      else if (act === 'fav') st.favOnly = !st.favOnly;
+      else if (act === 'toast') { showToast(id, btn.dataset.msg); return; }
+      renderOne(id);
+    });
+
+    document.getElementById('pm-list').addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-field="kw"]');
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!inp || !stage) return;
+      STATE[stage.dataset.scheme].keyword = inp.value;
+    });
+
+    document.querySelectorAll('[data-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.body.classList.toggle('is-mobile', btn.dataset.vp === 'mobile');
+      });
+    });
+
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-theme]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.documentElement.classList.toggle('dark', btn.dataset.theme === 'dark');
+      });
+    });
+
+    mount();
+  </script>
+</body>
+</html>

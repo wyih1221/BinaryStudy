@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
@@ -12,6 +13,7 @@ type TagTabKey = 'topic' | 'year' | 'type'
 type ChipTone = 'blue' | 'amber' | 'orange' | 'red' | undefined
 
 interface LibraryFilterPanelProps {
+  header?: ReactNode
   subjects: string[]
   subject: string
   onSubjectChange: (subject: string) => void
@@ -56,6 +58,7 @@ function tabTone(tab: TagTabKey): ChipTone {
 }
 
 export function LibraryFilterPanel({
+  header,
   subjects,
   subject,
   onSubjectChange,
@@ -144,7 +147,6 @@ export function LibraryFilterPanel({
   }, [tabs, modalTab])
 
   const activeTab = tabs.find((tab) => tab.key === modalTab) ?? tabs[0]
-  const appliedTagCount = selectedTopics.length + selectedYears.length + selectedTypes.length
   const draftTagCount = draftTopics.length + draftYears.length + draftTypes.length
 
   function toggleDraftTag(tab: TagTabKey, val: string) {
@@ -235,6 +237,7 @@ export function LibraryFilterPanel({
   return (
     <>
       <div className={styles.card}>
+        {header && <div className={styles.cardHeader}>{header}</div>}
         <div className={styles.row}>
           <span className={styles.label}>科目</span>
           <div className={styles.block}>
@@ -319,7 +322,7 @@ export function LibraryFilterPanel({
               className={styles.tagBtn}
               onClick={openModal}
             >
-              知识点/年份/题型{appliedTagCount > 0 ? ` (${appliedTagCount})` : ''}
+              知识点/年份/题型
             </button>
 
             <span className={styles.inlineLabel}>关键词</span>

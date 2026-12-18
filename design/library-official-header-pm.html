@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>官方题库顶部区域重构 · PM 候选方案（A–H）</title>
+  <link rel="stylesheet" href="../web/src/styles/site-base.css">
+  <link rel="stylesheet" href="../web/src/styles/global.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* 严格控制全页 5 种字号: 20px / 15px / 13px / 12px / 11px */
+    .pm-board {
+      width: min(calc(100% - 32px), 1240px);
+      margin: 0 auto;
+      padding: 20px 0 64px;
+    }
+    .pm-top {
+      position: sticky;
+      top: 10px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      margin-bottom: 24px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.3; }
+    .pm-top p { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+    .pm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pm-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .pm-nav a {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .pm-nav a:hover { border-color: var(--grape); color: var(--grape); background: var(--grape-soft); }
+    .pm-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+    }
+    .pm-mode-toggle button {
+      border: 0;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .pm-mode-toggle button.is-on { background: var(--grape); color: #fff; }
+    html.dark .pm-mode-toggle button.is-on { color: #161629; }
+
+    /* 候选列表 */
+    .pm-list { display: grid; gap: 32px; }
+    .pm-item { scroll-margin-top: 90px; min-width: 0; }
+    .pm-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--grape);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    html.dark .pm-badge { color: #161629; }
+    .pm-item-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+    .pm-item-head span { font-size: 12px; color: var(--ink-faint); }
+
+    /* 独立顶部区域画布 */
+    .preview-stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      padding: 22px 24px 16px;
+      box-shadow: 0 12px 30px -14px rgba(16, 24, 40, 0.18);
+      position: relative;
+      transition: max-width .22s ease;
+    }
+    body.is-mobile .preview-stage {
+      max-width: 390px;
+      padding: 14px 12px 12px;
+      border-radius: 16px;
+    }
+    .stage-tail {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line-strong);
+      text-align: center;
+      font-size: 11px;
+      color: var(--ink-faint);
+    }
+
+    /* 公共控件 */
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .hdr-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .hdr-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.3;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hdr-title svg { color: var(--grape); flex: none; }
+    .hdr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: .14s ease;
+    }
+    .btn:hover { border-color: var(--grape); color: var(--grape-deep); background: var(--grape-soft); }
+    .btn-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--grape-deep); border-color: var(--grape-deep); color: #fff; }
+    html.dark .btn-primary { color: #161629; }
+    .btn-quiet { border-color: transparent; background: transparent; color: var(--ink-faint); padding: 0 8px; }
+    .btn-quiet:hover { background: var(--grape-soft); color: var(--grape-deep); border-color: transparent; }
+
+    .seg-tabs {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .seg-tabs button {
+      border: 0;
+      background: transparent;
+      padding: 4px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+    .seg-tabs button.is-on {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(16, 24, 40, .08);
+    }
+
+    .underline-tabs {
+      display: inline-flex;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-top: 8px;
+    }
+    .underline-tabs button {
+      border: 0;
+      background: transparent;
+      padding: 6px 2px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-faint);
+      cursor: pointer;
+      position: relative;
+    }
+    .underline-tabs button.is-on { color: var(--grape-deep); }
+    .underline-tabs button.is-on::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: -1px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--grape);
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chip:hover { border-color: var(--grape); color: var(--grape-deep); }
+    .chip.is-on { background: var(--grape); border-color: var(--grape); color: #fff; }
+    html.dark .chip.is-on { color: #161629; }
+    .chip.is-soft-on.is-on {
+      background: var(--grape-soft);
+      border-color: var(--grape);
+      color: var(--grape-deep);
+    }
+
+    .search-box {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 190px;
+    }
+    .search-box svg { position: absolute; left: 10px; color: var(--ink-faint); pointer-events: none; }
+    .search-box input {
+      width: 100%;
+      height: 32px;
+      padding: 0 12px 0 30px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--grape); }
+
+    .f-select {
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--paper-2);
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .sel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    .toast-pill {
+      position: absolute;
+      right: 16px;
+      bottom: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: 11px;
+      font-weight: 700;
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: .16s ease;
+    }
+    .toast-pill.is-show { opacity: 1; transform: translateY(0); }
+
+    /* A · shadcn/ui 紧凑一体顶栏 */
+    .a-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      margin-top: 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    body.is-mobile .a-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .a-cell {
+      padding: 9px 14px;
+      border-right: 1px solid var(--line);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .a-cell:last-child { border-right: 0; }
+    body.is-mobile .a-cell:nth-child(2) { border-right: 0; }
+    body.is-mobile .a-cell:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+    .a-cell span { font-size: 12px; color: var(--ink-faint); }
+    .a-cell b { font-size: 15px; font-weight: 800; }
+    .a-card {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      display: grid;
+      gap: 8px;
+    }
+    .a-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* B · Bento 组合头 */
+    .b-bento {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    body.is-mobile .b-bento { grid-template-columns: minmax(0, 1fr); }
+    .b-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .b-tile {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .b-tile span { font-size: 11px; color: var(--ink-faint); display: block; }
+    .b-tile b { font-size: 15px; font-weight: 800; }
+    .b-dot { width: 8px; height: 8px; border-radius: 999px; }
+    .b-paper {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .b-paper-title { font-size: 13px; font-weight: 800; }
+    .b-paper-sub { font-size: 11px; color: var(--ink-faint); }
+    .b-filter {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: grid;
+      gap: 8px;
+    }
+
+    /* C · Base UI 统一控制台单卡 */
+    .c-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .c-console {
+      margin-top: 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .c-band {
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .c-band:last-child { border-bottom: 0; background: var(--paper-2); }
+
+    /* D · 轻量指标条 + 折叠高级筛选 */
+    .d-mini-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    body.is-mobile .d-mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .d-mini-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .d-mini-ic {
+      width: 26px; height: 26px; border-radius: 8px;
+      display: inline-grid; place-items: center;
+      font-size: 12px; font-weight: 800; flex: none;
+    }
+    .d-mini-card span { display: block; font-size: 11px; color: var(--ink-faint); }
+    .d-mini-card b { font-size: 15px; font-weight: 800; }
+    .d-bar {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: grid;
+      gap: 8px;
+    }
+    .d-adv {
+      padding-top: 8px;
+      border-top: 1px dashed var(--line);
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .d-adv.is-open { display: flex; }
+
+    /* E · 左右分栏工具卡 */
+    .e-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    body.is-mobile .e-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .e-stat {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--grape);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+    .e-stat span { display: block; font-size: 11px; color: var(--ink-faint); }
+    .e-stat b { font-size: 15px; font-weight: 800; }
+    .e-split {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    body.is-mobile .e-split { grid-template-columns: minmax(0, 1fr); }
+    .e-left { padding: 12px 14px; display: grid; gap: 10px; align-content: center; }
+    .e-right {
+      padding: 12px 14px;
+      background: var(--paper-2);
+      border-left: 1px solid var(--line);
+      display: grid;
+      gap: 8px;
+      align-content: center;
+    }
+    body.is-mobile .e-right { border-left: 0; border-top: 1px solid var(--line); }
+
+    /* F · 渐进精修版 */
+    .f-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    body.is-mobile .f-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .f-stat {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .f-stat-ic {
+      width: 32px; height: 32px; border-radius: 10px;
+      display: inline-grid; place-items: center; flex: none;
+    }
+    .f-stat span { display: block; font-size: 11px; color: var(--ink-faint); }
+    .f-stat b { font-size: 15px; font-weight: 800; }
+    .f-card {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+    }
+
+    /* G · 进度融合总览卡 */
+    .g-overview {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .g-prog-wrap { flex: 1 1 260px; min-width: 200px; }
+    .g-prog-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .g-prog-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--cream-deep);
+      overflow: hidden;
+    }
+    .g-prog-bar i { display: block; height: 100%; width: 4%; background: var(--grape); border-radius: 999px; }
+    .g-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .g-badge-box {
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      font-size: 12px;
+    }
+    .g-badge-box b { font-size: 15px; margin-left: 4px; }
+
+    /* H · 搜索优先 Hero 顶栏 */
+    .h-hero {
+      margin-top: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .h-search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .h-search-row .search-box { flex: 1 1 260px; }
+    .h-search-row .search-box input { height: 36px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div>
+        <h1>官方题库顶部区域重构 · PM 候选方案（A–H）</h1>
+        <p>针对截图顶部区域（页头 + 来源切换 + 4 项统计 + 筛选搜素 + 3 个组卷按钮），保留全部数据与功能，对比空间压缩与主次层级。</p>
+      </div>
+      <div class="pm-controls">
+        <nav class="pm-nav" aria-label="方案导航">
+          <a href="#opt-a">A · 紧凑一体</a>
+          <a href="#opt-b">B · Bento 组合</a>
+          <a href="#opt-c">C · 控制台单卡</a>
+          <a href="#opt-d">D · 折叠高级筛选</a>
+          <a href="#opt-e">E · 左右分栏</a>
+          <a href="#opt-f">F · 渐进精修</a>
+          <a href="#opt-g">G · 进度融合卡</a>
+          <a href="#opt-h">H · 搜索 Hero</a>
+        </nav>
+        <div class="pm-mode-toggle" role="group" aria-label="视口切换">
+          <button type="button" class="is-on" data-vp="desktop">桌面视图</button>
+          <button type="button" data-vp="mobile">390px 手机</button>
+        </div>
+        <div class="pm-mode-toggle" role="group" aria-label="主题切换">
+          <button type="button" class="is-on" data-theme="light">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="pm-list" id="pm-list"></div>
+  </div>
+
+  <script>
+    const SUBJECTS = ['全部', '数据结构', '计算机组成原理', '操作系统', '计算机网络'];
+    const SCHEMES = [
+      { id: 'opt-a', badge: 'A', title: 'shadcn/ui 紧凑一体顶栏（极简省空间）', desc: '页头合并来源切换；4 项统计压缩成 4 格分隔条；筛选与 3 个组卷按钮收进一张双行卡，纵向高度压缩约 40%。' },
+      { id: 'opt-b', badge: 'B', title: 'Bento 组合头（左统计 2×2 + 右组卷卡）', desc: '参考 Beautiful UI Bento Grid：左 2×2 紧凑统计格 + 右独立组卷区，消灭底部孤立按钮行。' },
+      { id: 'opt-c', badge: 'C', title: 'Base UI 统一控制台单卡', desc: '页头内置轻量统计胶囊；来源切换、组卷入口、科目筛选、搜索与 5 个下拉收进一张三段式控制台卡。' },
+      { id: 'opt-d', badge: 'D', title: '轻量指标条 + 折叠高级筛选', desc: '平时只露「科目 + 只看收藏 + 搜索 + 高级筛选(5) 按钮 + 手动选题组卷」，点击可展开 5 个下拉与其余组卷入口。' },
+      { id: 'opt-e', badge: 'E', title: '左右分栏工具卡（左筛右控）', desc: '顶部极简 4 格指标；下方左 65% 放科目与 5 个下拉，右 35% 灰底操作区放搜索与 3 个组卷按钮，消除右侧留白。' },
+      { id: 'opt-f', badge: 'F', title: '渐进精修版（保留原结构、收敛唯一主色焦点）', desc: '改动成本最低：来源改下划线标签，科目选中态改为柔和浅紫底，组卷按钮收进筛选卡右下角，全区仅「手动选题组卷」用实心蓝。' },
+      { id: 'opt-g', badge: 'G', title: '进度融合总览卡 + 单卡筛选', desc: '参考 Rare UI：把 846 题与已练 9 题合并为带进度条的总览卡，右侧突出 33% 正确率与 6 道错题徽章。' },
+      { id: 'opt-h', badge: 'H', title: '搜索优先 Hero 顶栏', desc: '参考 Raycast / Algolia：放大搜索框与主组卷按钮并排居中作为核心交互行，科目与 5 个下拉作为次级过滤条。' },
+    ];
+
+    const STATE = {};
+    SCHEMES.forEach((s) => {
+      STATE[s.id] = { tab: '官方题库', subject: '全部', favOnly: false, advOpen: false, keyword: '' };
+    });
+
+    const BOOK_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+
+    function renderHeader(st, inlineTabs = false, extra = '') {
+      return `
+        <div class="hdr">
+          <div class="hdr-left">
+            <h3 class="hdr-title">${BOOK_ICON} 官方题库</h3>
+            ${inlineTabs ? renderSegTabs(st) : ''}
+            ${extra}
+          </div>
+          <div class="hdr-actions">
+            <button type="button" class="btn btn-quiet" data-action="toast" data-msg="进入专注模式">⏱ 专注模式</button>
+            <button type="button" class="btn" data-action="toast" data-msg="打开我的试卷">我的试卷</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSegTabs(st) {
+      return `
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+          <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+        </div>
+      `;
+    }
+
+    function renderUnderlineTabs(st) {
+      return `
+        <div class="underline-tabs" role="tablist">
+          <button type="button" class="${st.tab === '官方题库' ? 'is-on' : ''}" data-action="tab" data-val="官方题库">官方题库</button>
+          <button type="button" class="${st.tab === '我的题库' ? 'is-on' : ''}" data-action="tab" data-val="我的题库">我的题库</button>
+        </div>
+      `;
+    }
+
+    function renderSubjects(st, softActive = false) {
+      return `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+          ${SUBJECTS.map((s) => `<button type="button" class="chip${softActive ? ' is-soft-on' : ''}${st.subject === s ? ' is-on' : ''}" data-action="subject" data-val="${s}">${s}</button>`).join('')}
+          <button type="button" class="chip${softActive ? ' is-soft-on' : ''}${st.favOnly ? ' is-on' : ''}" data-action="fav">☆ 只看收藏</button>
+        </div>
+      `;
+    }
+
+    function renderSearch(st) {
+      return `
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" placeholder="搜索题号、题干、章节或解析" value="${st.keyword}" data-field="kw">
+        </div>
+      `;
+    }
+
+    function renderSelects() {
+      return `
+        <div class="sel-row">
+          <select class="f-select" aria-label="章节"><option>全部章节</option><option>栈与队列</option><option>存储系统</option></select>
+          <select class="f-select" aria-label="知识点"><option>全部知识点</option><option>循环队列</option><option>Cache</option></select>
+          <select class="f-select" aria-label="年份"><option>全部年份</option><option>2025 年</option><option>2024 年</option></select>
+          <select class="f-select" aria-label="难度"><option>全部难度</option><option>简单</option><option>中等</option><option>较难</option></select>
+          <select class="f-select" aria-label="题型"><option>全部题型</option><option>选择题</option><option>综合题</option></select>
+        </div>
+      `;
+    }
+
+    function renderPaperBtns() {
+      return `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+          <button type="button" class="btn btn-primary" data-action="toast" data-msg="进入手动选题组卷">手动选题组卷</button>
+          <button type="button" class="btn" data-action="toast" data-msg="打开按筛选结果组卷">按筛选结果组卷</button>
+          <button type="button" class="btn" data-action="toast" data-msg="打开随机组卷">随机组卷</button>
+        </div>
+      `;
+    }
+
+    function renderA(st) {
+      return `
+        ${renderHeader(st, true)}
+        <div class="a-strip">
+          <div class="a-cell"><span>题目总数</span><b>846 题</b></div>
+          <div class="a-cell"><span>已练题目</span><b style="color:var(--mint-deep)">9 题</b></div>
+          <div class="a-cell"><span>正确率</span><b style="color:var(--peach-deep)">33 %</b></div>
+          <div class="a-cell"><span>待复习错题</span><b style="color:var(--mango-deep)">6 道</b></div>
+        </div>
+        <div class="a-card">
+          <div class="a-row">${renderSubjects(st)}${renderSearch(st)}</div>
+          <div class="a-row">${renderSelects()}${renderPaperBtns()}</div>
+        </div>
+      `;
+    }
+
+    function renderB(st) {
+      return `
+        ${renderHeader(st, true)}
+        <div class="b-bento">
+          <div class="b-stats">
+            <div class="b-tile"><div><span>题目总数</span><b>846 题</b></div><span class="b-dot" style="background:var(--grape)"></span></div>
+            <div class="b-tile"><div><span>已练题目</span><b>9 题</b></div><span class="b-dot" style="background:var(--mint)"></span></div>
+            <div class="b-tile"><div><span>正确率</span><b>33 %</b></div><span class="b-dot" style="background:var(--peach)"></span></div>
+            <div class="b-tile"><div><span>待复习错题</span><b>6 道</b></div><span class="b-dot" style="background:var(--mango)"></span></div>
+          </div>
+          <div class="b-paper">
+            <div>
+              <div class="b-paper-title">组卷工作台</div>
+              <div class="b-paper-sub">按当前条件快速生成练习卷或进入手动选题</div>
+            </div>
+            ${renderPaperBtns()}
+          </div>
+        </div>
+        <div class="b-filter">
+          <div class="a-row">${renderSubjects(st)}${renderSearch(st)}</div>
+          ${renderSelects()}
+        </div>
+      `;
+    }
+
+    function renderC(st) {
+      const pill = '<div class="c-stat-pill"><span>总 <b>846</b></span><span>已练 <b style="color:var(--mint-deep)">9</b></span><span>正确率 <b style="color:var(--peach-deep)">33%</b></span><span>错题 <b style="color:var(--mango-deep)">6</b></span></div>';
+      return `
+        ${renderHeader(st, false, pill)}
+        <div class="c-console">
+          <div class="c-band">${renderSegTabs(st)}${renderPaperBtns()}</div>
+          <div class="c-band">${renderSubjects(st)}${renderSearch(st)}</div>
+          <div class="c-band">${renderSelects()}</div>
+        </div>
+      `;
+    }
+
+    function renderD(st) {
+      return `
+        ${renderHeader(st, true)}
+        <div class="d-mini-stats">
+          <div class="d-mini-card"><span class="d-mini-ic" style="background:var(--grape-soft);color:var(--grape-deep)">题</span><div><span>题目总数</span><b>846 题</b></div></div>
+          <div class="d-mini-card"><span class="d-mini-ic" style="background:var(--mint-soft);color:var(--mint-deep)">✓</span><div><span>已练题目</span><b>9 题</b></div></div>
+          <div class="d-mini-card"><span class="d-mini-ic" style="background:var(--peach-soft);color:var(--peach-deep)">%</span><div><span>正确率</span><b>33 %</b></div></div>
+          <div class="d-mini-card"><span class="d-mini-ic" style="background:var(--mango-soft);color:var(--mango-deep)">!</span><div><span>待复习错题</span><b>6 道</b></div></div>
+        </div>
+        <div class="d-bar">
+          <div class="a-row">
+            ${renderSubjects(st)}
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+              ${renderSearch(st)}
+              <button type="button" class="btn" data-action="toggle-adv">${st.advOpen ? '收起筛选 ▲' : '高级筛选 (5) ▾'}</button>
+              <button type="button" class="btn btn-primary" data-action="toast" data-msg="进入手动选题组卷">手动选题组卷</button>
+            </div>
+          </div>
+          <div class="d-adv${st.advOpen ? ' is-open' : ''}">
+            ${renderSelects()}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn" data-action="toast" data-msg="打开按筛选结果组卷">按筛选结果组卷</button>
+              <button type="button" class="btn" data-action="toast" data-msg="打开随机组卷">随机组卷</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderE(st) {
+      return `
+        ${renderHeader(st, true)}
+        <div class="e-stats">
+          <div class="e-stat" style="border-top-color:var(--grape)"><span>题目总数</span><b>846 题</b></div>
+          <div class="e-stat" style="border-top-color:var(--mint)"><span>已练题目</span><b>9 题</b></div>
+          <div class="e-stat" style="border-top-color:var(--peach)"><span>正确率</span><b>33 %</b></div>
+          <div class="e-stat" style="border-top-color:var(--mango)"><span>待复习错题</span><b>6 道</b></div>
+        </div>
+        <div class="e-split">
+          <div class="e-left">${renderSubjects(st)}${renderSelects()}</div>
+          <div class="e-right">${renderSearch(st)}${renderPaperBtns()}</div>
+        </div>
+      `;
+    }
+
+    function renderF(st) {
+      return `
+        ${renderHeader(st, false)}
+        ${renderUnderlineTabs(st)}
+        <div class="f-stats">
+          <div class="f-stat"><span class="f-stat-ic" style="background:var(--grape-soft);color:var(--grape-deep)">书</span><div><span>题目总数</span><b>846 题</b></div></div>
+          <div class="f-stat"><span class="f-stat-ic" style="background:var(--mint-soft);color:var(--mint-deep)">✓</span><div><span>已练题目</span><b>9 题</b></div></div>
+          <div class="f-stat"><span class="f-stat-ic" style="background:var(--peach-soft);color:var(--peach-deep)">◎</span><div><span>正确率</span><b>33 %</b></div></div>
+          <div class="f-stat"><span class="f-stat-ic" style="background:var(--mango-soft);color:var(--mango-deep)">!</span><div><span>待复习错题</span><b>6 道</b></div></div>
+        </div>
+        <div class="f-card">
+          <div class="a-row">${renderSubjects(st, true)}${renderSearch(st)}</div>
+          <div class="a-row">${renderSelects()}${renderPaperBtns()}</div>
+        </div>
+      `;
+    }
+
+    function renderG(st) {
+      return `
+        ${renderHeader(st, true)}
+        <div class="g-overview">
+          <div class="g-prog-wrap">
+            <div class="g-prog-top">
+              <span>刷题进度：<b>9</b> / 846 题</span>
+              <span style="color:var(--ink-faint)">1.1%</span>
+            </div>
+            <div class="g-prog-bar"><i></i></div>
+          </div>
+          <div class="g-badges">
+            <div class="g-badge-box">正确率 <b style="color:var(--peach-deep)">33%</b></div>
+            <div class="g-badge-box">待复习错题 <b style="color:var(--mango-deep)">6 道</b></div>
+          </div>
+        </div>
+        <div class="a-card">
+          <div class="a-row">${renderSubjects(st)}${renderSearch(st)}</div>
+          <div class="a-row">${renderSelects()}${renderPaperBtns()}</div>
+        </div>
+      `;
+    }
+
+    function renderH(st) {
+      return `
+        ${renderHeader(st, true, '<span style="font-size:12px;color:var(--ink-faint);">846 题 · 已练 9 · 正确率 33% · 错题 6</span>')}
+        <div class="h-hero">
+          <div class="h-search-row">
+            ${renderSearch(st)}
+            ${renderPaperBtns()}
+          </div>
+          <div class="a-row">${renderSubjects(st)}</div>
+          ${renderSelects()}
+        </div>
+      `;
+    }
+
+    const RENDERERS = {
+      'opt-a': renderA, 'opt-b': renderB, 'opt-c': renderC, 'opt-d': renderD,
+      'opt-e': renderE, 'opt-f': renderF, 'opt-g': renderG, 'opt-h': renderH,
+    };
+
+    function mount() {
+      const root = document.getElementById('pm-list');
+      root.innerHTML = SCHEMES.map((s) => `
+        <section class="pm-item" id="${s.id}">
+          <div class="pm-item-head">
+            <span class="pm-badge">${s.badge}</span>
+            <h2>${s.title}</h2>
+            <span>${s.desc}</span>
+          </div>
+          <div class="preview-stage" data-scheme="${s.id}">
+            <div class="stage-body"></div>
+            <div class="stage-tail">↓ 下方接「官方真题」列表区（本 PM 专注对比上方区域的高度与层级）</div>
+            <div class="toast-pill" data-toast="${s.id}"></div>
+          </div>
+        </section>
+      `).join('');
+      SCHEMES.forEach((s) => renderOne(s.id));
+    }
+
+    function renderOne(id) {
+      const box = document.querySelector(`.preview-stage[data-scheme="${id}"] .stage-body`);
+      box.innerHTML = RENDERERS[id](STATE[id]);
+    }
+
+    let timer = null;
+    function showToast(id, msg) {
+      const el = document.querySelector(`.toast-pill[data-toast="${id}"]`);
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('is-show');
+      clearTimeout(timer);
+      timer = setTimeout(() => el.classList.remove('is-show'), 1600);
+    }
+
+    document.getElementById('pm-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!btn || !stage) return;
+      const id = stage.dataset.scheme;
+      const st = STATE[id];
+      const act = btn.dataset.action;
+
+      if (act === 'tab') st.tab = btn.dataset.val;
+      else if (act === 'subject') st.subject = btn.dataset.val;
+      else if (act === 'fav') st.favOnly = !st.favOnly;
+      else if (act === 'toggle-adv') st.advOpen = !st.advOpen;
+      else if (act === 'toast') { showToast(id, btn.dataset.msg); return; }
+      renderOne(id);
+    });
+
+    document.getElementById('pm-list').addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-field="kw"]');
+      const stage = e.target.closest('.preview-stage[data-scheme]');
+      if (!inp || !stage) return;
+      STATE[stage.dataset.scheme].keyword = inp.value;
+    });
+
+    document.querySelectorAll('[data-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.body.classList.toggle('is-mobile', btn.dataset.vp === 'mobile');
+      });
+    });
+
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-theme]').forEach((b) => b.classList.remove('is-on'));
+        btn.classList.add('is-on');
+        document.documentElement.classList.toggle('dark', btn.dataset.theme === 'dark');
+      });
+    });
+
+    mount();
+  </script>
+</body>
+</html>
