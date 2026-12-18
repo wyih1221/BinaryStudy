@@ -1,12 +1,12 @@
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
-import { Pagination, useListPagination } from '../../components/Pagination'
+import { Pagination, useQueryListPagination } from '../../components/Pagination'
 import { levelLabel } from '../../components/LevelTag'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
+import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practiceMinePath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
@@ -31,6 +31,7 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
 
   const location = useLocation()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const selectionEntry = useRef<string>()
   const savedEditRef = useRef(false)
   const isEditingPaper = Boolean(editingPaper)
@@ -38,14 +39,13 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
   const hasSelectionEntry = isEditingPaper || (selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current)
   const mine = useMatch(libraryMinePath) !== null
   const active: Tab = mine ? '我的题库' : '官方题库'
-  const [subject, setSubject] = useState('全部')
-  const [favoritesOnly, setFavoritesOnly] = useState(false)
-  const [selectedTopics, setSelectedTopics] = useState<string[]>([])
-  const [selectedYears, setSelectedYears] = useState<number[]>([])
-  const [selectedChapters, setSelectedChapters] = useState<string[]>([])
-  const [selectedDifficulties, setSelectedDifficulties] = useState<string[]>([])
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([])
-  const [keyword, setKeyword] = useState('')
+  const subject = searchParams.get('subject') || '全部'
+  const favoritesOnly = searchParams.get('fav') === '1'
+  const selectedTopics = searchParams.getAll('topic')
+  const selectedYears = searchParams.getAll('year').map(Number).filter((n) => Number.isInteger(n) && n > 0)
+  const selectedDifficulties = searchParams.getAll('difficulty')
+  const selectedTypes = searchParams.getAll('type')
+  const keyword = searchParams.get('q') ?? ''
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>(() => editingPaper?.questionIds ?? [])
 
@@ -71,10 +71,10 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     event.returnValue = true
   })
 
-  const { chapterGroups, topicGroups } = useMemo(() => ({
-    chapterGroups: buildOrderedTagGroups(questions, subjects, subject, (q) => (q.chapter ? [q.chapter] : [])),
-    topicGroups: buildOrderedTagGroups(questions, subjects, subject, (q) => q.topics ?? []),
-  }), [questions, subjects, subject])
+  const topicGroups = useMemo(
+    () => buildOrderedTagGroups(questions, subjects, subject, (q) => q.topics ?? []),
+    [questions, subjects, subject],
+  )
   const years = [...new Set(questions.flatMap((question) => question.year ? [question.year] : []))].sort((a, b) => b - a)
   const difficulties = [...new Set(questions.map((q) => q.level))]
     .sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b))
@@ -87,45 +87,48 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
       if (subject !== '全部' && q.subject !== subject) return false
       if (selectedTopics.length > 0 && !selectedTopics.some((t) => q.topics?.includes(t))) return false
       if (selectedYears.length > 0 && (q.year === undefined || !selectedYears.includes(q.year))) return false
-      if (selectedChapters.length > 0 && !selectedChapters.includes(q.chapter)) return false
       if (selectedDifficulties.length > 0 && !selectedDifficulties.includes(q.level)) return false
       if (selectedTypes.length > 0) {
         const qType = q.type === '综合题' ? '综合题' : '选择题'
         if (!selectedTypes.includes(qType)) return false
       }
       if (matchesCode) return libraryQuestionCode(q) === kw
-      if (kw && ![q.stem, q.subject, q.chapter, q.ai, ...q.options.map((option) => option.analysis)]
+      if (kw && ![q.stem, q.subject, ...(q.topics ?? []), q.ai, ...q.options.map((option) => option.analysis)]
         .some((text) => text.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [questions, subject, selectedTopics, selectedYears, selectedChapters, selectedDifficulties, selectedTypes, keyword, favoritesOnly, favorites])
+  }, [questions, subject, selectedTopics, selectedYears, selectedDifficulties, selectedTypes, keyword, favoritesOnly, favorites])
 
-  const pagination = useListPagination(
-    shown,
-    JSON.stringify([
-      selecting, subject, selectedTopics, selectedYears, selectedChapters, selectedDifficulties, selectedTypes, keyword, favoritesOnly,
-    ]),
-  )
+  const pagination = useQueryListPagination(shown, 10, searchParams, setSearchParams, questions.length > 0)
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = active === '官方题库'
-  const hasFilter = subject !== '全部' || selectedChapters.length > 0 || selectedTopics.length > 0
+  const hasFilter = subject !== '全部' || selectedTopics.length > 0
     || selectedYears.length > 0 || selectedDifficulties.length > 0 || selectedTypes.length > 0
     || keyword.trim() !== '' || favoritesOnly
 
-  function toggleFilterItem<T>(setter: React.Dispatch<React.SetStateAction<T[]>>, value: T) {
-    setter((items) => (items.includes(value) ? items.filter((item) => item !== value) : [...items, value]))
+  function updateParams(mutate: (params: URLSearchParams) => void) {
+    const next = new URLSearchParams(searchParams)
+    mutate(next)
+    next.delete('page')
+    setSearchParams(next, { replace: true, state: location.state })
+  }
+
+  function toggleParam(key: string, value: string) {
+    updateParams((params) => {
+      const current = params.getAll(key)
+      const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value]
+      params.delete(key)
+      for (const item of next) params.append(key, item)
+    })
   }
 
   function resetFilters() {
-    setSubject('全部')
-    setSelectedChapters([])
-    setSelectedTopics([])
-    setSelectedYears([])
-    setSelectedDifficulties([])
-    setSelectedTypes([])
-    setKeyword('')
-    setFavoritesOnly(false)
+    updateParams((params) => {
+      for (const key of ['subject', 'fav', 'difficulty', 'topic', 'year', 'type', 'q']) {
+        params.delete(key)
+      }
+    })
   }
 
   function goPage(page: number) {
@@ -157,7 +160,6 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               <PageTitleIcon route="/library" />
               {isEditingPaper ? '编辑试卷' : selecting ? '手动选题组卷' : active}
             </h1>
-            {!selecting && !isOfficial && <p className="bh-lib-sub">自建题目仅自己可见</p>}
           </div>
           {selecting && (
             <Link to={isEditingPaper ? practiceMinePath : libraryOfficialPath} replace className="bh-btn bh-btn-ghost">
@@ -177,7 +179,7 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
                   role="tab"
                   aria-selected={on}
                   onClick={() => {
-                    if (!on) navigate(withSearch(tab === '我的题库' ? libraryMinePath : libraryOfficialPath, new URLSearchParams(location.search)))
+                    if (!on) navigate(tab === '我的题库' ? libraryMinePath : libraryOfficialPath)
                   }}
                 >
                   {tab}
@@ -193,28 +195,47 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               subjects={subjects}
               subject={subject}
               onSubjectChange={(next) => {
-                setSubject(next)
-                setSelectedChapters([])
-                setSelectedTopics([])
+                updateParams((params) => {
+                  if (next === '全部') params.delete('subject')
+                  else params.set('subject', next)
+                  params.delete('topic')
+                })
               }}
               favoritesOnly={favoritesOnly}
-              onToggleFavorites={() => setFavoritesOnly((value) => !value)}
+              onToggleFavorites={() => {
+                updateParams((params) => {
+                  if (favoritesOnly) params.delete('fav')
+                  else params.set('fav', '1')
+                })
+              }}
               difficulties={difficulties}
               selectedDifficulties={selectedDifficulties}
-              onToggleDifficulty={(level) => toggleFilterItem(setSelectedDifficulties, level)}
-              chapterGroups={chapterGroups}
-              selectedChapters={selectedChapters}
-              onToggleChapter={(value) => toggleFilterItem(setSelectedChapters, value)}
+              onToggleDifficulty={(level) => toggleParam('difficulty', level)}
               topicGroups={topicGroups}
               selectedTopics={selectedTopics}
-              onToggleTopic={(value) => toggleFilterItem(setSelectedTopics, value)}
+              onToggleTopic={(value) => toggleParam('topic', value)}
               years={years}
               selectedYears={selectedYears}
-              onToggleYear={(value) => toggleFilterItem(setSelectedYears, value)}
+              onToggleYear={(value) => toggleParam('year', String(value))}
               selectedTypes={selectedTypes}
-              onToggleType={(value) => toggleFilterItem(setSelectedTypes, value)}
+              onToggleType={(value) => toggleParam('type', value)}
+              onApplyTags={({ topics, years: nextYears, types }) => {
+                updateParams((params) => {
+                  params.delete('topic')
+                  for (const item of topics) params.append('topic', item)
+                  params.delete('year')
+                  for (const item of nextYears) params.append('year', String(item))
+                  params.delete('type')
+                  for (const item of types) params.append('type', item)
+                })
+              }}
               keyword={keyword}
-              onKeywordChange={setKeyword}
+              onKeywordChange={(value) => {
+                updateParams((params) => {
+                  if (value) params.set('q', value)
+                  else params.delete('q')
+                })
+              }}
               hasFilter={hasFilter}
               onReset={resetFilters}
               resultCount={shown.length}
@@ -231,20 +252,15 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               </div>
             </div>}
 
-            <div className="bh-lib-head">
-              <h2 className="bh-lib-head-title">官方真题</h2>
-              <span className="bh-lib-head-count">
-                {hasFilter ? `筛出 ${shown.length} 题 / 共 ${questions.length} 题` : `共 ${questions.length} 题`}
-              </span>
-            </div>
-
             {shown.length ? (
               <div ref={listTop} style={{ scrollMarginTop: 76 }}>
                 <div className="bh-lib-list">
                   {pagination.items.map((q, i) => {
                     const number = pagination.offset + i + 1
                     const code = libraryQuestionCode(q)
-                    const subjectTags = new Set([q.subject, q.chapter, ...(q.topics ?? [])])
+                    const subjectTags = new Set(
+                      [q.subject, ...(q.topics ?? [])].filter((tag) => tag && tag !== '综合应用题'),
+                    )
                     const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
                     const details = (
                       <>

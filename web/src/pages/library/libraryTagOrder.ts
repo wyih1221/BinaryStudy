@@ -15,7 +15,7 @@ const SYLLABUS_TAGS: Record<string, string[]> = {
     '二叉树和森林的转换', '哈夫曼树', '哈夫曼编码', '前缀编码', '图表示树', '图的概念',
     '邻接矩阵', '邻接多重表', '图的遍历', '最小生成树', '最短路径', '拓扑排序', '关键路径',
     '数组查找', '二叉排序树', '平衡二叉树', 'B树', 'B+树', '散列表', '排序算法',
-    '快速排序', '堆的概念', '归并排序', '外部排序', '败者树', '综合应用题', '未分类',
+    '快速排序', '堆的概念', '归并排序', '外部排序', '败者树', '未分类',
   ],
   计算机组成原理: [
     '计算机体系结构', '计算机性能指标', '编译过程', '多处理机', '无符号数', '补码',
@@ -27,7 +27,7 @@ const SYLLABUS_TAGS: Record<string, string[]> = {
     '数据通路', '寄存器类型', '标志寄存器', '单周期处理器', '控制器种类', '微程序控制器',
     '指令执行指标', '流水线概念', '流水线冒险', '超流水线', '异常和中断', '中断屏蔽',
     '多级中断', '总线概念', '总线类型', '总线指标', '总线定时', '总线事务',
-    'IO接口', 'IO方式', '中断IO', 'DMA', '综合应用题', '未分类',
+    'IO接口', 'IO方式', '中断IO', 'DMA', '未分类',
   ],
   操作系统: [
     '操作系统概念', '用户态和内核态', '系统调用', '异常和中断', '系统引导流程', '寄存器类型',
@@ -40,7 +40,7 @@ const SYLLABUS_TAGS: Record<string, string[]> = {
     '内存映射文件', '文件物理结构', '目录', 'inode', '文件链接', '进程文件管理',
     '外存空间管理', '位图法', '虚拟文件系统', 'IO软件层次', '中断IO', 'DMA',
     '设备分配和回收', '缓冲区', 'SPOOLing', '磁盘概念', 'CHS地址', '磁盘格式化',
-    '磁盘调度算法', '综合应用题', '未分类',
+    '磁盘调度算法', '未分类',
   ],
   计算机网络: [
     'OSI模型', 'TCP/IP模型', '网络协议', '网络协议要素', '通信指标', '交换方式',
@@ -51,11 +51,12 @@ const SYLLABUS_TAGS: Record<string, string[]> = {
     'ARP', 'ICMP', 'NAT', 'IPv6', '路由算法', '距离向量算法', '路由协议', '路由表',
     '路由器', '软件定义网络', 'UDP', 'TCP首部', 'TCP三次握手', 'TCP四次挥手',
     'TCP滑动窗口', 'TCP拥塞控制', '网络应用模型', 'DNS', 'FTP', '电子邮件', 'HTTP',
-    'DHCP', '综合应用题', '未分类',
+    'DHCP', '未分类',
   ],
 }
 
-const TAIL_TAGS = new Set(['综合应用题', '未分类'])
+const TAIL_TAGS = new Set(['未分类'])
+const HIDDEN_TAGS = new Set(['综合应用题'])
 
 function findCanonicalSubject(tag: string, rawSubject: string): string {
   if (SYLLABUS_TAGS[rawSubject]?.includes(tag)) return rawSubject
@@ -85,7 +86,7 @@ export function buildOrderedTagGroups(
   for (const q of questions) {
     for (const raw of extract(q)) {
       const tag = raw.trim()
-      if (!tag) continue
+      if (!tag || HIDDEN_TAGS.has(tag)) continue
       const targetSubject = findCanonicalSubject(tag, q.subject)
       if (activeSubject !== '全部' && targetSubject !== activeSubject) continue
       if (!bySubject.has(targetSubject)) bySubject.set(targetSubject, new Set())

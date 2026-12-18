@@ -117,7 +117,6 @@ export function CustomQuestionLibrary() {
       <header className={styles.heading}>
         <div>
           <h2>我的题库</h2>
-          <p>{list.data ? (hasFilters ? '筛选结果 ' : '共 ') + list.data.total + ' 题' : '仅自己可见'}</p>
         </div>
         <button type="button" className="bh-btn bh-btn-grape"
           onClick={() => setEditor({ title: '新建题目', initial: blankCustomQuestion })}>＋ 新建题目</button>

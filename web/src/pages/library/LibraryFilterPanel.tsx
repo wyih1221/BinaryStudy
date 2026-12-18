@@ -8,7 +8,7 @@ import type { QuestionLevel } from '../../data/types'
 import type { TagGroup } from './libraryTagOrder'
 import styles from './LibraryFilterPanel.module.css'
 
-type TagTabKey = 'chapter' | 'topic' | 'year' | 'type'
+type TagTabKey = 'topic' | 'year' | 'type'
 type ChipTone = 'blue' | 'amber' | 'orange' | 'red' | undefined
 
 interface LibraryFilterPanelProps {
@@ -20,9 +20,6 @@ interface LibraryFilterPanelProps {
   difficulties: QuestionLevel[]
   selectedDifficulties: string[]
   onToggleDifficulty: (level: string) => void
-  chapterGroups: TagGroup[]
-  selectedChapters: string[]
-  onToggleChapter: (chapter: string) => void
   topicGroups: TagGroup[]
   selectedTopics: string[]
   onToggleTopic: (topic: string) => void
@@ -31,6 +28,7 @@ interface LibraryFilterPanelProps {
   onToggleYear: (year: number) => void
   selectedTypes: string[]
   onToggleType: (type: string) => void
+  onApplyTags: (next: { topics: string[]; years: number[]; types: string[] }) => void
   keyword: string
   onKeywordChange: (keyword: string) => void
   hasFilter: boolean
@@ -54,7 +52,7 @@ function difficultyTone(level: string): ChipTone {
 }
 
 function tabTone(tab: TagTabKey): ChipTone {
-  return tab === 'chapter' || tab === 'topic' ? 'blue' : 'orange'
+  return tab === 'topic' ? 'blue' : 'orange'
 }
 
 export function LibraryFilterPanel({
@@ -66,9 +64,6 @@ export function LibraryFilterPanel({
   difficulties,
   selectedDifficulties,
   onToggleDifficulty,
-  chapterGroups,
-  selectedChapters,
-  onToggleChapter,
   topicGroups,
   selectedTopics,
   onToggleTopic,
@@ -77,6 +72,7 @@ export function LibraryFilterPanel({
   onToggleYear,
   selectedTypes,
   onToggleType,
+  onApplyTags,
   keyword,
   onKeywordChange,
   hasFilter,
@@ -85,9 +81,14 @@ export function LibraryFilterPanel({
 }: LibraryFilterPanelProps) {
   const [diffOpen, setDiffOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
-  const [modalTab, setModalTab] = useState<TagTabKey>('chapter')
+  const [modalTab, setModalTab] = useState<TagTabKey>('topic')
   const [modalQuery, setModalQuery] = useState('')
+  const [acOpen, setAcOpen] = useState(false)
+  const [draftTopics, setDraftTopics] = useState<string[]>([])
+  const [draftYears, setDraftYears] = useState<number[]>([])
+  const [draftTypes, setDraftTypes] = useState<string[]>([])
   const comboRef = useRef<HTMLDivElement>(null)
+  const acRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!diffOpen) return
@@ -107,27 +108,34 @@ export function LibraryFilterPanel({
     }
   }, [diffOpen])
 
+  useEffect(() => {
+    if (!acOpen) return
+    const handlePointer = (event: MouseEvent) => {
+      if (acRef.current && !acRef.current.contains(event.target as Node)) {
+        setAcOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handlePointer)
+    return () => document.removeEventListener('mousedown', handlePointer)
+  }, [acOpen])
+
   const tabs = useMemo(() => {
     const list: { key: TagTabKey; label: string; values: string[]; groups?: TagGroup[]; selected: string[] }[] = []
-    if (chapterGroups.length > 0) {
-      const values = [...new Set(chapterGroups.flatMap((group) => group.values))]
-      list.push({ key: 'chapter', label: '章节', values, groups: chapterGroups, selected: selectedChapters })
-    }
     if (topicGroups.length > 0) {
       const values = [...new Set(topicGroups.flatMap((group) => group.values))]
-      list.push({ key: 'topic', label: '知识点', values, groups: topicGroups, selected: selectedTopics })
+      list.push({ key: 'topic', label: '知识点', values, groups: topicGroups, selected: draftTopics })
     }
     if (years.length > 0) {
       list.push({
         key: 'year',
         label: '年份',
         values: years.map(String),
-        selected: selectedYears.map(String),
+        selected: draftYears.map(String),
       })
     }
-    list.push({ key: 'type', label: '题型', values: QUESTION_TYPES, selected: selectedTypes })
+    list.push({ key: 'type', label: '题型', values: QUESTION_TYPES, selected: draftTypes })
     return list
-  }, [chapterGroups, selectedChapters, topicGroups, selectedTopics, years, selectedYears, selectedTypes])
+  }, [topicGroups, draftTopics, years, draftYears, draftTypes])
 
   useEffect(() => {
     if (!tabs.some((tab) => tab.key === modalTab) && tabs[0]) {
@@ -136,13 +144,18 @@ export function LibraryFilterPanel({
   }, [tabs, modalTab])
 
   const activeTab = tabs.find((tab) => tab.key === modalTab) ?? tabs[0]
-  const totalModalTags = selectedChapters.length + selectedTopics.length + selectedYears.length + selectedTypes.length
+  const appliedTagCount = selectedTopics.length + selectedYears.length + selectedTypes.length
+  const draftTagCount = draftTopics.length + draftYears.length + draftTypes.length
 
-  function toggleTagValue(tab: TagTabKey, val: string) {
-    if (tab === 'chapter') onToggleChapter(val)
-    else if (tab === 'topic') onToggleTopic(val)
-    else if (tab === 'year') onToggleYear(Number(val))
-    else onToggleType(val)
+  function toggleDraftTag(tab: TagTabKey, val: string) {
+    if (tab === 'topic') {
+      setDraftTopics((items) => (items.includes(val) ? items.filter((item) => item !== val) : [...items, val]))
+    } else if (tab === 'year') {
+      const num = Number(val)
+      setDraftYears((items) => (items.includes(num) ? items.filter((item) => item !== num) : [...items, num]))
+    } else {
+      setDraftTypes((items) => (items.includes(val) ? items.filter((item) => item !== val) : [...items, val]))
+    }
   }
 
   const acMatches = useMemo(() => {
@@ -170,12 +183,6 @@ export function LibraryFilterPanel({
       label: levelLabel(level as QuestionLevel),
       tone: difficultyTone(level),
       onRemove: () => onToggleDifficulty(level),
-    })),
-    ...selectedChapters.map((val) => ({
-      key: `chapter:${val}`,
-      label: val,
-      tone: tabTone('chapter'),
-      onRemove: () => onToggleChapter(val),
     })),
     ...selectedTopics.map((val) => ({
       key: `topic:${val}`,
@@ -205,18 +212,33 @@ export function LibraryFilterPanel({
       : []),
   ]
 
+  function openModal() {
+    setDiffOpen(false)
+    setDraftTopics(selectedTopics)
+    setDraftYears(selectedYears)
+    setDraftTypes(selectedTypes)
+    setAcOpen(false)
+    setModalOpen(true)
+  }
+
   function closeModal() {
     setModalOpen(false)
     setModalQuery('')
+    setAcOpen(false)
+  }
+
+  function confirmModal() {
+    onApplyTags({ topics: draftTopics, years: draftYears, types: draftTypes })
+    closeModal()
   }
 
   return (
     <>
       <div className={styles.card}>
         <div className={styles.row}>
-          <span className={styles.label}>所属科目</span>
+          <span className={styles.label}>科目</span>
           <div className={styles.block}>
-            <SegmentedSlider variant="gray" className={styles.subjectSlider} role="radiogroup" aria-label="所属科目">
+            <SegmentedSlider variant="gray" className={styles.subjectSlider} role="radiogroup" aria-label="科目">
               {subjects.map((item) => {
                 const on = item === subject
                 return (
@@ -249,7 +271,7 @@ export function LibraryFilterPanel({
         </div>
 
         <div className={styles.row}>
-          <span className={styles.label}>筛选条件</span>
+          <span className={styles.label}>条件</span>
           <div className={styles.block}>
             <div className={styles.popAnchor} ref={comboRef}>
               <button
@@ -295,12 +317,9 @@ export function LibraryFilterPanel({
             <button
               type="button"
               className={styles.tagBtn}
-              onClick={() => {
-                setDiffOpen(false)
-                setModalOpen(true)
-              }}
+              onClick={openModal}
             >
-              章节/知识点/年份/题型{totalModalTags > 0 ? ` (${totalModalTags})` : ''}
+              知识点/年份/题型{appliedTagCount > 0 ? ` (${appliedTagCount})` : ''}
             </button>
 
             <span className={styles.inlineLabel}>关键词</span>
@@ -308,7 +327,7 @@ export function LibraryFilterPanel({
               <SearchInput
                 className={styles.searchInput}
                 type="search"
-                placeholder="搜索题号、题干、章节或解析"
+                placeholder="搜索题号、题干或解析"
                 value={keyword}
                 onChange={(event) => onKeywordChange(event.target.value)}
                 aria-label="搜索题目"
@@ -319,7 +338,7 @@ export function LibraryFilterPanel({
         </div>
 
         <div className={styles.row}>
-          <span className={styles.label}>已选择</span>
+          <span className={styles.label}>已选</span>
           <div className={styles.block}>
             {selectedChips.length > 0 ? (
               selectedChips.map((chip) => (
@@ -337,7 +356,7 @@ export function LibraryFilterPanel({
               ))
             ) : (
               <span className={styles.emptyHint}>
-                暂无，可在上方进行多维度筛选，例如：中等（难度）、栈（章节）、2025 年（年份）。
+                暂无已选择的标签，可在上方进行选择
               </span>
             )}
           </div>
@@ -362,7 +381,7 @@ export function LibraryFilterPanel({
         title="选择标签"
         className={styles.tagModal}
         onClose={closeModal}
-        footer={<button type="button" className="bh-btn bh-btn-grape" onClick={closeModal}>确认</button>}
+        footer={<button type="button" className="bh-btn bh-btn-grape" onClick={confirmModal}>确认</button>}
       >
         <div className={styles.modalBar}>
           <div className={styles.modalTabs} role="tablist" aria-label="标签分类">
@@ -382,23 +401,29 @@ export function LibraryFilterPanel({
               )
             })}
           </div>
-          <div className={styles.modalAc}>
-            <input
+          <div className={styles.modalAc} ref={acRef}>
+            <SearchInput
+              className={styles.modalAcSearch}
               type="search"
-              className={styles.modalAcInput}
               placeholder="搜索全部标签"
               value={modalQuery}
-              onChange={(event) => setModalQuery(event.target.value)}
+              onFocus={() => setAcOpen(true)}
+              onClick={() => setAcOpen(true)}
+              onChange={(event) => {
+                setModalQuery(event.target.value)
+                setAcOpen(true)
+              }}
+              onClear={() => setModalQuery('')}
               aria-label="搜索全部标签"
             />
-            {acMatches.length > 0 && (
+            {acOpen && acMatches.length > 0 && (
               <div className={styles.acList}>
                 {acMatches.map((match) => (
                   <button
                     key={`${match.tab}:${match.val}`}
                     type="button"
                     className={`${styles.acOpt}${match.active ? ` ${styles.acOptOn}` : ''}`}
-                    onClick={() => toggleTagValue(match.tab, match.val)}
+                    onClick={() => toggleDraftTag(match.tab, match.val)}
                   >
                     <span>{match.display}</span>
                     <span>{match.tabLabel}</span>
@@ -411,9 +436,9 @@ export function LibraryFilterPanel({
 
         <div className={styles.modalBody}>
           <div>
-            <div className={styles.modalSectionTitle}>已选标签（{totalModalTags}）</div>
-            <div className={styles.tagWall}>
-              {totalModalTags > 0 ? (
+            <div className={styles.modalSectionTitle}>已选标签（{draftTagCount}）</div>
+            <div className={`bh-chips ${styles.selectedWall}`}>
+              {draftTagCount > 0 ? (
                 tabs.flatMap((tab) =>
                   tab.selected.map((val) => (
                     <span
@@ -426,7 +451,7 @@ export function LibraryFilterPanel({
                         type="button"
                         className={styles.chipClose}
                         aria-label={`移除 ${val}`}
-                        onClick={() => toggleTagValue(tab.key, val)}
+                        onClick={() => toggleDraftTag(tab.key, val)}
                       >
                         ×
                       </button>
@@ -445,21 +470,21 @@ export function LibraryFilterPanel({
             activeTab.groups ? (
               <div className={styles.groupList}>
                 {activeTab.groups.map((group) => (
-                  <div key={group.subject}>
-                    <div className={styles.groupTitle}>
-                      <span>{group.subject}</span>
-                      <span className={styles.groupCount}>({group.values.length})</span>
+                  <div key={group.subject} className={styles.groupSection}>
+                    <div className={styles.groupHead}>
+                      <h3 className="bh-lib-head-title">{group.subject}</h3>
+                      <span className="bh-lib-head-count">{group.values.length} 项</span>
                     </div>
-                    <div className={styles.tagWall}>
+                    <div className="bh-chips">
                       {group.values.map((val) => {
                         const selected = activeTab.selected.includes(val)
                         return (
                           <button
                             key={`${group.subject}:${val}`}
                             type="button"
-                            className={`${styles.tagItem}${selected ? ` ${styles.tagItemOn}` : ''}`}
+                            className={`bh-chip${selected ? ' is-on' : ''}`}
                             aria-pressed={selected}
-                            onClick={() => toggleTagValue(activeTab.key, val)}
+                            onClick={() => toggleDraftTag(activeTab.key, val)}
                           >
                             {val}
                           </button>
@@ -471,17 +496,20 @@ export function LibraryFilterPanel({
               </div>
             ) : (
               <div>
-                <div className={styles.modalSectionTitle}>{activeTab.label}</div>
-                <div className={styles.tagWall}>
+                <div className={styles.groupHead}>
+                  <h3 className="bh-lib-head-title">{activeTab.label}</h3>
+                  <span className="bh-lib-head-count">{activeTab.values.length} 项</span>
+                </div>
+                <div className="bh-chips">
                   {activeTab.values.map((val) => {
                     const selected = activeTab.selected.includes(val)
                     return (
                       <button
                         key={val}
                         type="button"
-                        className={`${styles.tagItem}${selected ? ` ${styles.tagItemOn}` : ''}`}
+                        className={`bh-chip${selected ? ' is-on' : ''}`}
                         aria-pressed={selected}
-                        onClick={() => toggleTagValue(activeTab.key, val)}
+                        onClick={() => toggleDraftTag(activeTab.key, val)}
                       >
                         {activeTab.key === 'year' ? `${val} 年` : val}
                       </button>

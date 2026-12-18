@@ -19,7 +19,7 @@
 
 .label {
   flex: none;
-  min-width: 64px;
+  min-width: 40px;
   padding-top: 5px;
   font-size: 13px;
   font-weight: 700;
@@ -199,14 +199,19 @@
   color: var(--ink-faint);
 }
 
-.removableChip {
+.card .removableChip,
+.modalBody .removableChip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: none;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 .chipClose {
+  flex: none;
   border: 0;
   background: transparent;
   color: inherit;
@@ -340,22 +345,9 @@
   margin-bottom: 8px;
 }
 
-.modalAcInput {
+.modalAcSearch {
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--paper-2);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  outline: none;
-}
-
-.modalAcInput:focus {
-  border-color: var(--grape);
-  background: var(--paper);
+  max-width: 100%;
 }
 
 .acList {
@@ -422,67 +414,31 @@
   margin: 0;
 }
 
+.selectedWall {
+  min-height: 26px;
+  align-items: center;
+}
+
+.selectedWall .emptyHint {
+  padding-top: 0;
+  line-height: 26px;
+}
+
 .groupList {
   display: grid;
   gap: 14px;
 }
 
-.groupTitle {
+.groupSection + .groupSection {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.groupHead {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--ink);
-  margin-bottom: 8px;
-}
-
-.groupTitle::before {
-  content: "";
-  width: 3px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--grape);
-}
-
-.groupCount {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-faint);
-}
-
-.tagWall {
-  display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   gap: 8px;
-}
-
-.tagItem {
-  padding: 5px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--paper-2);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color .14s ease, color .14s ease, background-color .14s ease;
-}
-
-.tagItem:hover {
-  border-color: var(--grape);
-  color: var(--grape-deep);
-}
-
-.tagItemOn {
-  border-color: var(--grape);
-  background: var(--grape);
-  color: #fff;
-}
-
-:global(html.dark) .tagItemOn {
-  color: #161629;
+  margin-bottom: 10px;
 }
 
 @media (max-width: 640px) {
