@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { Pagination, useListPagination } from '../../components/Pagination'
 import toolbar from '../../components/ListToolbar.module.css'
 import { BackButton } from '../../components/BackButton'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
@@ -146,6 +147,7 @@ export function DiaryPage() {
   const visible = scoped.filter((entry) => (!day || query || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
     [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
+  const pagination = useListPagination(visible, JSON.stringify([scope, day, tagFilter, search]))
   const current = !at || invalidLink ? undefined : (showDrafts && !noteId
     ? drafts.find((entry) => entry.id === at)
     : entries.find((entry) => String(entry.at) === at && Boolean(entry.deleted) === showDeleted))
@@ -635,7 +637,7 @@ export function DiaryPage() {
             )}
           </aside>
 
-          <section className={`v3-card ${styles.stageCard}`} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
+          <section className={`v3-card ${styles.stageCard}`} data-view={viewMode} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
             {viewMode === 'grid' && (visible.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
               <div className={showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0) ? styles.draftGroups : undefined}>
                 {showDrafts && corruptedStorage !== null && (
@@ -698,10 +700,11 @@ export function DiaryPage() {
                 )}
                 {visible.length > 0 ? (
                   <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
-                    {visible.map((entry, index) => {
+                    {pagination.items.map((entry, index) => {
                       const date = recordDate(entry)
                       const title = entry.title || '无标题'
-                      const isFeatured = scope === 'all' && index === 0 && visible.length > 1
+                      const isLatest = pagination.offset + index === 0
+                      const isFeatured = scope === 'all' && isLatest && visible.length > 1
                       const entryTags = entry.tags ?? []
                       const shownTags = entryTags.slice(0, entryTagLimit)
                       const excerpt = plainText(entry.body)
@@ -718,7 +721,7 @@ export function DiaryPage() {
                         >
                           <div className={styles.wallCardTop}>
                             <div className={styles.wallCardDate}>
-                              {index === 0 && <span className={styles.latestBadge}>最新</span>}
+                              {isLatest && <span className={styles.latestBadge}>最新</span>}
                               <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
                             </div>
                             {entry.mood && (
@@ -757,6 +760,7 @@ export function DiaryPage() {
                     {query || tag ? '没有匹配的草稿' : '当前账号暂无已归属草稿'}
                   </p>
                 )}
+                <Pagination page={pagination.page} pageCount={pagination.pageCount} label="笔记列表分页" onChange={pagination.setPage} />
               </div>
             ) : current && currentDate ? (
               <article className={styles.paperInline} data-reveal="item">

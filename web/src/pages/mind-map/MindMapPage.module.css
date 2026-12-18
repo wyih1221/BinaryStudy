@@ -213,10 +213,6 @@
   min-width: 0;
   padding: 20px;
   background: var(--paper);
-  height: max(580px, calc(100dvh - 210px));
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .hubGrid {
@@ -1180,9 +1176,6 @@
   }
 
   .hubLayout .hubMain {
-    height: auto;
-    max-height: none;
-    overflow-y: visible;
     padding: 12px;
   }
 

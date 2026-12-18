@@ -417,12 +417,15 @@
 
 /* ---------- 卡片墙与固定大卡片 ---------- */
 .stageCard {
+  padding: 24px;
+  background: var(--paper);
+}
+
+.stageCard[data-view='read'] {
   height: max(740px, calc(100dvh - 170px));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 24px;
-  background: var(--paper);
 }
 
 .outlineCard {
@@ -1586,7 +1589,8 @@ span.photoFrame { display: inline-block; }
 @container diary-page (max-width: 899px) {
   .workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .rail { position: static; max-height: none; }
-  .stageCard { height: auto; min-height: 380px; overflow: visible; padding: var(--j-card-padding); }
+  .stageCard { padding: var(--j-card-padding); }
+  .stageCard[data-view='read'] { height: auto; min-height: 380px; overflow: visible; }
   .outlineCard { height: auto; }
   .outlineHead { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
   .outlineLabel { display: none; }

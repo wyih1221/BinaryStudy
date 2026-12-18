@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { Pagination, useListPagination } from '../../components/Pagination'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -163,6 +164,7 @@ export function MindMapPage() {
       )
     })
   }, [allItems, keyword, scope, subjectFilter])
+  const pagination = useListPagination(filteredItems, JSON.stringify([scope, subjectFilter, keyword]))
 
   function openCreateModal() {
     setFormTitle('')
@@ -351,7 +353,7 @@ export function MindMapPage() {
               </div>
             ) : (
               <div className={styles.hubGrid}>
-                {filteredItems.map(({ item, title, tags }) => {
+                {pagination.items.map(({ item, title, tags }) => {
                   const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
                   const visibleTags = tags.slice(0, 2)
                   const extraCount = tags.length - visibleTags.length
@@ -417,6 +419,7 @@ export function MindMapPage() {
                 })}
               </div>
             )}
+            <Pagination page={pagination.page} pageCount={pagination.pageCount} label="思维导图列表分页" onChange={pagination.setPage} />
           </section>
         </div>
       </div>
