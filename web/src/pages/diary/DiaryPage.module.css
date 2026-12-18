@@ -421,6 +421,14 @@
   background: var(--paper);
 }
 
+.stageCard[data-view='grid'] {
+  --wall-card-height: 204px;
+  --wall-gap: 14px;
+  display: grid;
+  grid-template-rows: minmax(calc(3 * var(--wall-card-height) + 2 * var(--wall-gap)), auto) minmax(62px, auto);
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .stageCard[data-view='read'] {
   height: max(740px, calc(100dvh - 170px));
   overflow-x: hidden;
@@ -572,14 +580,15 @@
 .wall {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-rows: repeat(3, var(--wall-card-height));
   align-content: start;
   align-items: stretch;
-  gap: 14px;
+  gap: var(--wall-gap);
 }
 
 .wallCard {
   position: relative;
+  min-block-size: var(--wall-card-height);
   display: flex;
   flex-direction: column;
   justify-content: space-between;

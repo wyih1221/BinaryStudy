@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation, type SetURLSearchParams } from 'react-router-dom'
 import styles from './Pagination.module.css'
 
 export function useListPagination<T>(items: T[], filterKey = '', pageSize = 10) {
@@ -19,6 +20,43 @@ export function useListPagination<T>(items: T[], filterKey = '', pageSize = 10) 
     page,
     pageCount,
     setPage: (next: number) => setSelection({ filterKey, page: next }),
+  }
+}
+
+export function useQueryListPagination<T>(
+  items: T[],
+  pageSize: number,
+  searchParams: URLSearchParams,
+  setSearchParams: SetURLSearchParams,
+  ready: boolean,
+) {
+  const { state } = useLocation()
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
+  const rawPage = searchParams.get('page')
+  const requested = rawPage && /^\d+$/.test(rawPage) ? Number(rawPage) : 1
+  const page = Math.min(pageCount, Math.max(1, requested))
+  const canonicalPage = page > 1 ? String(page) : null
+
+  useEffect(() => {
+    if (!ready || (rawPage === canonicalPage && searchParams.getAll('page').length <= 1)) return
+    const params = new URLSearchParams(searchParams)
+    if (canonicalPage) params.set('page', canonicalPage)
+    else params.delete('page')
+    setSearchParams(params, { replace: true, state })
+  }, [ready, rawPage, canonicalPage, searchParams, setSearchParams, state])
+
+  const offset = (page - 1) * pageSize
+  return {
+    items: items.slice(offset, offset + pageSize),
+    offset,
+    page,
+    pageCount,
+    setPage(next: number) {
+      const params = new URLSearchParams(searchParams)
+      if (next > 1) params.set('page', String(next))
+      else params.delete('page')
+      setSearchParams(params, { state })
+    },
   }
 }
 

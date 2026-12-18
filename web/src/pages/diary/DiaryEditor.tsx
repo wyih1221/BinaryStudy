@@ -10,6 +10,7 @@ import { useBeforeUnload, useBlocker, useLocation, useNavigate, useParams, useSe
 import { Modal } from '../../components/Modal'
 import { UnsavedChangesDialog } from '../../components/UnsavedChangesDialog'
 import { toast } from '../../lib/toast'
+import { withSearch } from '../../lib/studyRoutes'
 import { TagInput } from './TagInput'
 import { DiaryPreview } from './DiaryPreview'
 import { DiaryPhotoEditor } from './DiaryPhotoEditor'
@@ -467,8 +468,13 @@ function DiaryEditorForm() {
         return
       }
       const notePath = `/notes/${saved.id}`
-      if (origin?.fromDiaryPage && from.split('?')[0] === notePath) navigate(-1)
-      else navigate(notePath, { replace: true })
+      if (origin?.fromDiaryPage) {
+        const [pathname, search] = from.split('?')
+        if (pathname === notePath) navigate(-1)
+        else navigate(withSearch(notePath, new URLSearchParams(search)), { replace: true, state: { diaryFromList: true } })
+      } else {
+        navigate(notePath, { replace: true })
+      }
     } catch (error) {
       toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
     } finally {

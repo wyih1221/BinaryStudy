@@ -210,6 +210,11 @@
 }
 
 .hubLayout .hubMain {
+  --hub-card-height: 216px;
+  --hub-grid-gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(calc(3 * var(--hub-card-height) + 2 * var(--hub-grid-gap)), auto) minmax(62px, auto);
   min-width: 0;
   padding: 20px;
   background: var(--paper);
@@ -218,9 +223,9 @@
 .hubGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-rows: repeat(3, var(--hub-card-height));
   align-content: start;
-  gap: 16px;
+  gap: var(--hub-grid-gap);
 }
 
 .hubCard {
@@ -228,6 +233,7 @@
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  min-block-size: var(--hub-card-height);
   border-radius: 12px;
   background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--line);
