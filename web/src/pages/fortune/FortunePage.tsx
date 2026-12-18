@@ -1,7 +1,8 @@
 import { SearchInput } from '../../components/SearchInput'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { format } from 'date-fns'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Pagination } from '../../components/Pagination'
@@ -51,11 +52,20 @@ export function FortunePage() {
   const [selectedDraw, setSelectedDraw] = useState<FortuneDraw | null>(null)
   const [totalOverride, setTotalOverride] = useState<number | null>(null)
 
-  const [filters, setFilters] = useState<FortuneListFilters>(initialFortuneFilters)
-  const [keywordDraft, setKeywordDraft] = useState('')
-  const [page, setPage] = useState(1)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const level = searchParams.get('level')
+  const keyword = searchParams.get('keyword')?.trim() ?? ''
+  const filters: FortuneListFilters = {
+    level: FORTUNE_LEVELS.find((value) => value === level) ?? '',
+    keyword,
+  }
+  const [keywordDraft, setKeywordDraft] = useState(keyword)
+  const [resetPageAfterDraw, setResetPageAfterDraw] = useState(false)
   const [deletingId, setDeletingId] = useState<number | null>(null)
 
+  const rawPage = searchParams.get('page')
+  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
+  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
   const history = useQuery(fortuneListQuery(userId, filters, page))
   const items = history.data?.items ?? []
   const total = history.data?.total ?? 0
@@ -63,6 +73,28 @@ export function FortunePage() {
   const pageCount = Math.max(1, Math.ceil(total / fortunePageSize))
   const hasFilter = filters.level !== '' || filters.keyword !== ''
   const activeDraw = selectedDraw ?? (page === 1 && !hasFilter ? items[0] ?? null : null)
+
+  useEffect(() => setKeywordDraft(keyword), [keyword])
+
+  useEffect(() => {
+    const resolvedPage = resetPageAfterDraw ? 1 : history.data ? Math.min(requestedPage, pageCount) : page
+    const canonicalPage = resolvedPage > 1 ? String(resolvedPage) : null
+    if (resetPageAfterDraw) setResetPageAfterDraw(false)
+    if (!resetPageAfterDraw && !history.data && requestedPage !== page) return
+    if (rawPage === canonicalPage && searchParams.getAll('page').length <= 1) return
+
+    const params = new URLSearchParams(searchParams)
+    if (canonicalPage) params.set('page', canonicalPage)
+    else params.delete('page')
+    setSearchParams(params, { replace: true })
+  }, [history.data, page, pageCount, rawPage, requestedPage, resetPageAfterDraw, searchParams, setSearchParams])
+
+  function setPage(next: number) {
+    const params = new URLSearchParams(searchParams)
+    if (next > 1) params.set('page', String(next))
+    else params.delete('page')
+    setSearchParams(params)
+  }
 
   function revealSlipOnNarrow() {
     const slip = slipRef.current
@@ -88,7 +120,7 @@ export function FortunePage() {
       ])
       setSelectedDraw(res.draw)
       setTotalOverride(res.totalAll)
-      setPage(1)
+      setResetPageAfterDraw(true)
       void queryClient.invalidateQueries({ queryKey: ['fortune', userId] })
       revealSlipOnNarrow()
     } catch (error) {
@@ -99,21 +131,26 @@ export function FortunePage() {
     }
   }
 
-  function applyLevel(level: string) {
-    setFilters((prev) => ({ ...prev, level }))
-    setPage(1)
+  function applyFilters(next: FortuneListFilters) {
+    const params = new URLSearchParams(searchParams)
+    params.delete('page')
+    if (next.level) params.set('level', next.level)
+    else params.delete('level')
+    if (next.keyword) params.set('keyword', next.keyword)
+    else params.delete('keyword')
+    if (params.toString() !== searchParams.toString()) setSearchParams(params)
   }
 
   function applyKeyword(event: React.FormEvent) {
     event.preventDefault()
-    setFilters((prev) => ({ ...prev, keyword: keywordDraft.trim() }))
-    setPage(1)
+    const nextKeyword = keywordDraft.trim()
+    setKeywordDraft(nextKeyword)
+    applyFilters({ ...filters, keyword: nextKeyword })
   }
 
   function resetFilters() {
     setKeywordDraft('')
-    setFilters(initialFortuneFilters)
-    setPage(1)
+    applyFilters(initialFortuneFilters)
   }
 
   function inspectDraw(item: FortuneDraw) {
@@ -128,7 +165,6 @@ export function FortunePage() {
       await fortuneApi.remove(item.id)
       if (selectedDraw?.id === item.id) setSelectedDraw(null)
       if (totalOverride !== null) setTotalOverride(Math.max(0, totalOverride - 1))
-      if (items.length === 1 && page > 1) setPage(page - 1)
       await queryClient.invalidateQueries({ queryKey: ['fortune', userId] })
       toast('已删除这条抽签记录', 'ok')
     } catch (error) {
@@ -306,7 +342,7 @@ export function FortunePage() {
                 type="button"
                 className={styles.pillBtn}
                 aria-pressed={filters.level === ''}
-                onClick={() => applyLevel('')}
+                onClick={() => applyFilters({ ...filters, level: '' })}
               >
                 全部
               </button>
@@ -316,7 +352,7 @@ export function FortunePage() {
                   type="button"
                   className={styles.pillBtn}
                   aria-pressed={filters.level === level}
-                  onClick={() => applyLevel(level)}
+                  onClick={() => applyFilters({ ...filters, level })}
                 >
                   {level}
                 </button>
@@ -330,7 +366,7 @@ export function FortunePage() {
                   重试
                 </button>
               </div>
-            ) : history.isPending ? (
+            ) : history.isPending || requestedPage > pageCount ? (
               <div className={styles.emptyBox} aria-busy="true">
                 正在读取抽签记录…
               </div>
