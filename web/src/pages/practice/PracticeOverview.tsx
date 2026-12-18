@@ -67,6 +67,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   const [search, setSearch] = useState('')
   const [pendingSubmit, setPendingSubmit] = useState<{ id: string; title: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string; round: number } | null>(null)
+  const [pendingDeletePaper, setPendingDeletePaper] = useState<{ key: string; title: string } | null>(null)
   const papersKey = [...practicePapersKey, userId]
   const papers = useQuery({ queryKey: papersKey, queryFn: practicePapersApi.list })
   const submitAttempt = useMutation({
@@ -93,6 +94,24 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
       toast('已删除练习结果', 'ok')
     },
     onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
+  })
+  const duplicatePaper = useMutation({
+    mutationFn: practicePapersApi.duplicate,
+    onSuccess: async (copy) => {
+      await client.invalidateQueries({ queryKey: papersKey })
+      toast('已复制试卷，可继续编辑', 'ok')
+      navigate(practicePaperEditPath(copy.key))
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : '复制失败，请稍后重试', 'error'),
+  })
+  const deletePaper = useMutation({
+    mutationFn: practicePapersApi.remove,
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: papersKey })
+      setPendingDeletePaper(null)
+      toast('已删除试卷', 'ok')
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : '删除试卷失败，请稍后重试', 'error'),
   })
   const official = active.key === 'official'
   const isComprehensive = official && kind === 'comprehensive'
@@ -190,7 +209,15 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
               <span>已答 {inProgress.done} / {inProgress.count}（{percent}%）</span>
             </div>
           </div>
-          {renderActivePaperActions(paper, inProgress.id, `bh-btn bh-btn-grape ${styles.paperAction}`)}
+          <div className={styles.mineBannerRight}>
+            {renderActivePaperActions(paper, inProgress.id, `bh-btn bh-btn-grape ${styles.paperAction}`)}
+            <div className={styles.mineSecondaryActions}>
+              <button type="button" className={styles.mineTextBtn} disabled={duplicatePaper.isPending}
+                onClick={() => duplicatePaper.mutate(paper.key)}>复制</button>
+              <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
+                onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除</button>
+            </div>
+          </div>
         </div>
         {history.length > 0 && renderMineFooter(paper, history)}
       </article>
@@ -249,6 +276,12 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
               disabled={Boolean(starting) || !paper.count} onClick={() => void start(paper.key)}>
               {starting === paper.key ? '正在开启…' : '开始练习'}
             </button>
+          </div>
+          <div className={styles.mineSecondaryActions}>
+            <button type="button" className={styles.mineTextBtn} disabled={duplicatePaper.isPending}
+              onClick={() => duplicatePaper.mutate(paper.key)}>复制一份</button>
+            <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
+              onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除试卷</button>
           </div>
         </div>
         {renderMineFooter(paper, history)}
@@ -467,6 +500,23 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
         >
           {pendingDelete && <p className="bh-modal-text">
             「{pendingDelete.title}」第 {pendingDelete.round} 轮将从历次结果中移除，答题统计和错题记录会保留。
+          </p>}
+        </Modal>
+        <Modal open={pendingDeletePaper !== null} title="删除试卷？"
+          onClose={() => { if (!deletePaper.isPending) setPendingDeletePaper(null) }}
+          footer={
+            <>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={deletePaper.isPending}
+                onClick={() => setPendingDeletePaper(null)}>取消</button>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={deletePaper.isPending || pendingDeletePaper === null}
+                onClick={() => pendingDeletePaper && deletePaper.mutate(pendingDeletePaper.key)}>
+                {deletePaper.isPending ? '正在删除…' : '确认删除'}
+              </button>
+            </>
+          }
+        >
+          {pendingDeletePaper && <p className="bh-modal-text">
+            确认删除「{pendingDeletePaper.title}」吗？试卷及其尚未交卷的练习进度将被移除，已产生的答题统计与错题记录仍会保留。
           </p>}
         </Modal>
       </div>

@@ -1,0 +1,693 @@
+.shell {
+  display: grid;
+  gap: 16px;
+}
+
+.topbar {
+  position: sticky;
+  top: 12px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.topbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.topbarTitleWrap {
+  min-width: 0;
+}
+
+.topbarTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbarSub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbarActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dangerBtn {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 35%, var(--line));
+}
+
+.dangerBtn:hover:not(:disabled) {
+  background: var(--err-soft);
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.mainCol {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.sideCol {
+  position: sticky;
+  top: 86px;
+  display: grid;
+  gap: 14px;
+}
+
+.tabsCard {
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.panelCard {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 题目编排工具条 */
+.arrangeTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.inlineControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.inlineControl select,
+.inlineControl input {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.batchPointsInput {
+  width: 60px;
+  text-align: center;
+}
+
+/* 随机补题展开条 */
+.fillBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--grape-soft);
+  font-size: 13px;
+}
+
+.fillBar input,
+.fillBar select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* 分节区块 */
+.sectionBlock {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper-2);
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sectionTitleInput {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sectionMeta {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.sectionBtns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.miniBtn {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.miniBtn:hover:not(:disabled) {
+  border-color: var(--grape);
+  color: var(--grape);
+}
+
+.miniBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qList {
+  display: grid;
+  gap: 8px;
+}
+
+.qRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.qRow:hover {
+  border-color: var(--grape-soft2);
+}
+
+.qRowDragging {
+  opacity: 0.55;
+  border-color: var(--grape);
+}
+
+.qDragHandle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: grab;
+  user-select: none;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.qSeq {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.qMain {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.qTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.qActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ptsInput {
+  width: 52px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 题库选题 Tab */
+.pickerFilters {
+  display: grid;
+  gap: 10px;
+}
+
+.pickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pickerList {
+  display: grid;
+  gap: 8px;
+}
+
+.pickerItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pickerItem:has(input:checked) {
+  border-color: var(--grape);
+  background: color-mix(in srgb, var(--grape) 4%, var(--paper));
+}
+
+.pickerItem input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: var(--grape);
+}
+
+.pickerBody {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 5px;
+}
+
+/* 试卷设置 Tab */
+.settingsGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.fieldGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tagEditor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.tagChipBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tagInputInline {
+  border: 0;
+  outline: 0;
+  min-width: 120px;
+  flex: 1;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.modeCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.modeCard {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+
+.modeCard[aria-pressed='true'] {
+  border-color: var(--grape);
+  background: var(--grape-soft);
+}
+
+.modeCard b {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.modeCard span {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.switchList {
+  display: grid;
+  gap: 10px;
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-2);
+  cursor: pointer;
+}
+
+.switchRow b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.switchRow span {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* 右侧实时统计仪表盘 */
+.statCard {
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+
+.statCard h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kpi {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+}
+
+.kpi b {
+  display: block;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi span {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.barGroup {
+  display: grid;
+  gap: 8px;
+}
+
+.barItem {
+  display: grid;
+  gap: 4px;
+}
+
+.barHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.barTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--cream);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--grape);
+}
+
+.barFillMint {
+  background: var(--mint);
+}
+
+.barFillAmber {
+  background: var(--mango);
+}
+
+.barFillRed {
+  background: var(--err);
+}
+
+.ruleSummary {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* 预览与打印弹窗 */
+.previewToggle {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.previewDoc {
+  display: grid;
+  gap: 16px;
+  max-height: 65vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.previewHeader {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.previewHeader h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.previewMeta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.previewDesc {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.previewSection {
+  display: grid;
+  gap: 12px;
+}
+
+.previewSectionTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--grape-deep);
+}
+
+.previewQuestion {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+
+.previewQHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin-bottom: 6px;
+}
+
+.previewQHead b {
+  color: var(--ink);
+}
+
+.previewOpts {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.previewOpts li {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.previewOptRight {
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+  font-weight: 700;
+}
+
+.previewOptKey {
+  font-weight: 700;
+}
+
+.previewAnswer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 980px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sideCol {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    position: static;
+    padding: 12px;
+  }
+  .topbarActions {
+    width: 100%;
+  }
+  .topbarActions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .qRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fieldGrid2,
+  .modeCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .previewDoc {
+    max-height: none;
+    overflow: visible;
+  }
+}

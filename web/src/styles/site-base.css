@@ -7887,6 +7887,13 @@ html.dark .bh-lib-item:hover {
   color: var(--err);
 }
 
+.bh-sheet-num.is-picked,
+.bh-sheet-legend i.is-picked {
+  border-color: transparent;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+}
+
 .bh-sheet-num.is-cur {
   border-color: var(--grape);
   color: var(--grape-deep);

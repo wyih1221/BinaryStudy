@@ -25,6 +25,29 @@ import historyStyles from './LibraryHistoryCard.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
 
+const DISPLAY_OPTION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F']
+
+function hashSeed(seed: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function shuffleWithSeed<T>(items: T[], seed: string): T[] {
+  if (items.length <= 1) return items
+  const copy = [...items]
+  let state = hashSeed(seed) || 1
+  for (let i = copy.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    const j = state % (i + 1)
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
+
 interface AnswerSheetProps {
   items: Question[]
   answers: Record<string, AnswerRecord>
@@ -36,12 +59,13 @@ interface AnswerSheetProps {
   submitted: boolean
   busy: boolean
   hideSubmit?: boolean
+  hideFeedback?: boolean
   onSelect: (index: number) => void
   onPage: (page: number) => void
   onSubmit: () => void
 }
 
-function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
   return (
     <div className="bh-sheet">
@@ -52,8 +76,12 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
 
       {!hideSubmit && <div className="bh-sheet-legend">
         <span><i className="is-cur" />当前</span>
-        <span><i className="is-done" />答对</span>
-        <span><i className="is-wrong" />答错</span>
+        {hideFeedback
+          ? <span><i className="is-picked" />已答</span>
+          : <>
+              <span><i className="is-done" />答对</span>
+              <span><i className="is-wrong" />答错</span>
+            </>}
         <span><i />未做</span>
       </div>}
 
@@ -62,14 +90,14 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
           const i = start + index
           const number = officialNumbers ? item.number ?? i + 1 : i + 1
           const record = answers[item.id]
-          const state = record ? (record.ok ? ' is-done' : ' is-wrong') : ''
+          const state = record ? (hideFeedback ? ' is-picked' : (record.ok ? ' is-done' : ' is-wrong')) : ''
           return (
             <button
               key={item.id}
               type="button"
               className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
               aria-current={i === cur ? 'true' : undefined}
-              aria-label={`第 ${number} 题${record ? (record.ok ? '（答对）' : '（答错）') : '（未做）'}`}
+              aria-label={`第 ${number} 题${record ? (hideFeedback ? '（已答）' : (record.ok ? '（答对）' : '（答错）')) : '（未做）'}`}
               disabled={busy}
               onClick={() => onSelect(i)}
             >
@@ -99,9 +127,19 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
       {!hideSubmit && (
         <>
           <div className="bh-sheet-stats">
-            <div><b>{stats.done}</b><span>已答</span></div>
-            <div><b>{stats.ok}</b><span>答对</span></div>
-            <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
+            {hideFeedback ? (
+              <>
+                <div><b>{stats.done}</b><span>已答</span></div>
+                <div><b>{Math.max(0, stats.total - stats.done)}</b><span>未答</span></div>
+                <div><b>{stats.total}</b><span>总题数</span></div>
+              </>
+            ) : (
+              <>
+                <div><b>{stats.done}</b><span>已答</span></div>
+                <div><b>{stats.ok}</b><span>答对</span></div>
+                <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
+              </>
+            )}
           </div>
 
           <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
@@ -273,11 +311,24 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [cur, subject])
 
   const question = customQuestion ? undefined : list[cur]
-  const options: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
+  const rawOptions: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
     ? customQuestion.type === 'judge'
       ? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]
       : customQuestion.options ?? []
     : question?.options ?? []
+  const paperSettings = attempt?.paper.settings ?? null
+  const mockPending = Boolean(attempt && !attempt.submitted && paperSettings?.gradingMode === 'after_submit')
+  const options = useMemo(() => {
+    if (paperSettings?.shuffleOptions && attempt && question && !customQuestion) {
+      return shuffleWithSeed(rawOptions, `${attempt.id}:${question.id}`)
+    }
+    return rawOptions
+  }, [rawOptions, paperSettings?.shuffleOptions, attempt?.id, question?.id, customQuestion])
+  const displayOptionKey = (key: string) => {
+    if (!paperSettings?.shuffleOptions || !attempt || customQuestion) return key
+    const idx = options.findIndex((o) => o.key === key)
+    return idx >= 0 ? (DISPLAY_OPTION_KEYS[idx] ?? key) : key
+  }
   const correctAnswer = customQuestion ? customQuestion.answer : question?.answer
   const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
@@ -316,10 +367,35 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [questions, aiFor])
 
   const stats = summarize(list, answers)
+  const scoreSummary = useMemo(() => {
+    if (!paperSettings) return null
+    const hasCustomScoring = Boolean(
+      paperSettings.defaultPoints
+      || (paperSettings.points && Object.keys(paperSettings.points).length > 0)
+      || (paperSettings.passPercent ?? 0) > 0,
+    )
+    if (!hasCustomScoring) return null
+    const defaultPts = paperSettings.defaultPoints ?? 1
+    let totalPoints = 0
+    let earnedPoints = 0
+    for (const q of list) {
+      const pts = paperSettings.points?.[q.id] ?? defaultPts
+      totalPoints += pts
+      if (answers[q.id]?.ok) earnedPoints += pts
+    }
+    const passPercent = paperSettings.passPercent ?? 0
+    const passScore = passPercent > 0 ? Math.ceil((totalPoints * passPercent) / 100) : 0
+    const passed = passPercent > 0 ? earnedPoints >= passScore : null
+    return { totalPoints, earnedPoints, passPercent, passScore, passed }
+  }, [paperSettings, list, answers])
 
   function choiceClass(key: string): string {
     if (library) return 'bh-opt'
     let cls = 'bh-opt'
+    if (mockPending) {
+      if (record?.pick === key) cls += ' is-pick'
+      return cls
+    }
     if (record) {
       if (key === correctAnswer) cls += ' is-right'
       else if (key === record.pick) cls += ' is-wrong'
@@ -328,7 +404,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }
 
   async function handlePick(key: string) {
-    if (library || record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (library || (!mockPending && record) || (mockPending && record?.pick === key) || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
     if (customQuestion) {
       setCustomRecord({ pick: key, ok: key === correctAnswer, at: Date.now() })
       return
@@ -485,9 +561,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               </span>
             </h1>
             {!library && !isComprehensivePaper && (!attempt || attempt.submitted) && <p className="bh-prac-sub">
-              {attempt ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题`
+              {attempt
+                ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题${scoreSummary ? ` · 得分 ${scoreSummary.earnedPoints} / ${scoreSummary.totalPoints} 分${scoreSummary.passed === null ? '' : scoreSummary.passed ? '（已及格）' : '（未及格）'}` : ''}`
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>}
+            {mockPending && (
+              <p className="bh-prac-sub">模考模式 · 交卷后统一判分与查看解析</p>
+            )}
             {!submitted && remaining !== null && (
               expired ? <p className="bh-prac-sub" role="status">练习时间已到{submitting ? '，正在自动交卷…' : '，请交卷查看结果'}</p>
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
@@ -600,22 +680,22 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
             {options.length > 0 && (
               <div className="bh-q-opts">
-                {options.map((o) => (
+                {options.map((o, idx) => (
                   <button
                     key={o.key}
                     type="button"
                     className={choiceClass(o.key)}
-                    disabled={Boolean(library) || Boolean(record) || busy || attempt?.submitted || expired}
+                    disabled={Boolean(library) || (!mockPending && Boolean(record)) || busy || attempt?.submitted || expired}
                     onClick={() => handlePick(o.key)}
                   >
-                    {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{o.key}</span>}
+                    {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{displayOptionKey(o.key) || DISPLAY_OPTION_KEYS[idx] || o.key}</span>}
                     <QuestionMarkdown text={o.text} figures={o.figures} />
                   </button>
                 ))}
               </div>
             )}
 
-            {!library && !isComprehensivePaper && (showingAi ? (
+            {!library && !isComprehensivePaper && !mockPending && (showingAi ? (
               <div className="bh-q-result is-ai">
                 <div className="bh-q-result-head">
                   <span className="bh-q-result-badge">
@@ -643,7 +723,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                       {record.ok ? <path d="m4.5 12.5 5 5 10-11" /> : <><path d="m6 6 12 12" /><path d="M18 6 6 18" /></>}
                     </svg>
                     <b>{record.ok ? '回答正确' : '回答错误'}</b>
-                    {!library && !record.ok && <span>正确答案 {question?.answer}</span>}
+                    {!library && !record.ok && <span>正确答案 {question?.answer ? displayOptionKey(question.answer) : ''}</span>}
                   </span>
                   <span className="bh-q-result-actions">
                     {!record.ok && question && (
@@ -661,7 +741,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 </div>
 
                 {!library && !record.ok && pickedOption?.analysis && (
-                  <div className="bh-q-result-note">你选了 {record.pick}<QuestionMarkdown text={pickedOption.analysis} /></div>
+                  <div className="bh-q-result-note">你选了 {displayOptionKey(record.pick)}<QuestionMarkdown text={pickedOption.analysis} /></div>
                 )}
                 {!library && answerAnalysis}
               </div>
@@ -750,6 +830,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               submitted={Boolean(attempt?.submitted)}
               busy={busy}
               hideSubmit={isComprehensivePaper}
+              hideFeedback={mockPending}
               onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
               onSubmit={() => setSubmitOpen(true)}
@@ -783,18 +864,38 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
           {autoSubmitRequested.current && <p role="status">
             {submitted ? '练习时间已到，已自动交卷。' : submitting ? '练习时间已到，正在自动交卷…' : '练习时间已到，请重试交卷。'}
           </p>}
-          <div className="bh-result-num">
-            {stats.rate}
-            <em>%</em>
-          </div>
-          <p>
-            共 {stats.total} 题，已答 {stats.done} 题，答对 {stats.ok} 题
-          </p>
-          <p className="bh-hint">
-            {stats.done < stats.total
-              ? `还有 ${stats.total - stats.done} 题没做，未答题目不计入正确率。`
-              : '全部完成，继续保持。'}
-          </p>
+          {mockPending ? (
+            <>
+              <div className="bh-result-num">
+                {stats.done} / {stats.total}
+              </div>
+              <p>已答 {stats.done} 题，还有 {Math.max(0, stats.total - stats.done)} 题未答</p>
+              <p className="bh-hint">模考模式下，确认交卷后将统一判分并揭晓答案与解析。</p>
+            </>
+          ) : (
+            <>
+              <div className="bh-result-num">
+                {stats.rate}
+                <em>%</em>
+              </div>
+              <p>
+                共 {stats.total} 题，已答 {stats.done} 题，答对 {stats.ok} 题
+              </p>
+              {scoreSummary && (!attempt || attempt.submitted) && (
+                <p>
+                  本卷得分 <strong>{scoreSummary.earnedPoints} / {scoreSummary.totalPoints} 分</strong>
+                  {scoreSummary.passed !== null && (
+                    <span>（及格线 {scoreSummary.passScore} 分 · {scoreSummary.passed ? '已及格' : '未及格'}）</span>
+                  )}
+                </p>
+              )}
+              <p className="bh-hint">
+                {stats.done < stats.total
+                  ? `还有 ${stats.total - stats.done} 题没做，未答题目不计入正确率。`
+                  : '全部完成，继续保持。'}
+              </p>
+            </>
+          )}
         </div>
       </Modal>}
     </main>

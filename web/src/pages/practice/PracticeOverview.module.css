@@ -278,6 +278,43 @@
   flex: none;
 }
 
+.mineBannerRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mineSecondaryActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.mineTextBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.mineTextBtn:hover:not(:disabled) {
+  color: var(--grape-deep);
+}
+
+.mineTextBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mineTextDanger:hover:not(:disabled) {
+  color: var(--coral-deep, #c23b2b);
+}
+
 .mineCardFooter {
   border-top: 1px solid var(--line);
   background: var(--paper-2);

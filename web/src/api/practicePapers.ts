@@ -4,12 +4,33 @@ import { useAuth } from '../stores/auth'
 import { practiceAttemptPath } from '../lib/studyRoutes'
 import { request, USE_MOCK } from './http'
 
+export type GradingMode = 'instant' | 'after_submit'
+
+export interface PracticePaperSection {
+  id: string
+  title: string
+  questionIds: string[]
+}
+
+export interface PracticePaperSettings {
+  description?: string
+  tags?: string[]
+  passPercent?: number
+  defaultPoints?: number
+  points?: Record<string, number>
+  sections?: PracticePaperSection[]
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
+  gradingMode?: GradingMode
+}
+
 export interface PracticePaper {
   key: string
   title: string
   count: number
   timeLimitMinutes: number | null
   editable: boolean
+  settings?: PracticePaperSettings | null
 }
 
 export interface PracticeAttemptSummary {
@@ -54,6 +75,7 @@ interface PaperUpdate {
   questionIds?: string[]
   count?: number
   timeLimitMinutes?: number | null
+  settings?: PracticePaperSettings | null
 }
 
 type DemoPaper = Omit<PracticePaper, 'editable' | 'timeLimitMinutes'> & {
@@ -165,7 +187,7 @@ export const practicePapersApi = {
     const paper = data.mine.find((item) => item.key === key)
     if (!paper) throw new Error('资源不存在')
     if (data.attempts.some((attempt) => attempt.paper.key === key)) throw new Error('此试卷已有练习记录，无法编辑')
-    const { title, questionIds, count, timeLimitMinutes } = input
+    const { title, questionIds, count, timeLimitMinutes, settings } = input
     if (title !== undefined) paper.title = title.trim()
     if (questionIds !== undefined) {
       paper.questionIds = [...questionIds]
@@ -184,8 +206,37 @@ export const practicePapersApi = {
       }
       paper.timeLimitMinutes = timeLimitMinutes
     }
+    if (settings !== undefined) {
+      paper.settings = settings
+    }
     saveDemo(data)
     return { ...paper, timeLimitMinutes: paper.timeLimitMinutes ?? null, editable: true }
+  },
+  async duplicate(key: string): Promise<PracticePaper> {
+    if (!USE_MOCK) return request('POST', `${papersPath}/${encodeURIComponent(key)}/duplicate`)
+    const data = loadDemo()
+    const source = data.mine.find((item) => item.key === key)
+    if (!source) throw new Error('资源不存在')
+    const suffix = '（副本）'
+    const base = source.title.trim().slice(0, 100 - suffix.length)
+    const copy: DemoPaper = {
+      ...source,
+      key: `mine-${crypto.randomUUID()}`,
+      title: base + suffix,
+      questionIds: [...source.questionIds],
+      settings: source.settings ? structuredClone(source.settings) : undefined,
+    }
+    data.mine.unshift(copy)
+    saveDemo(data)
+    return { ...copy, timeLimitMinutes: copy.timeLimitMinutes ?? null, editable: true }
+  },
+  async remove(key: string): Promise<void> {
+    if (!USE_MOCK) return request('DELETE', `${papersPath}/${encodeURIComponent(key)}`)
+    const data = loadDemo()
+    const next = data.mine.filter((item) => item.key !== key)
+    if (next.length === data.mine.length) throw new Error('资源不存在')
+    data.mine = next
+    saveDemo(data)
   },
   async start(key: string): Promise<{ id: string }> {
     if (!USE_MOCK) return request('POST', `${papersPath}/${encodeURIComponent(key)}/attempts`)
@@ -195,10 +246,17 @@ export const practicePapersApi = {
     const { all, years } = demoSystemPapers()
     const source = [all, ...years, ...data.mine].find((item) => item.key === key)
     if (!source?.count) throw new Error('这套试卷暂无题目')
-    const { questionIds, ...paper } = source
+    const { questionIds, ...paper } = source as { questionIds: string[] } & PracticePaper
+    const attemptIDs = [...questionIds]
+    if (paper.settings?.shuffleQuestions && attemptIDs.length > 1) {
+      for (let i = attemptIDs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[attemptIDs[i], attemptIDs[j]] = [attemptIDs[j], attemptIDs[i]]
+      }
+    }
     const id = crypto.randomUUID()
     data.attempts.unshift({
-      id, paper, questionIds, position: 0, submitted: false, answers: {}, startedAt: Date.now(), submittedAt: null,
+      id, paper, questionIds: attemptIDs, position: 0, submitted: false, answers: {}, startedAt: Date.now(), submittedAt: null,
     })
     saveDemo(data)
     return { id }
