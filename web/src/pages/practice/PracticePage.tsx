@@ -1,19 +1,27 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
-import { LevelTag } from '../../components/LevelTag'
+import { LevelTag, levelLabel } from '../../components/LevelTag'
+import tagChipStyles from '../../components/TagChip.module.css'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { USE_MOCK } from '../../api/http'
+import { practiceApi } from '../../api/practice'
+import type { QuestionHistoryItem } from '../../api/practice'
 import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
 import type { PracticeAttempt } from '../../api/practicePapers'
 import { customQuestionTypes } from '../../api/customQuestions'
 import type { CustomQuestion } from '../../api/customQuestions'
 import { Modal } from '../../components/Modal'
+import { fromNow } from '../../lib/time'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
+import { useAuth } from '../../stores/auth'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import { libraryMinePath, libraryOfficialPath, practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
+import historyStyles from './LibraryHistoryCard.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
 
@@ -96,6 +104,71 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
       <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
         {submitted ? '查看本轮结果' : '交卷看结果'}
       </button>
+    </div>
+  )
+}
+
+function QuestionHistoryCard({ questionId, isCustom }: { questionId?: string; isCustom: boolean }) {
+  const userId = useAuth((s) => s.user?.id)
+  const savedAnswers = usePracticeStore((s) => s.answers)
+  const query = useQuery({
+    queryKey: ['question-history', userId, questionId],
+    queryFn: () => practiceApi.questionHistory(questionId!),
+    enabled: !USE_MOCK && !isCustom && Boolean(questionId),
+  })
+
+  const items: QuestionHistoryItem[] = useMemo(() => {
+    if (isCustom || !questionId) return []
+    if (!USE_MOCK) return query.data?.items ?? []
+    const rec = savedAnswers[questionId]
+    return rec ? [{ pick: rec.pick, ok: rec.ok, at: rec.at, source: rec.source?.title ?? '单题练习' }] : []
+  }, [isCustom, questionId, query.data?.items, savedAnswers])
+
+  const okCount = items.filter((item) => item.ok).length
+  const wrongCount = items.length - okCount
+  const summary = isCustom
+    ? '自建题'
+    : !USE_MOCK && query.isLoading
+      ? '加载中'
+      : items.length > 0
+        ? `共 ${items.length} 次 · 对 ${okCount} / 错 ${wrongCount}`
+        : '0 次'
+
+  return (
+    <div className="bh-sheet">
+      <div className="bh-sheet-head">
+        <b>历史记录</b>
+        <span>{summary}</span>
+      </div>
+      {isCustom ? (
+        <div className={historyStyles.empty}>自建题暂无作答记录</div>
+      ) : !USE_MOCK && query.isLoading ? (
+        <div className={historyStyles.empty}>正在加载历史记录…</div>
+      ) : !USE_MOCK && query.isError ? (
+        <div className={historyStyles.error} role="alert">
+          <span>{query.error instanceof Error ? query.error.message : '历史记录加载失败'}</span>
+          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void query.refetch()}>重试</button>
+        </div>
+      ) : items.length === 0 ? (
+        <div className={historyStyles.empty}>暂无作答记录</div>
+      ) : (
+        <div className={historyStyles.list}>
+          {items.map((item, idx) => (
+            <div key={`${item.at}-${idx}`} className={historyStyles.item}>
+              <div className={historyStyles.row}>
+                <span className={`${historyStyles.badge} ${item.ok ? historyStyles.isOk : historyStyles.isBad}`}>
+                  {item.ok ? '✓ 正确' : '✕ 错误'}
+                </span>
+                <span className={historyStyles.pick}>选 {item.pick}</span>
+              </div>
+              <div className={historyStyles.meta}>
+                <span className={historyStyles.source} title={item.source}>{item.source}</span>
+                <span className={historyStyles.time}>{fromNow(item.at)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -227,6 +300,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
   const stats = summarize(list, answers)
 
   function choiceClass(key: string): string {
+    if (library) return 'bh-opt'
     let cls = 'bh-opt'
     if (record) {
       if (key === correctAnswer) cls += ' is-right'
@@ -236,7 +310,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
   }
 
   async function handlePick(key: string) {
-    if (record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (library || record || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
     if (customQuestion) {
       setCustomRecord({ pick: key, ok: key === correctAnswer, at: Date.now() })
       return
@@ -388,7 +462,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
-              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{attempt?.paper.title ?? (library || questionId ? '单题练习' : '练习')}</span>
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                {attempt?.paper.title ?? (library ? (libraryCode ? `题目${libraryCode}` : `题目${customQuestion?.id ?? ''}`) : questionId ? '单题练习' : '练习')}
+              </span>
             </h1>
             {!library && <p className="bh-prac-sub">
               {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
@@ -430,17 +506,53 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
         <div className="bh-prac">
           <section className="bh-q-card" ref={questionRef} style={{ scrollMarginTop: 76 }}>
             <div className="bh-q-top">
-              {library ? (libraryCode && <span className="bh-q-idx"><b>{libraryCode}</b></span>) : <span className="bh-q-idx">
-                第 <b>{number}</b> 题<em> / 共 {list.length}</em>
-              </span>}
-              <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
-              {question && <LevelTag level={question.level} />}
-              {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
-              <span className="bh-q-sub">
-                {customQuestion ? [customQuestion.subject, customQuestion.chapter].filter(Boolean).join(' · ')
-                  : question ? `${question.subject} · ${question.chapter}` : ''}
-                {question?.year !== undefined ? ` · ${question.year} 年` : ''}
-              </span>
+              {library ? (
+                <div className={historyStyles.tagsWrap}>
+                  {question ? (
+                    <>
+                      {question.level !== '未标注' && (
+                        <span
+                          className={tagChipStyles.chip}
+                          data-tone={question.level === '较难' ? 'red' : question.level === '中等' ? 'amber' : undefined}
+                        >
+                          {levelLabel(question.level)}
+                        </span>
+                      )}
+                      {[...new Set([question.subject, question.chapter, ...(question.topics ?? [])])].filter(Boolean).map((tag) => (
+                        <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
+                      ))}
+                      {question.year !== undefined && (
+                        <span className={tagChipStyles.chip} data-tone="orange">{question.year} 年</span>
+                      )}
+                      {question.number !== undefined && (
+                        <span className={tagChipStyles.chip} data-tone="orange">第 {question.number} 题</span>
+                      )}
+                    </>
+                  ) : customQuestion ? (
+                    <>
+                      <span className={tagChipStyles.chip} data-tone="amber">难度 {customQuestion.difficulty}</span>
+                      {[...new Set([customQuestion.subject, customQuestion.chapter, ...customQuestion.topics])].filter(Boolean).map((tag) => (
+                        <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
+                      ))}
+                      <span className={tagChipStyles.chip} data-tone="orange">{customQuestionTypes[customQuestion.type]}</span>
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <span className="bh-q-idx">
+                    第 <b>{number}</b> 题<em> / 共 {list.length}</em>
+                  </span>
+                  <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
+                  {question && <LevelTag level={question.level} />}
+                  {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
+                  <span className="bh-q-sub">
+                    {customQuestion ? [customQuestion.subject, customQuestion.chapter].filter(Boolean).join(' · ')
+                      : question ? `${question.subject} · ${question.chapter}` : ''}
+                    {question?.year !== undefined ? ` · ${question.year} 年` : ''}
+                  </span>
+                </>
+              )}
               {!customQuestion && <button
                 type="button"
                 className={`bh-q-fav${isFavorite ? ' is-on' : ''}`}
@@ -473,7 +585,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
                   key={o.key}
                   type="button"
                   className={choiceClass(o.key)}
-                  disabled={Boolean(record) || busy || attempt?.submitted || expired}
+                  disabled={Boolean(library) || Boolean(record) || busy || attempt?.submitted || expired}
                   onClick={() => handlePick(o.key)}
                 >
                   {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{o.key}</span>}
@@ -482,7 +594,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
               ))}
             </div>
 
-            {showingAi ? (
+            {!library && (showingAi ? (
               <div className="bh-q-result is-ai">
                 <div className="bh-q-result-head">
                   <span className="bh-q-result-badge">
@@ -532,7 +644,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
                 )}
                 {!library && answerAnalysis}
               </div>
-            ) : null}
+            ) : null)}
 
             {library ? (
               <details className="bh-q-result">
@@ -548,9 +660,6 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
                   <b>评分点</b>
                   <ol>{customQuestion.scorePoints.map((point, index) => <li key={index}>{point}</li>)}</ol>
                 </div>}
-                {record && !record.ok && pickedOption?.analysis && (
-                  <div className="bh-q-result-note">你选了 {record.pick}<QuestionMarkdown text={pickedOption.analysis} /></div>
-                )}
                 {answerAnalysis}
               </details>
             ) : <div className="bh-q-foot">
@@ -569,7 +678,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
           </section>
 
           <aside className="bh-q-side">
-            {library ? <div className="bh-sheet" /> : <AnswerSheet
+            {library ? <QuestionHistoryCard questionId={question?.id} isCustom={Boolean(customQuestion)} /> : <AnswerSheet
               items={list}
               answers={answers}
               cur={cur}

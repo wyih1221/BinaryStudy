@@ -47,12 +47,20 @@ type practiceChange struct {
 	RemovedFromWrong bool `json:"removedFromWrong"`
 }
 
+type practiceQuestionHistoryItem struct {
+	Pick   string `json:"pick"`
+	OK     bool   `json:"ok"`
+	At     int64  `json:"at"`
+	Source string `json:"source"`
+}
+
 type practiceAction func(*gin.Context, context.Context, *sql.Tx, int64, *practiceChange) error
 
 var submissionIDPattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 func practiceRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/me/practice", practiceEndpoint(db, secret, nil))
+	router.GET("/api/me/practice/questions/:qid/history", questionHistoryEndpoint(db, secret))
 	router.POST("/api/me/practice/round", practiceEndpoint(db, secret, startPracticeRound))
 	router.POST("/api/answers", practiceEndpoint(db, secret, submitPracticeAnswer))
 	router.PUT("/api/wrongbook/:qid", practiceEndpoint(db, secret, addPracticeWrong))
@@ -340,4 +348,63 @@ func addPracticeFavorite(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 func removePracticeFavorite(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {
 	_, err := tx.ExecContext(ctx, "DELETE FROM favorite WHERE user_id=? AND question_id=?", userID, c.Param("qid"))
 	return err
+}
+
+func questionHistoryEndpoint(db *sql.DB, secret []byte) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, version, ok := authenticate(c, secret)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+		defer cancel()
+		var active int
+		err := db.QueryRowContext(ctx,
+			"SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL",
+			id, version,
+		).Scan(&active)
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		items, err := readQuestionHistory(ctx, db, id, c.Param("qid"))
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, response{Data: gin.H{"items": items}})
+	}
+}
+
+func readQuestionHistory(ctx context.Context, db *sql.DB, userID int64, questionID string) ([]practiceQuestionHistoryItem, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT r.chosen, r.is_correct, r.created_at, a.paper_title
+		FROM answer_record r
+		LEFT JOIN practice_attempt a ON a.id = r.practice_round_id AND a.user_id = r.user_id
+		WHERE r.user_id = ? AND r.question_id = ?
+		ORDER BY r.id DESC`,
+		userID, questionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []practiceQuestionHistoryItem{}
+	for rows.Next() {
+		var item practiceQuestionHistoryItem
+		var at time.Time
+		var paperTitle sql.NullString
+		if err := rows.Scan(&item.Pick, &item.OK, &at, &paperTitle); err != nil {
+			return nil, err
+		}
+		item.At = at.UTC().UnixMilli()
+		if paperTitle.Valid && paperTitle.String != "" {
+			item.Source = paperTitle.String
+		} else {
+			item.Source = "单题练习"
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }

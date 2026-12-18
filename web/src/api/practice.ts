@@ -19,6 +19,13 @@ export interface AnswerResult {
   removedFromWrong: boolean
 }
 
+export interface QuestionHistoryItem {
+  pick: string
+  ok: boolean
+  at: number
+  source: string
+}
+
 interface PracticeMutation {
   practice: PracticeSnapshot
   result: AnswerResult
@@ -32,6 +39,8 @@ export const practiceApi = {
     request<PracticeMutation>(saved ? 'POST' : 'DELETE', '/api/favorites/' + encodeURIComponent(questionId)),
   wrong: (questionId: string, saved: boolean) =>
     request<PracticeMutation>(saved ? 'PUT' : 'DELETE', '/api/wrongbook/' + encodeURIComponent(questionId)),
+  questionHistory: (questionId: string) =>
+    request<{ items: QuestionHistoryItem[] }>('GET', '/api/me/practice/questions/' + encodeURIComponent(questionId) + '/history'),
 }
 
 
