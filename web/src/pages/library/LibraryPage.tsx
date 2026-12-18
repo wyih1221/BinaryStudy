@@ -64,6 +64,7 @@ export function LibraryPage() {
   const [year, setYear] = useState('')
   const [chapter, setChapter] = useState('全部')
   const [difficulty, setDifficulty] = useState('全部')
+  const [questionType, setQuestionType] = useState('全部')
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -114,19 +115,21 @@ export function LibraryPage() {
       if (year && q.year !== Number(year)) return false
       if (chapter !== '全部' && q.chapter !== chapter) return false
       if (difficulty !== '全部' && q.level !== difficulty) return false
+      if (questionType === '选择题' && q.type === '综合题') return false
+      if (questionType === '综合题' && q.type !== '综合题') return false
       if (matchesCode) return libraryQuestionCode(q) === kw
       if (kw && ![q.stem, q.subject, q.chapter, q.ai, ...q.options.map((option) => option.analysis)]
         .some((text) => text.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [questions, subject, topic, year, chapter, difficulty, keyword, favoritesOnly, favorites])
+  }, [questions, subject, topic, year, chapter, difficulty, questionType, keyword, favoritesOnly, favorites])
 
-  const pagination = useListPagination(shown, JSON.stringify([selecting, subject, topic, year, chapter, difficulty, keyword, favoritesOnly]))
+  const pagination = useListPagination(shown, JSON.stringify([selecting, subject, topic, year, chapter, difficulty, questionType, keyword, favoritesOnly]))
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = active === '官方题库'
   const hasFilter = subject !== '全部' || chapter !== '全部' || topic !== '' || year !== ''
-    || difficulty !== '全部' || keyword.trim() !== '' || favoritesOnly
+    || difficulty !== '全部' || questionType !== '全部' || keyword.trim() !== '' || favoritesOnly
 
   function resetFilters() {
     setSubject('全部')
@@ -134,6 +137,7 @@ export function LibraryPage() {
     setTopic('')
     setYear('')
     setDifficulty('全部')
+    setQuestionType('全部')
     setKeyword('')
     setFavoritesOnly(false)
   }
@@ -349,6 +353,11 @@ export function LibraryPage() {
                 <FilterSelect label="筛选难度" value={difficulty} onChange={setDifficulty}>
                   <option value="全部">全部难度</option>
                   {difficulties.map((value) => <option key={value} value={value}>{levelLabel(value)}</option>)}
+                </FilterSelect>
+                <FilterSelect label="筛选题型" value={questionType} onChange={setQuestionType}>
+                  <option value="全部">全部题型</option>
+                  <option value="选择题">选择题</option>
+                  <option value="综合题">综合题</option>
                 </FilterSelect>
                 {hasFilter && (
                   <button type="button" className="bh-lib-reset" onClick={resetFilters}>重置筛选</button>
