@@ -15,7 +15,8 @@ import { runWithNativeLoading } from './lib/nativeLoading'
 import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
-  mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceMinePath, practiceOfficialPath,
+  mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
+  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -50,6 +51,7 @@ const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then
 const PracticeAttemptPage = lazyPage(() => import('./pages/practice/PracticeAttemptPage').then((module) => ({ default: module.PracticeAttemptPage })))
 const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQuestionPage').then((module) => ({ default: module.PracticeQuestionPage })))
 const PracticePaperPage = lazyPage(() => import('./pages/practice/PracticePaperPage').then((module) => ({ default: module.PracticePaperPage })))
+const PracticeComprehensivePage = lazyPage(() => import('./pages/practice/PracticeComprehensivePage').then((module) => ({ default: module.PracticeComprehensivePage })))
 const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
 const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
@@ -84,6 +86,8 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/assistant', Page: AssistantPage },
   { path: '/practice', Page: PracticePage, practice: true },
   { path: practiceOfficialPath, Page: PracticePage, practice: true },
+  { path: practiceOfficialComprehensivePath, Page: PracticePage, practice: true },
+  { path: practiceComprehensivePaperPattern, Page: PracticeComprehensivePage, practice: true },
   { path: practiceMinePath, Page: PracticePage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
   { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },

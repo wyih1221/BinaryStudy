@@ -4,6 +4,8 @@ export const practiceMinePath = '/practice/mine'
 export const libraryMinePath = '/library/mine'
 export const mindMapMinePath = '/mind-map/mine'
 export const practiceOfficialPath = '/practice/official'
+export const practiceOfficialComprehensivePath = '/practice/official/comprehensive'
+export const practiceComprehensivePaperPattern = practiceOfficialComprehensivePath + '/:paperKey'
 export const libraryOfficialPath = '/library/official'
 export const mindMapOfficialPath = '/mind-map/official'
 export const notesDraftsPath = '/notes/drafts'
@@ -32,6 +34,8 @@ export const libraryCustomQuestionPath = (id: number) => libraryMinePath + '/' +
 export const practiceQuestionPath = (id: string) => '/practice/questions/' + encodeURIComponent(id)
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)
 export const practicePaperPath = (id: string) => '/practice/papers/' + encodeURIComponent(id)
+export const practiceComprehensivePaperPath = (key: string) =>
+  practiceOfficialComprehensivePath + '/' + encodeURIComponent(key)
 export const classPath = (id: number) => '/classes/' + id
 export const classSectionPath = (id: number, section: ClassSection) => `${classPath(id)}/${section}`
 export const calendarPath = (mode: CalendarMode) => '/calendar/' + mode

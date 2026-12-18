@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useState } from 'react'
+import { useMemo, useSyncExternalStore, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -10,9 +10,10 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
-import { practiceMinePath, practiceOfficialPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
+import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
+import { usePracticeStore } from '../../stores/practice'
 import { PracticePaperEditor } from './PracticePaperEditor'
 import styles from './PracticeOverview.module.css'
 
@@ -51,7 +52,11 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
   )
 }
 
-export function PracticeOverview({ section, paperId }: { section: string | null; paperId?: string }) {
+export function PracticeOverview({ section, paperId, kind = 'choice' }: {
+  section: string | null
+  paperId?: string
+  kind?: 'choice' | 'comprehensive'
+}) {
   const contentRef = useReveal<HTMLDivElement>()
   const mineColumnCount = useSyncExternalStore(subscribeMineColumns, getMineColumnCount)
   const active = sections.find(({ key }) => key === section) ?? sections[0]
@@ -92,9 +97,39 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
     onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
   })
   const official = active.key === 'official'
-  const all = official && !paperId ? papers.data?.all : undefined
-  const items = papers.data ? (official ? papers.data.years : papers.data.mine) : []
-  const detail = paperId === papers.data?.all.key ? papers.data?.all : items.find((item) => item.key === paperId)
+  const isComprehensive = official && kind === 'comprehensive'
+  const catalogQuestions = usePracticeStore((state) => state.questions)
+  const comprehensiveData = useMemo(() => {
+    if (!isComprehensive) return null
+    const comp = catalogQuestions.filter((q) => q.type === '综合题')
+    const byYear = new Map<number, number>()
+    for (const q of comp) {
+      if (q.year !== undefined) byYear.set(q.year, (byYear.get(q.year) ?? 0) + 1)
+    }
+    const years: PracticePaper[] = [...byYear.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([year, count]) => ({
+        key: `year-${year}`,
+        title: `${year} 年真题 · 综合题`,
+        count,
+        timeLimitMinutes: null,
+        editable: false,
+      }))
+    const allPaper: PracticePaper = {
+      key: 'all',
+      title: '全部综合题',
+      count: comp.length,
+      timeLimitMinutes: null,
+      editable: false,
+    }
+    return { all: allPaper, years }
+  }, [catalogQuestions, isComprehensive])
+
+  const all = official && !paperId ? (isComprehensive ? comprehensiveData?.all : papers.data?.all) : undefined
+  const items = isComprehensive
+    ? (comprehensiveData?.years ?? [])
+    : (papers.data ? (official ? (papers.data.years ?? []) : (papers.data.mine ?? [])) : [])
+  const detail = paperId && paperId === papers.data?.all?.key ? papers.data.all : items.find((item) => item.key === paperId)
   const query = searchText(search)
   const visible = query ? items.filter((paper) => searchText(paper.title).includes(query)) : items
   const listTitle = official ? '历年真题' : active.label
@@ -224,13 +259,14 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
   }
 
   function renderPaper(paper: PracticePaper) {
-    const { inProgress, history } = getPaperRounds(paper)
+    const { inProgress, history } = isComprehensive ? { inProgress: undefined, history: [] } : getPaperRounds(paper)
     const [latest, ...earlier] = history
     const featured = paper.key === 'all'
     const Title = featured ? 'h2' : 'h3'
     const yearPrefix = official && paper.key.startsWith('year-') ? `${paper.key.slice(5)} 年` : null
     const buttonStyle = featured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
+    const targetPath = isComprehensive ? practiceComprehensivePaperPath(paper.key) : practicePaperPath(paper.key)
     return (
       <article key={paper.key} className={featured ? styles.featured : styles.paper}
         data-reveal={featured ? 'item' : undefined} data-in-progress={inProgress ? '' : undefined}>
@@ -238,7 +274,7 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
           <div className={styles.paperHead}>
             <div className={styles.label}>
               {!paperId && <Title className={styles.paperTitle}>
-                <Link to={practicePaperPath(paper.key)}>
+                <Link to={targetPath}>
                   {yearPrefix && paper.title.startsWith(yearPrefix) ? (
                     <><span className={styles.year}>{yearPrefix}</span><span className={styles.paperKind}>{paper.title.slice(yearPrefix.length)}</span></>
                   ) : paper.title}
@@ -259,6 +295,8 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
               official ? renderActivePaperActions(paper, inProgress.id, actionClass) : (
                 <Link className={actionClass} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
               )
+            ) : isComprehensive ? (
+              <Link className={actionClass} to={targetPath}>开始查看</Link>
             ) : (
               <button type="button" className={actionClass} disabled={Boolean(starting) || !paper.count}
                 onClick={() => void start(paper.key)}>
@@ -325,6 +363,18 @@ export function PracticeOverview({ section, paperId }: { section: string | null;
                     }}>{label}</button>
                 ))}
               </SegmentedSlider>
+              {official && (
+                <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="官方试卷题型">
+                  <button type="button" aria-pressed={kind === 'choice'}
+                    onClick={() => {
+                      if (kind !== 'choice') navigate(withSearch(practiceOfficialPath, searchParams))
+                    }}>选择题</button>
+                  <button type="button" aria-pressed={kind === 'comprehensive'}
+                    onClick={() => {
+                      if (kind !== 'comprehensive') navigate(withSearch(practiceOfficialComprehensivePath, searchParams))
+                    }}>综合题</button>
+                </SegmentedSlider>
+              )}
             </div>
             <div className={toolbar.toolbarRight}>
               <SearchInput className={toolbar.search} type="search" value={search}

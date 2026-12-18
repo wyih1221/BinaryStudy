@@ -103,7 +103,6 @@ export function LibraryPage() {
   const years = [...new Set(questions.flatMap((question) => question.year ? [question.year] : []))].sort((a, b) => b - a)
   const difficulties = [...new Set(questions.map((q) => q.level))]
     .sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b))
-  const yearRange = years.length > 1 ? `${years[years.length - 1]}–${years[0]}` : ''
 
   const shown = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
@@ -171,11 +170,7 @@ export function LibraryPage() {
               <PageTitleIcon route="/library" />
               {selecting ? '手动选题组卷' : active}
             </h1>
-            {!selecting && <p className="bh-lib-sub">
-              {isOfficial
-                ? `${questions.length} 道真题${yearRange ? ` · ${yearRange} 年` : ''}`
-                : '自建题目仅自己可见'}
-            </p>}
+            {!selecting && !isOfficial && <p className="bh-lib-sub">自建题目仅自己可见</p>}
           </div>
           {selecting ? (
             <Link to={libraryOfficialPath} replace className="bh-btn bh-btn-ghost">返回题库</Link>

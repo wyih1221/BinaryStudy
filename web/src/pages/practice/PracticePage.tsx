@@ -18,7 +18,7 @@ import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 import historyStyles from './LibraryHistoryCard.module.css'
@@ -35,26 +35,27 @@ interface AnswerSheetProps {
   officialNumbers: boolean
   submitted: boolean
   busy: boolean
+  hideSubmit?: boolean
   onSelect: (index: number) => void
   onPage: (page: number) => void
   onSubmit: () => void
 }
 
-function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
   return (
     <div className="bh-sheet">
       <div className="bh-sheet-head">
         <b>答题卡</b>
-        <span>{stats.done} / {stats.total} 已答</span>
+        {!hideSubmit && <span>{stats.done} / {stats.total} 已答</span>}
       </div>
 
-      <div className="bh-sheet-legend">
+      {!hideSubmit && <div className="bh-sheet-legend">
         <span><i className="is-cur" />当前</span>
         <span><i className="is-done" />答对</span>
         <span><i className="is-wrong" />答错</span>
         <span><i />未做</span>
-      </div>
+      </div>}
 
       <div className="bh-sheet-grid">
         {items.slice(start, start + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
@@ -95,15 +96,19 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
         </div>
       )}
 
-      <div className="bh-sheet-stats">
-        <div><b>{stats.done}</b><span>已答</span></div>
-        <div><b>{stats.ok}</b><span>答对</span></div>
-        <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
-      </div>
+      {!hideSubmit && (
+        <>
+          <div className="bh-sheet-stats">
+            <div><b>{stats.done}</b><span>已答</span></div>
+            <div><b>{stats.ok}</b><span>答对</span></div>
+            <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
+          </div>
 
-      <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
-        {submitted ? '查看本轮结果' : '交卷看结果'}
-      </button>
+          <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
+            {submitted ? '查看本轮结果' : '交卷看结果'}
+          </button>
+        </>
+      )}
     </div>
   )
 }
@@ -180,18 +185,21 @@ function QuestionHistoryCard({ questionId, isCustom, isComprehensive }: { questi
 export function PracticePage() {
   const [params] = useSearchParams()
   const mine = useMatch(practiceMinePath) !== null
+  const comprehensive = useMatch(practiceOfficialComprehensivePath) !== null
   if (!mine && params.get('mode') === 'redo-all') return <PracticeQuestions />
-  return <PracticeOverview section={mine ? 'mine' : 'official'} />
+  return <PracticeOverview section={mine ? 'mine' : 'official'} kind={comprehensive ? 'comprehensive' : 'choice'} />
 }
 
-export function PracticeQuestions({ attempt, questionId, updateAttempt, library }: {
+export function PracticeQuestions({ attempt, questionId, updateAttempt, library, comprehensivePaper }: {
   attempt?: PracticeAttempt & { questions: Question[] }
   questionId?: string
   updateAttempt?: (changes: Partial<PracticeAttempt>) => void
   library?: { code: string } | { customQuestion: CustomQuestion }
+  comprehensivePaper?: { title: string; questions: Question[] }
 }) {
   const customQuestion = library && 'customQuestion' in library ? library.customQuestion : undefined
   const libraryCode = library && 'code' in library ? library.code : undefined
+  const isComprehensivePaper = Boolean(comprehensivePaper)
   const allCatalog = usePracticeStore((state) => state.questions)
   const catalog = useMemo(
     () => (library ? allCatalog : allCatalog.filter((q) => q.type !== '综合题')),
@@ -200,12 +208,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
   const historicalQuestions = useQuestionsWithHistory()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const redoAll = !library && !attempt && !questionId && searchParams.get('mode') === 'redo-all'
+  const redoAll = !library && !isComprehensivePaper && !attempt && !questionId && searchParams.get('mode') === 'redo-all'
   const legacyQuestion = catalog.some((question) => question.id === questionId)
     ? undefined
     : historicalQuestions.find((question) => question.id === questionId)
-  const questions = useMemo(() => attempt?.questions ?? (legacyQuestion ? [...catalog, legacyQuestion] : catalog),
-    [attempt?.questions, catalog, legacyQuestion])
+  const questions = useMemo(
+    () => comprehensivePaper?.questions ?? attempt?.questions ?? (legacyQuestion ? [...catalog, legacyQuestion] : catalog),
+    [comprehensivePaper?.questions, attempt?.questions, catalog, legacyQuestion],
+  )
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const contentRef = useReveal<HTMLDivElement>()
   const questionRef = useRef<HTMLElement>(null)
@@ -471,10 +481,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
               <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
+                {comprehensivePaper?.title ?? attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
               </span>
             </h1>
-            {!library && <p className="bh-prac-sub">
+            {!library && !isComprehensivePaper && <p className="bh-prac-sub">
               {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>}
@@ -483,12 +493,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
             )}
           </div>
-          <Link className="bh-btn bh-btn-ghost" to={library ? (customQuestion ? libraryMinePath : libraryOfficialPath) : attempt ? practiceHome : '/mistakes'}>
-            {library ? '返回题库' : attempt ? '返回练习' : '错题本 →'}
+          <Link className="bh-btn bh-btn-ghost" to={comprehensivePaper ? practiceOfficialComprehensivePath : library ? (customQuestion ? libraryMinePath : libraryOfficialPath) : attempt ? practiceHome : '/mistakes'}>
+            {comprehensivePaper ? '返回综合题' : library ? '返回题库' : attempt ? '返回练习' : '错题本 →'}
           </Link>
         </div>
 
-        {!library && !attempt && <div className="bh-prac-bar">
+        {!library && !isComprehensivePaper && !attempt && <div className="bh-prac-bar">
           <div className="bh-chips bh-prac-subjects">
             {subjects.map((s) => (
               <button
@@ -605,7 +615,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
               </div>
             )}
 
-            {!library && (showingAi ? (
+            {!library && !isComprehensivePaper && (showingAi ? (
               <div className="bh-q-result is-ai">
                 <div className="bh-q-result-head">
                   <span className="bh-q-result-badge">
@@ -657,6 +667,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
               </div>
             ) : null)}
 
+            {isComprehensivePaper && (
+              <details key={question?.id} className="bh-q-result">
+                <summary className="cursor-pointer">答案解析</summary>
+                {answerAnalysis}
+              </details>
+            )}
+
             {library ? (
               <details className="bh-q-result">
                 <summary className="cursor-pointer">答案解析</summary>
@@ -676,7 +693,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
             ) : <div className="bh-q-foot">
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || cur === 0} onClick={goPrev}>← 上一题</button>
               <div className="bh-q-foot-main">
-                {!attempt && <button
+                {!attempt && !isComprehensivePaper && <button
                   type="button"
                   className="bh-btn bh-btn-ghost"
                   onClick={() => question && setAiFor(question.id)}
@@ -732,6 +749,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
               officialNumbers={officialNumbers}
               submitted={Boolean(attempt?.submitted)}
               busy={busy}
+              hideSubmit={isComprehensivePaper}
               onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
               onSubmit={() => setSubmitOpen(true)}
@@ -740,7 +758,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library 
         </div>
       </div>
 
-      {!library && <Modal
+      {!library && !isComprehensivePaper && <Modal
         open={submitOpen}
         title={attempt && !attempt.submitted ? '确认交卷' : '交卷结果'}
         onClose={() => !submitting && setSubmitOpen(false)}
