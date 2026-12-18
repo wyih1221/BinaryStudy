@@ -1,8 +1,14 @@
 .content {
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.content > div {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .content > div:has(img, table) {
@@ -38,6 +44,8 @@
 }
 
 .content pre {
+  max-width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
   padding: 0.6em;
   background: var(--paper);

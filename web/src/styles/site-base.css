@@ -6027,6 +6027,7 @@ button,
 }
 
 .bh-q-card {
+  min-width: 0;
   background: var(--paper);
   border: 2px solid var(--ink);
   border-radius: 18px;
@@ -7728,6 +7729,7 @@ html.dark .bh-lib-item:hover {
 }
 
 .bh-q-result-text {
+  min-width: 0;
   margin: 10px 0 0;
   font-size: 13px;
   line-height: 1.75;
