@@ -298,13 +298,32 @@
 }
 
 /* 选择标签弹窗内部 */
+.tagModal:global(.bh-modal) {
+  width: min(820px, calc(100vw - 32px));
+  max-width: 820px;
+  height: min(490px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 32px);
+}
+
+.tagModal :global(.bh-modal-body) {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
 .modalBar {
+  flex: none;
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 10px;
+  padding: 10px 20px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -317,7 +336,7 @@
 .modalTab {
   border: 0;
   background: transparent;
-  padding: 6px 2px 8px;
+  padding: 6px 2px 10px;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -338,7 +357,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -11px;
+  bottom: -1px;
   height: 2px;
   background: var(--grape);
   border-radius: 2px;
@@ -360,6 +379,7 @@
 .modalAc {
   position: relative;
   width: min(220px, 100%);
+  margin-bottom: 8px;
 }
 
 .modalAcInput {
@@ -422,9 +442,13 @@
 }
 
 .modalBody {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
   display: grid;
   gap: 14px;
-  padding-top: 14px;
+  padding: 14px 20px;
 }
 
 .modalSectionTitle {
@@ -533,6 +557,19 @@
 
   .modalAc {
     width: 100%;
+  }
+
+  .tagModal:global(.bh-modal) {
+    width: calc(100vw - 24px);
+    height: min(540px, calc(100dvh - 48px));
+  }
+
+  .modalBar {
+    padding: 10px 14px 0;
+  }
+
+  .modalBody {
+    padding: 12px 14px;
   }
 
   .acList {

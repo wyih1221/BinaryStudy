@@ -367,7 +367,7 @@ export function LibraryFilterPanel({
       <Modal
         open={modalOpen}
         title="选择标签"
-        wide
+        className={styles.tagModal}
         onClose={closeModal}
         footer={<button type="button" className="bh-btn bh-btn-grape" onClick={closeModal}>确认</button>}
       >
