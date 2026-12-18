@@ -647,238 +647,240 @@ export function DiaryPage() {
             )}
           </aside>
 
-          <section className={`v3-card ${styles.stageCard}`} data-view={viewMode} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
-            {viewMode === 'grid' && (visible.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
-              <div className={showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0) ? styles.draftGroups : undefined}>
-                {showDrafts && corruptedStorage !== null && (
-                  <section className={styles.corruptedBanner} role="alert" aria-label="本机草稿数据异常">
-                    <div className={styles.unclaimedMeta}>
-                      <strong className={styles.unclaimedTitle}>检测到本机草稿存储异常（{corruptedStorage.key}）</strong>
+          <div>
+            <section className={`v3-card ${styles.stageCard}`} data-view={viewMode} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
+              {viewMode === 'grid' && (visible.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
+                <div className={showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0) ? styles.draftGroups : undefined}>
+                  {showDrafts && corruptedStorage !== null && (
+                    <section className={styles.corruptedBanner} role="alert" aria-label="本机草稿数据异常">
+                      <div className={styles.unclaimedMeta}>
+                        <strong className={styles.unclaimedTitle}>检测到本机草稿存储异常（{corruptedStorage.key}）</strong>
+                        <p className={styles.unclaimedHint}>
+                          为避免误覆盖可能可恢复的内容，已暂停自动迁移和草稿写入。请先导出异常数据备份后再排查处理。
+                        </p>
+                      </div>
+                      <button type="button" className="bh-btn bh-btn-ghost" onClick={exportCorruptedData}>导出异常数据</button>
+                    </section>
+                  )}
+                  {showDrafts && unclaimedDrafts.length > 0 && (
+                    <section className={styles.unclaimedSection} aria-label="待认领的本机草稿">
+                      <header className={styles.unclaimedHead}>
+                        <h2>待认领的本机草稿</h2>
+                        <span>{unclaimedDrafts.length} 篇</span>
+                      </header>
                       <p className={styles.unclaimedHint}>
-                        为避免误覆盖可能可恢复的内容，已暂停自动迁移和草稿写入。请先导出异常数据备份后再排查处理。
+                        这些旧版本草稿缺少账号归属信息，系统无法自动验证原始归属。认领前不会进入当前账号列表，助手也无法读取；请仅在确认标题与时间属于当前账号时认领，迁移前副本已保留在本机。
                       </p>
-                    </div>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={exportCorruptedData}>导出异常数据</button>
-                  </section>
-                )}
-                {showDrafts && unclaimedDrafts.length > 0 && (
-                  <section className={styles.unclaimedSection} aria-label="待认领的本机草稿">
-                    <header className={styles.unclaimedHead}>
-                      <h2>待认领的本机草稿</h2>
-                      <span>{unclaimedDrafts.length} 篇</span>
-                    </header>
-                    <p className={styles.unclaimedHint}>
-                      这些旧版本草稿缺少账号归属信息，系统无法自动验证原始归属。认领前不会进入当前账号列表，助手也无法读取；请仅在确认标题与时间属于当前账号时认领，迁移前副本已保留在本机。
-                    </p>
-                    <ul className={styles.unclaimedList}>
-                      {unclaimedDrafts.map((draft) => {
-                        const key = draft.legacyKey ?? draft.id
-                        const date = recordDate(draft)
-                        const title = draft.title.trim() || '无标题'
-                        const chars = draftChars(draft)
-                        return (
-                          <li key={key} className={styles.unclaimedItem}>
-                            <div className={styles.unclaimedMeta}>
-                              <div className={styles.unclaimedTitleRow}>
-                                <strong className={styles.unclaimedTitle}>{title}</strong>
-                                <span className={styles.unclaimedTime}>
-                                  {date}
-                                  {draft.savedAt > 0 ? ` · ${format(draft.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
-                                </span>
+                      <ul className={styles.unclaimedList}>
+                        {unclaimedDrafts.map((draft) => {
+                          const key = draft.legacyKey ?? draft.id
+                          const date = recordDate(draft)
+                          const title = draft.title.trim() || '无标题'
+                          const chars = draftChars(draft)
+                          return (
+                            <li key={key} className={styles.unclaimedItem}>
+                              <div className={styles.unclaimedMeta}>
+                                <div className={styles.unclaimedTitleRow}>
+                                  <strong className={styles.unclaimedTitle}>{title}</strong>
+                                  <span className={styles.unclaimedTime}>
+                                    {date}
+                                    {draft.savedAt > 0 ? ` · ${format(draft.savedAt, 'yyyy-MM-dd HH:mm')}` : ''}
+                                  </span>
+                                </div>
+                                <p className={styles.unclaimedStats}>
+                                  约 {chars} 字{draft.photos.length > 0 ? ` · 含 ${draft.photos.length} 张图` : ''}
+                                </p>
                               </div>
-                              <p className={styles.unclaimedStats}>
-                                约 {chars} 字{draft.photos.length > 0 ? ` · 含 ${draft.photos.length} 张图` : ''}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              className="bh-btn bh-btn-grape"
-                              onClick={() => setPendingClaim(draft)}
-                            >
-                              认领到当前账号
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </section>
-                )}
-                {showDrafts && quarantinedCount > 0 && (
-                  <p className={styles.unclaimedHint}>
-                    另有 {quarantinedCount} 条归属字段异常的本机记录已隔离保护，不会开放认领。
-                  </p>
-                )}
-                {visible.length > 0 ? (
-                  <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
-                    {pagination.items.map((entry, index) => {
-                      const date = recordDate(entry)
-                      const title = entry.title || '无标题'
-                      const isLatest = pagination.offset + index === 0
-                      const entryTags = entry.tags ?? []
-                      const shownTags = entryTags.slice(0, entryTagLimit)
-                      const excerpt = plainText(entry.body)
-                      return (
-                        <article
-                          key={recordId(entry)}
-                          className={styles.wallCard}
-                          data-paper={entry.paper ?? 'cream'}
-                          style={paperColorStyle(entry.paperColor)}
-                          onClick={() => {
-                            setMonth(startOfMonth(parseISO(date)))
-                            openRecord(entry)
-                          }}
-                        >
-                          <div className={styles.wallCardTop}>
-                            <div className={styles.wallCardDate}>
-                              {isLatest && <span className={styles.latestBadge}>最新</span>}
-                              <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
-                            </div>
-                            {entry.mood && (
-                              <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
-                            )}
-                          </div>
-                          <h3 className={styles.wallCardTitle}>
-                            <button type="button" className={styles.wallCardOpen} aria-label={`阅读「${title}」`}>{title}</button>
-                          </h3>
-                          <p className={styles.wallCardExcerpt}>{excerpt}</p>
-                          <div className={styles.wallCardFoot}>
-                            <div className={styles.wallTags}>
-                              {shownTags.map((item) => (
-                                <span key={item} className={tagChipStyles.chip} data-tone="blue" title={item}>{item}</span>
-                              ))}
-                              {entryTags.length > entryTagLimit && (
-                                <span className={tagChipStyles.overflow}>+{entryTags.length - entryTagLimit}</span>
+                              <button
+                                type="button"
+                                className="bh-btn bh-btn-grape"
+                                onClick={() => setPendingClaim(draft)}
+                              >
+                                认领到当前账号
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  )}
+                  {showDrafts && quarantinedCount > 0 && (
+                    <p className={styles.unclaimedHint}>
+                      另有 {quarantinedCount} 条归属字段异常的本机记录已隔离保护，不会开放认领。
+                    </p>
+                  )}
+                  {visible.length > 0 ? (
+                    <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
+                      {pagination.items.map((entry, index) => {
+                        const date = recordDate(entry)
+                        const title = entry.title || '无标题'
+                        const isLatest = pagination.offset + index === 0
+                        const entryTags = entry.tags ?? []
+                        const shownTags = entryTags.slice(0, entryTagLimit)
+                        const excerpt = plainText(entry.body)
+                        return (
+                          <article
+                            key={recordId(entry)}
+                            className={styles.wallCard}
+                            data-paper={entry.paper ?? 'cream'}
+                            style={paperColorStyle(entry.paperColor)}
+                            onClick={() => {
+                              setMonth(startOfMonth(parseISO(date)))
+                              openRecord(entry)
+                            }}
+                          >
+                            <div className={styles.wallCardTop}>
+                              <div className={styles.wallCardDate}>
+                                {isLatest && <span className={styles.latestBadge}>最新</span>}
+                                <time dateTime={date}>{format(parseISO(date), 'M/d · EEE', { locale: zhCN })}</time>
+                              </div>
+                              {entry.mood && (
+                                <span className={styles.wallMood}>{moodIcons[entry.mood] ? `${moodIcons[entry.mood]} ` : ''}{entry.mood}</span>
                               )}
                             </div>
-                            <DeleteIconButton
-                              title={showDeleted ? '永久删除' : '删除'}
-                              aria-label={`${showDeleted ? '永久删除' : '删除'}「${title}」`}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                if ('savedAt' in entry) setPendingDraftDelete(entry)
-                                else requestDelete(entry)
-                              }}
-                            />
-                          </div>
-                        </article>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <p className={styles.unclaimedEmptyOwn}>
-                    {query || tag ? '没有匹配的草稿' : '当前账号暂无已归属草稿'}
-                  </p>
-                )}
-                <Pagination page={pagination.page} pageCount={pagination.pageCount} label="笔记列表分页" onChange={pagination.setPage} />
-              </div>
-            ) : current && currentDate ? (
-              <article className={styles.paperInline} data-reveal="item">
-                <header className={styles.paperHead}>
-                  <time dateTime={currentDate}>
-                    {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })} {current.time}
-                  </time>
-                  <div className={styles.paperActions}>
-                    {'savedAt' in current ? (
-                      <>
-                        <button type="button" className={styles.paperTextAction} onClick={() => {
-                          const path = current.at === null ? writeHref(currentDate) : `/notes/write/${current.at}?day=${currentDate}`
-                          openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
-                        }}>继续编辑</button>
-                        <button type="button" className={styles.paperTextAction} onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
-                      </>
-                    ) : showDeleted ? (
-                      <>
-                        <button type="button" className={styles.paperTextAction} onClick={() => setDeleted(current, false)}>恢复</button>
-                        <button type="button" className={styles.paperTextAction} onClick={() => requestDelete(current)}>永久删除</button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={cardIconStyles.button}
-                          title="编辑笔记"
-                          aria-label="编辑笔记"
-                          onClick={() => openEditor(`/notes/write/${current.at}`)}
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-                            <path d="m15 5 4 4" />
-                          </svg>
+                            <h3 className={styles.wallCardTitle}>
+                              <button type="button" className={styles.wallCardOpen} aria-label={`阅读「${title}」`}>{title}</button>
+                            </h3>
+                            <p className={styles.wallCardExcerpt}>{excerpt}</p>
+                            <div className={styles.wallCardFoot}>
+                              <div className={styles.wallTags}>
+                                {shownTags.map((item) => (
+                                  <span key={item} className={tagChipStyles.chip} data-tone="blue" title={item}>{item}</span>
+                                ))}
+                                {entryTags.length > entryTagLimit && (
+                                  <span className={tagChipStyles.overflow}>+{entryTags.length - entryTagLimit}</span>
+                                )}
+                              </div>
+                              <DeleteIconButton
+                                title={showDeleted ? '永久删除' : '删除'}
+                                aria-label={`${showDeleted ? '永久删除' : '删除'}「${title}」`}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  if ('savedAt' in entry) setPendingDraftDelete(entry)
+                                  else requestDelete(entry)
+                                }}
+                              />
+                            </div>
+                          </article>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className={styles.unclaimedEmptyOwn}>
+                      {query || tag ? '没有匹配的草稿' : '当前账号暂无已归属草稿'}
+                    </p>
+                  )}
+                </div>
+              ) : current && currentDate ? (
+                <article className={styles.paperInline} data-reveal="item">
+                  <header className={styles.paperHead}>
+                    <time dateTime={currentDate}>
+                      {format(parseISO(currentDate), 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN })} {current.time}
+                    </time>
+                    <div className={styles.paperActions}>
+                      {'savedAt' in current ? (
+                        <>
+                          <button type="button" className={styles.paperTextAction} onClick={() => {
+                            const path = current.at === null ? writeHref(currentDate) : `/notes/write/${current.at}?day=${currentDate}`
+                            openEditor(`${path}&draft=${encodeURIComponent(current.id)}`)
+                          }}>继续编辑</button>
+                          <button type="button" className={styles.paperTextAction} onClick={() => setPendingDraftDelete(current)}>删除草稿</button>
+                        </>
+                      ) : showDeleted ? (
+                        <>
+                          <button type="button" className={styles.paperTextAction} onClick={() => setDeleted(current, false)}>恢复</button>
+                          <button type="button" className={styles.paperTextAction} onClick={() => requestDelete(current)}>永久删除</button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={cardIconStyles.button}
+                            title="编辑笔记"
+                            aria-label="编辑笔记"
+                            onClick={() => openEditor(`/notes/write/${current.at}`)}
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+                              <path d="m15 5 4 4" />
+                            </svg>
+                          </button>
+                          <DeleteIconButton title="删除笔记" aria-label="删除笔记" onClick={() => requestDelete(current)} />
+                        </>
+                      )}
+                    </div>
+                  </header>
+
+                  <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
+
+                  {(current.mood || Boolean(current.tags?.length)) && (
+                    <div className={styles.chips}>
+                      {current.mood && (
+                        <span className={styles.moodChip}>
+                          {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
+                        </span>
+                      )}
+                      {current.tags?.map((item) => <button key={item} type="button" className={tagChipStyles.chip} data-tone="blue" title={item} onClick={() => { setTagFilter(item); setView({ at: null }) }}>{item}</button>)}
+                    </div>
+                  )}
+
+                  {html
+                    ? <div ref={readingRef} className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
+                    : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
+
+                  {legacyPhotos.length > 0 && (
+                    <div className={styles.gallery}>
+                      {legacyPhotos.map((photo) => (
+                        <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
+                          <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
                         </button>
-                        <DeleteIconButton title="删除笔记" aria-label="删除笔记" onClick={() => requestDelete(current)} />
-                      </>
-                    )}
-                  </div>
-                </header>
+                      ))}
+                    </div>
+                  )}
 
-                <h2 className={styles.paperTitle}>{current.title || '无标题'}</h2>
-
-                {(current.mood || Boolean(current.tags?.length)) && (
-                  <div className={styles.chips}>
-                    {current.mood && (
-                      <span className={styles.moodChip}>
-                        {moodIcons[current.mood] ? `${moodIcons[current.mood]} ` : ''}{current.mood}
-                      </span>
-                    )}
-                    {current.tags?.map((item) => <button key={item} type="button" className={tagChipStyles.chip} data-tone="blue" title={item} onClick={() => { setTagFilter(item); setView({ at: null }) }}>{item}</button>)}
-                  </div>
-                )}
-
-                {html
-                  ? <div ref={readingRef} className={`${styles.md} ${styles.readingSurface}`} data-paper={current.paper ?? 'cream'} style={paperColorStyle(current.paperColor)} dangerouslySetInnerHTML={{ __html: html }} />
-                  : <p className={styles.bodyEmpty}>这一篇没有写正文。</p>}
-
-                {legacyPhotos.length > 0 && (
-                  <div className={styles.gallery}>
-                    {legacyPhotos.map((photo) => (
-                      <button key={photo.id} type="button" onClick={() => setPreview(photo)}>
-                        <img loading="lazy" src={photoSrc(photo)} alt={photo.name} />
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {!showDeleted && (
-                  <footer className={styles.paperFoot}>
-                    {'savedAt' in current ? (
-                      <span>{format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿</span>
-                    ) : current.createdAt ? (
-                      <span>{format(parseISO(current.createdAt), 'yyyy-MM-dd HH:mm')} 记录</span>
-                    ) : null}
-                    {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
-                  </footer>
-                )}
-              </article>
-            ) : (
-              loading && !showDrafts && !invalidLink ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts && !invalidLink ? (
-              <div className={styles.empty} data-reveal="item">
-                <h2>暂时读不到笔记</h2>
-                <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
-              </div>
+                  {!showDeleted && (
+                    <footer className={styles.paperFoot}>
+                      {'savedAt' in current ? (
+                        <span>{format(current.savedAt, 'yyyy-MM-dd HH:mm')} 保存草稿</span>
+                      ) : current.createdAt ? (
+                        <span>{format(parseISO(current.createdAt), 'yyyy-MM-dd HH:mm')} 记录</span>
+                      ) : null}
+                      {!showDrafts && <button type="button" onClick={() => openEditor(writeHref(currentDate))}>继续写这天</button>}
+                    </footer>
+                  )}
+                </article>
               ) : (
-              <div className={styles.empty} data-reveal="item">
-                <h2>{invalidLink ? '笔记链接无效' : at ? '这篇笔记不存在或无法查看' : query || tag ? '没有匹配的笔记' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇笔记'}</h2>
-                {viewMode === 'read' && <button type="button" className="bh-btn bh-btn-grape" onClick={backToList}>返回笔记列表</button>}
-                {viewMode === 'grid' && !query && !tag && scope === 'all' && (
-                  <div className={styles.prompts}>
-                    {prompts.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => openEditor(`${writeHref()}&prompt=${encodeURIComponent(prompt)}`)}
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {viewMode === 'grid' && scope === 'all' && (
-                  <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
-                )}
-              </div>
-              )
-            )}
-          </section>
+                loading && !showDrafts && !invalidLink ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts && !invalidLink ? (
+                <div className={styles.empty} data-reveal="item">
+                  <h2>暂时读不到笔记</h2>
+                  <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
+                </div>
+                ) : (
+                <div className={styles.empty} data-reveal="item">
+                  <h2>{invalidLink ? '笔记链接无效' : at ? '这篇笔记不存在或无法查看' : query || tag ? '没有匹配的笔记' : showDrafts ? '暂无草稿' : showDeleted ? '最近删除是空的' : day ? '这天还没写' : '开始第一篇笔记'}</h2>
+                  {viewMode === 'read' && <button type="button" className="bh-btn bh-btn-grape" onClick={backToList}>返回笔记列表</button>}
+                  {viewMode === 'grid' && !query && !tag && scope === 'all' && (
+                    <div className={styles.prompts}>
+                      {prompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => openEditor(`${writeHref()}&prompt=${encodeURIComponent(prompt)}`)}
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {viewMode === 'grid' && scope === 'all' && (
+                    <button type="button" className="bh-btn bh-btn-grape" onClick={() => openEditor(writeHref())}>写一篇</button>
+                  )}
+                </div>
+                )
+              )}
+            </section>
+            {viewMode === 'grid' && (<Pagination page={pagination.page} pageCount={pagination.pageCount} label="笔记列表分页" onChange={pagination.setPage} />)}
+          </div>
         </div>
       </div>
 
