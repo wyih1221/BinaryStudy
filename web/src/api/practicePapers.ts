@@ -45,9 +45,15 @@ interface PaperInput {
   randomCount?: number
 }
 
+export interface PracticePaperDetail extends PracticePaper {
+  questionIds: string[]
+}
+
 interface PaperUpdate {
-  count: number
-  timeLimitMinutes: number | null
+  title?: string
+  questionIds?: string[]
+  count?: number
+  timeLimitMinutes?: number | null
 }
 
 type DemoPaper = Omit<PracticePaper, 'editable' | 'timeLimitMinutes'> & {
@@ -124,6 +130,17 @@ export const practicePapersApi = {
       })),
     }
   },
+  async getPaper(key: string): Promise<PracticePaperDetail> {
+    if (!USE_MOCK) return request('GET', `${papersPath}/${encodeURIComponent(key)}`)
+    const { mine, attempts } = loadDemo()
+    const paper = mine.find((item) => item.key === key)
+    if (!paper) throw new Error('资源不存在')
+    return {
+      ...paper,
+      timeLimitMinutes: paper.timeLimitMinutes ?? null,
+      editable: !attempts.some((attempt) => attempt.paper.key === key),
+    }
+  },
   async create(input: PaperInput): Promise<PracticePaper> {
     if (!USE_MOCK) return request('POST', papersPath, input)
     const data = loadDemo()
@@ -148,19 +165,27 @@ export const practicePapersApi = {
     const paper = data.mine.find((item) => item.key === key)
     if (!paper) throw new Error('资源不存在')
     if (data.attempts.some((attempt) => attempt.paper.key === key)) throw new Error('此试卷已有练习记录，无法编辑')
-    const { count, timeLimitMinutes } = input
-    const maxCount = Math.max(paper.count, questions.length)
-    if (!Number.isInteger(count) || count < 1 || count > maxCount) throw new Error(`题目数量必须为 1 至 ${maxCount} 的整数`)
-    if (timeLimitMinutes !== null && (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes < 1 || timeLimitMinutes > 300)) {
-      throw new Error('限时分钟数必须为 1 至 300 的整数')
+    const { title, questionIds, count, timeLimitMinutes } = input
+    if (title !== undefined) paper.title = title.trim()
+    if (questionIds !== undefined) {
+      paper.questionIds = [...questionIds]
+      paper.count = questionIds.length
+    } else if (count !== undefined) {
+      const maxCount = Math.max(paper.count, questions.length)
+      if (!Number.isInteger(count) || count < 1 || count > maxCount) throw new Error(`题目数量必须为 1 至 ${maxCount} 的整数`)
+      const existing = new Set(paper.questionIds)
+      const extra = count > existing.size ? questions.filter((question) => !existing.has(question.id)).map((question) => question.id) : []
+      paper.questionIds = [...paper.questionIds, ...extra].slice(0, count)
+      paper.count = count
     }
-    const existing = new Set(paper.questionIds)
-    const extra = count > existing.size ? questions.filter((question) => !existing.has(question.id)).map((question) => question.id) : []
-    paper.questionIds = [...paper.questionIds, ...extra].slice(0, count)
-    paper.count = count
-    paper.timeLimitMinutes = timeLimitMinutes
+    if (timeLimitMinutes !== undefined) {
+      if (timeLimitMinutes !== null && (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes < 1 || timeLimitMinutes > 300)) {
+        throw new Error('限时分钟数必须为 1 至 300 的整数')
+      }
+      paper.timeLimitMinutes = timeLimitMinutes
+    }
     saveDemo(data)
-    return { ...paper, timeLimitMinutes, editable: true }
+    return { ...paper, timeLimitMinutes: paper.timeLimitMinutes ?? null, editable: true }
   },
   async start(key: string): Promise<{ id: string }> {
     if (!USE_MOCK) return request('POST', `${papersPath}/${encodeURIComponent(key)}/attempts`)

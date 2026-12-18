@@ -484,8 +484,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 {comprehensivePaper?.title ?? attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
               </span>
             </h1>
-            {!library && !isComprehensivePaper && <p className="bh-prac-sub">
-              {attempt ? (attempt.submitted ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题` : '本轮练习 · 选中即判分')
+            {!library && !isComprehensivePaper && (!attempt || attempt.submitted) && <p className="bh-prac-sub">
+              {attempt ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题`
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>}
             {!submitted && remaining !== null && (

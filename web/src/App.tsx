@@ -16,7 +16,7 @@ import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
-  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath,
+  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -51,6 +51,7 @@ const PracticePage = lazyPage(() => import('./pages/practice/PracticePage').then
 const PracticeAttemptPage = lazyPage(() => import('./pages/practice/PracticeAttemptPage').then((module) => ({ default: module.PracticeAttemptPage })))
 const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQuestionPage').then((module) => ({ default: module.PracticeQuestionPage })))
 const PracticePaperPage = lazyPage(() => import('./pages/practice/PracticePaperPage').then((module) => ({ default: module.PracticePaperPage })))
+const PracticePaperEditPage = lazyPage(() => import('./pages/practice/PracticePaperEditPage').then((module) => ({ default: module.PracticePaperEditPage })))
 const PracticeComprehensivePage = lazyPage(() => import('./pages/practice/PracticeComprehensivePage').then((module) => ({ default: module.PracticeComprehensivePage })))
 const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
@@ -91,6 +92,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: practiceMinePath, Page: PracticePage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
   { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },
+  { path: practicePaperEditPattern, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },
   { path: '/mistakes', Page: MistakesPage, practice: true },
   { path: '/records', Page: RecordsPage, practice: true },

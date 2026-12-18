@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
-import type { PracticePaper } from '../../api/practicePapers'
+import type { PracticePaper, PracticePaperDetail } from '../../api/practicePapers'
 import { practiceMinePath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
@@ -19,26 +19,44 @@ interface Props {
   selectedIds: string[]
   filteredIds: string[]
   catalogIds: string[]
+  editingPaper?: PracticePaperDetail
   onClose: () => void
   onSaved: () => void
 }
 
-export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogIds, onClose, onSaved }: Props) {
+export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogIds, editingPaper, onClose, onSaved }: Props) {
   const navigate = useNavigate()
   const client = useQueryClient()
-  const [title, setTitle] = useState(practicePaperModes[mode])
+  const [title, setTitle] = useState(editingPaper ? editingPaper.title : practicePaperModes[mode])
+  const [timed, setTimed] = useState(editingPaper ? editingPaper.timeLimitMinutes !== null : false)
+  const [minutesInput, setMinutesInput] = useState(editingPaper?.timeLimitMinutes != null ? String(editingPaper.timeLimitMinutes) : '')
   const [scope, setScope] = useState('filtered')
   const [count, setCount] = useState(Math.max(1, Math.min(12, filteredIds.length)))
   const [saved, setSaved] = useState<PracticePaper | null>(null)
   const [pending, setPending] = useState(false)
   const ids = mode === 'manual' ? selectedIds : scope === 'all' ? catalogIds : filteredIds
   const random = mode === 'random'
+  const minutes = Number(minutesInput)
   const invalidCount = random && (!Number.isInteger(count) || count < 1 || count > ids.length)
+  const invalidMinutes = Boolean(editingPaper) && timed && (!Number.isInteger(minutes) || minutes < 1 || minutes > 300)
 
   async function submit() {
-    if (pending || invalidCount || !ids.length || !title.trim()) return
+    if (pending || invalidCount || invalidMinutes || !ids.length || !title.trim()) return
     setPending(true)
     try {
+      if (editingPaper) {
+        await practicePapersApi.update(editingPaper.key, {
+          title: title.trim(),
+          questionIds: ids,
+          timeLimitMinutes: timed ? minutes : null,
+        })
+        onSaved()
+        void client.invalidateQueries({ queryKey: practicePapersKey })
+        void client.invalidateQueries({ queryKey: ['practice-paper-detail'] })
+        toast('试卷已更新', 'ok')
+        navigate(practiceMinePath)
+        return
+      }
       const paper = await practicePapersApi.create({ title: title.trim(), questionIds: ids, randomCount: random ? count : undefined })
       setSaved(paper)
       onSaved()
@@ -65,7 +83,7 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
   }
 
   return (
-    <Modal open title={saved ? '试卷已保存' : practicePaperModes[mode]} onClose={() => !pending && onClose()} footer={
+    <Modal open title={saved ? '试卷已保存' : editingPaper ? '编辑试卷' : practicePaperModes[mode]} onClose={() => !pending && onClose()} footer={
       saved ? <>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={pending}
           onClick={() => navigate(practiceMinePath)}>我的试卷</button>
@@ -74,7 +92,7 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
       </> : <>
         <button type="button" className="bh-btn bh-btn-ghost" disabled={pending} onClick={onClose}>取消</button>
         <button type="submit" form="practice-paper-form" className="bh-btn bh-btn-grape"
-          disabled={pending || invalidCount || !ids.length || !title.trim()}>{pending ? '正在保存…' : '保存试卷'}</button>
+          disabled={pending || invalidCount || invalidMinutes || !ids.length || !title.trim()}>{pending ? '正在保存…' : '保存试卷'}</button>
       </>
     }>
       {saved ? <p>{saved.title} · {saved.count} 题</p> : (
@@ -84,6 +102,24 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
             <input className="bh-input" id="practice-paper-title" value={title} maxLength={100} required
               onChange={(event) => setTitle(event.target.value)} />
           </div>
+          {editingPaper && (
+            <>
+              <label className="mb-3 flex items-center gap-2">
+                <input type="checkbox" role="switch" checked={timed} disabled={pending}
+                  onChange={(event) => setTimed(event.target.checked)} />
+                限时练习
+              </label>
+              {timed && (
+                <div className="bh-field">
+                  <label htmlFor="practice-edit-minutes">限时分钟数</label>
+                  <input className="bh-input" id="practice-edit-minutes" type="number" min={1} max={300} required
+                    value={minutesInput} disabled={pending}
+                    onChange={(event) => setMinutesInput(event.target.value)} />
+                  <p className="bh-hint">请输入 1 至 300 的整数，到时自动交卷。</p>
+                </div>
+              )}
+            </>
+          )}
           {random && <>
             <div className="bh-field">
               <label htmlFor="practice-paper-scope">抽题范围</label>

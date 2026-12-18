@@ -10,11 +10,10 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
-import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
+import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
-import { PracticePaperEditor } from './PracticePaperEditor'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -66,7 +65,6 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   const client = useQueryClient()
   const [starting, setStarting] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [editingPaper, setEditingPaper] = useState<PracticePaper | null>(null)
   const [pendingSubmit, setPendingSubmit] = useState<{ id: string; title: string } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string; round: number } | null>(null)
   const papersKey = [...practicePapersKey, userId]
@@ -245,8 +243,8 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
             {paper.timeLimitMinutes !== null && ` · 限时 ${paper.timeLimitMinutes} 分钟`}
           </p>
           <div className={styles.mineCardActions}>
-            {paper.editable && !latest && <button type="button" className={`bh-btn bh-btn-grape ${styles.mineCardAction}`}
-              disabled={Boolean(starting)} onClick={() => setEditingPaper(paper)}>编辑</button>}
+            {paper.editable && !latest && <Link className={`bh-btn bh-btn-grape ${styles.mineCardAction}`}
+              to={practicePaperEditPath(paper.key)}>编辑</Link>}
             <button type="button" className={`bh-btn bh-btn-ghost ${styles.mineCardAction}`}
               disabled={Boolean(starting) || !paper.count} onClick={() => void start(paper.key)}>
               {starting === paper.key ? '正在开启…' : '开始练习'}
@@ -439,16 +437,6 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
             )}
           </section>
         )}
-        {editingPaper && papers.data && <PracticePaperEditor paper={editingPaper} availableCount={papers.data.all.count}
-          onClose={() => setEditingPaper(null)} onSaved={(saved) => {
-            client.setQueryData<typeof papers.data>(papersKey, (current) => current && ({
-              ...current,
-              mine: current.mine.map((paper) => paper.key === saved.key ? saved : paper),
-            }))
-            void client.invalidateQueries({ queryKey: papersKey })
-            setEditingPaper(null)
-            toast('试卷已保存', 'ok')
-          }} />}
         <Modal open={pendingSubmit !== null} title="确认交卷"
           onClose={() => { if (!submitAttempt.isPending) setPendingSubmit(null) }}
           footer={

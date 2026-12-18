@@ -15,6 +15,7 @@ import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
 import { PracticePaperBuilder, practicePaperModes } from './PracticePaperBuilder'
 import type { PracticePaperMode } from './PracticePaperBuilder'
+import type { PracticePaperDetail } from '../../api/practicePapers'
 import styles from './PracticePaperBuilder.module.css'
 
 type Tab = '官方题库' | '我的题库'
@@ -43,7 +44,7 @@ function FilterSelect({ label, value, onChange, children }: FilterSelectProps) {
   )
 }
 
-export function LibraryPage() {
+export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDetail } = {}) {
   const questions = usePracticeStore((state) => state.questions)
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const answers = usePracticeStore((s) => s.answers)
@@ -54,8 +55,10 @@ export function LibraryPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const selectionEntry = useRef<string>()
-  const selecting = useMatch(SELECTION_PATH) !== null
-  const hasSelectionEntry = selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current
+  const savedEditRef = useRef(false)
+  const isEditingPaper = Boolean(editingPaper)
+  const selecting = isEditingPaper || useMatch(SELECTION_PATH) !== null
+  const hasSelectionEntry = isEditingPaper || (selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current)
   const mine = useMatch(libraryMinePath) !== null
   const active: Tab = mine ? '我的题库' : '官方题库'
   const [subject, setSubject] = useState('全部')
@@ -67,7 +70,7 @@ export function LibraryPage() {
   const [questionType, setQuestionType] = useState('全部')
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
-  const [selected, setSelected] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[]>(() => editingPaper?.questionIds ?? [])
 
   useEffect(() => {
     if (!selecting) {
@@ -77,8 +80,14 @@ export function LibraryPage() {
     }
   }, [selecting])
 
-  const hasUnsavedSelection = selecting && selected.length > 0
-  const blocker = useBlocker(({ nextLocation }) => hasUnsavedSelection && nextLocation.pathname !== SELECTION_PATH)
+  const initialIds = editingPaper?.questionIds ?? []
+  const selectionChanged = isEditingPaper
+    ? (selected.length !== initialIds.length || selected.some((id, idx) => id !== initialIds[idx]))
+    : selected.length > 0
+  const hasUnsavedSelection = selecting && selectionChanged && !savedEditRef.current
+  const blocker = useBlocker(({ nextLocation }) =>
+    !savedEditRef.current && hasUnsavedSelection && nextLocation.pathname !== (isEditingPaper ? location.pathname : SELECTION_PATH),
+  )
   useBeforeUnload((event) => {
     if (!hasUnsavedSelection) return
     event.preventDefault()
@@ -168,12 +177,14 @@ export function LibraryPage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/library" />
-              {selecting ? '手动选题组卷' : active}
+              {isEditingPaper ? '编辑试卷' : selecting ? '手动选题组卷' : active}
             </h1>
             {!selecting && !isOfficial && <p className="bh-lib-sub">自建题目仅自己可见</p>}
           </div>
           {selecting ? (
-            <Link to={libraryOfficialPath} replace className="bh-btn bh-btn-ghost">返回题库</Link>
+            <Link to={isEditingPaper ? practiceMinePath : libraryOfficialPath} replace className="bh-btn bh-btn-ghost">
+              {isEditingPaper ? '返回我的试卷' : '返回题库'}
+            </Link>
           ) : isOfficial && (
             <div className="bh-lib-actions">
               <Link to="/focus" className="bh-lib-quiet" title="进入专注模式">
@@ -439,16 +450,20 @@ export function LibraryPage() {
           <div className={styles.selectionBar} data-reveal="off" role="region" aria-label="已选题目">
             <div className={styles.selection}>
               <b aria-live="polite">已选 {selected.length} 题</b>
-              {hasUnsavedSelection && <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>}
+              {selected.length > 0 && <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>}
             </div>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={!hasUnsavedSelection}
-              onClick={() => setPaperMode('manual')}>生成试卷</button>
+            <button type="button" className="bh-btn bh-btn-grape" disabled={selected.length === 0}
+              onClick={() => setPaperMode('manual')}>{isEditingPaper ? '保存试卷' : '生成试卷'}</button>
           </div>
         )}
       </div>
       {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
         filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
-        onClose={() => setPaperMode(null)} onSaved={() => { if (paperMode === 'manual') setSelected([]) }} />}
+        editingPaper={editingPaper}
+        onClose={() => setPaperMode(null)} onSaved={() => {
+          if (isEditingPaper) savedEditRef.current = true
+          else if (paperMode === 'manual') setSelected([])
+        }} />}
       {blocker.state === 'blocked' && (
         <Modal open compact title="放弃本次选题？" onClose={blocker.reset} footer={<>
           <button type="button" className="bh-btn bh-btn-ghost" onClick={blocker.reset}>继续选题</button>

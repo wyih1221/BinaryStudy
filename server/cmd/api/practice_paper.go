@@ -46,6 +46,7 @@ type practiceAttempt struct {
 func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/practice/papers", studyEndpoint(db, secret, http.StatusOK, listPracticePapers))
 	router.POST("/api/practice/papers", studyEndpoint(db, secret, http.StatusCreated, createPracticePaper))
+	router.GET("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, getPracticePaper))
 	router.PATCH("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, updatePracticePaper))
 	router.POST("/api/practice/papers/:key/attempts", studyEndpoint(db, secret, http.StatusOK, openPracticeAttempt))
 	router.GET("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, getPracticeAttempt))
@@ -157,19 +158,8 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if len(input.QuestionIDs) == 0 || input.RandomCount < 0 || input.RandomCount > len(input.QuestionIDs) {
 		return nil, invalidStudy("请检查组卷题量")
 	}
-	catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
-	if err != nil {
+	if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
 		return nil, err
-	}
-	allowed := make(map[string]bool, len(catalog))
-	for _, id := range catalog {
-		allowed[id] = true
-	}
-	for _, id := range input.QuestionIDs {
-		if !allowed[id] {
-			return nil, invalidStudy("题目不存在或重复，请重新选题")
-		}
-		delete(allowed, id)
 	}
 	ids := input.QuestionIDs
 	if input.RandomCount > 0 {
@@ -188,6 +178,49 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: input.Title, Count: len(ids), Editable: true}, err
 }
 
+func validateCatalogQuestionIDs(ctx context.Context, tx *sql.Tx, questionIDs []string) error {
+	catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
+	if err != nil {
+		return err
+	}
+	allowed := make(map[string]bool, len(catalog))
+	for _, id := range catalog {
+		allowed[id] = true
+	}
+	for _, id := range questionIDs {
+		if !allowed[id] {
+			return invalidStudy("题目不存在或重复，请重新选题")
+		}
+		delete(allowed, id)
+	}
+	return nil
+}
+
+func getPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	key := c.Param("key")
+	if _, ok := personalPracticePaperID(key); !ok {
+		return nil, sql.ErrNoRows
+	}
+	paper, ids, err := loadPracticePaper(ctx, tx, userID, key)
+	if err != nil {
+		return nil, err
+	}
+	var practiced bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=?)",
+		userID, key).Scan(&practiced); err != nil {
+		return nil, err
+	}
+	paper.Editable = !practiced
+	return gin.H{
+		"key":              paper.Key,
+		"title":            paper.Title,
+		"count":            paper.Count,
+		"timeLimitMinutes": paper.TimeLimitMinutes,
+		"editable":         paper.Editable,
+		"questionIds":      ids,
+	}, nil
+}
+
 func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	key := c.Param("key")
 	id, ok := personalPracticePaperID(key)
@@ -195,14 +228,31 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		return nil, sql.ErrNoRows
 	}
 	var input struct {
+		Title            *string
+		QuestionIDs      []string
 		Count            json.RawMessage
 		TimeLimitMinutes json.RawMessage
 	}
 	if err := readStudyJSON(c, &input, false); err != nil {
 		return nil, err
 	}
-	if input.Count == nil && input.TimeLimitMinutes == nil {
+	if input.Title == nil && input.QuestionIDs == nil && input.Count == nil && input.TimeLimitMinutes == nil {
 		return nil, invalidStudy("请选择要修改的试卷设置")
+	}
+	var nextTitle string
+	if input.Title != nil {
+		nextTitle = strings.TrimSpace(*input.Title)
+		if n := utf8.RuneCountInString(nextTitle); n == 0 || n > 100 {
+			return nil, invalidStudy("请填写 1 至 100 字的试卷名称")
+		}
+	}
+	if input.QuestionIDs != nil {
+		if len(input.QuestionIDs) == 0 {
+			return nil, invalidStudy("请至少保留 1 道题目")
+		}
+		if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
+			return nil, err
+		}
 	}
 	var count *int
 	if input.Count != nil && (json.Unmarshal(input.Count, &count) != nil || count == nil || *count < 1) {
@@ -230,7 +280,12 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if practiced {
 		return nil, conflictStudy("此试卷已有练习记录，无法编辑")
 	}
-	if count != nil && *count != len(ids) {
+	if input.Title != nil {
+		paper.Title = nextTitle
+	}
+	if input.QuestionIDs != nil {
+		ids = input.QuestionIDs
+	} else if count != nil && *count != len(ids) {
 		if *count > len(ids) {
 			catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
 			if err != nil {
@@ -261,8 +316,8 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE practice_paper SET question_ids=?,time_limit_minutes=? WHERE id=? AND user_id=?",
-		raw, paper.TimeLimitMinutes, id, userID)
+	_, err = tx.ExecContext(ctx, "UPDATE practice_paper SET title=?,question_ids=?,time_limit_minutes=? WHERE id=? AND user_id=?",
+		paper.Title, raw, paper.TimeLimitMinutes, id, userID)
 	paper.Count, paper.Editable = len(ids), true
 	return paper, err
 }
