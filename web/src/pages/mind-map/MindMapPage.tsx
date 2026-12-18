@@ -369,92 +369,94 @@ export function MindMapPage() {
             </div>
           </aside>
 
-          <section className={`v3-card ${styles.hubMain}`} aria-label="思维导图列表">
-            {listQuery.isError && !listQuery.data ? (
-              <div className={styles.hubEmpty}>
-                <p role="alert">暂时无法读取导图列表</p>
-                <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
-                  重试
-                </button>
-              </div>
-            ) : listQuery.isPending ? (
-              <div className={styles.hubEmpty} aria-busy="true">
-                正在读取导图…
-              </div>
-            ) : filteredItems.length === 0 ? (
-              <div className={styles.hubEmpty}>
-                {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
-              </div>
-            ) : (
-              <div ref={setHubGrid} className={styles.hubGrid}>
-                {pagination.items.map(({ item, title, tags }) => {
-                  const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
-                  const visibleTags = tags.slice(0, 2)
-                  const extraCount = tags.length - visibleTags.length
-                  const targetPath = editorPath(item.id)
-                  return (
-                    <article
-                      key={item.id}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`打开导图：${title}`}
-                      className={styles.hubCard}
-                      onClick={() => navigate(targetPath)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          navigate(targetPath)
-                        }
-                      }}
-                    >
-                      <div className={styles.hubCardBar} style={{ background: accent }} aria-hidden="true" />
-                      <div className={styles.hubCardInner}>
-                        <MindMapThumbnail item={item} userId={userId} />
-                        <span className={styles.hubCardTitle} title={title}>{title}</span>
-                        <div className={styles.hubCardMeta}>
-                          <div className={styles.hubCardTags} aria-label="导图标签" title={tags.map(({ tag }) => tag).join('、')}>
-                            {visibleTags.map(({ tag, builtIn }) => (
-                              <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
-                            ))}
-                            {extraCount > 0 && <span className={styles.hubTagOverflow}>+{extraCount}</span>}
-                          </div>
-                          <div className={styles.hubCardActions}>
-                            <button
-                              type="button"
-                              className={cardIconStyles.button}
-                              title="复制导图"
-                              aria-label={`复制「${title}」`}
-                              disabled={copyingId === item.id}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void copyMap(item, title)
-                              }}
-                            >
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <rect x="9" y="9" width="13" height="13" rx="2" />
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                              </svg>
-                            </button>
-                            <DeleteIconButton
-                              title={item.isOfficial ? '官方 408 导图不可删除' : '删除导图'}
-                              aria-label={item.isOfficial ? `官方导图「${title}」不可删除` : `删除「${title}」`}
-                              disabled={item.isOfficial}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                if (!item.isOfficial) setDeleteTarget({ id: item.id, title })
-                              }}
-                            />
+          <div>
+            <section className={`v3-card ${styles.hubMain}`} aria-label="思维导图列表">
+              {listQuery.isError && !listQuery.data ? (
+                <div className={styles.hubEmpty}>
+                  <p role="alert">暂时无法读取导图列表</p>
+                  <button type="button" className="bh-btn bh-btn-ghost mt-2" onClick={() => void listQuery.refetch()}>
+                    重试
+                  </button>
+                </div>
+              ) : listQuery.isPending ? (
+                <div className={styles.hubEmpty} aria-busy="true">
+                  正在读取导图…
+                </div>
+              ) : filteredItems.length === 0 ? (
+                <div className={styles.hubEmpty}>
+                  {scope === 'mine' ? '还没有自建导图，点右上角「新建导图」或复制官方 408 导图吧' : '没有匹配的导图'}
+                </div>
+              ) : (
+                <div ref={setHubGrid} className={styles.hubGrid}>
+                  {pagination.items.map(({ item, title, tags }) => {
+                    const accent = SUBJECT_DOT_COLOR[subjectGroup(item.subject)] ?? '#9ca3af'
+                    const visibleTags = tags.slice(0, 2)
+                    const extraCount = tags.length - visibleTags.length
+                    const targetPath = editorPath(item.id)
+                    return (
+                      <article
+                        key={item.id}
+                        role="link"
+                        tabIndex={0}
+                        aria-label={`打开导图：${title}`}
+                        className={styles.hubCard}
+                        onClick={() => navigate(targetPath)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            navigate(targetPath)
+                          }
+                        }}
+                      >
+                        <div className={styles.hubCardBar} style={{ background: accent }} aria-hidden="true" />
+                        <div className={styles.hubCardInner}>
+                          <MindMapThumbnail item={item} userId={userId} />
+                          <span className={styles.hubCardTitle} title={title}>{title}</span>
+                          <div className={styles.hubCardMeta}>
+                            <div className={styles.hubCardTags} aria-label="导图标签" title={tags.map(({ tag }) => tag).join('、')}>
+                              {visibleTags.map(({ tag, builtIn }) => (
+                                <span key={tag} className={styles.hubTagChip} data-built-in={builtIn || undefined}>{tag}</span>
+                              ))}
+                              {extraCount > 0 && <span className={styles.hubTagOverflow}>+{extraCount}</span>}
+                            </div>
+                            <div className={styles.hubCardActions}>
+                              <button
+                                type="button"
+                                className={cardIconStyles.button}
+                                title="复制导图"
+                                aria-label={`复制「${title}」`}
+                                disabled={copyingId === item.id}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void copyMap(item, title)
+                                }}
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                              </button>
+                              <DeleteIconButton
+                                title={item.isOfficial ? '官方 408 导图不可删除' : '删除导图'}
+                                aria-label={item.isOfficial ? `官方导图「${title}」不可删除` : `删除「${title}」`}
+                                disabled={item.isOfficial}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  if (!item.isOfficial) setDeleteTarget({ id: item.id, title })
+                                }}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            )}
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
             <Pagination page={pagination.page} pageCount={pagination.pageCount} label="思维导图列表分页" onChange={pagination.setPage} />
-          </section>
+          </div>
         </div>
       </div>
 

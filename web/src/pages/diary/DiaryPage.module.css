@@ -425,7 +425,7 @@
   --wall-card-height: 204px;
   --wall-gap: 14px;
   display: grid;
-  grid-template-rows: minmax(calc(3 * var(--wall-card-height) + 2 * var(--wall-gap)), auto) minmax(62px, auto);
+  grid-template-rows: minmax(calc(3 * var(--wall-card-height) + 2 * var(--wall-gap)), auto);
   grid-template-columns: minmax(0, 1fr);
 }
 

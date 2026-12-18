@@ -214,7 +214,7 @@
   --hub-grid-gap: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(calc(3 * var(--hub-card-height) + 2 * var(--hub-grid-gap)), auto) minmax(62px, auto);
+  grid-template-rows: minmax(calc(3 * var(--hub-card-height) + 2 * var(--hub-grid-gap)), auto);
   min-width: 0;
   padding: 20px;
   background: var(--paper);
