@@ -1,0 +1,508 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { levelLabel } from '../../components/LevelTag'
+import { Modal } from '../../components/Modal'
+import { SearchInput } from '../../components/SearchInput'
+import type { QuestionLevel } from '../../data/types'
+import styles from './LibraryFilterPanel.module.css'
+
+type TagTabKey = 'chapter' | 'topic' | 'year' | 'type'
+
+export interface TagGroup {
+  subject: string
+  values: string[]
+}
+
+interface LibraryFilterPanelProps {
+  subjects: string[]
+  subject: string
+  onSubjectChange: (subject: string) => void
+  favoritesOnly: boolean
+  onToggleFavorites: () => void
+  difficulties: QuestionLevel[]
+  selectedDifficulties: string[]
+  onToggleDifficulty: (level: string) => void
+  chapterGroups: TagGroup[]
+  selectedChapters: string[]
+  onToggleChapter: (chapter: string) => void
+  topicGroups: TagGroup[]
+  selectedTopics: string[]
+  onToggleTopic: (topic: string) => void
+  years: number[]
+  selectedYears: number[]
+  onToggleYear: (year: number) => void
+  selectedTypes: string[]
+  onToggleType: (type: string) => void
+  keyword: string
+  onKeywordChange: (keyword: string) => void
+  hasFilter: boolean
+  onReset: () => void
+  resultCount: number
+  onSearch: () => void
+}
+
+const QUESTION_TYPES = ['选择题', '综合题']
+
+const DIFFICULTY_COLORS: Record<string, string> = {
+  简单: 'var(--mint)',
+  中等: 'var(--mango)',
+  较难: 'var(--err)',
+  未标注: 'var(--ink-faint)',
+}
+
+const TAB_COLORS: Record<TagTabKey, string> = {
+  chapter: '#3b82f6',
+  topic: '#6366f1',
+  year: '#f97316',
+  type: '#10b981',
+}
+
+export function LibraryFilterPanel({
+  subjects,
+  subject,
+  onSubjectChange,
+  favoritesOnly,
+  onToggleFavorites,
+  difficulties,
+  selectedDifficulties,
+  onToggleDifficulty,
+  chapterGroups,
+  selectedChapters,
+  onToggleChapter,
+  topicGroups,
+  selectedTopics,
+  onToggleTopic,
+  years,
+  selectedYears,
+  onToggleYear,
+  selectedTypes,
+  onToggleType,
+  keyword,
+  onKeywordChange,
+  hasFilter,
+  onReset,
+  resultCount,
+  onSearch,
+}: LibraryFilterPanelProps) {
+  const [diffOpen, setDiffOpen] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [modalTab, setModalTab] = useState<TagTabKey>('chapter')
+  const [modalQuery, setModalQuery] = useState('')
+  const comboRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!diffOpen) return
+    const handlePointer = (event: MouseEvent) => {
+      if (comboRef.current && !comboRef.current.contains(event.target as Node)) {
+        setDiffOpen(false)
+      }
+    }
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDiffOpen(false)
+    }
+    document.addEventListener('mousedown', handlePointer)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handlePointer)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [diffOpen])
+
+  const tabs = useMemo(() => {
+    const list: { key: TagTabKey; label: string; values: string[]; groups?: TagGroup[]; selected: string[] }[] = []
+    if (chapterGroups.length > 0) {
+      const values = [...new Set(chapterGroups.flatMap((group) => group.values))]
+      list.push({ key: 'chapter', label: '章节', values, groups: chapterGroups, selected: selectedChapters })
+    }
+    if (topicGroups.length > 0) {
+      const values = [...new Set(topicGroups.flatMap((group) => group.values))]
+      list.push({ key: 'topic', label: '知识点', values, groups: topicGroups, selected: selectedTopics })
+    }
+    if (years.length > 0) {
+      list.push({
+        key: 'year',
+        label: '年份',
+        values: years.map(String),
+        selected: selectedYears.map(String),
+      })
+    }
+    list.push({ key: 'type', label: '题型', values: QUESTION_TYPES, selected: selectedTypes })
+    return list
+  }, [chapterGroups, selectedChapters, topicGroups, selectedTopics, years, selectedYears, selectedTypes])
+
+  useEffect(() => {
+    if (!tabs.some((tab) => tab.key === modalTab) && tabs[0]) {
+      setModalTab(tabs[0].key)
+    }
+  }, [tabs, modalTab])
+
+  const activeTab = tabs.find((tab) => tab.key === modalTab) ?? tabs[0]
+  const totalModalTags = selectedChapters.length + selectedTopics.length + selectedYears.length + selectedTypes.length
+
+  function toggleTagValue(tab: TagTabKey, val: string) {
+    if (tab === 'chapter') onToggleChapter(val)
+    else if (tab === 'topic') onToggleTopic(val)
+    else if (tab === 'year') onToggleYear(Number(val))
+    else onToggleType(val)
+  }
+
+  const acMatches = useMemo(() => {
+    const q = modalQuery.trim().toLowerCase()
+    if (!q) return []
+    return tabs.flatMap((tab) =>
+      tab.values
+        .filter((val) => {
+          const display = tab.key === 'year' ? `${val} 年` : val
+          return display.toLowerCase().includes(q)
+        })
+        .map((val) => ({
+          tab: tab.key,
+          tabLabel: tab.label,
+          val,
+          display: tab.key === 'year' ? `${val} 年` : val,
+          active: tab.selected.includes(val),
+        })),
+    ).slice(0, 20)
+  }, [modalQuery, tabs])
+
+  const selectedChips = [
+    ...selectedDifficulties.map((level) => ({
+      key: `diff:${level}`,
+      label: levelLabel(level as QuestionLevel),
+      color: DIFFICULTY_COLORS[level] ?? 'var(--grape)',
+      onRemove: () => onToggleDifficulty(level),
+    })),
+    ...selectedChapters.map((val) => ({
+      key: `chapter:${val}`,
+      label: val,
+      color: TAB_COLORS.chapter,
+      onRemove: () => onToggleChapter(val),
+    })),
+    ...selectedTopics.map((val) => ({
+      key: `topic:${val}`,
+      label: val,
+      color: TAB_COLORS.topic,
+      onRemove: () => onToggleTopic(val),
+    })),
+    ...selectedYears.map((val) => ({
+      key: `year:${val}`,
+      label: `${val} 年`,
+      color: TAB_COLORS.year,
+      onRemove: () => onToggleYear(val),
+    })),
+    ...selectedTypes.map((val) => ({
+      key: `type:${val}`,
+      label: val,
+      color: TAB_COLORS.type,
+      onRemove: () => onToggleType(val),
+    })),
+    ...(favoritesOnly
+      ? [{
+          key: 'fav',
+          label: '只看收藏',
+          color: 'var(--mango-deep)',
+          onRemove: onToggleFavorites,
+        }]
+      : []),
+  ]
+
+  function closeModal() {
+    setModalOpen(false)
+    setModalQuery('')
+  }
+
+  return (
+    <>
+      <div className={styles.card}>
+        <div className={styles.row}>
+          <span className={styles.label}>所属科目</span>
+          <div className={styles.block}>
+            <div className={styles.groupPill} role="group" aria-label="所属科目">
+              {subjects.map((item) => {
+                const on = item === subject
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`${styles.pillItem}${on ? ` ${styles.pillItemOn}` : ''}`}
+                    aria-pressed={on}
+                    onClick={() => onSubjectChange(item)}
+                  >
+                    {item}
+                  </button>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              className={`${styles.favBtn}${favoritesOnly ? ` ${styles.favBtnOn}` : ''}`}
+              aria-pressed={favoritesOnly}
+              onClick={onToggleFavorites}
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill={favoritesOnly ? 'currentColor' : 'none'}
+                stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
+              </svg>
+              只看收藏
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.row}>
+          <span className={styles.label}>筛选条件</span>
+          <div className={styles.block}>
+            <div className={styles.popAnchor} ref={comboRef}>
+              <button
+                type="button"
+                className={`${styles.comboBtn}${diffOpen ? ` ${styles.comboBtnOpen}` : ''}`}
+                aria-expanded={diffOpen}
+                aria-label="题目难度范围"
+                onClick={() => setDiffOpen((open) => !open)}
+              >
+                {selectedDifficulties.length > 0 ? (
+                  <span>{selectedDifficulties.map((d) => levelLabel(d as QuestionLevel)).join(' ~ ')}</span>
+                ) : (
+                  <span className={styles.comboPlaceholder}>题目难度范围</span>
+                )}
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"
+                  strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {diffOpen && (
+                <div className={styles.comboMenu} role="listbox" aria-label="选择题目难度">
+                  {difficulties.map((level) => {
+                    const selected = selectedDifficulties.includes(level)
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={styles.comboOpt}
+                        style={{ color: DIFFICULTY_COLORS[level] ?? 'var(--ink)' }}
+                        onClick={() => onToggleDifficulty(level)}
+                      >
+                        <span>{levelLabel(level)}</span>
+                        <span>{selected ? '✓' : ''}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={styles.tagBtn}
+              onClick={() => {
+                setDiffOpen(false)
+                setModalOpen(true)
+              }}
+            >
+              章节/知识点/年份/题型{totalModalTags > 0 ? ` (${totalModalTags})` : ''}
+            </button>
+
+            <span className={styles.inlineLabel}>关键词</span>
+            <div className={styles.searchWrap}>
+              <SearchInput
+                className={styles.searchInput}
+                type="search"
+                placeholder="搜索题号、题干、章节或解析"
+                value={keyword}
+                onChange={(event) => onKeywordChange(event.target.value)}
+                aria-label="搜索题目"
+                onClear={() => onKeywordChange('')}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className={styles.row}>
+          <span className={styles.label}>已选择</span>
+          <div className={styles.block}>
+            {selectedChips.length > 0 ? (
+              selectedChips.map((chip) => (
+                <span key={chip.key} className={styles.chip} style={{ backgroundColor: chip.color }}>
+                  {chip.label}
+                  <button
+                    type="button"
+                    className={styles.chipClose}
+                    aria-label={`移除 ${chip.label}`}
+                    onClick={chip.onRemove}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))
+            ) : (
+              <span className={styles.emptyHint}>
+                暂无，可在上方进行多维度筛选，例如：中等（难度）、栈与队列（章节）、2025 年（年份）。
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className={styles.resultRow}>
+          <div className={styles.count}>
+            共计 <b>{resultCount}</b> 条结果
+          </div>
+          <div className={styles.resultActions}>
+            {hasFilter && (
+              <button type="button" className={styles.clearLink} onClick={onReset}>
+                清除筛选
+              </button>
+            )}
+            <button type="button" className={`bh-btn bh-btn-grape ${styles.searchBtn}`} onClick={onSearch}>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+                strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              搜索
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <Modal
+        open={modalOpen}
+        title="选择标签"
+        wide
+        onClose={closeModal}
+        footer={<button type="button" className="bh-btn bh-btn-grape" onClick={closeModal}>确认</button>}
+      >
+        <div className={styles.modalBar}>
+          <div className={styles.modalTabs} role="tablist" aria-label="标签分类">
+            {tabs.map((tab) => {
+              const on = activeTab?.key === tab.key
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  className={`${styles.modalTab}${on ? ` ${styles.modalTabOn}` : ''}`}
+                  onClick={() => setModalTab(tab.key)}
+                >
+                  <span>{tab.label}</span>
+                  {tab.selected.length > 0 && (
+                    <span className={styles.tabBadge}>{tab.selected.length}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          <div className={styles.modalAc}>
+            <input
+              type="search"
+              className={styles.modalAcInput}
+              placeholder="搜索全部标签"
+              value={modalQuery}
+              onChange={(event) => setModalQuery(event.target.value)}
+              aria-label="搜索全部标签"
+            />
+            {acMatches.length > 0 && (
+              <div className={styles.acList}>
+                {acMatches.map((match) => (
+                  <button
+                    key={`${match.tab}:${match.val}`}
+                    type="button"
+                    className={`${styles.acOpt}${match.active ? ` ${styles.acOptOn}` : ''}`}
+                    onClick={() => toggleTagValue(match.tab, match.val)}
+                  >
+                    <span>{match.display}</span>
+                    <span>{match.tabLabel}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className={styles.modalBody}>
+          <div>
+            <div className={styles.modalSectionTitle}>已选标签（{totalModalTags}）</div>
+            <div className={styles.tagWall}>
+              {totalModalTags > 0 ? (
+                tabs.flatMap((tab) =>
+                  tab.selected.map((val) => (
+                    <span
+                      key={`${tab.key}:${val}`}
+                      className={styles.chip}
+                      style={{ backgroundColor: TAB_COLORS[tab.key] }}
+                    >
+                      {tab.key === 'year' ? `${val} 年` : val}
+                      <button
+                        type="button"
+                        className={styles.chipClose}
+                        aria-label={`移除 ${val}`}
+                        onClick={() => toggleTagValue(tab.key, val)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )),
+                )
+              ) : (
+                <span className={styles.emptyHint}>暂未选择标签，点击下方标签即可加入</span>
+              )}
+            </div>
+          </div>
+
+          <hr className={styles.modalDivider} />
+
+          {activeTab && (
+            activeTab.groups ? (
+              <div className={styles.groupList}>
+                {activeTab.groups.map((group) => (
+                  <div key={group.subject}>
+                    <div className={styles.groupTitle}>
+                      <span>{group.subject}</span>
+                      <span className={styles.groupCount}>({group.values.length})</span>
+                    </div>
+                    <div className={styles.tagWall}>
+                      {group.values.map((val) => {
+                        const selected = activeTab.selected.includes(val)
+                        return (
+                          <button
+                            key={`${group.subject}:${val}`}
+                            type="button"
+                            className={`${styles.tagItem}${selected ? ` ${styles.tagItemOn}` : ''}`}
+                            aria-pressed={selected}
+                            onClick={() => toggleTagValue(activeTab.key, val)}
+                          >
+                            {val}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div>
+                <div className={styles.modalSectionTitle}>{activeTab.label}</div>
+                <div className={styles.tagWall}>
+                  {activeTab.values.map((val) => {
+                    const selected = activeTab.selected.includes(val)
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`${styles.tagItem}${selected ? ` ${styles.tagItemOn}` : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleTagValue(activeTab.key, val)}
+                      >
+                        {activeTab.key === 'year' ? `${val} 年` : val}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      </Modal>
+    </>
+  )
+}

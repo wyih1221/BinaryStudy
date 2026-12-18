@@ -1,4 +1,3 @@
-import { SearchInput } from '../../components/SearchInput'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { Pagination, useListPagination } from '../../components/Pagination'
@@ -6,13 +5,14 @@ import { levelLabel } from '../../components/LevelTag'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practiceMinePath, withSearch } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { useReveal } from '../../lib/useReveal'
 import { usePracticeStore } from '../../stores/practice'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
+import { LibraryFilterPanel } from './LibraryFilterPanel'
+import type { TagGroup } from './LibraryFilterPanel'
 import { PracticePaperBuilder, practicePaperModes } from './PracticePaperBuilder'
 import type { PracticePaperMode } from './PracticePaperBuilder'
 import type { PracticePaperDetail } from '../../api/practicePapers'
@@ -23,33 +23,10 @@ const TABS: Tab[] = ['官方题库', '我的题库']
 const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
 const SELECTION_PATH = '/library/select'
 
-interface FilterSelectProps {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  children: ReactNode
-}
-
-function FilterSelect({ label, value, onChange, children }: FilterSelectProps) {
-  return (
-    <span className="bh-lib-select">
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"
-        strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </span>
-  )
-}
-
 export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDetail } = {}) {
   const questions = usePracticeStore((state) => state.questions)
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
-  const answers = usePracticeStore((s) => s.answers)
   const favorites = usePracticeStore((s) => s.favorites)
-  const wrong = usePracticeStore((s) => s.wrong)
   const contentRef = useReveal<HTMLDivElement>()
 
   const location = useLocation()
@@ -63,11 +40,11 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
   const active: Tab = mine ? '我的题库' : '官方题库'
   const [subject, setSubject] = useState('全部')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
-  const [topic, setTopic] = useState('')
-  const [year, setYear] = useState('')
-  const [chapter, setChapter] = useState('全部')
-  const [difficulty, setDifficulty] = useState('全部')
-  const [questionType, setQuestionType] = useState('全部')
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([])
+  const [selectedYears, setSelectedYears] = useState<number[]>([])
+  const [selectedChapters, setSelectedChapters] = useState<string[]>([])
+  const [selectedDifficulties, setSelectedDifficulties] = useState<string[]>([])
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([])
   const [keyword, setKeyword] = useState('')
   const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
   const [selected, setSelected] = useState<string[]>(() => editingPaper?.questionIds ?? [])
@@ -94,21 +71,25 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     event.returnValue = true
   })
 
-  const stats = useMemo(() => {
-    const ids = new Set(questions.map((q) => q.id))
-    const doneIds = Object.keys(answers).filter((id) => ids.has(id))
-    const done = doneIds.length
-    const ok = doneIds.filter((id) => answers[id].ok).length
-    return {
-      total: questions.length,
-      done,
-      rate: done ? Math.round((ok / done) * 100) : null,
-      wrong: wrong.filter((w) => ids.has(w.id)).length,
+  const { chapterGroups, topicGroups } = useMemo(() => {
+    const activeSubjects = subject === '全部' ? subjects.filter((item) => item !== '全部') : [subject]
+    const nextChapters: TagGroup[] = []
+    const nextTopics: TagGroup[] = []
+    for (const subj of activeSubjects) {
+      const chapSet = new Set<string>()
+      const topicSet = new Set<string>()
+      for (const q of questions) {
+        if (q.subject !== subj) continue
+        if (q.chapter) chapSet.add(q.chapter)
+        for (const t of q.topics ?? []) {
+          if (t) topicSet.add(t)
+        }
+      }
+      if (chapSet.size > 0) nextChapters.push({ subject: subj, values: [...chapSet] })
+      if (topicSet.size > 0) nextTopics.push({ subject: subj, values: [...topicSet] })
     }
-  }, [questions, answers, wrong])
-
-  const chapters = [...new Set(questions.filter((q) => subject === '全部' || q.subject === subject).map((q) => q.chapter))]
-  const topics = [...new Set(questions.flatMap((question) => question.topics ?? []))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    return { chapterGroups: nextChapters, topicGroups: nextTopics }
+  }, [questions, subjects, subject])
   const years = [...new Set(questions.flatMap((question) => question.year ? [question.year] : []))].sort((a, b) => b - a)
   const difficulties = [...new Set(questions.map((q) => q.level))]
     .sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b))
@@ -119,33 +100,45 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     return questions.filter((q) => {
       if (favoritesOnly && !favorites.includes(q.id)) return false
       if (subject !== '全部' && q.subject !== subject) return false
-      if (topic && !q.topics?.includes(topic)) return false
-      if (year && q.year !== Number(year)) return false
-      if (chapter !== '全部' && q.chapter !== chapter) return false
-      if (difficulty !== '全部' && q.level !== difficulty) return false
-      if (questionType === '选择题' && q.type === '综合题') return false
-      if (questionType === '综合题' && q.type !== '综合题') return false
+      if (selectedTopics.length > 0 && !selectedTopics.some((t) => q.topics?.includes(t))) return false
+      if (selectedYears.length > 0 && (q.year === undefined || !selectedYears.includes(q.year))) return false
+      if (selectedChapters.length > 0 && !selectedChapters.includes(q.chapter)) return false
+      if (selectedDifficulties.length > 0 && !selectedDifficulties.includes(q.level)) return false
+      if (selectedTypes.length > 0) {
+        const qType = q.type === '综合题' ? '综合题' : '选择题'
+        if (!selectedTypes.includes(qType)) return false
+      }
       if (matchesCode) return libraryQuestionCode(q) === kw
       if (kw && ![q.stem, q.subject, q.chapter, q.ai, ...q.options.map((option) => option.analysis)]
         .some((text) => text.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [questions, subject, topic, year, chapter, difficulty, questionType, keyword, favoritesOnly, favorites])
+  }, [questions, subject, selectedTopics, selectedYears, selectedChapters, selectedDifficulties, selectedTypes, keyword, favoritesOnly, favorites])
 
-  const pagination = useListPagination(shown, JSON.stringify([selecting, subject, topic, year, chapter, difficulty, questionType, keyword, favoritesOnly]))
+  const pagination = useListPagination(
+    shown,
+    JSON.stringify([
+      selecting, subject, selectedTopics, selectedYears, selectedChapters, selectedDifficulties, selectedTypes, keyword, favoritesOnly,
+    ]),
+  )
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = active === '官方题库'
-  const hasFilter = subject !== '全部' || chapter !== '全部' || topic !== '' || year !== ''
-    || difficulty !== '全部' || questionType !== '全部' || keyword.trim() !== '' || favoritesOnly
+  const hasFilter = subject !== '全部' || selectedChapters.length > 0 || selectedTopics.length > 0
+    || selectedYears.length > 0 || selectedDifficulties.length > 0 || selectedTypes.length > 0
+    || keyword.trim() !== '' || favoritesOnly
+
+  function toggleFilterItem<T>(setter: React.Dispatch<React.SetStateAction<T[]>>, value: T) {
+    setter((items) => (items.includes(value) ? items.filter((item) => item !== value) : [...items, value]))
+  }
 
   function resetFilters() {
     setSubject('全部')
-    setChapter('全部')
-    setTopic('')
-    setYear('')
-    setDifficulty('全部')
-    setQuestionType('全部')
+    setSelectedChapters([])
+    setSelectedTopics([])
+    setSelectedYears([])
+    setSelectedDifficulties([])
+    setSelectedTypes([])
     setKeyword('')
     setFavoritesOnly(false)
   }
@@ -181,23 +174,10 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
             </h1>
             {!selecting && !isOfficial && <p className="bh-lib-sub">自建题目仅自己可见</p>}
           </div>
-          {selecting ? (
+          {selecting && (
             <Link to={isEditingPaper ? practiceMinePath : libraryOfficialPath} replace className="bh-btn bh-btn-ghost">
               {isEditingPaper ? '返回我的试卷' : '返回题库'}
             </Link>
-          ) : isOfficial && (
-            <div className="bh-lib-actions">
-              <Link to="/focus" className="bh-lib-quiet" title="进入专注模式">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-                  strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="10" x2="14" y1="2" y2="2" />
-                  <line x1="12" x2="15" y1="14" y2="11" />
-                  <circle cx="12" cy="14" r="8" />
-                </svg>
-                专注模式
-              </Link>
-              <Link to={practiceMinePath} className="bh-btn bh-btn-ghost">我的试卷</Link>
-            </div>
           )}
         </div>
 
@@ -224,152 +204,37 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
 
         {isOfficial ? (
           <>
-            {!selecting && <div className="v3-stats mt-5 bh-lib-stats">
-              <div className="v3-stat">
-                <div className="v3-stat-ic bg-grape-soft text-grape-deep">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-                    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden="true">
-                    <path d="M12 7v14" />
-                    <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="v3-stat-label">题目总数</div>
-                  <div className="v3-stat-val">
-                    {stats.total}
-                    <em>题</em>
-                  </div>
-                </div>
-              </div>
-
-              <div className="v3-stat">
-                <div className="v3-stat-ic bg-mint-soft text-mint">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-                    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="v3-stat-label">已练题目</div>
-                  <div className="v3-stat-val">
-                    {stats.done}
-                    <em>题</em>
-                  </div>
-                </div>
-              </div>
-
-              <div className="v3-stat">
-                <div className="v3-stat-ic bg-peach-soft text-peach-deep">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-                    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10" />
-                    <circle cx="12" cy="12" r="6" />
-                    <circle cx="12" cy="12" r="2" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="v3-stat-label">正确率</div>
-                  <div className="v3-stat-val">
-                    {stats.rate === null ? (
-                      '—'
-                    ) : (
-                      <>
-                        {stats.rate}
-                        <em>%</em>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="v3-stat">
-                <div className="v3-stat-ic bg-mango-soft text-mango">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-                    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="12" x2="12" y1="8" y2="12" />
-                    <line x1="12" x2="12.01" y1="16" y2="16" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="v3-stat-label">待复习错题</div>
-                  <div className="v3-stat-val">
-                    {stats.wrong}
-                    <em>道</em>
-                  </div>
-                </div>
-              </div>
-            </div>}
-
-            <div className="bh-lib-tools">
-              <div className="bh-lib-tools-row">
-                <div className="bh-chips bh-lib-subjects">
-                  {subjects.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={`bh-chip${s === subject ? ' is-on' : ''}`}
-                      onClick={() => { setSubject(s); setChapter('全部') }}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={`bh-chip bh-lib-fav${favoritesOnly ? ' is-on' : ''}`}
-                    aria-pressed={favoritesOnly}
-                    onClick={() => setFavoritesOnly((value) => !value)}
-                  >
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill={favoritesOnly ? 'currentColor' : 'none'}
-                      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
-                    </svg>
-                    只看收藏
-                  </button>
-                </div>
-                <SearchInput
-                  className="bh-lib-search"
-                  type="search"
-                  placeholder="搜索题号、题干、章节或解析"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  aria-label="搜索题目"
-                  onClear={() => setKeyword('')}
-                />
-              </div>
-
-              <div className="bh-lib-tools-row is-filters">
-                <FilterSelect label="筛选章节" value={chapter} onChange={setChapter}>
-                  <option value="全部">全部章节</option>
-                  {chapters.map((value) => <option key={value}>{value}</option>)}
-                </FilterSelect>
-                {topics.length > 0 && (
-                  <FilterSelect label="筛选知识点" value={topic} onChange={setTopic}>
-                    <option value="">全部知识点</option>
-                    {topics.map((value) => <option key={value}>{value}</option>)}
-                  </FilterSelect>
-                )}
-                {years.length > 0 && (
-                  <FilterSelect label="筛选年份" value={year} onChange={setYear}>
-                    <option value="">全部年份</option>
-                    {years.map((value) => <option key={value} value={String(value)}>{value} 年</option>)}
-                  </FilterSelect>
-                )}
-                <FilterSelect label="筛选难度" value={difficulty} onChange={setDifficulty}>
-                  <option value="全部">全部难度</option>
-                  {difficulties.map((value) => <option key={value} value={value}>{levelLabel(value)}</option>)}
-                </FilterSelect>
-                <FilterSelect label="筛选题型" value={questionType} onChange={setQuestionType}>
-                  <option value="全部">全部题型</option>
-                  <option value="选择题">选择题</option>
-                  <option value="综合题">综合题</option>
-                </FilterSelect>
-                {hasFilter && (
-                  <button type="button" className="bh-lib-reset" onClick={resetFilters}>重置筛选</button>
-                )}
-              </div>
-            </div>
+            <LibraryFilterPanel
+              subjects={subjects}
+              subject={subject}
+              onSubjectChange={(next) => {
+                setSubject(next)
+                setSelectedChapters([])
+                setSelectedTopics([])
+              }}
+              favoritesOnly={favoritesOnly}
+              onToggleFavorites={() => setFavoritesOnly((value) => !value)}
+              difficulties={difficulties}
+              selectedDifficulties={selectedDifficulties}
+              onToggleDifficulty={(level) => toggleFilterItem(setSelectedDifficulties, level)}
+              chapterGroups={chapterGroups}
+              selectedChapters={selectedChapters}
+              onToggleChapter={(value) => toggleFilterItem(setSelectedChapters, value)}
+              topicGroups={topicGroups}
+              selectedTopics={selectedTopics}
+              onToggleTopic={(value) => toggleFilterItem(setSelectedTopics, value)}
+              years={years}
+              selectedYears={selectedYears}
+              onToggleYear={(value) => toggleFilterItem(setSelectedYears, value)}
+              selectedTypes={selectedTypes}
+              onToggleType={(value) => toggleFilterItem(setSelectedTypes, value)}
+              keyword={keyword}
+              onKeywordChange={setKeyword}
+              hasFilter={hasFilter}
+              onReset={resetFilters}
+              resultCount={shown.length}
+              onSearch={() => listTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            />
 
             {!selecting && <div className={styles.toolbar} aria-label="组卷操作">
               <div className={styles.actions}>
