@@ -1,5 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
-import { ExamFigures } from '../../components/ExamFigures'
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { levelLabel } from '../../components/LevelTag'
@@ -394,7 +394,7 @@ export function LibraryPage() {
                       <>
                         {code && <span className={`bh-lib-no ${styles.questionCode}`}>{code}</span>}
                         <span className="bh-lib-main">
-                          <b className="bh-lib-stem">{q.stem}</b>
+                          <QuestionMarkdown className="bh-lib-stem" text={q.stem} figures={q.figures} compact />
                           <span className={styles.questionTags}>
                             {q.level !== '未标注' && (
                               <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
@@ -453,18 +453,18 @@ export function LibraryPage() {
       {preview && (
         <Modal open wide className={styles.previewModal} title={previewCode ? `题目 ${previewCode}` : '题目预览'}
           onClose={() => setPreview(null)}>
-          <p className={styles.previewStem}>{preview.stem}</p>
-          <ExamFigures figures={preview.figures} />
+          <QuestionMarkdown className={styles.previewStem} text={preview.stem} figures={preview.figures} />
           {preview.options.length > 0 && (
             <ul className={styles.previewOptions}>
               {preview.options.map((option) => (
                 <li key={option.key}>
-                  <b>{option.key}.</b> {option.text}
-                  <ExamFigures figures={option.figures} />
+                  <b>{option.key}.</b>
+                  <QuestionMarkdown text={option.text} figures={option.figures} />
                 </li>
               ))}
             </ul>
           )}
+          {preview.ai && <><b>答案 {preview.answer} · 解析</b><QuestionMarkdown text={preview.ai} /></>}
         </Modal>
       )}
       {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}

@@ -550,14 +550,8 @@
   font-size: 13px;
 }
 
-.recentList a:hover span {
+.recentList a:hover > div {
   color: var(--grape);
-}
-
-.recentList span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .recentList small {
@@ -602,9 +596,6 @@
     gap: 4px;
   }
 
-  .recentList span {
-    max-width: 100%;
-  }
 }
 
 @media (min-width: 1024px) {

@@ -1,3 +1,4 @@
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -167,21 +168,24 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
       </select>
       <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index >= questions.length - 1} onClick={() => move(index + 1)}>下一题</button>
     </div>}
-    <p className={styles.stem}>{number}. {question.stem}（{question.points} 分）</p>
-    <Figures figures={question.figures} />
+    <p className={styles.stem}>第 {number} 题（{question.points} 分）</p>
+    <QuestionMarkdown text={question.stem} figures={question.figures} />
     {question.type === 'comprehensive' ? <textarea aria-label="综合题答案" className="bh-input" maxLength={8000}
       rows={4} readOnly={!active || left === 0 || busy} value={active ? draft : answer} onChange={e => setDraft(e.target.value)} />
       : (question.options ?? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]).map(option =>
         <label key={option.key} className={styles.pick}>
           <input type="radio" name={'study-answer-' + value.id} disabled={!active || left === 0 || busy}
             checked={(active ? draft : answer) === option.key} onChange={() => setDraft(option.key)} />
-          <span>{question.type === 'choice' ? option.key + '. ' : ''}{option.text}{'figures' in option && <Figures figures={option.figures} />}</span>
+          <div className={styles.pickText}>
+            {question.type === 'choice' && <b>{option.key}.</b>}
+            <QuestionMarkdown text={option.text} figures={'figures' in option ? option.figures : undefined} />
+          </div>
         </label>)}
     {value.grades?.[number] !== undefined && <p>本题得分 {value.grades[number]} / {question.points}</p>}
     {analysis && <div className={styles.analysis}>
       {analysis.answer && <p>正确答案 {analysis.answer === 'true' ? '正确' : analysis.answer === 'false' ? '错误' : analysis.answer}</p>}
       {analysis.referenceAnswer && <p>参考答案 {analysis.referenceAnswer}</p>}
-      {analysis.analysis && <p>{analysis.analysis}</p>}
+      {analysis.analysis && <QuestionMarkdown text={analysis.analysis} />}
       {analysis.scorePoints?.map((point, i) => <p key={i}>{i + 1}. {point}</p>)}
     </div>}
     {manager && submitted && Date.now() >= Date.parse(paper.dueAt) && question.type === 'comprehensive' && answer && <form className={styles.actions} onSubmit={e => {
@@ -209,9 +213,4 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
       <p>交卷后本次答案无法修改。</p>{error && <p role="alert">{error}</p>}
     </Modal>}
   </div>
-}
-
-function Figures({ figures }: { figures?: string[] }) {
-  return figures?.map((figure, index) => <img key={index} className={styles.figure}
-    src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(figure)} alt={'题目附图 ' + (index + 1)} />)
 }

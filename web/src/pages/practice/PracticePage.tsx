@@ -1,5 +1,5 @@
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { ExamFigures } from '../../components/ExamFigures'
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { LevelTag } from '../../components/LevelTag'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
@@ -435,10 +435,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
               </button>
             </div>
 
-            <p className="bh-q-stem" style={{ whiteSpace: 'pre-line' }}>
-              {question ? question.stem : '这个科目下暂时没有题目'}
-            </p>
-            <ExamFigures figures={question?.figures} />
+            <QuestionMarkdown className="bh-q-stem" text={question ? question.stem : '这个科目下暂时没有题目'} figures={question?.figures} />
 
             <div className="bh-q-opts">
               {question?.options.map((o) => (
@@ -450,7 +447,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                   onClick={() => handlePick(o.key)}
                 >
                   <span className="bh-opt-k">{o.key}</span>
-                  <span style={{ whiteSpace: 'pre-line' }}>{o.text}<ExamFigures figures={o.figures} /></span>
+                  <QuestionMarkdown text={o.text} figures={o.figures} />
                 </button>
               ))}
             </div>
@@ -501,19 +498,16 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt }: {
                 </div>
 
                 {!record.ok && pickedOption?.analysis && (
-                  <p className="bh-q-result-note">你选了 {record.pick}：{pickedOption.analysis}</p>
+                  <div className="bh-q-result-note">你选了 {record.pick}<QuestionMarkdown text={pickedOption.analysis} /></div>
                 )}
                 {answerOption?.analysis ? (
-                  <p className="bh-q-result-text">
-                    <b>解析</b>
-                    {answerOption.analysis}
-                  </p>
+                  <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={answerOption.analysis} /></div>
                 ) : null}
                 {question?.ai ? (
                   answerOption?.analysis ? (
-                    <p className="bh-q-result-text is-ai"><b>AI 讲题</b>{question.ai}</p>
+                    <div className="bh-q-result-text is-ai"><b>AI 讲题</b><QuestionMarkdown text={question.ai} /></div>
                   ) : (
-                    <p className="bh-q-result-text"><b>解析</b>{question.ai}</p>
+                    <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={question.ai} /></div>
                   )
                 ) : !answerOption?.analysis ? (
                   <p className="bh-q-result-text">暂无解析</p>

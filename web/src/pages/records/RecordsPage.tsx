@@ -1,3 +1,4 @@
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useMemo, useRef } from 'react'
@@ -222,10 +223,8 @@ export function RecordsPage() {
                     >
                       {pagination.offset + i + 1}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <b className="block truncate text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
-                        {question.stem}
-                      </b>
+                    <div className="min-w-0 flex-1">
+                      <QuestionMarkdown className="text-[13px] font-bold" text={question.stem} figures={question.figures} compact />
                       <em
                         className="mt-0.5 block truncate text-[11px] not-italic"
                         style={{ color: 'var(--ink-faint)' }}
@@ -233,7 +232,7 @@ export function RecordsPage() {
                         {question.subject} · {question.chapter} · 你的答案 {rec.pick} ·{' '}
                         {fromNow(rec.at)}
                       </em>
-                    </span>
+                    </div>
                     <span className={`bh-lib-state ${rec.ok ? 'is-ok' : 'is-bad'}`}>
                       {rec.ok ? '已答对' : '答错过'}
                     </span>

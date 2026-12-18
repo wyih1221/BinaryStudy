@@ -1,3 +1,4 @@
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { lazy, Suspense, useMemo, useState } from 'react'
@@ -426,7 +427,7 @@ export function DashboardPage() {
               {recent.map((q) => (
                 <li key={q.id}>
                   <Link to="/records">
-                    <span>{q.stem}</span>
+                    <QuestionMarkdown text={q.stem} compact />
                     <small>{answers[q.id].ok ? '答对' : '答错'} · {fromNow(answers[q.id].at)}</small>
                   </Link>
                 </li>

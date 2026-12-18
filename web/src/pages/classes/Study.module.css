@@ -197,7 +197,8 @@
   flex: none;
 }
 
-.pick span {
+.pick > span,
+.pickText {
   flex: 1;
   min-width: 0;
 }

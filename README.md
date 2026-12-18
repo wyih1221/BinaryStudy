@@ -84,7 +84,9 @@ npm ci
 migrate -path E:/code/BinaryStudy/server/migrations -database "mysql://root:你的密码@tcp(127.0.0.1:3306)/binarystudy_dev" up
 ```
 
-历年真题随迁移入库。需要维护导入数据时，可查看[转换脚本](server/scripts/prepare-408-quiz.mjs)和[批量导入器](server/cmd/import-exams)。
+历年真题的题干、选项和解析按题号存放在 [Markdown 题库](server/exambank/questions)，随 Go API 一起构建。每个文件依次包含 `## 题干`、`## A` 至 `## D` 和 `## 解析`。正文可以使用 Markdown 表格、列表、围栏代码块、`$...$` 行内公式及独立行的 `$$...$$` 块公式。
+
+配图放进同题号目录，Markdown 使用相对路径，例如 `exam-2009-04/stem-1.svg`。`go test ./exambank` 检查题号范围、引用归属和图片格式。数据库迁移继续初始化题号、判分、难度和知识点。改正文或配图后重新构建 API 即可。
 
 ## 项目结构与开发命令
 

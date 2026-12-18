@@ -1,4 +1,5 @@
 import { SearchInput } from '../../components/SearchInput'
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { customQuestionApi, customSubjects } from '../../api/customQuestions'
@@ -10,7 +11,7 @@ import { useAuth } from '../../stores/auth'
 import { Modal } from '../../components/Modal'
 import styles from './Study.module.css'
 
-type Pick = PaperPick & { label: string; key: string }
+type Pick = PaperPick & { label: string; key: string; stem?: string; figures?: string[] }
 
 const strategyOptions: { value: PaperStrategy; label: string }[] = [
   { value: 'coverage', label: '知识点覆盖' },
@@ -49,7 +50,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
       const result = await request<{ items: Question[]; hasMore: boolean }>('GET', '/api/questions?' +
         new URLSearchParams({ keyword: search, page: String(page), pageSize: '8' }))
       return { items: result.items.filter((q) => q.year).map((q): Pick => ({
-        key: q.id, officialId: q.id, label: q.year + ' 年第 ' + q.number + ' 题 · ' + q.stem, points: 2,
+        key: q.id, officialId: q.id, label: q.year + ' 年第 ' + q.number + ' 题', stem: q.stem, figures: q.figures, points: 2,
       })), hasMore: result.hasMore }
     },
   })
@@ -128,7 +129,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         {available.data?.items.map(item => <label key={item.key} className={styles.pick}>
           <input type="checkbox" checked={picks.some(p => p.key === item.key)} disabled={picks.length >= 60 && !picks.some(p => p.key === item.key)}
             onChange={e => setPicks(e.target.checked ? [...picks, item] : picks.filter(p => p.key !== item.key))} />
-          <span>{item.label}</span>
+          <div className={styles.pickText}>{item.label}{item.stem && <QuestionMarkdown text={item.stem} figures={item.figures} compact />}</div>
         </label>)}
         <div className={styles.actions}>
           <button type="button" className="bh-btn bh-btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>上一页</button>
@@ -139,7 +140,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         {picks.map((p, index) => <label className={styles.pick} key={p.key}>
           <input className="bh-input" type="number" min="1" max="100" required aria-label={'第 ' + (index + 1) + ' 题分值'} value={p.points}
             onChange={e => setPicks(picks.map(x => x.key === p.key ? { ...x, points: Number(e.target.value) } : x))} />
-          <span>{p.label}</span>
+          <div className={styles.pickText}>{p.label}{p.stem && <QuestionMarkdown text={p.stem} figures={p.figures} compact />}</div>
           <button type="button" className={styles.textButton} aria-label={'移除第 ' + (index + 1) + ' 题'} onClick={() => setPicks(picks.filter(x => x.key !== p.key))}>移除</button>
         </label>)}
       </div>}

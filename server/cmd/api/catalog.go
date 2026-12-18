@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"binarystudy/server/exambank"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -46,7 +48,17 @@ func scanCatalogQuestion(row catalogScanner) (catalogQuestion, error) {
 	var q catalogQuestion
 	var options, topics []byte
 	err := row.Scan(&q.ID, &q.Subject, &q.Chapter, &q.Type, &q.Level, &q.Stem, &options, &q.Answer, &q.Explanation, &q.Year, &q.Number, &q.SourceURL, &q.sortOrder, &topics)
-	if err == nil && len(options) > 0 && options[0] == '{' {
+	if err != nil {
+		return q, err
+	}
+	q.Topics = json.RawMessage(topics)
+	if content, ok := exambank.Lookup(q.ID); ok {
+		q.Stem = content.Stem
+		q.Explanation = content.Explanation
+		q.Options, err = json.Marshal(content.Options)
+		return q, err
+	}
+	if len(options) > 0 && options[0] == '{' {
 		var content struct {
 			Options json.RawMessage `json:"options"`
 			Figures []string        `json:"figures"`
@@ -58,11 +70,24 @@ func scanCatalogQuestion(row catalogScanner) (catalogQuestion, error) {
 	} else {
 		q.Options = json.RawMessage(options)
 	}
-	q.Topics = json.RawMessage(topics)
 	return q, err
 }
 
 func questionRoutes(router *gin.Engine, db *sql.DB) {
+	router.GET("/api/exam-assets/:id/:filename", func(c *gin.Context) {
+		data, err := exambank.ReadAsset(c.Param("id") + "/" + c.Param("filename"))
+		if err != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Header("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+		c.Header("X-Content-Type-Options", "nosniff")
+		contentType := http.DetectContentType(data)
+		if strings.HasSuffix(c.Param("filename"), ".svg") {
+			contentType = "image/svg+xml"
+		}
+		c.Data(http.StatusOK, contentType, data)
+	})
 	router.GET("/api/questions", listCatalogQuestions(db))
 	router.GET("/api/questions/:id", getCatalogQuestion(db))
 }
@@ -115,8 +140,16 @@ func listCatalogQuestions(db *sql.DB) gin.HandlerFunc {
 			args = append(args, examYear)
 		}
 		if keyword != "" {
-			conditions = append(conditions, "LOCATE(?,CONCAT_WS(' ',d.stem,d.subject,d.chapter,d.explanation,CAST(d.options AS CHAR CHARACTER SET utf8mb4)))>0")
-			args = append(args, keyword)
+			search := "(LOCATE(?,CONCAT_WS(' ',d.subject,d.chapter))>0" +
+				" OR (d.exam_year IS NULL AND LOCATE(?,CONCAT_WS(' ',d.stem,d.explanation,CAST(d.options AS CHAR CHARACTER SET utf8mb4)))>0)"
+			args = append(args, keyword, keyword)
+			if ids := exambank.MatchingIDs(keyword); len(ids) > 0 {
+				search += " OR d.question_id IN (?" + strings.Repeat(",?", len(ids)-1) + ")"
+				for _, id := range ids {
+					args = append(args, id)
+				}
+			}
+			conditions = append(conditions, search+")")
 		}
 		// Sort a page of identifiers before loading the large question and figure payloads.
 		pageQuery := "SELECT d.question_id FROM practice_question_detail d"

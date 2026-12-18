@@ -7443,10 +7443,6 @@ html.dark .bh-lib-item:hover {
 }
 
 .bh-lib-stem {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.55;
@@ -8053,10 +8049,6 @@ html.dark .bh-lib-item:hover {
 
   .bh-lib-topics {
     display: none;
-  }
-
-  .bh-lib-stem {
-    -webkit-line-clamp: 2;
   }
 
   .bh-lib-item {

@@ -1,3 +1,4 @@
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SearchInput } from '../../components/SearchInput'
 import { practiceQuestionPath } from '../../lib/studyRoutes'
 import { Pagination, useListPagination } from '../../components/Pagination'
@@ -344,7 +345,7 @@ export function MistakesPage() {
                       <span className="bh-mis-tag">{levelLabel(question.level)}</span>
                       <span>{question.chapter}</span>
                     </div>
-                    <p className="bh-mis-stem">{question.stem}</p>
+                    <QuestionMarkdown className="bh-mis-stem" text={question.stem} figures={question.figures} />
                     <div className="bh-mis-ans">
                       <span>
                         你的答案 <span className="bad">{pick || '未选'}</span>

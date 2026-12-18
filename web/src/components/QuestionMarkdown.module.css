@@ -1,0 +1,93 @@
+.content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.content > div:has(img, table) {
+  overflow-x: auto;
+}
+
+.content > div > :first-child {
+  margin-top: 0;
+}
+
+.content > div > :last-child {
+  margin-bottom: 0;
+}
+
+.content p,
+.content ul,
+.content ol,
+.content pre,
+.content table {
+  margin-block: 0.65em;
+}
+
+.content :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.content ul {
+  list-style: disc;
+}
+
+.content ol {
+  list-style: decimal;
+}
+
+.content pre {
+  overflow-x: auto;
+  padding: 0.6em;
+  background: var(--paper);
+}
+
+.content table {
+  border-collapse: collapse;
+}
+
+.content :is(th, td) {
+  border: 1px solid currentColor;
+  padding: 0.3em 0.55em;
+}
+
+.content img {
+  display: block;
+  max-width: max(100%, 42rem);
+  height: auto;
+  margin-block: 0.5em;
+  background: white;
+}
+
+.content :global(.katex) {
+  font-size: 1em;
+}
+
+.content :global(.katex-display) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.2em;
+}
+
+.compact p {
+  margin-block: 0.25em;
+}
+
+.compact img {
+  max-width: 100%;
+  max-height: 5em;
+  object-fit: contain;
+  object-position: left;
+}
+
+.compact > div > :first-child:not(:has(img)) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.compact > div > :not(:first-child, :has(img)) {
+  display: none;
+}

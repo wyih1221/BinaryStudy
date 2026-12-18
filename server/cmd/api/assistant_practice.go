@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"binarystudy/server/exambank"
 )
 
 type assistantPracticeMistake struct {
@@ -59,6 +61,16 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 		var item assistantPracticeMistake
 		if err := rows.Scan(&item.ID, &item.Subject, &item.Chapter, &item.Stem, &item.Options, &item.Chosen, &item.Answer, &item.Explanation, &item.AnsweredAt); err != nil {
 			return nil, err
+		}
+		if content, ok := exambank.Lookup(item.ID); ok {
+			item.Stem = content.Stem
+			item.Explanation = content.Explanation
+			item.Options, err = json.Marshal(struct {
+				Options []exambank.Option `json:"options"`
+			}{Options: content.Options})
+			if err != nil {
+				return nil, err
+			}
 		}
 		items = append(items, item)
 	}
