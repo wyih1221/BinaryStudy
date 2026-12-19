@@ -4,26 +4,29 @@ import { Pagination, useQueryListPagination } from '../../components/Pagination'
 import { levelLabel } from '../../components/LevelTag'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useBeforeUnload, useBlocker, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
-import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practiceMinePath } from '../../lib/studyRoutes'
-import { Modal } from '../../components/Modal'
+import { useQueryClient } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
+import { customQuestionApi } from '../../api/customQuestions'
+import type { CustomQuestionInput } from '../../api/customQuestions'
+import { USE_MOCK } from '../../api/http'
+import { toast } from '../../lib/toast'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPath, practicePaperNewPath } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
+import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
+import { blankCustomQuestion, CustomQuestionEditor } from './CustomQuestionEditor'
 import { CustomQuestionLibrary } from './CustomQuestionLibrary'
 import { LibraryFilterPanel } from './LibraryFilterPanel'
 import { buildOrderedTagGroups } from './libraryTagOrder'
-import { PracticePaperBuilder, practicePaperModes } from './PracticePaperBuilder'
-import type { PracticePaperMode } from './PracticePaperBuilder'
-import type { PracticePaperDetail } from '../../api/practicePapers'
+import filterStyles from './LibraryFilterPanel.module.css'
 import styles from './PracticePaperBuilder.module.css'
 
 type Tab = '官方题库' | '我的题库'
 const TABS: Tab[] = ['官方题库', '我的题库']
 const LEVEL_ORDER = ['简单', '中等', '较难', '未标注']
-const SELECTION_PATH = '/library/select'
 
-export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDetail } = {}) {
+export function LibraryPage() {
   const questions = usePracticeStore((state) => state.questions)
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const favorites = usePracticeStore((s) => s.favorites)
@@ -32,11 +35,6 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const selectionEntry = useRef<string>()
-  const savedEditRef = useRef(false)
-  const isEditingPaper = Boolean(editingPaper)
-  const selecting = isEditingPaper || useMatch(SELECTION_PATH) !== null
-  const hasSelectionEntry = isEditingPaper || (selectionEntry.current !== undefined && location.state?.selectionEntry === selectionEntry.current)
   const mine = useMatch(libraryMinePath) !== null
   const active: Tab = mine ? '我的题库' : '官方题库'
   const subject = searchParams.get('subject') || '全部'
@@ -46,30 +44,10 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
   const selectedDifficulties = searchParams.getAll('difficulty')
   const selectedTypes = searchParams.getAll('type')
   const keyword = searchParams.get('q') ?? ''
-  const [paperMode, setPaperMode] = useState<PracticePaperMode | null>(null)
-  const [selected, setSelected] = useState<string[]>(() => editingPaper?.questionIds ?? [])
-
-  useEffect(() => {
-    if (!selecting) {
-      selectionEntry.current = undefined
-      setSelected([])
-      setPaperMode(null)
-    }
-  }, [selecting])
-
-  const initialIds = editingPaper?.questionIds ?? []
-  const selectionChanged = isEditingPaper
-    ? (selected.length !== initialIds.length || selected.some((id, idx) => id !== initialIds[idx]))
-    : selected.length > 0
-  const hasUnsavedSelection = selecting && selectionChanged && !savedEditRef.current
-  const blocker = useBlocker(({ nextLocation }) =>
-    !savedEditRef.current && hasUnsavedSelection && nextLocation.pathname !== (isEditingPaper ? location.pathname : SELECTION_PATH),
-  )
-  useBeforeUnload((event) => {
-    if (!hasUnsavedSelection) return
-    event.preventDefault()
-    event.returnValue = true
-  })
+  const [creatingCustom, setCreatingCustom] = useState(false)
+  const [customFilterSlot, setCustomFilterSlot] = useState<HTMLDivElement | null>(null)
+  const userId = useAuth((s) => s.user?.id)
+  const queryClient = useQueryClient()
 
   const topicGroups = useMemo(
     () => buildOrderedTagGroups(questions, subjects, subject, (q) => q.topics ?? []),
@@ -99,7 +77,7 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     })
   }, [questions, subject, selectedTopics, selectedYears, selectedDifficulties, selectedTypes, keyword, favoritesOnly, favorites])
 
-  const pagination = useQueryListPagination(shown, 10, searchParams, setSearchParams, questions.length > 0)
+  const pagination = useQueryListPagination(shown, 15, searchParams, setSearchParams, questions.length > 0)
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = active === '官方题库'
@@ -136,19 +114,15 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
     listTop.current?.scrollIntoView({ block: 'start' })
   }
 
-  function toggleSelection(id: string) {
-    setSelected((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
+  async function saveNewCustomQuestion(input: CustomQuestionInput) {
+    const saved = await customQuestionApi.create(input)
+    queryClient.setQueryData(['custom-question', userId, saved.id], saved)
+    setCreatingCustom(false)
+    void queryClient.invalidateQueries({ queryKey: ['custom-questions', userId] })
+    toast('题目已保存', 'ok')
   }
 
-  function openSelection() {
-    const entry = crypto.randomUUID()
-    selectionEntry.current = entry
-    navigate(SELECTION_PATH, { state: { selectionEntry: entry } })
-  }
-
-  if (selecting && !hasSelectionEntry) return <Navigate to={libraryOfficialPath} replace />
-
-  const topBar = !selecting ? (
+  const topBar = (
     <>
       <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
         {TABS.map((tab) => {
@@ -168,47 +142,45 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
           )
         })}
       </SegmentedSlider>
-      {isOfficial && (
-        <div className={styles.actions} aria-label="组卷操作">
-          <button type="button" className="bh-btn bh-btn-grape" disabled={!questions.length}
-            onClick={openSelection}>{practicePaperModes.manual}</button>
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={!shown.length}
-            onClick={() => setPaperMode('filtered')}>{practicePaperModes.filtered}</button>
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={!questions.length}
-            onClick={() => setPaperMode('random')}>{practicePaperModes.random}</button>
-        </div>
-      )}
+      <div className={styles.actions} aria-label="组卷操作">
+        {!isOfficial && !USE_MOCK && (
+          <button
+            type="button"
+            className="bh-btn bh-btn-ghost"
+            onClick={() => setCreatingCustom(true)}
+          >
+            ＋ 新建题目
+          </button>
+        )}
+        <button type="button" className="bh-btn bh-btn-grape" disabled={!questions.length}
+          onClick={() => navigate(practicePaperNewPath)}>组卷</button>
+      </div>
     </>
-  ) : null
+  )
 
   return (
     <main
-      className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
+      className={`v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main ${styles.libraryMain}`}
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
-      <div ref={contentRef} className={`app-page-content${selecting ? ` ${styles.selectionPage}` : ''}`}>
+      <div
+        ref={contentRef}
+        className={`app-page-content ${styles.libraryContent}`}
+      >
         <div className="v3-page-head">
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/library" />
-              {isEditingPaper ? '编辑试卷' : selecting ? '手动选题组卷' : active}
+              {active}
             </h1>
           </div>
-          {selecting && (
-            <Link to={isEditingPaper ? practiceMinePath : libraryOfficialPath} replace className="bh-btn bh-btn-ghost">
-              {isEditingPaper ? '返回我的试卷' : '返回题库'}
-            </Link>
-          )}
         </div>
 
-        {!isOfficial && topBar && (
-          <div className={styles.topToolbar}>{topBar}</div>
-        )}
-
-        {isOfficial ? (
-          <>
+        <div className={filterStyles.card} data-reveal="item">
+          {topBar && <div className={filterStyles.cardHeader}>{topBar}</div>}
+          {isOfficial ? (
             <LibraryFilterPanel
-              header={topBar}
+              bare
               subjects={subjects}
               subject={subject}
               onSubjectChange={(next) => {
@@ -257,13 +229,19 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               onReset={resetFilters}
               resultCount={shown.length}
             />
+          ) : (
+            <div ref={setCustomFilterSlot} style={{ display: 'contents' }} />
+          )}
+        </div>
+
+        {isOfficial ? (
+          <>
 
             {shown.length ? (
               <div ref={listTop} className={styles.listSection}>
                 <div className={styles.listCard}>
                   <div className="bh-lib-list">
-                    {pagination.items.map((q, i) => {
-                      const number = pagination.offset + i + 1
+                    {pagination.items.map((q) => {
                       const code = libraryQuestionCode(q)
                       const subjectTags = new Set(
                         [q.subject, ...(q.topics ?? [])].filter((tag) => tag && tag !== '综合应用题'),
@@ -292,21 +270,22 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
                           </span>
                         </>
                       )
-                      return selecting && q.type !== '综合题' ? (
-                        <label key={q.id} className={`bh-lib-item ${styles.selectable}`}>
-                          <input type="checkbox" checked={selected.includes(q.id)} onChange={() => toggleSelection(q.id)}
-                            aria-label={`选择第 ${number} 题`} />
-                          {details}
-                        </label>
-                      ) : (
+                      return (
                         <Link key={q.id} to={libraryQuestionPath(q)} className="bh-lib-item">
                           {details}
                         </Link>
                       )
                     })}
                   </div>
+                  <Pagination
+                    variant="library"
+                    sticky
+                    page={pagination.page}
+                    pageCount={pagination.pageCount}
+                    label="题库分页"
+                    onChange={goPage}
+                  />
                 </div>
-                <Pagination page={pagination.page} pageCount={pagination.pageCount} label="题库分页" onChange={goPage} />
               </div>
             ) : (
               <div className="bh-empty">
@@ -318,32 +297,15 @@ export function LibraryPage({ editingPaper }: { editingPaper?: PracticePaperDeta
               </div>
             )}
           </>
-        ) : <CustomQuestionLibrary />}
-        {selecting && (
-          <div className={styles.selectionBar} data-reveal="off" role="region" aria-label="已选题目">
-            <div className={styles.selection}>
-              <b aria-live="polite">已选 {selected.length} 题</b>
-              {selected.length > 0 && <button type="button" className="bh-lib-reset" onClick={() => setSelected([])}>清空选题</button>}
-            </div>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={selected.length === 0}
-              onClick={() => setPaperMode('manual')}>{isEditingPaper ? '保存试卷' : '生成试卷'}</button>
-          </div>
-        )}
+        ) : <CustomQuestionLibrary filterSlot={customFilterSlot} />}
       </div>
-      {paperMode && <PracticePaperBuilder mode={paperMode} selectedIds={selected}
-        filteredIds={shown.map((q) => q.id)} catalogIds={questions.map((q) => q.id)}
-        editingPaper={editingPaper}
-        onClose={() => setPaperMode(null)} onSaved={() => {
-          if (isEditingPaper) savedEditRef.current = true
-          else if (paperMode === 'manual') setSelected([])
-        }} />}
-      {blocker.state === 'blocked' && (
-        <Modal open compact title="放弃本次选题？" onClose={blocker.reset} footer={<>
-          <button type="button" className="bh-btn bh-btn-ghost" onClick={blocker.reset}>继续选题</button>
-          <button type="button" className="bh-btn bh-btn-grape" onClick={blocker.proceed}>放弃并离开</button>
-        </>}>
-          <p>离开后，本次选中的 {selected.length} 道题将被清空。</p>
-        </Modal>
+      {creatingCustom && (
+        <CustomQuestionEditor
+          initial={blankCustomQuestion}
+          title="新建题目"
+          onClose={() => setCreatingCustom(false)}
+          onSave={saveNewCustomQuestion}
+        />
       )}
     </main>
   )

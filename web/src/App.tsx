@@ -16,7 +16,7 @@ import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
-  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern,
+  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern, practicePaperNewPath,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -74,7 +74,6 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/library', Page: LibraryPage, practice: true },
   { path: libraryOfficialPath, Page: LibraryPage, practice: true },
   { path: libraryMinePath, Page: LibraryPage, practice: true },
-  { path: '/library/select', Page: LibraryPage, practice: true },
   { path: libraryQuestionPattern, Page: LibraryQuestionPage, practice: true },
   { path: libraryCustomQuestionPattern, Page: LibraryQuestionPage },
   { path: '/classes', Page: ClassesPage },
@@ -91,6 +90,7 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: practiceComprehensivePaperPattern, Page: PracticeComprehensivePage, practice: true },
   { path: practiceMinePath, Page: PracticePage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
+  { path: practicePaperNewPath, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },
   { path: practicePaperEditPattern, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },
@@ -507,7 +507,21 @@ function AppRoutes() {
         <Route path="/landing" element={<RouteContent><IndexPage /></RouteContent>} />
 
         <Route element={<RequireAuth><AppShell><Outlet /></AppShell></RequireAuth>}>
-          {SHELL_ROUTES.map(({ path, Page, practice }) => {
+          <Route
+            path="/library"
+            element={
+              <StudyRouteContent>
+                <PracticeGate>
+                  <RouteContent><LibraryPage /></RouteContent>
+                </PracticeGate>
+              </StudyRouteContent>
+            }
+          >
+            <Route index element={null} />
+            <Route path="official" element={null} />
+            <Route path="mine" element={null} />
+          </Route>
+          {SHELL_ROUTES.filter(({ Page }) => Page !== LibraryPage).map(({ path, Page, practice }) => {
             const content = <RouteContent><Page /></RouteContent>
             return <Route key={path} path={path} element={
               <StudyRouteContent>{practice ? <PracticeGate>{content}</PracticeGate> : content}</StudyRouteContent>

@@ -17,10 +17,16 @@
 
 .topbarLeft {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-width: 0;
   flex: 1 1 280px;
+}
+
+.topbarLeft :global(.bh-btn) {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .topbarTitleWrap {
@@ -89,6 +95,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.tabsActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .panelCard {
@@ -303,6 +316,7 @@
 .pickerFilters {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 
 .pickerRow {
@@ -310,11 +324,30 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pickerRow :global(.seg-track) {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pickerRow :global(.seg-track)::-webkit-scrollbar {
+  display: none;
+}
+
+.pickerRow :global(.v41-tb-search) {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pickerList {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .pickerItem {

@@ -64,6 +64,8 @@ interface PaperInput {
   title: string
   questionIds: string[]
   randomCount?: number
+  timeLimitMinutes?: number | null
+  settings?: PracticePaperSettings | null
 }
 
 export interface PracticePaperDetail extends PracticePaper {
@@ -176,10 +178,17 @@ export const practicePapersApi = {
       }
       ids.length = input.randomCount
     }
-    const paper = { key: `mine-${crypto.randomUUID()}`, title: input.title, count: ids.length, questionIds: ids }
+    const paper: DemoPaper = {
+      key: `mine-${crypto.randomUUID()}`,
+      title: input.title,
+      count: ids.length,
+      questionIds: ids,
+      timeLimitMinutes: input.timeLimitMinutes ?? null,
+      ...(input.settings ? { settings: input.settings } : {}),
+    }
     data.mine.unshift(paper)
     saveDemo(data)
-    return { ...paper, timeLimitMinutes: null, editable: true }
+    return { ...paper, timeLimitMinutes: paper.timeLimitMinutes ?? null, editable: true }
   },
   async update(key: string, input: PaperUpdate): Promise<PracticePaper> {
     if (!USE_MOCK) return request('PATCH', `${papersPath}/${encodeURIComponent(key)}`, input)

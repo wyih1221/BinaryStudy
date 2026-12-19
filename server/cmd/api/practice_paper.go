@@ -171,9 +171,11 @@ func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int) ([]string, bo
 
 func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	var input struct {
-		Title       string
-		QuestionIDs []string
-		RandomCount int
+		Title            string
+		QuestionIDs      []string
+		RandomCount      int
+		TimeLimitMinutes json.RawMessage
+		Settings         json.RawMessage
 	}
 	if err := readStudyJSON(c, &input, false); err != nil {
 		return nil, err
@@ -185,6 +187,22 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if len(input.QuestionIDs) == 0 || input.RandomCount < 0 || input.RandomCount > len(input.QuestionIDs) {
 		return nil, invalidStudy("请检查组卷题量")
 	}
+	var minutes *int
+	if input.TimeLimitMinutes != nil && (json.Unmarshal(input.TimeLimitMinutes, &minutes) != nil ||
+		(minutes != nil && (*minutes < 1 || *minutes > 300))) {
+		return nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
+	}
+	var settings *practicePaperSettings
+	if input.Settings != nil {
+		parsed, err := unmarshalPaperSettings(input.Settings)
+		if err != nil {
+			return nil, invalidStudy("试卷设置格式无效")
+		}
+		if err := validatePaperSettings(parsed); err != nil {
+			return nil, err
+		}
+		settings = parsed
+	}
 	if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
 		return nil, err
 	}
@@ -193,20 +211,39 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		rand.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
 		ids = ids[:input.RandomCount]
 	}
-	return insertPracticePaper(ctx, tx, userID, input.Title, ids)
+	return insertPracticePaperWithOptions(ctx, tx, userID, input.Title, ids, minutes, settings)
 }
 
 func insertPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, title string, ids []string) (practicePaper, error) {
+	return insertPracticePaperWithOptions(ctx, tx, userID, title, ids, nil, nil)
+}
+
+func insertPracticePaperWithOptions(ctx context.Context, tx *sql.Tx, userID int64, title string, ids []string, minutes *int, settings *practicePaperSettings) (practicePaper, error) {
 	questionIDs, err := json.Marshal(ids)
 	if err != nil {
 		return practicePaper{}, err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO practice_paper (user_id,title,question_ids) VALUES (?,?,?)", userID, title, questionIDs)
+	var rawSettings any
+	if settings != nil {
+		b, err := json.Marshal(settings)
+		if err != nil {
+			return practicePaper{}, err
+		}
+		rawSettings = b
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO practice_paper (user_id,title,question_ids,time_limit_minutes,settings) VALUES (?,?,?,?,?)", userID, title, questionIDs, minutes, rawSettings)
 	if err != nil {
 		return practicePaper{}, err
 	}
 	id, err := result.LastInsertId()
-	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: title, Count: len(ids), Editable: true}, err
+	return practicePaper{
+		Key:              fmt.Sprintf("mine-%d", id),
+		Title:            title,
+		Count:            len(ids),
+		TimeLimitMinutes: minutes,
+		Editable:         true,
+		Settings:         settings,
+	}, err
 }
 
 func validateCatalogQuestionIDs(ctx context.Context, tx *sql.Tx, questionIDs []string) error {

@@ -10,7 +10,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { toast } from '../../lib/toast'
-import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
+import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
@@ -411,7 +411,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
               <SearchInput className={toolbar.search} type="search" value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="搜索试卷名称" aria-label="搜索试卷" />
-              <Link className="bh-btn bh-btn-grape" to="/library">去题库组卷</Link>
+              <Link className="bh-btn bh-btn-grape" to={practicePaperNewPath}>组卷</Link>
             </div>
           </div>
         </section>}

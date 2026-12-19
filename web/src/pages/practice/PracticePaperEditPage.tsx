@@ -16,6 +16,7 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { GradingMode, PracticePaperDetail, PracticePaperSection, PracticePaperSettings } from '../../api/practicePapers'
+import { PracticePaperBuilder } from '../library/PracticePaperBuilder'
 import { PracticePaperPreviewModal } from './PracticePaperPreviewModal'
 import styles from './PracticePaperEditPage.module.css'
 
@@ -24,6 +25,16 @@ type SortKind = 'subject' | 'year' | 'difficulty' | 'shuffle'
 
 const LEVEL_RANK: Record<string, number> = { '简单': 1, '中等': 2, '较难': 3, '未标注': 4 }
 const SUBJECT_LIST = ['数据结构', '计算机组成原理', '操作系统', '计算机网络']
+
+const EMPTY_PAPER_DETAIL: PracticePaperDetail = {
+  key: '',
+  title: '自定义试卷',
+  count: 0,
+  timeLimitMinutes: null,
+  editable: true,
+  settings: null,
+  questionIds: [],
+}
 
 function buildInitialSections(detail: PracticePaperDetail): PracticePaperSection[] {
   const validSet = new Set(detail.questionIds)
@@ -46,20 +57,23 @@ function buildInitialSections(detail: PracticePaperDetail): PracticePaperSection
 
 export function PracticePaperEditPage() {
   const { paperKey } = useParams()
+  const isCreate = !paperKey
   const userId = useAuth((state) => state.user?.id)
   const query = useQuery({
     queryKey: ['practice-paper-detail', userId, paperKey],
     queryFn: () => practicePapersApi.getPaper(paperKey!),
-    enabled: Boolean(paperKey),
+    enabled: !isCreate,
     refetchOnMount: 'always',
   })
 
-  if (!paperKey || query.isError || (query.data && !query.data.editable)) {
-    const message = !paperKey
-      ? '找不到这份试卷。'
-      : query.isError
-        ? query.error.message
-        : '此试卷已有练习记录，无法直接编辑，可返回「我的试卷」复制为新卷后编辑。'
+  if (isCreate) {
+    return <PaperEditorWorkbench key="create" mode="create" detail={EMPTY_PAPER_DETAIL} />
+  }
+
+  if (query.isError || (query.data && !query.data.editable)) {
+    const message = query.isError
+      ? query.error.message
+      : '此试卷已有练习记录，无法直接编辑，可返回「我的试卷」复制为新卷后编辑。'
     return (
       <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
         <div className="app-page-content">
@@ -83,10 +97,11 @@ export function PracticePaperEditPage() {
   }
 
   const stateKey = `${query.data.key}:${query.data.title}:${query.data.questionIds.join(',')}:${JSON.stringify(query.data.settings ?? null)}`
-  return <PaperEditorWorkbench key={stateKey} detail={query.data} />
+  return <PaperEditorWorkbench key={stateKey} mode="edit" detail={query.data} />
 }
 
-function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
+function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detail: PracticePaperDetail }) {
+  const isCreate = mode === 'create'
   const navigate = useNavigate()
   const client = useQueryClient()
   const allCatalog = usePracticeStore((s) => s.questions)
@@ -94,7 +109,8 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
   const choiceCatalog = useMemo(() => allCatalog.filter((q) => q.type !== '综合题'), [allCatalog])
   const questionsById = useMemo(() => new Map(choiceCatalog.map((q) => [q.id, q])), [choiceCatalog])
 
-  const [tab, setTab] = useState<EditorTab>('arrange')
+  const [tab, setTab] = useState<EditorTab>(isCreate ? 'pick' : 'arrange')
+  const [builderMode, setBuilderMode] = useState<'filtered' | 'random' | null>(null)
   const [title, setTitle] = useState(detail.title)
   const [description, setDescription] = useState(detail.settings?.description ?? '')
   const [tags, setTags] = useState<string[]>(detail.settings?.tags ?? [])
@@ -163,7 +179,20 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
   }), [title, timed, minutesInput, flatQuestionIds, currentSettings])
 
   const savedRef = useRef(false)
-  const isDirty = currentSnapshot !== initialSnapshot
+  const isDirty = isCreate
+    ? (
+      flatQuestionIds.length > 0
+      || title.trim() !== detail.title
+      || description.trim() !== ''
+      || tags.length > 0
+      || timed
+      || defaultPoints !== 2
+      || passPercent !== 60
+      || shuffleQuestions
+      || shuffleOptions
+      || gradingMode !== 'instant'
+    )
+    : currentSnapshot !== initialSnapshot
 
   useBeforeUnload((event) => {
     if (!isDirty || savedRef.current) return
@@ -228,6 +257,14 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
       if (timed && (!Number.isInteger(mins) || mins! < 1 || mins! > 300)) {
         throw new Error('限时分钟数必须为 1 至 300 的整数')
       }
+      if (isCreate) {
+        return practicePapersApi.create({
+          title: title.trim(),
+          questionIds: flatQuestionIds,
+          timeLimitMinutes: mins,
+          settings: currentSettings,
+        })
+      }
       return practicePapersApi.update(detail.key, {
         title: title.trim(),
         questionIds: flatQuestionIds,
@@ -239,7 +276,7 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
       savedRef.current = true
       void client.invalidateQueries({ queryKey: practicePapersKey })
       void client.invalidateQueries({ queryKey: ['practice-paper-detail'] })
-      toast('试卷已保存', 'ok')
+      toast(isCreate ? '试卷已创建' : '试卷已保存', 'ok')
       navigate(practiceMinePath)
     },
     onError: (err) => toast(err instanceof Error ? err.message : '保存失败', 'error'),
@@ -484,7 +521,7 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
               <Link className="bh-btn bh-btn-ghost" to={practiceMinePath}>← 返回我的试卷</Link>
               <div className={styles.topbarTitleWrap}>
                 <h1 className={styles.topbarTitle}>
-                  <PageTitleIcon route="/practice" /> {title.trim() || '编辑试卷'}
+                  <PageTitleIcon route="/practice" /> {title.trim() || (isCreate ? '新建组卷' : '编辑试卷')}
                 </h1>
                 <p className={styles.topbarSub}>
                   {flatQuestionIds.length} 题 · 总分 {totalPoints} 分
@@ -497,10 +534,14 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
             <div className={styles.topbarActions}>
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={() => setPreviewOpen(true)}>预览 / 打印</button>
-              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy}
-                onClick={() => duplicateMutation.mutate()}>复制为新卷</button>
-              <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} disabled={busy}
-                onClick={() => setDeleteOpen(true)}>删除</button>
+              {!isCreate && (
+                <>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy}
+                    onClick={() => duplicateMutation.mutate()}>复制为新卷</button>
+                  <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} disabled={busy}
+                    onClick={() => setDeleteOpen(true)}>删除</button>
+                </>
+              )}
               <button type="button" className="bh-btn bh-btn-grape" disabled={busy || flatQuestionIds.length === 0 || !title.trim()}
                 onClick={() => saveMutation.mutate()}>
                 {saveMutation.isPending ? '正在保存…' : '保存试卷'}
@@ -520,7 +561,17 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
                   <button type="button" role="tab" aria-selected={tab === 'settings'} aria-pressed={tab === 'settings'}
                     onClick={() => setTab('settings')}>试卷设置</button>
                 </SegmentedSlider>
-                <Link className="bh-btn bh-btn-ghost" to={libraryMinePath}>＋ 自建题目</Link>
+                <div className={styles.tabsActions}>
+                  {isCreate && (
+                    <>
+                      <button type="button" className="bh-btn bh-btn-ghost" disabled={!filteredCatalog.length}
+                        onClick={() => setBuilderMode('filtered')}>按筛选结果组卷</button>
+                      <button type="button" className="bh-btn bh-btn-ghost" disabled={!choiceCatalog.length}
+                        onClick={() => setBuilderMode('random')}>随机组卷</button>
+                    </>
+                  )}
+                  <Link className="bh-btn bh-btn-ghost" to={libraryMinePath}>＋ 自建题目</Link>
+                </div>
               </div>
 
               {/* Tab 1: 题目编排 */}
@@ -952,6 +1003,17 @@ function PaperEditorWorkbench({ detail }: { detail: PracticePaperDetail }) {
       }>
         <p>删除后「{title || detail.title}」将从我的试卷中移除，无法恢复。</p>
       </Modal>
+
+      {builderMode && (
+        <PracticePaperBuilder
+          mode={builderMode}
+          selectedIds={flatQuestionIds}
+          filteredIds={filteredCatalog.map((q) => q.id)}
+          catalogIds={choiceCatalog.map((q) => q.id)}
+          onClose={() => setBuilderMode(null)}
+          onSaved={() => { savedRef.current = true }}
+        />
+      )}
 
       {blocker.state === 'blocked' && (
         <Modal open compact title="放弃未保存的修改？" onClose={blocker.reset} footer={
