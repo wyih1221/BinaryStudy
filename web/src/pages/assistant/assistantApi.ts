@@ -27,15 +27,21 @@ export interface ChatMessage {
 
 export interface TitleRenamePlan {
   status: 'pending' | 'applied' | 'cancelled'
-  items: {
-    id: number
-    kind: 'note' | 'mind_map'
-    before: string
-    after: string
-    status?: 'succeeded' | 'failed'
-    reason?: string
-  }[]
+  revision: number
+  items: TitleRenameItem[]
+  retry?: TitleRenameItem[]
 }
+
+interface TitleRenameItem {
+  id: number
+  kind: 'note' | 'mind_map'
+  before: string
+  after: string
+  status?: 'succeeded' | 'failed' | 'skipped'
+  reason?: string
+}
+
+export type TitleRenameAction = 'confirm' | 'cancel' | 'retry'
 
 export interface Transcript {
   notePlan?: import('./notePlan').NotePlan
@@ -194,8 +200,8 @@ export async function updateNoteEdit(
   return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/note-edit`, { action })
 }
 
-export function updateTitleRename(conversationId: string, messageId: number, action: 'confirm' | 'cancel') {
-  return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/title-rename`, { action })
+export function updateTitleRename(conversationId: string, messageId: number, action: TitleRenameAction, revision: number) {
+  return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/title-rename`, { action, revision })
 }
 
 export async function streamConversationMessage(

@@ -31,8 +31,16 @@ type assistantRenameItem struct {
 }
 
 type assistantRenamePlan struct {
-	Status string                `json:"status"`
-	Items  []assistantRenameItem `json:"items"`
+	Status   string                 `json:"status"`
+	Items    []assistantRenameItem  `json:"items"`
+	Prefix   string                 `json:"prefix,omitempty"`
+	Revision int                    `json:"revision"`
+	Retry    []assistantRenameRetry `json:"retry,omitempty"`
+}
+
+type assistantRenameRetry struct {
+	Index int `json:"index"`
+	assistantRenameItem
 }
 
 const renameScope = `所有(?:正式)?笔记和(?:个人)?思维导图(?:的)?标题(?:前面|开头)?的?`
@@ -75,7 +83,7 @@ func previewAssistantRename(ctx context.Context, tx *sql.Tx, owner int64, input 
 	if prefix == "" {
 		return nil, diaryInputError("请指定要去掉的标题前缀")
 	}
-	plan := &assistantRenamePlan{Status: "pending"}
+	plan := &assistantRenamePlan{Status: "pending", Prefix: prefix}
 	for _, scope := range []struct {
 		kind string
 		ids  []int64
@@ -155,14 +163,116 @@ func applyAssistantRenameItem(ctx context.Context, tx *sql.Tx, owner int64, item
 	return nil
 }
 
+func (plan *assistantRenamePlan) previewRetry(ctx context.Context, tx *sql.Tx, owner int64) error {
+	for index, previous := range plan.Items {
+		if previous.Status != "failed" {
+			continue
+		}
+		if plan.Prefix == "" {
+			if oldPrefix, ok := strings.CutSuffix(strings.TrimSpace(previous.Before), previous.After); ok {
+				plan.Prefix = strings.TrimSpace(oldPrefix)
+			}
+		}
+		next := assistantRenameRetry{Index: index, assistantRenameItem: previous}
+		table, available, err := renameTable(previous.Kind)
+		if err != nil {
+			return err
+		}
+		var title string
+		err = tx.QueryRowContext(ctx, "SELECT title FROM "+table+" WHERE id=? AND owner_id=? AND "+available,
+			previous.ID, owner).Scan(&title)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			next.Reason = "记录已删除或不可访问，本次无法重试"
+		case err != nil:
+			return err
+		default:
+			next.assistantRenameItem = rebaseAssistantRenameItem(previous, plan.Prefix, title)
+		}
+		plan.Retry = append(plan.Retry, next)
+	}
+	return nil
+}
+
+func rebaseAssistantRenameItem(previous assistantRenameItem, prefix, title string) assistantRenameItem {
+	next := assistantRenameItem{ID: previous.ID, Kind: previous.Kind, Before: title, After: title}
+	rest, hasPrefix := strings.CutPrefix(title, prefix)
+	switch {
+	case prefix == "":
+		next.Status, next.Reason = "failed", "无法确认原前缀，请重新发起改名"
+	case !hasPrefix:
+		next.Status, next.Reason = "skipped", "当前标题已无该前缀，无需修改"
+	case strings.TrimSpace(rest) == "":
+		next.Status, next.Reason = "failed", "去掉前缀后标题会为空"
+	default:
+		next.After = strings.TrimSpace(rest)
+	}
+	return next
+}
+
+func (plan *assistantRenamePlan) confirm(ctx context.Context, tx *sql.Tx, owner int64) (string, error) {
+	if len(plan.Retry) == 0 {
+		for i := range plan.Items {
+			if err := applyAssistantRenameItem(ctx, tx, owner, &plan.Items[i]); err != nil {
+				return "", err
+			}
+		}
+	} else {
+		for _, item := range plan.Retry {
+			if item.Status == "" {
+				if err := applyAssistantRenameItem(ctx, tx, owner, &item.assistantRenameItem); err != nil {
+					return "", err
+				}
+			} else if item.Status == "skipped" {
+				// Recheck the observation without writing: the prefix may have reappeared.
+				table, available, err := renameTable(item.Kind)
+				if err != nil {
+					return "", err
+				}
+				var title string
+				err = tx.QueryRowContext(ctx, "SELECT title FROM "+table+" WHERE id=? AND owner_id=? AND "+available+" FOR UPDATE",
+					item.ID, owner).Scan(&title)
+				switch {
+				case errors.Is(err, sql.ErrNoRows):
+					item.Status, item.Reason = "failed", "记录已删除或不可访问"
+				case err != nil:
+					return "", err
+				case title != item.Before:
+					item.Status, item.Reason = "failed", "标题在重新预览后已改变，请重新预览"
+				}
+			}
+			plan.Items[item.Index] = item.assistantRenameItem
+		}
+		plan.Retry = nil
+	}
+	plan.Status = "applied"
+	succeeded, skipped := 0, 0
+	for _, item := range plan.Items {
+		switch item.Status {
+		case "succeeded":
+			succeeded++
+		case "skipped":
+			skipped++
+		}
+	}
+	summary := fmt.Sprintf("已逐项回读核对。成功 %d 项，失败 %d 项。", succeeded, len(plan.Items)-succeeded-skipped)
+	if skipped > 0 {
+		summary += fmt.Sprintf("无需修改 %d 项。", skipped)
+	}
+	return summary, nil
+}
+
 func assistantRenameAction(db *sql.DB) accountAction {
 	return func(c *gin.Context, ctx context.Context, owner, version int64) error {
-		var input struct{ Action string }
+		var input struct {
+			Action   string
+			Revision int
+		}
 		if !bindAccountInput(c, &input) {
 			return nil
 		}
-		if input.Action != "confirm" && input.Action != "cancel" {
-			badAccountInput(c, "请选择确认或取消改名")
+		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" {
+			badAccountInput(c, "请选择确认、取消或重新预览改名")
 			return nil
 		}
 		messageID, _ := strconv.ParseInt(c.Param("messageId"), 10, 64)
@@ -194,22 +304,32 @@ func assistantRenameAction(db *sql.DB) accountAction {
 			return err
 		}
 		message.RenamePlan = &plan
-		if plan.Status == "pending" {
-			if input.Action == "cancel" {
-				plan.Status, message.Content = "cancelled", "已取消批量改名。"
-			} else {
-				succeeded := 0
-				for i := range plan.Items {
-					if err := applyAssistantRenameItem(ctx, tx, owner, &plan.Items[i]); err != nil {
-						return err
-					}
-					if plan.Items[i].Status == "succeeded" {
-						succeeded++
-					}
+		changed := false
+		pending := plan.Status == "pending" || len(plan.Retry) > 0
+		if input.Revision == plan.Revision {
+			switch {
+			case pending && input.Action == "cancel":
+				if len(plan.Retry) > 0 {
+					plan.Retry = nil
+				} else {
+					plan.Status, message.Content = "cancelled", "已取消批量改名。"
 				}
-				plan.Status = "applied"
-				message.Content = fmt.Sprintf("已逐项回读核对。成功 %d 项，失败 %d 项。", succeeded, len(plan.Items)-succeeded)
+				changed = true
+			case pending && input.Action == "confirm":
+				message.Content, err = plan.confirm(ctx, tx, owner)
+				if err != nil {
+					return err
+				}
+				changed = true
+			case plan.Status == "applied" && !pending && input.Action == "retry":
+				if err := plan.previewRetry(ctx, tx, owner); err != nil {
+					return err
+				}
+				changed = len(plan.Retry) > 0
 			}
+		}
+		if changed {
+			plan.Revision++
 			encoded, err := json.Marshal(plan)
 			if err != nil {
 				return err

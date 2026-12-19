@@ -22,6 +22,7 @@ import {
   updateTitleRename,
   type Conversation,
   type Transcript,
+  type TitleRenameAction,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
@@ -517,13 +518,17 @@ export function AssistantPage() {
     }
   }
 
-  async function handleEditAction(id: number, action: 'confirm' | 'cancel', kind: 'note' | 'rename') {
+  async function handleEditAction(edit:
+    | { kind: 'note'; id: number; action: 'confirm' | 'cancel' }
+    | { kind: 'rename'; id: number; action: TitleRenameAction; revision: number },
+  ) {
     if (pending || currentId == null) return
     setError('')
     setPending('edit')
     try {
-      const update = kind === 'rename' ? updateTitleRename : updateNoteEdit
-      const updated = await update(currentId, id, action)
+      const updated = edit.kind === 'rename'
+        ? await updateTitleRename(currentId, edit.id, edit.action, edit.revision)
+        : await updateNoteEdit(currentId, edit.id, edit.action)
       queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
         previous
           ? {
@@ -533,10 +538,11 @@ export function AssistantPage() {
           : previous,
       )
       void queryClient.invalidateQueries({ queryKey: transcriptKey })
-      if (updated.noteEdit?.status === 'applied' || updated.renamePlan?.status === 'applied') {
+      const renameApplied = edit.action === 'confirm' && updated.renamePlan?.status === 'applied' && !updated.renamePlan.retry
+      if (updated.noteEdit?.status === 'applied' || renameApplied) {
         void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
       }
-      if (updated.renamePlan?.status === 'applied') {
+      if (renameApplied) {
         void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
         void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
       }
@@ -1018,14 +1024,14 @@ export function AssistantPage() {
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
                                 disabled={!!pending}
-                                onAction={(action) => void handleEditAction(item.id, action, 'note')}
+                                onAction={(action) => void handleEditAction({ kind: 'note', id: item.id, action })}
                               />
                             )}
                             {item.renamePlan && (
                               <TitleRenameCard
                                 plan={item.renamePlan}
                                 disabled={!!pending}
-                                onAction={(action) => void handleEditAction(item.id, action, 'rename')}
+                                onAction={(action, revision) => void handleEditAction({ kind: 'rename', id: item.id, action, revision })}
                               />
                             )}
                             {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}

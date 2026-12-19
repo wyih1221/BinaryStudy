@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { renderDiary } from '../diary/diaryMarkdown'
 import diaryStyles from '../diary/DiaryPage.module.css'
-import type { NoteEdit, TitleRenamePlan } from './assistantApi'
+import type { NoteEdit, TitleRenameAction, TitleRenamePlan } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
 const noteFields = { date: '日期', time: '时刻', title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
@@ -89,8 +89,13 @@ export function NoteEditCard({
 export function TitleRenameCard({ plan, disabled, onAction }: {
   plan: TitleRenamePlan
   disabled: boolean
-  onAction: (action: 'confirm' | 'cancel') => void
+  onAction: (action: TitleRenameAction, revision: number) => void
 }) {
+  const dispatch = (action: TitleRenameAction) => onAction(action, plan.revision)
+  const retry = plan.retry
+  const canApplyRetry = retry?.some(item => !item.status)
+  const canFinishRetry = canApplyRetry || retry?.some(item => item.status === 'skipped')
+  const hasFailures = plan.items.some(item => item.status === 'failed')
   return (
     <section className={styles.editCard} aria-label="批量改名">
       <div className={styles.editHeader}>
@@ -102,19 +107,52 @@ export function TitleRenameCard({ plan, disabled, onAction }: {
       <ul className={styles.editChanges} aria-label="标题改动明细">
         {plan.items.map(item => (
           <li key={`${item.kind}-${item.id}`}>
-            <strong>{item.kind === 'note' ? '笔记' : '思维导图'}</strong> {item.before} → {item.after}
+            <strong>{item.kind === 'note' ? '笔记' : '思维导图'}</strong> {item.before}
+            {item.before !== item.after && <> → {item.after}</>}
             {item.status === 'succeeded' && (
               <> · <Link to={item.kind === 'note' ? `/notes/${item.id}` : `/mind-map/${item.id}`}>成功，打开核对</Link></>
             )}
             {item.status === 'failed' && <> · 失败，{item.reason}</>}
+            {item.status === 'skipped' && <> · {item.reason}</>}
           </li>
         ))}
       </ul>
       {plan.status === 'pending' && (
         <div className={styles.editActions}>
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => onAction('cancel')}>取消</button>
-          <button type="button" className="bh-btn bh-btn-grape" disabled={disabled} onClick={() => onAction('confirm')}>确认批量改名</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => dispatch('cancel')}>取消</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={disabled} onClick={() => dispatch('confirm')}>确认批量改名</button>
         </div>
+      )}
+      {plan.status === 'applied' && hasFailures && !retry && (
+        <div className={styles.editActions}>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => dispatch('retry')}>
+            重新预览失败项
+          </button>
+        </div>
+      )}
+      {retry && (
+        <section aria-label="失败项重新预览">
+          <p className={styles.editTitle}>失败项重新预览</p>
+          <ul className={styles.editChanges}>
+            {retry.map(item => (
+              <li key={`${item.kind}-${item.id}`}>
+                <strong>{item.kind === 'note' ? '笔记' : '思维导图'}</strong> {item.before}
+                {!item.status && <> → {item.after}</>}
+                {item.reason && <> · {item.reason}</>}
+              </li>
+            ))}
+          </ul>
+          <div className={styles.editActions}>
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => dispatch('cancel')}>
+              取消重试
+            </button>
+            {canFinishRetry && (
+              <button type="button" className="bh-btn bh-btn-grape" disabled={disabled} onClick={() => dispatch('confirm')}>
+                {canApplyRetry ? '确认重试失败项' : '保存核对结果'}
+              </button>
+            )}
+          </div>
+        </section>
       )}
     </section>
   )

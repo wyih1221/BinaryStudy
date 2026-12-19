@@ -22,3 +22,24 @@ func TestExplicitAssistantRenameRequiresClearScopeAndPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantRenameRetryUsesCurrentTitle(t *testing.T) {
+	previous := assistantRenameItem{ID: 42, Kind: "note", Before: "【测试】 旧标题", After: "旧标题", Status: "failed"}
+	for _, tc := range []struct {
+		name, prefix, current, after, status string
+	}{
+		{"use latest title", "【测试】", "【测试】 新标题", "新标题", ""},
+		{"keep manual title", "【测试】", "手工标题", "手工标题", "skipped"},
+		{"prefix inside title", "【测试】", "例题【测试】", "例题【测试】", "skipped"},
+		{"empty title", "【测试】", "【测试】", "【测试】", "failed"},
+		{"missing legacy prefix", "", "新标题", "新标题", "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := rebaseAssistantRenameItem(previous, tc.prefix, tc.current)
+			if item.ID != previous.ID || item.Kind != previous.Kind || item.Before != tc.current ||
+				item.After != tc.after || item.Status != tc.status {
+				t.Fatalf("unexpected retry preview %+v", item)
+			}
+		})
+	}
+}
