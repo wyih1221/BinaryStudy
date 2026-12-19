@@ -339,6 +339,54 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(("delta", {"content": "今天做了 5 道题。"}), events[1])
         self.assertEqual(("done", {"message": "今天做了 5 道题。"}), events[2])
 
+    def test_notes_fortune_and_mindmaps_in_one_model_turn(self):
+        self.input["message"] = "我今天新建笔记、抽签、创建思维导图了吗？"
+        calls = [tool_call("search_notes", **{"from": "2026-12-15", "to": "2026-12-15"}),
+                 tool_call("query_fortune"), tool_call("query_mindmap", operation="list", scope="mine")]
+        batch = {"tool_calls": [reply["tool_calls"][0] for reply in calls]}
+        data = [{"items": [{"title": "今天的笔记"}]}, {"items": [{"id": 3}]}, {"items": [{"title": "我的导图"}]}]
+        final = {"content": "已查到今天的笔记、抽签和导图。"}
+
+        def check_history(messages):
+            self.assertEqual(batch["tool_calls"], messages[-4]["tool_calls"])
+            self.assertEqual([call["id"] for call in batch["tool_calls"]],
+                             [item["tool_call_id"] for item in messages[-3:]])
+            self.assertEqual(data, [json.loads(item["content"]) for item in messages[-3:]])
+
+        async def fake_stream(_key, messages, _tools, **_kwargs):
+            if messages[-1]["role"] == "user":
+                yield "message", batch
+            else:
+                check_history(messages)
+                yield "message", final
+
+        async def fake_complete(_key, messages, _tools, **_kwargs):
+            if messages[-1]["role"] == "user":
+                return batch
+            check_history(messages)
+            return final
+
+        for endpoint in ("stream", "run"):
+            with self.subTest(endpoint=endpoint), patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.complete", side_effect=fake_complete), patch("main.gateway_data", side_effect=data) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual(final["content"], result.get("message"), result)
+                self.assertEqual(["/notes", "/fortune", "/mindmaps"],
+                                 [call.args[1] for call in gateway.await_args_list])
+
+    def test_batch_with_write_is_rejected_before_any_tool_runs(self):
+        batch = {"tool_calls": [tool_call("query_fortune")["tool_calls"][0],
+                                tool_call("draw_fortune", subject="数据结构", wish="复习")["tool_calls"][0]]}
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", batch
+
+        with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data") as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        self.assertEqual("error", parse_sse(response.text)[-1][0])
+        gateway.assert_not_called()
+
     def test_preview_note_edit_emits_done(self):
         self.input["message"] = "把笔记标题改成新标题"
 
