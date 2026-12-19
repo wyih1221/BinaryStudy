@@ -19,6 +19,7 @@ import {
   renameConversation,
   streamConversationMessage,
   updateNoteEdit,
+  updateTitleRename,
   type Conversation,
   type Transcript,
 } from './assistantApi'
@@ -29,7 +30,7 @@ import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
 import { useFocusTimer } from '../focus/FocusTimerProvider'
-import { MarkdownReply, NoteEditCard, NoteLinkCard } from './NoteCards'
+import { MarkdownReply, NoteEditCard, NoteLinkCard, TitleRenameCard } from './NoteCards'
 import styles from './AssistantPage.module.css'
 
 const starterPrompts = [
@@ -68,6 +69,12 @@ const starterPrompts = [
     title: '复评上次练习',
     desc: '按同一批错题比较复练前后的作答结果',
     prompt: '复评复练结果',
+  },
+  {
+    id: 'rename',
+    title: '批量改标题',
+    desc: '输入要删除的标题前缀，发送后查看预览',
+    prompt: '去掉所有笔记和个人思维导图标题的「」前缀',
   },
 ] as const
 
@@ -510,12 +517,13 @@ export function AssistantPage() {
     }
   }
 
-  async function handleNoteEditAction(id: number, action: 'confirm' | 'cancel') {
+  async function handleEditAction(id: number, action: 'confirm' | 'cancel', kind: 'note' | 'rename') {
     if (pending || currentId == null) return
     setError('')
     setPending('edit')
     try {
-      const updated = await updateNoteEdit(currentId, id, action)
+      const update = kind === 'rename' ? updateTitleRename : updateNoteEdit
+      const updated = await update(currentId, id, action)
       queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
         previous
           ? {
@@ -525,11 +533,15 @@ export function AssistantPage() {
           : previous,
       )
       void queryClient.invalidateQueries({ queryKey: transcriptKey })
-      if (updated.noteEdit?.status === 'applied') {
+      if (updated.noteEdit?.status === 'applied' || updated.renamePlan?.status === 'applied') {
         void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
       }
+      if (updated.renamePlan?.status === 'applied') {
+        void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+        void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
+      }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '更新笔记失败，请重试')
+      setError(failure instanceof Error ? failure.message : '更新失败，请重试')
     } finally {
       setPending(undefined)
     }
@@ -1006,7 +1018,14 @@ export function AssistantPage() {
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
                                 disabled={!!pending}
-                                onAction={(action) => void handleNoteEditAction(item.id, action)}
+                                onAction={(action) => void handleEditAction(item.id, action, 'note')}
+                              />
+                            )}
+                            {item.renamePlan && (
+                              <TitleRenameCard
+                                plan={item.renamePlan}
+                                disabled={!!pending}
+                                onAction={(action) => void handleEditAction(item.id, action, 'rename')}
                               />
                             )}
                             {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}
@@ -1073,7 +1092,18 @@ export function AssistantPage() {
                     className={styles.promptPill}
                     title={item.desc}
                     disabled={!!pending || (currentId != null && !transcript.data && !USE_MOCK)}
-                    onClick={() => handleStarterClick(item.prompt)}
+                    onClick={() => {
+                      if (item.id === 'rename') {
+                        setMessage(item.prompt)
+                        requestAnimationFrame(() => {
+                          const position = item.prompt.indexOf('」')
+                          textareaRef.current?.focus()
+                          textareaRef.current?.setSelectionRange(position, position)
+                        })
+                      } else {
+                        handleStarterClick(item.prompt)
+                      }
+                    }}
                   >
                     <PromptIcon id={item.id} />
                     <span>{item.title}</span>

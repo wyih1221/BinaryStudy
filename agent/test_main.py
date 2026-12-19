@@ -387,6 +387,20 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("error", parse_sse(response.text)[-1][0])
         gateway.assert_not_called()
 
+    def test_title_rename_tool_only_proposes_a_preview(self):
+        self.input["message"] = "去掉刚才那篇笔记和那张导图标题前的「【测试】」"
+        arguments = {"prefix": "【测试】", "note_ids": [21], "mind_map_ids": [43]}
+
+        async def fake_stream(_key, _messages, tools, **_kwargs):
+            self.assertIn("plan_title_rename", [tool["function"]["name"] for tool in tools])
+            yield "message", tool_call("plan_title_rename", **arguments)
+
+        with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data") as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        self.assertEqual("done", parse_sse(response.text)[-1][0])
+        self.assertEqual(arguments, parse_sse(response.text)[-1][1]["rename"])
+        gateway.assert_not_called()
+
     def test_preview_note_edit_emits_done(self):
         self.input["message"] = "把笔记标题改成新标题"
 

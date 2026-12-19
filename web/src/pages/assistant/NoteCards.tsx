@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { renderDiary } from '../diary/diaryMarkdown'
 import diaryStyles from '../diary/DiaryPage.module.css'
-import type { NoteEdit } from './assistantApi'
+import type { NoteEdit, TitleRenamePlan } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
 const noteFields = { date: '日期', time: '时刻', title: '标题', body: '正文', tags: '标签', mood: '心情', paper: '纸色' }
@@ -83,6 +83,40 @@ export function NoteEditCard({
         </div>
       )}
     </div>
+  )
+}
+
+export function TitleRenameCard({ plan, disabled, onAction }: {
+  plan: TitleRenamePlan
+  disabled: boolean
+  onAction: (action: 'confirm' | 'cancel') => void
+}) {
+  return (
+    <section className={styles.editCard} aria-label="批量改名">
+      <div className={styles.editHeader}>
+        <span className={styles.editTitle}>{plan.status === 'pending' ? '批量改名预览' : '批量改名结果'}</span>
+        <span className={styles.statusBadge} data-status={plan.status}>
+          {plan.status === 'applied' ? '已核对' : editStatusLabels[plan.status]}
+        </span>
+      </div>
+      <ul className={styles.editChanges} aria-label="标题改动明细">
+        {plan.items.map(item => (
+          <li key={`${item.kind}-${item.id}`}>
+            <strong>{item.kind === 'note' ? '笔记' : '思维导图'}</strong> {item.before} → {item.after}
+            {item.status === 'succeeded' && (
+              <> · <Link to={item.kind === 'note' ? `/notes/${item.id}` : `/mind-map/${item.id}`}>成功，打开核对</Link></>
+            )}
+            {item.status === 'failed' && <> · 失败，{item.reason}</>}
+          </li>
+        ))}
+      </ul>
+      {plan.status === 'pending' && (
+        <div className={styles.editActions}>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => onAction('cancel')}>取消</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={disabled} onClick={() => onAction('confirm')}>确认批量改名</button>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -175,7 +175,7 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 		var editJSON []byte
 		err = tx.QueryRowContext(ctx, `SELECT m.content,m.note_id,m.note_title,m.note_edit
 			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_edit IS NOT NULL FOR UPDATE`,
+			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_id IS NOT NULL AND m.note_edit IS NOT NULL FOR UPDATE`,
 			messageID, assistantConversationID(c), owner).
 			Scan(&message.Content, &noteID, &message.NoteTitle, &editJSON)
 		if errors.Is(err, sql.ErrNoRows) {

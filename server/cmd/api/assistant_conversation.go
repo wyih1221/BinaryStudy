@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,12 +30,13 @@ type assistantConversation struct {
 }
 
 type assistantMessage struct {
-	ID        int64           `json:"id"`
-	Role      string          `json:"role"`
-	Content   string          `json:"content"`
-	NoteID    *int64          `json:"noteId,omitempty"`
-	NoteTitle *string         `json:"noteTitle,omitempty"`
-	NoteEdit  json.RawMessage `json:"noteEdit,omitempty"`
+	ID         int64                `json:"id"`
+	Role       string               `json:"role"`
+	Content    string               `json:"content"`
+	NoteID     *int64               `json:"noteId,omitempty"`
+	NoteTitle  *string              `json:"noteTitle,omitempty"`
+	NoteEdit   json.RawMessage      `json:"noteEdit,omitempty"`
+	RenamePlan *assistantRenamePlan `json:"renamePlan,omitempty"`
 }
 
 type assistantContextMessage struct {
@@ -46,6 +48,7 @@ type assistantContextMessage struct {
 func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	const path = "/api/assistant/conversations"
 	router.POST(path+"/:id/messages/:messageId/note-edit", accountEndpoint(db, secret, assistantNoteEditAction(db)))
+	router.POST(path+"/:id/messages/:messageId/title-rename", accountEndpoint(db, secret, assistantRenameAction(db)))
 	router.GET(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
 		rows, err := db.QueryContext(ctx, "SELECT id,title,updated_at FROM assistant_conversation WHERE owner_id=? ORDER BY updated_at DESC,id DESC", owner)
 		if err != nil {
@@ -108,7 +111,14 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 			if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.NoteID, &message.NoteTitle, &editJSON); err != nil {
 				return err
 			}
-			message.NoteEdit = editJSON
+			if len(editJSON) != 0 && message.NoteID == nil {
+				message.RenamePlan = &assistantRenamePlan{}
+				if err := json.Unmarshal(editJSON, message.RenamePlan); err != nil {
+					return err
+				}
+			} else {
+				message.NoteEdit = editJSON
+			}
 			messages = append(messages, message)
 		}
 		if err := rows.Err(); err != nil {
@@ -374,7 +384,17 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 	answer := assistantMessage{Role: "assistant", Content: reply.Message}
-	if reply.Note != nil {
+	if reply.Rename != nil {
+		answer.RenamePlan, err = previewAssistantRename(ctx, tx, owner, *reply.Rename)
+		if err != nil {
+			return nil, err
+		}
+		if answer.RenamePlan == nil {
+			answer.Content = "没有找到可改名的匹配标题。"
+		} else {
+			answer.Content = fmt.Sprintf("已找到 %d 个匹配标题。查看预览并确认后才会修改。", len(answer.RenamePlan.Items))
+		}
+	} else if reply.Note != nil {
 		saved, err := insertDiaryEntry(ctx, tx, owner, *reply.Note)
 		if err != nil {
 			return nil, err
@@ -404,6 +424,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		if len(message.NoteEdit) != 0 {
 			encoded := string(message.NoteEdit)
 			editJSON = &encoded
+		} else if message.RenamePlan != nil {
+			// A note_edit payload without a note_id stores a title batch for this message.
+			encoded, err := json.Marshal(message.RenamePlan)
+			if err != nil {
+				return nil, err
+			}
+			raw := string(encoded)
+			editJSON = &raw
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit)
 			VALUES (?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil, editJSON)

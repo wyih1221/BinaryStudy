@@ -22,6 +22,19 @@ export interface ChatMessage {
   noteId?: number
   noteTitle?: string
   noteEdit?: NoteEdit
+  renamePlan?: TitleRenamePlan
+}
+
+export interface TitleRenamePlan {
+  status: 'pending' | 'applied' | 'cancelled'
+  items: {
+    id: number
+    kind: 'note' | 'mind_map'
+    before: string
+    after: string
+    status?: 'succeeded' | 'failed'
+    reason?: string
+  }[]
 }
 
 export interface Transcript {
@@ -179,6 +192,10 @@ export async function updateNoteEdit(
     return updated
   }
   return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/note-edit`, { action })
+}
+
+export function updateTitleRename(conversationId: string, messageId: number, action: 'confirm' | 'cancel') {
+  return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/title-rename`, { action })
 }
 
 export async function streamConversationMessage(

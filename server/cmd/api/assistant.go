@@ -42,6 +42,7 @@ type assistantReply struct {
 	Note            *diaryInput             `json:"note,omitempty"`
 	OpenNoteID      int64                   `json:"openNoteId,omitempty"`
 	EditNote        *assistantNoteEditInput `json:"editNote,omitempty"`
+	Rename          *assistantRenameInput   `json:"rename,omitempty"`
 }
 
 type assistantPreparedRun struct {
@@ -60,6 +61,7 @@ type assistantPreparedRun struct {
 	payload              []byte
 	grant                *assistantNoteGrant
 	revoke               func()
+	localRename          *assistantRenameInput
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
@@ -83,29 +85,6 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			assistantConversationFailure(c, err)
 			return nil, false
 		}
-	}
-	if !enabled || len(key) != 32 {
-		c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "助手服务尚未启用"})
-		return nil, false
-	}
-	if len(encrypted) == 0 {
-		badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
-		return nil, false
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
-	apiKey, err := aead.Open(nil, nil, encrypted, nil)
-	if err != nil {
-		badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
-		return nil, false
 	}
 	var input struct {
 		Message              string
@@ -138,6 +117,20 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 				return nil, false
 			}
 		}
+		if input.Draft == "" && input.ReplaceFromMessageID == 0 {
+			if rename := explicitAssistantRename(input.Message); rename != nil {
+				return &assistantPreparedRun{
+					owner: owner, version: version, conversation: conversation, revision: revision,
+					message: input.Message, localRename: rename, revoke: func() {},
+				}, true
+			}
+		}
+	}
+	apiKey, ok := assistantModelKey(c, key, encrypted, enabled)
+	if !ok {
+		return nil, false
+	}
+	if !test {
 		files, err = readAssistantFiles(ctx, db, owner)
 		if err != nil {
 			accountFailure(c, err)
@@ -206,8 +199,41 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}, true
 }
 
+func assistantModelKey(c *gin.Context, key, encrypted []byte, enabled bool) ([]byte, bool) {
+	if !enabled || len(key) != 32 {
+		c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "助手服务尚未启用"})
+		return nil, false
+	}
+	if len(encrypted) == 0 {
+		badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
+		return nil, false
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	apiKey, err := aead.Open(nil, nil, encrypted, nil)
+	if err != nil {
+		badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
+		return nil, false
+	}
+	return apiKey, true
+}
+
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
 	planCount := 0
+	if reply.Rename != nil {
+		if strings.TrimSpace(reply.Rename.Prefix) == "" || len(reply.Rename.NoteIDs)+len(reply.Rename.MindMapIDs) == 0 {
+			return nil, "批量改名缺少有效前缀或目标", nil
+		}
+		planCount++
+	}
 	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan, reply.UtilityPlan} {
 		if len(raw) > 0 {
 			planCount++
@@ -298,6 +324,15 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			defer prep.revoke()
+			if prep.localRename != nil {
+				data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename})
+				if err != nil {
+					assistantConversationFailure(c, err)
+					return
+				}
+				c.JSON(http.StatusOK, response{Data: data})
+				return
+			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/run", bytes.NewReader(prep.payload))
 			if err != nil {
 				accountFailure(c, err)
@@ -349,6 +384,23 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.revoke()
+		if prep.localRename != nil {
+			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename})
+			if err != nil {
+				assistantConversationFailure(c, err)
+				return
+			}
+			encoded, err := json.Marshal(data)
+			if err != nil {
+				accountFailure(c, err)
+				return
+			}
+			c.Header("Content-Type", "text/event-stream; charset=utf-8")
+			c.Header("Cache-Control", "no-cache, no-transform")
+			c.Status(http.StatusOK)
+			_, _ = fmt.Fprintf(c.Writer, "event: done\ndata: %s\n\n", encoded)
+			return
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/stream", bytes.NewReader(prep.payload))
 		if err != nil {
 			accountFailure(c, err)
