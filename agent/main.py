@@ -796,6 +796,91 @@ builder.add_conditional_edges("act", lambda state: END if "result" in state else
 agent = builder.compile()
 
 
+COACH_CREATE_REQUEST = re.compile(r"(?:学习教练[：:]\s*)?(?:帮我)?(?:根据|按)(?:最近的?|我的)?错题(?:生成|安排|出)(?:一套|一份)?(?:复练|针对性练习)[。！!]?")
+COACH_REVIEW_REQUEST = re.compile(r"(?:学习教练[：:]\s*)?(?:帮我)?(?:复评(?:复练结果|我的复练)|看看(?:上次|刚才)的?复练结果)[。？！?!]?")
+
+
+def practice_coach_action(message: str) -> str | None:
+    if COACH_CREATE_REQUEST.fullmatch(message.strip()):
+        return "create"
+    if COACH_REVIEW_REQUEST.fullmatch(message.strip()):
+        return "review"
+    return None
+
+
+class PracticeCoachState(TypedDict, total=False):
+    access: NoteAccess
+    action: str
+    snapshot: dict
+    message: str
+
+
+async def inspect_coach_practice(state: PracticeCoachState) -> dict:
+    return {"snapshot": await gateway_data(state["access"], "/practice-coach", {"operation": "inspect"})}
+
+
+async def create_coach_practice(state: PracticeCoachState) -> dict:
+    return {"snapshot": await gateway_data(state["access"], "/practice-coach", {"operation": "create"})}
+
+
+def render_coach_practice(state: PracticeCoachState) -> dict:
+    snapshot = state["snapshot"]
+    latest = snapshot["latest"]
+    target = snapshot["target"]
+    reviewed = snapshot.get("previous") or (latest if latest and latest["reviewed"] else None)
+    lines = []
+    if reviewed:
+        chapter = f'{reviewed["subject"]} · {reviewed["chapter"]}'
+        compared = reviewed["compared"]
+        if compared:
+            lines.append(f'{chapter}的复评：本次答了 {compared} 道原错题。'
+                         f'练前正确 0/{compared}，本次正确 {reviewed["correct"]}/{compared}。')
+        else:
+            lines.append("这份练习已交卷，但没有已作答的原错题可用来比较。")
+    if latest and not latest["reviewed"]:
+        chapter = f'{latest["subject"]} · {latest["chapter"]}'
+        count = len(latest["questions"])
+        lines.append(f'建议复练 **{chapter}**。最近 30 天，这一章做过 {latest["attempted"]} 道不同的题，'
+                     f'其中 {latest["missed"]} 道最近一次仍答错。已准备 {count} 道原错题。')
+        if latest["attempted"] < 3:
+            lines.append("这一章的样本较少，可以先通过复练确认。")
+        lines.append(f'[打开针对性练习](/practice/papers/{latest["paperKey"]})。交卷后回来发「复评复练结果」。')
+    elif target:
+        lines.append(f'接下来建议练 **{target["subject"]} · {target["chapter"]}**。'
+                     f'最近 30 天该章做过 {target["attempted"]} 道不同的题，'
+                     f'{target["missed"]} 道最近一次仍答错。发「根据最近错题生成复练」可以组卷。')
+    elif reviewed:
+        lines.append("最近 30 天的题库作答中，暂未发现最近一次仍答错的客观题。")
+    else:
+        lines.append("最近 30 天的题库作答中，暂未找到可用于组卷的错题。做完一组练习后可以再试。")
+    if state["action"] == "review" and not latest:
+        lines.insert(0, "还没有学习教练生成的复练记录。")
+    return {"message": "\n\n".join(lines)}
+
+
+coach_builder = StateGraph(PracticeCoachState)
+coach_builder.add_node("inspect", inspect_coach_practice)
+coach_builder.add_node("create", create_coach_practice)
+coach_builder.add_node("render", render_coach_practice)
+coach_builder.add_edge(START, "inspect")
+coach_builder.add_conditional_edges(
+    "inspect",
+    lambda state: "create" if state["action"] == "create" and state["snapshot"]["target"] else "render",
+    {"create": "create", "render": "render"},
+)
+coach_builder.add_edge("create", "render")
+coach_builder.add_edge("render", END)
+practice_coach = coach_builder.compile()
+
+
+async def practice_coach_reply(access: NoteAccess, action: str, need_title: bool) -> dict:
+    state = await practice_coach.ainvoke({"access": access, "action": action})
+    reply = {"message": state["message"]}
+    if need_title:
+        reply["title"] = "错题复练" if action == "create" else "复练结果"
+    return reply
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model": MODEL, "protocolVersion": PROTOCOL_VERSION}
@@ -911,6 +996,8 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         raise HTTPException(422, "Missing note access")
     if access and (draft_reply := local_draft_reply(body)):
         return draft_reply
+    if access and not body.draft and (action := practice_coach_action(body.message)):
+        return await practice_coach_reply(access, action, body.need_title)
     if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
         if access:
             recent = await note_data(access, "recent", {})
@@ -1172,6 +1259,12 @@ async def run_stream(body: RunInput, authorization: Annotated[str, Header()]):
             if draft_reply := local_draft_reply(body):
                 yield sse_event("delta", {"content": draft_reply["message"]})
                 yield sse_event("done", draft_reply)
+                return
+            if not body.draft and (action := practice_coach_action(body.message)):
+                yield sse_event("status", {"text": "正在核对作答和复练记录…"})
+                reply = await practice_coach_reply(access, action, body.need_title)
+                yield sse_event("delta", {"content": reply["message"]})
+                yield sse_event("done", reply)
                 return
             if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
                 recent = await note_data(access, "recent", {})

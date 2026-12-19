@@ -57,6 +57,18 @@ const starterPrompts = [
     desc: '梳理数据结构中栈和队列的核心区别与应用场景',
     prompt: '帮我梳理一下数据结构中栈和队列的核心区别',
   },
+  {
+    id: 'coach',
+    title: '按错题组卷',
+    desc: '诊断最近错题并生成可开始的个人练习',
+    prompt: '根据最近错题生成复练',
+  },
+  {
+    id: 'coach-review',
+    title: '复评上次练习',
+    desc: '按同一批错题比较复练前后的作答结果',
+    prompt: '复评复练结果',
+  },
 ] as const
 
 function PromptIcon({ id }: { id: (typeof starterPrompts)[number]['id'] }) {
@@ -68,11 +80,19 @@ function PromptIcon({ id }: { id: (typeof starterPrompts)[number]['id'] }) {
       </svg>
     )
   }
-  if (id === 'stats') {
+  if (id === 'stats' || id === 'coach-review') {
     return (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 3v18h18" />
         <path d="m19 9-5 5-4-4-3 3" />
+      </svg>
+    )
+  }
+  if (id === 'coach') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M8 3H5v18h14V3h-3M9 11l2 2 4-4M9 17h6" />
+        <rect x="8" y="2" width="8" height="4" rx="1" />
       </svg>
     )
   }

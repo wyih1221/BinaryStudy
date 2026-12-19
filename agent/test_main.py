@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from main import app
@@ -381,6 +382,48 @@ class StreamTest(unittest.TestCase):
         event, result = parse_sse(response.text)[-1]
         self.assertEqual("done", event)
         self.assertEqual(note["body"], result["note"]["body"])
+
+    def test_coach_stream_waits_for_created_paper(self):
+        self.input["message"] = "根据最近错题生成复练"
+        evidence = {"subject": "操作系统", "chapter": "内存管理", "attempted": 3, "missed": 2,
+                    "questions": ["exam-2018-27", "exam-2021-28"]}
+        saved = {**evidence, "paperKey": "mine-42", "reviewed": False}
+        with patch("main.gateway_data", side_effect=[
+            {"latest": None, "target": evidence},
+            {"latest": saved, "target": None},
+        ]) as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        self.assertEqual([{"operation": "inspect"}, {"operation": "create"}],
+                         [call.args[-1] for call in gateway.await_args_list])
+        event, result = parse_sse(response.text)[-1]
+        self.assertEqual("done", event)
+        self.assertIn("/practice/papers/mine-42", result["message"])
+        self.assertIn("做过 3 道", result["message"])
+
+    def test_coach_review_uses_real_score_and_next_chapter_without_creating(self):
+        self.input["message"] = "复评复练结果"
+        latest = {"subject": "操作系统", "chapter": "内存管理", "reviewed": True,
+                  "compared": 2, "correct": 2}
+        target = {"subject": "计算机网络", "chapter": "传输层", "attempted": 4, "missed": 1}
+        with patch("main.gateway_data", return_value={"latest": latest, "target": target}) as gateway:
+            response = self.client.post("/v7/run", json=self.input)
+        self.assertEqual(200, response.status_code)
+        gateway.assert_awaited_once()
+        self.assertIn("本次正确 2/2", response.json()["message"])
+        self.assertIn("传输层", response.json()["message"])
+
+    def test_coach_create_skips_empty_sample_and_surfaces_write_failure(self):
+        self.input["message"] = "根据最近错题生成复练"
+        with patch("main.gateway_data", return_value={"latest": None, "target": None}) as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        gateway.assert_awaited_once()
+        self.assertIn("暂未找到", parse_sse(response.text)[-1][1]["message"])
+        with patch("main.gateway_data", side_effect=[
+            {"latest": None, "target": {"missed": 1}},
+            HTTPException(502, "工具暂时不可用"),
+        ]):
+            response = self.client.post("/v7/stream", json=self.input)
+        self.assertEqual("error", parse_sse(response.text)[-1][0])
 
     def test_schedule_query_and_mutate_v7(self):
         self.input["message"] = "周二第1-2节加一门编译原理"

@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+)
+
+type coachTarget struct {
+	Subject   string   `json:"subject"`
+	Chapter   string   `json:"chapter"`
+	Attempted int      `json:"attempted"`
+	Missed    int      `json:"missed"`
+	Questions []string `json:"questions"`
+}
+
+type coachPractice struct {
+	coachTarget
+	PaperKey string `json:"paperKey"`
+	Reviewed bool   `json:"reviewed"`
+	Compared int    `json:"compared"`
+	Correct  int    `json:"correct"`
+}
+
+type coachSnapshot struct {
+	Latest   *coachPractice `json:"latest"`
+	Target   *coachTarget   `json:"target"`
+	Previous *coachPractice `json:"previous,omitempty"`
+}
+
+func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, body io.ReadCloser) (any, error) {
+	var input struct {
+		Operation string `json:"operation"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || (input.Operation != "inspect" && input.Operation != "create") {
+		return nil, diaryInputError("复练操作无效")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	query := "SELECT 1 FROM " + userTable + " WHERE id=? AND session_version=? AND deleted_at IS NULL"
+	if input.Operation == "create" {
+		query += " FOR UPDATE"
+	}
+	var authorized int
+	if err = tx.QueryRowContext(ctx, query, grant.owner, grant.version).Scan(&authorized); err != nil {
+		return nil, err
+	}
+	snapshot, err := readCoachSnapshot(ctx, tx, grant.owner)
+	if err != nil {
+		return nil, err
+	}
+	if input.Operation == "inspect" || snapshot.Target == nil {
+		return snapshot, nil
+	}
+
+	target := snapshot.Target
+	paper, err := insertPracticePaper(ctx, tx, grant.owner, "学习教练 · 错题复练", target.Questions)
+	if err != nil {
+		return nil, err
+	}
+	paperID, ok := personalPracticePaperID(paper.Key)
+	if !ok {
+		return nil, fmt.Errorf("invalid coach paper key %q", paper.Key)
+	}
+	baseline, err := json.Marshal(target.Questions)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO assistant_practice_coach
+		(paper_id,subject,chapter,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
+		paperID, target.Subject, target.Chapter, baseline, target.Missed, target.Attempted); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return coachSnapshot{
+		Latest:   &coachPractice{coachTarget: *target, PaperKey: paper.Key},
+		Previous: snapshot.Latest,
+	}, nil
+}
+
+func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnapshot, error) {
+	snapshot := coachSnapshot{}
+	var last coachPractice
+	var baseline []byte
+	var paperID int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT p.id,c.subject,c.chapter,c.baseline_question_ids,c.missed_count,c.attempted_count
+		FROM practice_paper p JOIN assistant_practice_coach c ON c.paper_id=p.id
+		WHERE p.user_id=? ORDER BY p.id DESC LIMIT 1`, owner).
+		Scan(&paperID, &last.Subject, &last.Chapter, &baseline, &last.Missed, &last.Attempted)
+	if err == nil {
+		last.PaperKey = fmt.Sprintf("mine-%d", paperID)
+		if err = json.Unmarshal(baseline, &last.Questions); err != nil {
+			return snapshot, err
+		}
+		snapshot.Latest = &last
+		var attemptID string
+		err = tx.QueryRowContext(ctx, `SELECT id FROM practice_attempt
+			WHERE user_id=? AND paper_key=? AND submitted_at IS NOT NULL AND result_deleted_at IS NULL
+			ORDER BY submitted_at DESC,id DESC LIMIT 1`, owner, last.PaperKey).Scan(&attemptID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return snapshot, nil
+		}
+		if err != nil {
+			return snapshot, err
+		}
+		answers, err := readPracticeAnswers(ctx, tx, owner, &attemptID)
+		if err != nil {
+			return snapshot, err
+		}
+		last.Reviewed = true
+		for _, id := range last.Questions {
+			if answer, answered := answers[id]; answered {
+				last.Compared++
+				if answer.OK {
+					last.Correct++
+				}
+			}
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return snapshot, err
+	}
+	snapshot.Target, err = diagnoseCoachTarget(ctx, tx, owner)
+	return snapshot, err
+}
+
+func diagnoseCoachTarget(ctx context.Context, tx *sql.Tx, owner int64) (*coachTarget, error) {
+	// Each question contributes its latest answer so a successful retry clears its earlier miss.
+	rows, err := tx.QueryContext(ctx, `
+		SELECT d.subject,d.chapter,r.question_id,r.is_correct
+		FROM answer_record r
+		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=?
+			AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 30 DAY GROUP BY question_id) recent ON recent.id=r.id
+		JOIN practice_question_detail d ON d.question_id=r.question_id
+		WHERE d.question_type<>'综合题' AND `+catalogScope+`
+		ORDER BY r.id DESC`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type chapterKey struct{ subject, chapter string }
+	byChapter := make(map[chapterKey]*coachTarget)
+	var ordered []*coachTarget
+	for rows.Next() {
+		var key chapterKey
+		var id string
+		var correct bool
+		if err := rows.Scan(&key.subject, &key.chapter, &id, &correct); err != nil {
+			return nil, err
+		}
+		target := byChapter[key]
+		if target == nil {
+			target = &coachTarget{Subject: key.subject, Chapter: key.chapter}
+			byChapter[key] = target
+			ordered = append(ordered, target)
+		}
+		target.Attempted++
+		if !correct {
+			target.Missed++
+			if len(target.Questions) < 6 {
+				target.Questions = append(target.Questions, id)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var best *coachTarget
+	for _, target := range ordered {
+		if target.Missed > 0 && (best == nil || target.Missed > best.Missed) {
+			best = target
+		}
+	}
+	return best, nil
+}

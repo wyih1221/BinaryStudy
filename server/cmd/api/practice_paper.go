@@ -193,16 +193,20 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		rand.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
 		ids = ids[:input.RandomCount]
 	}
+	return insertPracticePaper(ctx, tx, userID, input.Title, ids)
+}
+
+func insertPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, title string, ids []string) (practicePaper, error) {
 	questionIDs, err := json.Marshal(ids)
 	if err != nil {
-		return nil, err
+		return practicePaper{}, err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO practice_paper (user_id,title,question_ids) VALUES (?,?,?)", userID, input.Title, questionIDs)
+	result, err := tx.ExecContext(ctx, "INSERT INTO practice_paper (user_id,title,question_ids) VALUES (?,?,?)", userID, title, questionIDs)
 	if err != nil {
-		return nil, err
+		return practicePaper{}, err
 	}
 	id, err := result.LastInsertId()
-	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: input.Title, Count: len(ids), Editable: true}, err
+	return practicePaper{Key: fmt.Sprintf("mine-%d", id), Title: title, Count: len(ids), Editable: true}, err
 }
 
 func validateCatalogQuestionIDs(ctx context.Context, tx *sql.Tx, questionIDs []string) error {
