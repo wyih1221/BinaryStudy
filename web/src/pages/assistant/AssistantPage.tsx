@@ -20,6 +20,7 @@ import {
   streamConversationMessage,
   updateNoteEdit,
   updateTitleRename,
+  updateScheduleChanges,
   type Conversation,
   type Transcript,
   type TitleRenameAction,
@@ -28,6 +29,7 @@ import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
+import { ScheduleChangeCard } from './ScheduleChangeCard'
 import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
 import { useFocusTimer } from '../focus/FocusTimerProvider'
@@ -520,15 +522,15 @@ export function AssistantPage() {
 
   async function handleEditAction(edit:
     | { kind: 'note'; id: number; action: 'confirm' | 'cancel' }
-    | { kind: 'rename'; id: number; action: TitleRenameAction; revision: number },
+    | { kind: 'rename' | 'schedule'; id: number; action: TitleRenameAction; revision: number },
   ) {
     if (pending || currentId == null) return
     setError('')
     setPending('edit')
     try {
-      const updated = edit.kind === 'rename'
-        ? await updateTitleRename(currentId, edit.id, edit.action, edit.revision)
-        : await updateNoteEdit(currentId, edit.id, edit.action)
+      const updated = edit.kind === 'note'
+        ? await updateNoteEdit(currentId, edit.id, edit.action)
+        : await (edit.kind === 'rename' ? updateTitleRename : updateScheduleChanges)(currentId, edit.id, edit.action, edit.revision)
       queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
         previous
           ? {
@@ -545,6 +547,9 @@ export function AssistantPage() {
       if (renameApplied) {
         void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
         void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
+      }
+      if (edit.action === 'confirm' && updated.scheduleChanges?.status === 'applied' && !updated.scheduleChanges.retry) {
+        void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '更新失败，请重试')
@@ -1032,6 +1037,13 @@ export function AssistantPage() {
                                 plan={item.renamePlan}
                                 disabled={!!pending}
                                 onAction={(action, revision) => void handleEditAction({ kind: 'rename', id: item.id, action, revision })}
+                              />
+                            )}
+                            {item.scheduleChanges && (
+                              <ScheduleChangeCard
+                                plan={item.scheduleChanges}
+                                disabled={!!pending}
+                                onAction={(action, revision) => void handleEditAction({ kind: 'schedule', id: item.id, action, revision })}
                               />
                             )}
                             {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}

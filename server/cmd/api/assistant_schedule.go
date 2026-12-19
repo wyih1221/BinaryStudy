@@ -256,9 +256,21 @@ func loadOwnerSchedule(ctx context.Context, db *sql.DB, owner, version int64) (s
 	if err := verifyAssistantOwner(ctx, db, owner, version); err != nil {
 		return schedulePayload{}, err
 	}
+	return readAssistantSchedule(ctx, db, owner, false)
+}
+
+type scheduleReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func readAssistantSchedule(ctx context.Context, db scheduleReader, owner int64, lock bool) (schedulePayload, error) {
 	result := schedulePayload{Document: scheduleDocument{Tables: []courseTable{}}}
 	var content []byte
-	err := db.QueryRowContext(ctx, "SELECT revision, content FROM course_schedule WHERE owner_id=?", owner).Scan(&result.Revision, &content)
+	query := "SELECT revision, content FROM course_schedule WHERE owner_id=?"
+	if lock {
+		query += " FOR UPDATE"
+	}
+	err := db.QueryRowContext(ctx, query, owner).Scan(&result.Revision, &content)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
@@ -278,10 +290,7 @@ func loadOwnerSchedule(ctx context.Context, db *sql.DB, owner, version int64) (s
 	return result, nil
 }
 
-func saveOwnerSchedule(ctx context.Context, db *sql.DB, owner, version int64, payload schedulePayload) (schedulePayload, error) {
-	if err := verifyAssistantOwner(ctx, db, owner, version); err != nil {
-		return schedulePayload{}, err
-	}
+func saveAssistantSchedule(ctx context.Context, db *sql.Tx, owner int64, payload schedulePayload) (schedulePayload, error) {
 	if problem := validateSchedule(payload.Document); problem != "" {
 		return schedulePayload{}, diaryInputError(problem)
 	}
@@ -335,6 +344,8 @@ type assistantScheduleRequest struct {
 	Color       *string         `json:"color"`
 	Meetings    []courseMeeting `json:"meetings"`
 	AddMeetings []courseMeeting `json:"add_meetings"`
+	Periods     []coursePeriod  `json:"periods"`
+	CourseIDs   []string        `json:"course_ids"`
 }
 
 func resolveScheduleTableIndex(doc scheduleDocument, tableID, tableName string) (int, error) {
@@ -618,6 +629,41 @@ func mutateScheduleDocument(payload schedulePayload, req assistantScheduleReques
 		payload.Document = doc
 		conflicts := scheduleCourseConflicts(doc.Tables[idx], course)
 		return payload, map[string]any{"tableId": doc.Tables[idx].ID, "course": course, "conflicts": conflicts}, nil
+
+	case "delete_table", "delete_course", "edit_periods":
+		idx, err := resolveScheduleTableIndex(doc, req.TableID, req.TableName)
+		if err != nil {
+			return payload, nil, err
+		}
+		id := doc.Tables[idx].ID
+		switch req.Operation {
+		case "delete_table":
+			doc.Tables = append(doc.Tables[:idx], doc.Tables[idx+1:]...)
+			nextID := ""
+			if len(doc.Tables) > 0 {
+				nextID = doc.Tables[0].ID
+			}
+			if doc.Active == id {
+				doc.Active = nextID
+			}
+			if doc.Primary != nil && *doc.Primary == id {
+				doc.Primary = &nextID
+			}
+		case "edit_periods":
+			doc.Tables[idx].Periods = req.Periods
+		case "delete_course":
+			courses := doc.Tables[idx].Courses
+			for i, course := range courses {
+				if course.ID == req.CourseID {
+					doc.Tables[idx].Courses = append(courses[:i], courses[i+1:]...)
+					payload.Document = doc
+					return payload, map[string]any{"tableId": id, "course": course}, nil
+				}
+			}
+			return payload, nil, sql.ErrNoRows
+		}
+		payload.Document = doc
+		return payload, map[string]any{"tableId": id}, nil
 	}
 	return payload, nil, diaryInputError("未知课表操作")
 }
@@ -724,17 +770,7 @@ func handleAssistantSchedule(ctx context.Context, db *sql.DB, grant *assistantNo
 		return map[string]any{"tableId": table.ID, "tableName": table.Name, "conflicts": scheduleAllConflicts(table)}, nil
 	}
 
-	next, meta, err := mutateScheduleDocument(payload, req, today)
-	if err != nil {
-		return nil, err
-	}
-	saved, err := saveOwnerSchedule(ctx, db, grant.owner, grant.version, next)
-	if err != nil {
-		return nil, err
-	}
-	meta["revision"] = saved.Revision
-	meta["mutated"] = true
-	return meta, nil
+	return nil, diaryInputError("课表修改需要通过会话预览确认")
 }
 
 type assistantCalendarRequest struct {

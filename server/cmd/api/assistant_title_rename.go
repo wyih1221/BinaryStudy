@@ -290,7 +290,8 @@ func assistantRenameAction(db *sql.DB) accountAction {
 		var raw []byte
 		err = tx.QueryRowContext(ctx, `SELECT m.content,m.note_edit
 			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_id IS NULL AND m.note_edit IS NOT NULL FOR UPDATE`,
+			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_id IS NULL AND m.note_edit IS NOT NULL
+			AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.note_edit,'$.kind')),'')<>'schedule' FOR UPDATE`,
 			messageID, conversationID, owner).Scan(&message.Content, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			c.JSON(http.StatusNotFound, response{Code: 40431, Message: "批量改名预览不存在"})

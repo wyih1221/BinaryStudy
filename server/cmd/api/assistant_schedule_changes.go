@@ -1,0 +1,610 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+type schedulePart struct {
+	Field    string `json:"field"`
+	TableID  string `json:"tableId,omitempty"`
+	CourseID string `json:"courseId,omitempty"`
+}
+
+type schedulePatch struct {
+	Part   schedulePart    `json:"part"`
+	Before json.RawMessage `json:"before"`
+	After  json.RawMessage `json:"after"`
+}
+
+type assistantScheduleItem struct {
+	Index   int                      `json:"index"`
+	Request assistantScheduleRequest `json:"request"`
+	Label   string                   `json:"label"`
+	Before  string                   `json:"before,omitempty"`
+	After   string                   `json:"after,omitempty"`
+	Status  string                   `json:"status,omitempty"`
+	Reason  string                   `json:"reason,omitempty"`
+	Patches []schedulePatch          `json:"patches,omitempty"`
+}
+
+type assistantScheduleChanges struct {
+	Kind     string                  `json:"kind"`
+	Status   string                  `json:"status"`
+	Revision int                     `json:"revision"`
+	Items    []assistantScheduleItem `json:"items"`
+	Retry    []assistantScheduleItem `json:"retry,omitempty"`
+}
+
+const scheduleChangesKind = "schedule"
+
+func scheduleValueEqual(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	// MySQL JSON can reorder object keys when the preview is persisted.
+	var left, right any
+	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && reflect.DeepEqual(left, right)
+}
+
+var explicitScheduleCourseRename = regexp.MustCompile(`^将课表「([^」]+)」里的课程「([^」]+)」改名为「([^」]+)」$`)
+
+func explicitScheduleChanges(message string) []assistantScheduleRequest {
+	parts := strings.Split(strings.TrimSuffix(message, "。"), "；")
+	var requests []assistantScheduleRequest
+	for _, part := range parts {
+		m := explicitScheduleCourseRename.FindStringSubmatch(strings.TrimSpace(part))
+		if m == nil {
+			return nil
+		}
+		requests = append(requests, assistantScheduleRequest{Operation: "update_course", TableName: m[1], Query: m[2], CourseName: m[3]})
+	}
+	return requests
+}
+
+func scheduleTableByID(doc *scheduleDocument, id string) *courseTable {
+	for i := range doc.Tables {
+		if doc.Tables[i].ID == id {
+			return &doc.Tables[i]
+		}
+	}
+	return nil
+}
+
+func scheduleCourseByID(table *courseTable, id string) *scheduleCourse {
+	for i := range table.Courses {
+		if table.Courses[i].ID == id {
+			return &table.Courses[i]
+		}
+	}
+	return nil
+}
+
+func readSchedulePart(doc *scheduleDocument, part schedulePart) (json.RawMessage, error) {
+	var value any
+	switch part.Field {
+	case "active":
+		value = doc.Active
+	case "primary":
+		value = doc.Primary
+	default:
+		table := scheduleTableByID(doc, part.TableID)
+		if table != nil {
+			switch part.Field {
+			case "table":
+				value = table
+			case "settings":
+				settings := *table
+				settings.Courses = nil
+				value = settings
+			case "course":
+				value = scheduleCourseByID(table, part.CourseID)
+			}
+		}
+	}
+	return json.Marshal(value)
+}
+
+func diffSchedule(before, after *scheduleDocument) ([]schedulePatch, error) {
+	parts := []schedulePart{{Field: "active"}, {Field: "primary"}}
+	for _, table := range before.Tables {
+		next := scheduleTableByID(after, table.ID)
+		if next == nil {
+			parts = append(parts, schedulePart{Field: "table", TableID: table.ID})
+			continue
+		}
+		parts = append(parts, schedulePart{Field: "settings", TableID: table.ID})
+		for _, course := range table.Courses {
+			parts = append(parts, schedulePart{Field: "course", TableID: table.ID, CourseID: course.ID})
+		}
+		for _, course := range next.Courses {
+			if scheduleCourseByID(&table, course.ID) == nil {
+				parts = append(parts, schedulePart{Field: "course", TableID: table.ID, CourseID: course.ID})
+			}
+		}
+	}
+	for _, table := range after.Tables {
+		if scheduleTableByID(before, table.ID) == nil {
+			parts = append(parts, schedulePart{Field: "table", TableID: table.ID})
+		}
+	}
+	var changes []schedulePatch
+	for _, part := range parts {
+		oldValue, err := readSchedulePart(before, part)
+		if err != nil {
+			return nil, err
+		}
+		newValue, err := readSchedulePart(after, part)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(oldValue, newValue) {
+			changes = append(changes, schedulePatch{Part: part, Before: oldValue, After: newValue})
+		}
+	}
+	return changes, nil
+}
+
+func writeSchedulePart(doc *scheduleDocument, patch schedulePatch) error {
+	part, after := patch.Part, patch.After
+	switch part.Field {
+	case "active":
+		return json.Unmarshal(after, &doc.Active)
+	case "primary":
+		return json.Unmarshal(after, &doc.Primary)
+	case "table":
+		if string(after) == "null" {
+			for i := range doc.Tables {
+				if doc.Tables[i].ID == part.TableID {
+					doc.Tables = append(doc.Tables[:i], doc.Tables[i+1:]...)
+					break
+				}
+			}
+			return nil
+		}
+		var table courseTable
+		if err := json.Unmarshal(after, &table); err != nil {
+			return err
+		}
+		doc.Tables = append(doc.Tables, table)
+	case "settings", "course":
+		table := scheduleTableByID(doc, part.TableID)
+		if table == nil {
+			return sql.ErrNoRows
+		}
+		if part.Field == "settings" {
+			var settings courseTable
+			if err := json.Unmarshal(after, &settings); err != nil {
+				return err
+			}
+			settings.Courses = table.Courses
+			*table = settings
+			return nil
+		}
+		if string(after) == "null" {
+			for i := range table.Courses {
+				if table.Courses[i].ID == part.CourseID {
+					table.Courses = append(table.Courses[:i], table.Courses[i+1:]...)
+					break
+				}
+			}
+			return nil
+		}
+		var course scheduleCourse
+		if err := json.Unmarshal(after, &course); err != nil {
+			return err
+		}
+		if existing := scheduleCourseByID(table, part.CourseID); existing != nil {
+			*existing = course
+		} else {
+			table.Courses = append(table.Courses, course)
+		}
+	}
+	return nil
+}
+
+func cloneSchedule(payload schedulePayload) (schedulePayload, error) {
+	raw, err := json.Marshal(payload.Document)
+	if err != nil {
+		return schedulePayload{}, err
+	}
+	copy := schedulePayload{Revision: payload.Revision}
+	err = json.Unmarshal(raw, &copy.Document)
+	return copy, err
+}
+
+func schedulePartText(part schedulePart, value json.RawMessage, doc *scheduleDocument) string {
+	if string(value) == "null" {
+		return "无"
+	}
+	switch part.Field {
+	case "course":
+		var course scheduleCourse
+		_ = json.Unmarshal(value, &course)
+		details := []string{course.Name}
+		if course.Teacher != "" {
+			details = append(details, course.Teacher)
+		}
+		details = append(details, course.Color)
+		for _, m := range course.Meetings {
+			details = append(details, fmt.Sprintf("周%d 第%d–%d节（第%v周） %s", m.Day, m.Start, m.End, m.Weeks, m.Room))
+		}
+		return strings.Join(details, "，")
+	case "table", "settings":
+		var table courseTable
+		_ = json.Unmarshal(value, &table)
+		details := []string{table.Name, fmt.Sprintf("%s 开学，%d 周", table.StartDate, table.Weeks)}
+		if part.Field == "table" {
+			details = append(details, fmt.Sprintf("%d 门课", len(table.Courses)))
+		}
+		if len(table.DaysOff) > 0 {
+			details = append(details, "停课："+strings.Join(table.DaysOff, "、"))
+		}
+		if part.Field == "settings" {
+			for i, period := range table.Periods {
+				details = append(details, fmt.Sprintf("第%d节 %s–%s", i+1, period.Start, period.End))
+			}
+		}
+		return strings.Join(details, "，")
+	default:
+		var id string
+		_ = json.Unmarshal(value, &id)
+		if table := scheduleTableByID(doc, id); table != nil {
+			return table.Name
+		}
+		return "无"
+	}
+}
+
+var scheduleChangeLabels = map[string]string{
+	"create_table": "创建课表", "rename_table": "重命名课表", "switch_active": "切换课表", "set_primary": "设为主课表",
+	"update_term": "调整学期", "add_days_off": "添加停课", "remove_days_off": "恢复上课",
+	"add_course": "添加课程", "update_course": "修改课程", "delete_course": "删除课程",
+	"delete_table": "删除课表", "edit_periods": "修改节次时间",
+}
+
+func prepareScheduleItem(base schedulePayload, req assistantScheduleRequest, index int, today string) (assistantScheduleItem, schedulePayload, error) {
+	item := assistantScheduleItem{Index: index, Request: req, Label: scheduleChangeLabels[req.Operation]}
+	if item.Label == "" {
+		item.Label = "课表改动"
+	}
+	// Bind a target once so a switch of the active table cannot redirect a retry.
+	if req.Operation != "create_table" && !(req.Operation == "add_course" && len(base.Document.Tables) == 0) {
+		name := req.TableName
+		if req.Operation == "rename_table" {
+			name = ""
+		}
+		idx, err := resolveScheduleTableIndex(base.Document, req.TableID, name)
+		if err != nil {
+			item.Status, item.Reason = "failed", "目标课表找不到或不唯一"
+			return item, base, nil
+		}
+		table := base.Document.Tables[idx]
+		req.TableID = table.ID
+		item.Label += " · " + table.Name
+		if req.Operation == "update_course" && req.CourseID == "" {
+			name := req.CourseName
+			if req.Query != "" {
+				name = req.Query
+			}
+			count := 0
+			for _, course := range table.Courses {
+				if strings.EqualFold(course.Name, strings.TrimSpace(name)) {
+					req.CourseID = course.ID
+					count++
+				}
+			}
+			if count != 1 {
+				item.Status, item.Reason = "failed", "目标课程找不到或不唯一"
+				return item, base, nil
+			}
+		}
+	}
+	item.Request = req
+	working, err := cloneSchedule(base)
+	if err != nil {
+		return item, base, err
+	}
+	next, meta, err := mutateScheduleDocument(working, req, today)
+	if errors.Is(err, sql.ErrNoRows) {
+		item.Status, item.Reason = "failed", "目标记录已不可用"
+		return item, base, nil
+	}
+	if err != nil {
+		item.Status, item.Reason = "failed", err.Error()
+		return item, base, nil
+	}
+	if problem := validateSchedule(next.Document); problem != "" {
+		item.Status, item.Reason = "failed", problem
+		return item, base, nil
+	}
+	item.Patches, err = diffSchedule(&base.Document, &next.Document)
+	if err != nil {
+		return item, base, err
+	}
+	if len(item.Patches) == 0 {
+		item.Status, item.Reason = "skipped", "课表已符合要求，无需修改"
+		return item, base, nil
+	}
+	var before, after []string
+	for _, patch := range item.Patches {
+		before = append(before, schedulePartText(patch.Part, patch.Before, &base.Document))
+		after = append(after, schedulePartText(patch.Part, patch.After, &next.Document))
+	}
+	item.Before, item.After = strings.Join(before, "；"), strings.Join(after, "；")
+	if conflicts, ok := meta["conflicts"].([]string); ok && len(conflicts) > 0 {
+		item.Reason = "时间冲突：" + strings.Join(conflicts, "；")
+	}
+	return item, next, nil
+}
+
+func previewScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, requests []assistantScheduleRequest) (*assistantScheduleChanges, error) {
+	base, err := readAssistantSchedule(ctx, tx, owner, false)
+	if err != nil {
+		return nil, err
+	}
+	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending"}
+	today := time.Now().In(statsLocation).Format(time.DateOnly)
+	for _, req := range requests {
+		targets := []assistantScheduleRequest{req}
+		if req.Operation == "delete_course" && req.CourseID == "" && strings.TrimSpace(req.Query) != "" {
+			if idx, err := resolveScheduleTableIndex(base.Document, req.TableID, req.TableName); err == nil {
+				table := base.Document.Tables[idx]
+				var matched []assistantScheduleRequest
+				for _, course := range table.Courses {
+					q := strings.ToLower(strings.TrimSpace(req.Query))
+					if strings.Contains(strings.ToLower(course.Name), q) || strings.Contains(strings.ToLower(course.Teacher), q) {
+						match := req
+						match.TableID, match.CourseID = table.ID, course.ID
+						matched = append(matched, match)
+					}
+				}
+				if len(matched) > 0 {
+					targets = matched
+				}
+			}
+		}
+		for _, target := range targets {
+			item, next, err := prepareScheduleItem(base, target, len(plan.Items), today)
+			if err != nil {
+				return nil, err
+			}
+			plan.Items = append(plan.Items, item)
+			base = next
+		}
+	}
+	return plan, nil
+}
+
+func applyScheduleItem(ctx context.Context, tx *sql.Tx, owner int64, current schedulePayload, item *assistantScheduleItem) (schedulePayload, error) {
+	if item.Status == "failed" {
+		return current, nil
+	}
+	if len(item.Patches) == 0 {
+		if item.Status == "skipped" {
+			latest, _, err := prepareScheduleItem(current, item.Request, item.Index, time.Now().In(statsLocation).Format(time.DateOnly))
+			if err != nil {
+				return current, err
+			}
+			if latest.Status != "skipped" {
+				item.Status, item.Reason = "failed", "课表在预览后已改变，请重新预览"
+			}
+		}
+		return current, nil
+	}
+	allApplied := true
+	for _, patch := range item.Patches {
+		actual, err := readSchedulePart(&current.Document, patch.Part)
+		if err != nil {
+			return current, err
+		}
+		if !scheduleValueEqual(actual, patch.After) {
+			allApplied = false
+			if !scheduleValueEqual(actual, patch.Before) {
+				item.Status, item.Reason = "failed", "目标在预览后已改变，请重新预览"
+				return current, nil
+			}
+		}
+	}
+	if allApplied {
+		item.Status, item.Reason = "skipped", "回读确认已符合目标"
+		return current, nil
+	}
+	next, err := cloneSchedule(current)
+	if err != nil {
+		return current, err
+	}
+	for _, patch := range item.Patches {
+		actual, err := readSchedulePart(&next.Document, patch.Part)
+		if err != nil {
+			return current, err
+		}
+		if scheduleValueEqual(actual, patch.After) {
+			continue
+		}
+		if err := writeSchedulePart(&next.Document, patch); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				item.Status, item.Reason = "failed", "目标课表已不可用"
+				return current, nil
+			}
+			return current, err
+		}
+	}
+	if problem := validateSchedule(next.Document); problem != "" {
+		item.Status, item.Reason = "failed", problem
+		return current, nil
+	}
+	if _, err := saveAssistantSchedule(ctx, tx, owner, next); err != nil {
+		return current, err
+	}
+	saved, err := readAssistantSchedule(ctx, tx, owner, true)
+	if err != nil {
+		return current, err
+	}
+	for _, patch := range item.Patches {
+		actual, err := readSchedulePart(&saved.Document, patch.Part)
+		if err != nil || !scheduleValueEqual(actual, patch.After) {
+			return current, fmt.Errorf("课表写入后回读不一致：%s", item.Label)
+		}
+	}
+	item.Status = "succeeded"
+	for _, patch := range item.Patches {
+		if patch.Part.Field != "course" {
+			continue
+		}
+		if table := scheduleTableByID(&saved.Document, patch.Part.TableID); table != nil {
+			if course := scheduleCourseByID(table, patch.Part.CourseID); course != nil {
+				item.Reason = ""
+				if conflicts := scheduleCourseConflicts(*table, *course); len(conflicts) > 0 {
+					item.Reason = "时间冲突：" + strings.Join(conflicts, "；")
+				}
+			}
+		}
+	}
+	return saved, nil
+}
+
+func assistantScheduleChangeAction(db *sql.DB) accountAction {
+	return func(c *gin.Context, ctx context.Context, owner, version int64) error {
+		var input struct {
+			Action   string
+			Revision int
+		}
+		if !bindAccountInput(c, &input) {
+			return nil
+		}
+		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" {
+			badAccountInput(c, "请选择确认、取消或重新预览课表修改")
+			return nil
+		}
+		messageID, _ := strconv.ParseInt(c.Param("messageId"), 10, 64)
+		conversationID := assistantConversationID(c)
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var active int
+		if err = tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL FOR UPDATE", owner, version).Scan(&active); err != nil {
+			return err
+		}
+		message := assistantMessage{ID: messageID, Role: "assistant"}
+		var raw []byte
+		err = tx.QueryRowContext(ctx, `SELECT m.content,m.note_edit
+			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
+			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_id IS NULL
+			AND JSON_UNQUOTE(JSON_EXTRACT(m.note_edit,'$.kind'))='schedule' FOR UPDATE`,
+			messageID, conversationID, owner).Scan(&message.Content, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, response{Code: 40431, Message: "课表修改预览不存在"})
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var plan assistantScheduleChanges
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			return err
+		}
+		message.ScheduleChanges = &plan
+		if plan.Revision == input.Revision {
+			changed, err := advanceScheduleChanges(ctx, tx, owner, input.Action, &message)
+			if err != nil {
+				return err
+			}
+			if changed {
+				plan.Revision++
+				encoded, err := json.Marshal(plan)
+				if err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE assistant_message SET content=?,note_edit=? WHERE id=?", message.Content, string(encoded), messageID); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE assistant_conversation SET revision=revision+1,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=?", conversationID, owner); err != nil {
+					return err
+				}
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		c.JSON(http.StatusOK, response{Data: message})
+		return nil
+	}
+}
+
+func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action string, message *assistantMessage) (bool, error) {
+	plan := message.ScheduleChanges
+	pending := plan.Status == "pending" || len(plan.Retry) != 0
+	switch {
+	case pending && action == "cancel":
+		if len(plan.Retry) != 0 {
+			plan.Retry = nil
+		} else {
+			plan.Status, message.Content = "cancelled", "已取消课表修改。"
+		}
+		return true, nil
+	case pending && action == "confirm":
+		current, err := readAssistantSchedule(ctx, tx, owner, true)
+		if err != nil {
+			return false, err
+		}
+		items := plan.Items
+		if len(plan.Retry) != 0 {
+			items = plan.Retry
+		}
+		for _, item := range items {
+			current, err = applyScheduleItem(ctx, tx, owner, current, &item)
+			if err != nil {
+				return false, err
+			}
+			plan.Items[item.Index] = item
+		}
+		plan.Status, plan.Retry = "applied", nil
+		var success, failure, skipped int
+		for _, item := range plan.Items {
+			switch item.Status {
+			case "succeeded":
+				success++
+			case "failed":
+				failure++
+			case "skipped":
+				skipped++
+			}
+		}
+		message.Content = fmt.Sprintf("课表已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
+		return true, nil
+	case !pending && plan.Status == "applied" && action == "retry":
+		base, err := readAssistantSchedule(ctx, tx, owner, false)
+		if err != nil {
+			return false, err
+		}
+		today := time.Now().In(statsLocation).Format(time.DateOnly)
+		for _, failed := range plan.Items {
+			if failed.Status != "failed" {
+				continue
+			}
+			item, next, err := prepareScheduleItem(base, failed.Request, failed.Index, today)
+			if err != nil {
+				return false, err
+			}
+			plan.Retry = append(plan.Retry, item)
+			base = next
+		}
+		return len(plan.Retry) > 0, nil
+	}
+	return false, nil
+}

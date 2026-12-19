@@ -28,21 +28,22 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
-	Plan            json.RawMessage         `json:"notePlan,omitempty"`
-	SchedulePlan    json.RawMessage         `json:"schedulePlan,omitempty"`
-	ScheduleMutated bool                    `json:"scheduleMutated,omitempty"`
-	MindMapPlan     json.RawMessage         `json:"mindMapPlan,omitempty"`
-	MindMapMutated  bool                    `json:"mindMapMutated,omitempty"`
-	UtilityPlan     json.RawMessage         `json:"utilityPlan,omitempty"`
-	FortuneMutated  bool                    `json:"fortuneMutated,omitempty"`
-	FocusMutated    bool                    `json:"focusMutated,omitempty"`
-	Summary         string                  `json:"summary"`
-	Title           string                  `json:"title,omitempty"`
-	Message         string                  `json:"message"`
-	Note            *diaryInput             `json:"note,omitempty"`
-	OpenNoteID      int64                   `json:"openNoteId,omitempty"`
-	EditNote        *assistantNoteEditInput `json:"editNote,omitempty"`
-	Rename          *assistantRenameInput   `json:"rename,omitempty"`
+	Plan            json.RawMessage            `json:"notePlan,omitempty"`
+	SchedulePlan    json.RawMessage            `json:"schedulePlan,omitempty"`
+	ScheduleMutated bool                       `json:"scheduleMutated,omitempty"`
+	MindMapPlan     json.RawMessage            `json:"mindMapPlan,omitempty"`
+	MindMapMutated  bool                       `json:"mindMapMutated,omitempty"`
+	UtilityPlan     json.RawMessage            `json:"utilityPlan,omitempty"`
+	FortuneMutated  bool                       `json:"fortuneMutated,omitempty"`
+	FocusMutated    bool                       `json:"focusMutated,omitempty"`
+	Summary         string                     `json:"summary"`
+	Title           string                     `json:"title,omitempty"`
+	Message         string                     `json:"message"`
+	Note            *diaryInput                `json:"note,omitempty"`
+	OpenNoteID      int64                      `json:"openNoteId,omitempty"`
+	EditNote        *assistantNoteEditInput    `json:"editNote,omitempty"`
+	Rename          *assistantRenameInput      `json:"rename,omitempty"`
+	ScheduleChanges []assistantScheduleRequest `json:"scheduleChanges,omitempty"`
 }
 
 type assistantPreparedRun struct {
@@ -62,6 +63,7 @@ type assistantPreparedRun struct {
 	grant                *assistantNoteGrant
 	revoke               func()
 	localRename          *assistantRenameInput
+	localScheduleChanges []assistantScheduleRequest
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
@@ -122,6 +124,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 				return &assistantPreparedRun{
 					owner: owner, version: version, conversation: conversation, revision: revision,
 					message: input.Message, localRename: rename, revoke: func() {},
+				}, true
+			}
+			if changes := explicitScheduleChanges(input.Message); len(changes) > 0 {
+				return &assistantPreparedRun{
+					owner: owner, version: version, conversation: conversation, revision: revision,
+					message: input.Message, localScheduleChanges: changes, revoke: func() {},
 				}, true
 			}
 		}
@@ -234,6 +242,9 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 		}
 		planCount++
 	}
+	if len(reply.ScheduleChanges) != 0 {
+		planCount++
+	}
 	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan, reply.UtilityPlan} {
 		if len(raw) > 0 {
 			planCount++
@@ -324,8 +335,8 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			defer prep.revoke()
-			if prep.localRename != nil {
-				data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename})
+			if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
+				data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 				if err != nil {
 					assistantConversationFailure(c, err)
 					return
@@ -384,8 +395,8 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.revoke()
-		if prep.localRename != nil {
-			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename})
+		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
+			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
 				assistantConversationFailure(c, err)
 				return

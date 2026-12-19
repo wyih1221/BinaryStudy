@@ -487,27 +487,30 @@ class StreamTest(unittest.TestCase):
             response = self.client.post("/v7/stream", json=self.input)
         self.assertEqual("error", parse_sse(response.text)[-1][0])
 
-    def test_schedule_query_and_mutate_v7(self):
-        self.input["message"] = "周二第1-2节加一门编译原理"
+    def test_schedule_query_and_preview_v7(self):
+        self.input["message"] = "添加编译原理，把计网老师改成王老师"
+        changes = [
+            {"operation": "add_course", "course_name": "编译原理",
+             "meetings": [{"day": 2, "start": 1, "end": 2, "weeks": [1, 2], "room": "D101"}]},
+            {"operation": "update_course", "course_id": "c1", "teacher": "王老师"},
+        ]
         calls = [
             tool_call("query_schedule", operation="overview"),
-            tool_call("mutate_schedule", operation="add_course", course_name="编译原理",
-                      meetings=[{"day": 2, "start": 1, "end": 2, "weeks": [1, 2], "room": "D101"}]),
-            {"content": "已添加《编译原理》，与《数据结构》有时间冲突。"},
+            tool_call("plan_schedule_changes", changes=changes),
         ]
 
         async def fake_gateway(access, path, payload):
             self.assertEqual(path, "/schedule")
-            if payload["operation"] == "overview":
-                return {"revision": 1, "active": "t1", "tables": [{"id": "t1", "name": "大三上"}]}
-            return {"revision": 2, "mutated": True, "conflicts": ["数据结构"]}
+            self.assertEqual(payload["operation"], "overview")
+            return {"revision": 1, "active": "t1", "tables": [{"id": "t1", "name": "大三上"}]}
 
-        with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway):
+        with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway) as gateway:
             response = self.client.post("/v7/run", json=self.input)
         self.assertEqual(200, response.status_code, response.text)
         data = response.json()
-        self.assertTrue(data["scheduleMutated"])
-        self.assertIn("编译原理", data["message"])
+        self.assertEqual(changes, data["scheduleChanges"])
+        self.assertNotIn("scheduleMutated", data)
+        gateway.assert_awaited_once()
 
     def test_schedule_plan_validation_and_actions(self):
         for args in [
@@ -524,7 +527,10 @@ class StreamTest(unittest.TestCase):
                 events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
             self.assertEqual("status", events[0][0])
             self.assertEqual("done", events[1][0])
-            self.assertEqual(args["action"], events[1][1]["schedulePlan"]["action"])
+            if args["action"] in ("export", "import"):
+                self.assertEqual(args["action"], events[1][1]["schedulePlan"]["action"])
+            else:
+                self.assertEqual(args["action"], events[1][1]["scheduleChanges"][0]["operation"])
 
         for bad in [
             {"action": "edit_periods", "periods": [{"start": "09:00", "end": "08:00"}]},

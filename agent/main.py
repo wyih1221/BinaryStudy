@@ -33,7 +33,7 @@ NOTE_SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答�
 只有最新消息明确要求改动已有笔记时，才调用 preview_note_edit。先读取目标，预览仅传入要求改动的字段；标签使用修改后的完整列表，空列表表示清空。预览必须由用户在界面确认，禁止声称已修改或新建替代笔记。
 浅蓝色是 blue，浅粉色是 rose，浅绿色是 mint，米白色是 cream。自定义纸色使用 #RRGGBB。新笔记默认使用 cream。
 单篇笔记可修改 date 和 time。删除、恢复、永久删除、批量修改、全部草稿操作、图片操作、查看最近删除时使用 plan_notes，由用户在当前设备选择对象并确认。按用户明确要求选择 scope 和 action，query 是检索短词，ids 仅使用已查到的笔记 ID。不要猜测草稿或回收站 ID。新建草稿或带图片的新笔记使用 create。用户询问草稿时直接依据本轮草稿数据回答，优先于历史回复，无须用户手动附带。count 是当前草稿总数，items 按保存时间倒序，truncated 表示节选。未提供的数据不可猜测。读取不需要调用 plan_notes，清空用 scope=draft、action=delete、query 为空。回收站在界面展示。添加照片由用户选择文件，photo_index 从 1 开始，裁剪框为左、上、宽、高百分比。不要声称已执行。
-查询课程表（课表列表、课程详情、某天/某周排课、冲突检查）使用 query_schedule；非破坏性修改（新建/重命名/切换/设为主课表、改开学日或周数、增删停课日、新增或修改课程）使用 mutate_schedule 直接执行，并如实告知返回的时间冲突。删除课程、删除课表、修改节次时间表、导出或导入课表使用 plan_schedule，由用户在客户端确认或选择文件。
+查询课程表（课表列表、课程详情、某天/某周排课、冲突检查）使用 query_schedule。改动课表时先定位真实目标，将本轮所有改动用 plan_schedule_changes 生成同一个待确认预览；模型不可直接保存或声称已经保存。同名时先澄清。删除课程时逐个填写实际 course_id。导入、导出文件使用 plan_schedule。
 查询日历综合安排（主课表排课、当天笔记、农历、节气、节日、调休或黄历宜忌）使用 query_calendar。
 查询思维导图（官方 408 与个人导图列表、树结构大纲、节点检索）使用 query_mindmap；非破坏性修改个人导图（新建/从官方或已有导图复制、修改标题科目章节标签、添加子节点、改节点内容/样式/备注/链接/展开态、移动节点、复制子树、设置画布背景底纹）使用 mutate_mindmap 直接执行，官方 408 导图不可直接修改。删除导图、删除节点/子树、导出 Markdown 或 JSON 使用 plan_mindmap，由用户在客户端确认。
 查询抽签记录使用 query_fortune；为用户求签/抽签使用 draw_fortune 直接保存并返回签文。查询专注历史与统计使用 query_focus；补记已完成的专注记录使用 mutate_focus。控制当前设备实时专注计时器（开始专注或休息、暂停、继续、提前结束）以及删除抽签/专注记录使用 plan_utility：开始/暂停/继续将直接在客户端执行，提前结束计时或删除记录会由客户端弹窗确认。
@@ -338,6 +338,7 @@ class MutateScheduleArgs(BaseModel):
     operation: Literal[
         "create_table", "rename_table", "switch_active", "set_primary",
         "update_term", "add_days_off", "remove_days_off", "add_course", "update_course",
+        "delete_course", "delete_table", "edit_periods",
     ]
     table_id: str | None = None
     table_name: str | None = Field(default=None, max_length=60)
@@ -346,10 +347,17 @@ class MutateScheduleArgs(BaseModel):
     days_off: list[str] | None = Field(default=None, max_length=100)
     course_id: str | None = None
     course_name: str | None = Field(default=None, max_length=100)
+    query: str | None = Field(default=None, max_length=100)
     teacher: str | None = Field(default=None, max_length=100)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     meetings: list[MeetingInput] | None = Field(default=None, max_length=30)
     add_meetings: list[MeetingInput] | None = Field(default=None, max_length=30)
+    periods: list[PeriodInput] | None = Field(default=None, min_length=1, max_length=20)
+
+
+class ScheduleChangesArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[MutateScheduleArgs] = Field(min_length=1, max_length=30)
 
 
 class SchedulePlan(BaseModel):
@@ -377,15 +385,17 @@ QUERY_SCHEDULE = tool(
     QueryScheduleArgs.model_json_schema(by_alias=True)["properties"],
     required=["operation"],
 )
-MUTATE_SCHEDULE = tool(
-    "mutate_schedule",
-    "直接执行非破坏性课表修改：新建/重命名/切换/设为主课表、修改开学日或总周数、增删停课日、新增或修改课程。",
-    MutateScheduleArgs.model_json_schema()["properties"],
-    required=["operation"],
-)
+PLAN_SCHEDULE_CHANGES = {
+    "type": "function",
+    "function": {
+        "name": "plan_schedule_changes",
+        "description": "批量预览课表修改，确认前不会写入。支持建表、改名、切换、设置主课表、调整学期、停课、节次、增改删课程与删除课表。使用真实 table_id 和 course_id。",
+        "parameters": ScheduleChangesArgs.model_json_schema(),
+    },
+}
 PLAN_SCHEDULE = tool(
     "plan_schedule",
-    "在客户端确认或触发课表操作：删除课程(delete_course)、删除课表(delete_table)、修改节次时间表(edit_periods)、导出(export)、导入(import)。",
+    "在客户端导出(export)或选择文件导入(import)课表。",
     SchedulePlan.model_json_schema()["properties"],
     required=["action"],
 )
@@ -614,7 +624,7 @@ TOOL_STATUS_TEXT = {
     "preview_note_edit": "正在生成笔记修改预览…",
     "open_saved_note": "正在关联学习笔记…",
     "query_schedule": "正在查询课程表…",
-    "mutate_schedule": "正在更新课程表…",
+    "plan_schedule_changes": "正在准备课表修改预览…",
     "plan_schedule": "正在准备课表操作…",
     "query_calendar": "正在查询日历安排…",
     "query_mindmap": "正在查询思维导图…",
@@ -1088,7 +1098,7 @@ def _build_tools_and_force(state: RunState):
             tools.append(REVIEW_MISTAKES)
         tools.extend([
             SEARCH, READ_NOTE, RECENT, PLAN, PLAN_TITLE_RENAME,
-            QUERY_SCHEDULE, MUTATE_SCHEDULE, PLAN_SCHEDULE, QUERY_CALENDAR,
+            QUERY_SCHEDULE, PLAN_SCHEDULE_CHANGES, PLAN_SCHEDULE, QUERY_CALENDAR,
             QUERY_MINDMAP, MUTATE_MINDMAP, PLAN_MINDMAP,
             QUERY_FORTUNE, DRAW_FORTUNE, QUERY_FOCUS, MUTATE_FOCUS, PLAN_UTILITY,
         ])
@@ -1142,13 +1152,12 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             args = QueryScheduleArgs.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, "/schedule", args.model_dump(by_alias=True, exclude_none=True))
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
-        if access and name == "mutate_schedule":
-            args = MutateScheduleArgs.model_validate_json(call["function"]["arguments"])
-            data = await gateway_data(access, "/schedule", args.model_dump(exclude_none=True))
-            update: dict = {"steps": steps, "messages": tool_result(state, message, call, data)}
-            if data.get("mutated"):
-                update["schedule_mutated"] = True
-            return update
+        if access and name in ("plan_schedule_changes", "mutate_schedule"):
+            raw = call["function"]["arguments"]
+            changes = (ScheduleChangesArgs.model_validate_json(raw).changes if name == "plan_schedule_changes"
+                       else [MutateScheduleArgs.model_validate_json(raw)])
+            return {"result": {"message": "请检查课表修改预览。",
+                               "scheduleChanges": [change.model_dump(exclude_none=True) for change in changes]}}
         if access and name == "plan_schedule":
             plan = SchedulePlan.model_validate_json(call["function"]["arguments"])
             if plan.action == "edit_periods":
@@ -1159,6 +1168,15 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                     raise ValueError("Invalid schedule periods")
             if plan.action == "export" and not plan.format:
                 raise ValueError("Missing export format")
+            if plan.action in ("delete_course", "delete_table", "edit_periods"):
+                change = {"operation": plan.action, "table_id": plan.table_id, "table_name": plan.table_name}
+                if plan.action == "delete_course":
+                    changes = ([{**change, "course_id": course_id} for course_id in plan.course_ids]
+                               if plan.course_ids else [{**change, "query": plan.query}])
+                else:
+                    changes = [{**change, "periods": [period.model_dump() for period in plan.periods]}] if plan.periods else [change]
+                return {"result": {"message": "请检查课表修改预览。",
+                                   "scheduleChanges": [{k: v for k, v in change.items() if v is not None} for change in changes]}}
             return {"result": {
                 "message": "已生成课表操作确认卡片，请在当前设备核对并确认。",
                 "schedulePlan": plan.model_dump(exclude_none=True),
