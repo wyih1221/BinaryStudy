@@ -249,13 +249,6 @@ export function AssistantModelMenu({
               <div className={styles.modelListItems}>
                 {models.map((item) => {
                   const selected = item.id === currentModelMeta.id
-                  const caps = [
-                    item.modelId,
-                    !item.supportsThinking ? '无思考调节' : '',
-                    !item.supportsVision ? '纯文本' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
                   return (
                     <button
                       key={item.id}
@@ -268,10 +261,7 @@ export function AssistantModelMenu({
                         setView('card')
                       }}
                     >
-                      <span className={styles.composerMenuText}>
-                        <span className={styles.composerMenuTitle}>{item.name}</span>
-                        <span className={styles.composerMenuDesc}>{caps}</span>
-                      </span>
+                      <span className={styles.composerMenuTitle}>{item.name}</span>
                       {selected && (
                         <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <polyline points="20 6 9 17 4 12" />
@@ -280,11 +270,6 @@ export function AssistantModelMenu({
                     </button>
                   )
                 })}
-              </div>
-              <div className={styles.modelManageFooter}>
-                <Link to="/settings#ai-models" className={styles.modelManageLink} onClick={onToggle}>
-                  管理模型配置
-                </Link>
               </div>
             </>
           )}

@@ -78,6 +78,11 @@
   padding: 4px 8px 16px;
 }
 
+.sidebarFooter {
+  flex-shrink: 0;
+  padding: 8px 12px 12px;
+}
+
 .sidebarGroup + .sidebarGroup {
   margin-top: 8px;
 }
@@ -1670,13 +1675,6 @@
   color: var(--ink-faint);
   font-size: 12px;
   line-height: 1.4;
-  text-align: center;
-}
-
-.modelManageFooter {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
   text-align: center;
 }
 

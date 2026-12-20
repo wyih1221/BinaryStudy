@@ -4,7 +4,8 @@ import { SearchInput } from '../../components/SearchInput'
 import { DeleteIconButton } from '../../components/DeleteIconButton'
 import iconStyles from '../../components/CardIconButton.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { NavigationIcon, settingsIcon } from '../../components/AppShell/NavigationIcon'
 import { listAIModels } from '../../api/aiModels'
 import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
@@ -1588,6 +1589,12 @@ export function AssistantPage() {
             ) : !history.isLoading && !history.isError ? (
               <p className={styles.historyEmpty}>{searchQuery.trim() ? '无匹配对话' : '暂无历史对话'}</p>
             ) : null}
+          </div>
+          <div className={styles.sidebarFooter}>
+            <Link to="/settings#ai-models" className="bh-btn bh-btn-ghost">
+              <NavigationIcon icon={settingsIcon} />
+              设置
+            </Link>
           </div>
         </aside>
 
