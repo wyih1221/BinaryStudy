@@ -105,6 +105,29 @@ function writeInflight(entry: InflightTurn | null) {
   }
 }
 
+function composerDraftKey(owner: number | undefined, convId: string | null | undefined): string | null {
+  return owner != null ? `bh.assistant.composer:${owner}:${convId ?? 'new'}` : null
+}
+
+function readComposerDraft(key: string | null): string {
+  if (!key) return ''
+  try {
+    return localStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeComposerDraft(key: string | null, value: string) {
+  if (!key) return
+  try {
+    if (value.length > 0) localStorage.setItem(key, value)
+    else localStorage.removeItem(key)
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
+
 type ComposerImage = ChatImage & { source?: ChatImageSource }
 
 type SendOptions = {
@@ -334,7 +357,19 @@ export function AssistantPage() {
     fromComposer: boolean
     options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean }
   } | null>(null)
-  const [message, setMessage] = useState('')
+  const draftKey = composerDraftKey(owner, currentId)
+  const [message, setMessage] = useState(() => readComposerDraft(draftKey))
+  const loadedDraftKeyRef = useRef<string | null>(draftKey)
+
+  useEffect(() => {
+    loadedDraftKeyRef.current = draftKey
+    setMessage(readComposerDraft(draftKey))
+  }, [draftKey])
+
+  useEffect(() => {
+    if (loadedDraftKeyRef.current !== draftKey) return
+    writeComposerDraft(draftKey, message)
+  }, [draftKey, message])
   const [pendingUserText, setPendingUserText] = useState('')
   const [streamStatus, setStreamStatus] = useState('')
   const [streamReply, setStreamReply] = useState('')
@@ -573,7 +608,6 @@ export function AssistantPage() {
     abortActiveStream(true)
     setAttached(undefined)
     setParams({ conversation: String(id) })
-    setMessage('')
     setError('')
     setEditingMessageId(null)
     setDrawerOpen(false)
@@ -589,7 +623,6 @@ export function AssistantPage() {
   function startConversation() {
     abortActiveStream(true)
     setAttached(undefined)
-    setMessage('')
     setReferences([])
     setImages([])
     setError('')
