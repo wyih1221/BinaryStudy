@@ -375,6 +375,72 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(["/notes", "/fortune", "/mindmaps"],
                                  [call.args[1] for call in gateway.await_args_list])
 
+    def test_repeated_activity_and_mistakes_keep_their_results_and_allow_recent(self):
+        self.input["message"] = "汇总今日学习和今日错题，今天没有错题就查最近。"
+        activity = tool_call("today_activity")["tool_calls"][0]
+        today = tool_call("review_practice_mistakes", period="today")["tool_calls"][0]
+        recent = {**tool_call("review_practice_mistakes", period="recent")["tool_calls"][0], "id": "recent"}
+        today_data = {"period": "today", "items": []}
+        recent_data = {"period": "recent", "items": [{"id": "test-question"}]}
+        final = {"content": "今日没有错题，已查到近期错题。"}
+
+        async def fake_complete(_key, messages, _tools, **_kwargs):
+            last = messages[-1]
+            if last["role"] == "user":
+                return {"tool_calls": [activity, today]}
+            if last["tool_call_id"] == today["id"]:
+                return {"tool_calls": [{**activity, "id": "activity_again"}, {**today, "id": "today_again"}, recent]}
+            self.assertEqual(
+                [self.input["activity"], today_data, recent_data],
+                [json.loads(item["content"]) for item in messages[-3:]],
+            )
+            return final
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", await fake_complete(*args, **kwargs)
+
+        for endpoint in ("stream", "run"):
+            with self.subTest(endpoint=endpoint), patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.complete", side_effect=fake_complete), \
+                    patch("main.gateway_data", side_effect=[today_data, recent_data]) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual(final["content"], result.get("message"), result)
+                self.assertEqual(["today", "recent"], [entry.args[2]["period"] for entry in gateway.await_args_list])
+
+    def test_query_and_timer_batch_returns_summary_and_one_timer_plan(self):
+        self.input["message"] = "查询最近七天的专注，再启动 25 分钟计时。"
+        query = tool_call("query_focus", range="7d")["tool_calls"][0]
+        plan = {"action": "start_timer", "mode": "focus", "minutes": 25}
+        timer = tool_call("plan_utility", **plan)["tool_calls"][0]
+        history = {"items": [], "total": 0}
+        summary = "近七天无专注记录。"
+
+        async def fake_complete(_key, messages, _tools, **_kwargs):
+            last = messages[-1]
+            if last["role"] == "user":
+                return {"tool_calls": [timer, query]}
+            if last["tool_call_id"] == query["id"]:
+                self.assertEqual(history, json.loads(last["content"]))
+                self.assertEqual("待发送", json.loads(messages[-2]["content"])["status"])
+                return {"tool_calls": [{**timer, "id": "timer_again"}]}
+            self.assertEqual("待发送", json.loads(last["content"])["status"])
+            return {"content": summary}
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", await fake_complete(*args, **kwargs)
+
+        for endpoint in ("stream", "run"):
+            with self.subTest(endpoint=endpoint), patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.complete", side_effect=fake_complete), \
+                    patch("main.gateway_data", return_value=history) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual(summary, result.get("message"), result)
+                self.assertEqual(plan, result["utilityPlan"])
+                gateway.assert_awaited_once()
+                self.assertEqual("/focus", gateway.await_args.args[1])
+
     def test_batch_with_write_is_rejected_before_any_tool_runs(self):
         batch = {"tool_calls": [tool_call("query_fortune")["tool_calls"][0],
                                 tool_call("draw_fortune", subject="数据结构", wish="复习")["tool_calls"][0]]}
