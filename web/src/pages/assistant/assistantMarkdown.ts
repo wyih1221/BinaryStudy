@@ -1,14 +1,35 @@
 const FENCE_RE = /^ {0,3}```/gm
 
+function wrapBareMath(text: string): string {
+  return text
+    .split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|https?:\/\/\S+)/g)
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part
+      return part
+        .replace(
+          /(?<![\w$])(\d+(?:\.\d+)?)\s*×\s*(\d+)\^(?:\{([^}]+)\}|(-?\d+))(?![\w$])/g,
+          (_m, coef: string, base: string, bracedExp: string | undefined, plainExp: string | undefined) =>
+            `$${coef} \\times ${base}^{${bracedExp ?? plainExp}}$`,
+        )
+        .replace(
+          /(?<![\w$])(\d+|[a-zA-Z])\^(?:\{([^}]+)\}|(-?\d+))(?![\w$])/g,
+          (_m, base: string, bracedExp: string | undefined, plainExp: string | undefined) =>
+            `$${base}^{${bracedExp ?? plainExp}}$`,
+        )
+    })
+    .join('')
+}
+
 function transformNonCodeMarkdown(text: string): string {
   // Split by inline code spans so LaTeX delimiters inside `...` are left untouched.
   return text
     .split(/(`+[^`]*?`+)/g)
     .map((part, idx) => {
       if (idx % 2 === 1) return part
-      return part
+      const normalized = part
         .replace(/\\\[([\s\S]+?)\\\]/g, (_m, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
         .replace(/\\\((.+?)\\\)/g, (_m, inner: string) => `$${inner.trim()}$`)
+      return wrapBareMath(normalized)
     })
     .join('')
 }
