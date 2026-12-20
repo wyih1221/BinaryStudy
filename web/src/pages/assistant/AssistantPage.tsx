@@ -1416,12 +1416,7 @@ export function AssistantPage() {
                       <circle cx="9" cy="9" r="2" />
                       <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
                     </svg>
-                    <span className={styles.composerMenuText}>
-                      <span className={styles.composerMenuTitle}>上传图片</span>
-                      <span className={styles.composerMenuDesc}>
-                        {currentModelConfig?.supportsVision ? `最多 ${MAX_IMAGES} 张` : '当前模型仅纯文本'}
-                      </span>
-                    </span>
+                    <span className={styles.composerMenuTitle}>上传图片</span>
                   </button>
                   <button
                     type="button"
@@ -1436,10 +1431,7 @@ export function AssistantPage() {
                       <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
                       <polyline points="14 2 14 8 20 8" />
                     </svg>
-                    <span className={styles.composerMenuText}>
-                      <span className={styles.composerMenuTitle}>上传文件</span>
-                      <span className={styles.composerMenuDesc}>TXT / MD / DOCX / XLSX / CSV / 代码</span>
-                    </span>
+                    <span className={styles.composerMenuTitle}>上传文件</span>
                   </button>
                   <button
                     type="button"
@@ -1453,10 +1445,7 @@ export function AssistantPage() {
                     }}
                   >
                     <span className={styles.composerMenuAt} aria-hidden="true">@</span>
-                    <span className={styles.composerMenuText}>
-                      <span className={styles.composerMenuTitle}>@ 引用资料</span>
-                      <span className={styles.composerMenuDesc}>笔记 / 错题 / 导图</span>
-                    </span>
+                    <span className={styles.composerMenuTitle}>@ 引用资料</span>
                   </button>
                 </div>
               )}
