@@ -99,11 +99,17 @@ function groupConversations(list: Conversation[]) {
   ].filter((group) => group.items.length > 0)
 }
 
+const AFTERNOON_GREETINGS = [
+  '下午好，今天学点什么？',
+  '下午好，接下来学什么？',
+  '下午好，有什么想聊的？',
+] as const
+
 function getWelcomeGreeting(now = new Date()): string {
   const hour = now.getHours()
   if (hour >= 5 && hour < 11) return '早上好，今天学点什么？'
   if (hour >= 11 && hour < 14) return '中午好，歇会儿再学？'
-  if (hour >= 14 && hour < 18) return '下午好，卡在哪个知识点了？'
+  if (hour >= 14 && hour < 18) return AFTERNOON_GREETINGS[Math.floor(Math.random() * AFTERNOON_GREETINGS.length)]
   if (hour >= 18 && hour < 23) return '晚上好，今天复盘点什么？'
   return '夜深了，早点休息'
 }
@@ -136,6 +142,7 @@ function finalizeProcessEntries(entries: ProcessEntry[], now = Date.now()): Proc
 }
 
 export function AssistantPage() {
+  const [welcomeGreeting] = useState(() => getWelcomeGreeting())
   const [deletion, setDeletion] = useState<{ title: string; content: string; onOk: () => Promise<void> } | null>(null)
   const [deleting, setDeleting] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -1773,7 +1780,7 @@ export function AssistantPage() {
                     />
                   </svg>
                 </span>
-                <h1 className={styles.welcomeTitle}>{getWelcomeGreeting()}</h1>
+                <h1 className={styles.welcomeTitle}>{welcomeGreeting}</h1>
               </div>
             </div>
           )}
