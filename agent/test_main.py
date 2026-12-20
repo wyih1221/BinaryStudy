@@ -804,12 +804,74 @@ class StreamTest(unittest.TestCase):
             yield ("message", {"role": "assistant", "content": "栈是后进先出，队列是先进先出。"})
 
         payload = {**self.input, "needTitle": True}
-        with patch("main.complete_stream", side_effect=step1):
+        with (
+            patch("main.complete_stream", side_effect=step1),
+            patch("main.complete", new_callable=AsyncMock, side_effect=RuntimeError("title failed")),
+        ):
             events = parse_sse(self.client.post("/v7/stream", json=payload).text)
         deltas = "".join(data["content"] for name, data in events if name == "delta")
         done = [data for name, data in events if name == "done"][-1]
         self.assertEqual("栈是后进先出，队列是先进先出。", deltas)
         self.assertNotIn("title", done)
+
+    def test_stream_generates_fallback_title_when_tag_missing(self):
+        async def step1(*_args, **_kwargs):
+            for chunk in ["栈是后进先出，", "队列是先进先出。"]:
+                yield ("delta", chunk)
+            yield ("message", {"role": "assistant", "content": "栈是后进先出，队列是先进先出。"})
+
+        payload = {**self.input, "needTitle": True, "message": "请详细对比一下栈和队列的底层实现与适用场景"}
+        with (
+            patch("main.complete_stream", side_effect=step1),
+            patch("main.complete", new_callable=AsyncMock, return_value={"role": "assistant", "content": "《栈与队列对比》。"}) as mock_complete,
+        ):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("栈与队列对比", done["title"])
+        self.assertEqual("栈是后进先出，队列是先进先出。", done["message"])
+        mock_complete.assert_awaited_once()
+        self.assertEqual([], mock_complete.await_args.args[2])
+
+    def test_stream_terminal_tool_generates_fallback_title(self):
+        async def step1(*_args, **_kwargs):
+            yield ("message", tool_call("today_activity"))
+
+        async def step2(*_args, **_kwargs):
+            yield ("message", tool_call("create_note", title="今日复盘", body="复习了树和图", paper="mint"))
+
+        payload = {**self.input, "needTitle": True, "message": "帮我把今天的复习情况整理成一篇浅绿色笔记"}
+        with (
+            patch("main.complete_stream", side_effect=[step1(), step2()]),
+            patch("main.note_data", new_callable=AsyncMock, return_value={"date": "2026-12-20", "practiceCount": 3}),
+            patch("main.complete", new_callable=AsyncMock, return_value={"role": "assistant", "content": "生成今日复盘笔记"}),
+        ):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("生成今日复盘笔记", done["title"])
+        self.assertEqual("今日复盘", done["note"]["title"])
+
+    def test_stream_resets_title_parser_across_tool_steps(self):
+        async def step1(*_args, **_kwargs):
+            yield ("delta", "我先查一下记录。")
+            yield ("message", {"role": "assistant", "content": "我先查一下记录。", "tool_calls": tool_call("today_activity")["tool_calls"]})
+
+        async def step2(*_args, **_kwargs):
+            for chunk in ["[[TITLE: ", "今日学习总结]]\n", "今天完成了 3 道题。"]:
+                yield ("delta", chunk)
+            yield ("message", {"role": "assistant", "content": "[[TITLE: 今日学习总结]]\n今天完成了 3 道题。"})
+
+        payload = {**self.input, "needTitle": True, "message": "总结一下我今天的学习"}
+        with (
+            patch("main.complete_stream", side_effect=[step1(), step2()]),
+            patch("main.note_data", new_callable=AsyncMock, return_value={"date": "2026-12-20", "practiceCount": 3}),
+        ):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        deltas = "".join(data["content"] for name, data in events if name == "delta")
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("我先查一下记录。今天完成了 3 道题。", deltas)
+        self.assertNotIn("[[TITLE", deltas)
+        self.assertEqual("今日学习总结", done["title"])
+        self.assertEqual("今天完成了 3 道题。", done["message"])
 
     def test_run_extracts_title_tag(self):
         payload = {**self.input, "needTitle": True}

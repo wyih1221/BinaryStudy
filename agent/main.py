@@ -196,6 +196,40 @@ class TitleTagStreamParser:
             return out
         return ""
 
+
+TITLE_FALLBACK_PROMPT = (
+    "请根据用户的提问，直接输出一个 2 到 14 个字的中文短标题。"
+    "严格基于用户实际提问概括，不要加引号、书名号、句末标点或任何多余说明，只输出标题本身。"
+)
+
+
+async def generate_conversation_title(state: dict, user_message: str) -> str | None:
+    snippet = user_message.strip()[:600]
+    if not snippet:
+        return None
+    try:
+        reply = await complete(
+            state["api_key"],
+            [
+                {"role": "system", "content": TITLE_FALLBACK_PROMPT},
+                {"role": "user", "content": snippet},
+            ],
+            [],
+            model=state.get("model"),
+            deep_thinking=False,
+            base_url=state.get("base_url"),
+            supports_thinking=False,
+            max_output_tokens=64,
+        )
+        content = reply.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return None
+        match = _TITLE_TAG_RE.match(content)
+        raw = match.group(1) if match else content.strip().splitlines()[0]
+        return sanitize_conversation_title(raw) or None
+    except Exception:
+        return None
+
 RECENT_NOTE = r"(?:刚才|刚刚)(?:保存的|创建的|写的)?(?:那篇|的)(?:学习)?笔记"
 RECENT_NOTE_REQUEST = re.compile(
     rf"(?:刷新后\s*)?(?:请\s*)?(?:"
@@ -822,28 +856,28 @@ async def complete(
 
 
 TOOL_STATUS_TEXT = {
-    "review_practice_mistakes": "正在读取最近答错的练习题…",
-    "plan_notes": "正在准备笔记操作…",
-    "today_activity": "正在读取今日学习记录…",
-    "search_notes": "正在检索个人笔记…",
-    "read_note": "正在读取笔记内容…",
-    "recent_note": "正在读取笔记内容…",
-    "create_note": "正在生成学习笔记…",
-    "preview_note_edit": "正在生成笔记修改预览…",
-    "open_saved_note": "正在关联学习笔记…",
-    "query_schedule": "正在查询课程表…",
-    "plan_schedule_changes": "正在准备课表修改预览…",
-    "plan_learning_creation": "正在准备批量创建预览…",
-    "plan_schedule": "正在准备课表操作…",
-    "query_calendar": "正在查询日历安排…",
-    "query_mindmap": "正在查询思维导图…",
-    "mutate_mindmap": "正在更新思维导图…",
-    "plan_mindmap": "正在准备导图操作…",
-    "query_fortune": "正在查询抽签记录…",
-    "draw_fortune": "正在为你抽签…",
-    "query_focus": "正在查询专注记录…",
-    "mutate_focus": "正在记录专注时长…",
-    "plan_utility": "正在准备工具操作…",
+    "review_practice_mistakes": "正在读取最近答错的练习题",
+    "plan_notes": "正在准备笔记操作",
+    "today_activity": "正在读取今日学习记录",
+    "search_notes": "正在检索个人笔记",
+    "read_note": "正在读取笔记内容",
+    "recent_note": "正在读取笔记内容",
+    "create_note": "正在生成学习笔记",
+    "preview_note_edit": "正在生成笔记修改预览",
+    "open_saved_note": "正在关联学习笔记",
+    "query_schedule": "正在查询课程表",
+    "plan_schedule_changes": "正在准备课表修改预览",
+    "plan_learning_creation": "正在准备批量创建预览",
+    "plan_schedule": "正在准备课表操作",
+    "query_calendar": "正在查询日历安排",
+    "query_mindmap": "正在查询思维导图",
+    "mutate_mindmap": "正在更新思维导图",
+    "plan_mindmap": "正在准备导图操作",
+    "query_fortune": "正在查询抽签记录",
+    "draw_fortune": "正在为你抽签",
+    "query_focus": "正在查询专注记录",
+    "mutate_focus": "正在记录专注时长",
+    "plan_utility": "正在准备工具操作",
 }
 
 
@@ -1408,7 +1442,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     if body.need_title:
         prompt += TITLE_PROMPT_SUFFIX
     messages, update_summary = await conversation_messages(body, prompt, api_key)
-    state = await agent.ainvoke({
+    run_state = {
         "messages": messages,
         "api_key": api_key,
         "model": body.model.strip() if body.base_url and body.model else resolve_model(body.model),
@@ -1427,7 +1461,8 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         "can_edit": bool(access) or request.url.path == "/v3/run",
         "note_access": access,
         "steps": 0,
-    })
+    }
+    state = await agent.ainvoke(run_state)
     result = dict(state["result"])
     if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
         result["message"] += "\n\n本轮未启动专注计时器。"
@@ -1436,6 +1471,10 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         if title and clean.strip():
             result["message"] = clean
             result["title"] = title
+    if body.need_title and not result.get("title"):
+        fallback_title = await generate_conversation_title(run_state, body.message)
+        if fallback_title:
+            result["title"] = fallback_title
     return {**result, **update_summary}
 
 
@@ -1770,7 +1809,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 yield sse_event("done", draft_reply)
                 return
             if not body.draft and (action := practice_coach_action(body.message)):
-                yield sse_event("status", {"text": "正在核对作答和复练记录…"})
+                yield sse_event("status", {"text": "正在核对作答和复练记录"})
                 reply = await practice_coach_reply(access, action, body.need_title)
                 yield sse_event("delta", {"content": reply["message"]})
                 yield sse_event("done", reply)
@@ -1789,7 +1828,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             if is_v7:
                 prompt += SUGGESTIONS_PROMPT_SUFFIX
             if body.compact:
-                yield sse_event("status", {"text": "正在整理较早的对话…"})
+                yield sse_event("status", {"text": "正在整理较早的对话"})
             messages, update_summary = await conversation_messages(body, prompt, api_key)
             state: RunState = {
                 "messages": messages,
@@ -1811,7 +1850,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 "note_access": access,
                 "steps": 0,
             }
-            title_parser = TitleTagStreamParser(body.need_title)
             suggestions_filter = SuggestionsTagStreamFilter() if is_v7 else None
             reasoning_parts: list[str] = []
             reasoning_started_at: float | None = None
@@ -1823,6 +1861,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 if steps > 12:
                     yield sse_event("done", {**update_summary, "message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"})
                     return
+                title_parser = TitleTagStreamParser(body.need_title)
                 tools, force = _build_tools_and_force(state)
                 message = None
                 async for kind, payload in complete_stream(
@@ -1876,7 +1915,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         if extracted_title and clean.strip():
                             content = clean
                         else:
-                            extracted_title = None
+                            extracted_title = await generate_conversation_title(state, body.message)
                     suggestions: list[str] = []
                     if is_v7:
                         suggestions, content = extract_suggestions_tag(content)
@@ -1926,6 +1965,10 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         tool_steps_log.append({"tool": tool_name, "label": status_text, "durationMs": per_ms})
                 if "result" in update:
                     res_payload = {**update["result"], **update_summary}
+                    if body.need_title and not res_payload.get("title"):
+                        fallback_title = await generate_conversation_title(state, body.message)
+                        if fallback_title:
+                            res_payload["title"] = fallback_title
                     if state.get("pending_timer"):
                         res_payload["message"] += "\n\n本轮未启动专注计时器。"
                     if reasoning_parts:

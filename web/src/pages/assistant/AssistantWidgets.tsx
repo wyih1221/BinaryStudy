@@ -13,25 +13,25 @@ export interface ToolStep {
 
 export function formatElapsed(ms: number) {
   if (ms < 1000) {
-    return `${Math.max(0.1, Math.floor(ms / 100) / 10).toFixed(1)}s`
+    return `${Math.max(0.1, Math.floor(ms / 100) / 10).toFixed(1)} 秒`
   }
   const totalSec = Math.floor(ms / 1000)
   if (totalSec < 60) {
-    return `${totalSec}s`
+    return `${totalSec} 秒`
   }
   if (totalSec < 3600) {
     const m = Math.floor(totalSec / 60)
     const s = totalSec % 60
-    return s > 0 ? `${m}m ${s}s` : `${m}m`
+    return s > 0 ? `${m} 分钟 ${s} 秒` : `${m} 分钟`
   }
   if (totalSec < 86400) {
     const h = Math.floor(totalSec / 3600)
     const m = Math.floor((totalSec % 3600) / 60)
-    return m > 0 ? `${h}h ${m}m` : `${h}h`
+    return m > 0 ? `${h} 小时 ${m} 分钟` : `${h} 小时`
   }
   const d = Math.floor(totalSec / 86400)
   const h = Math.floor((totalSec % 86400) / 3600)
-  return h > 0 ? `${d}d ${h}h` : `${d}d`
+  return h > 0 ? `${d} 天 ${h} 小时` : `${d} 天`
 }
 
 export function AssistantAvatarHeader({
@@ -45,7 +45,7 @@ export function AssistantAvatarHeader({
   return (
     <div className={styles.assistantHeader}>
       <span className={styles.assistantAvatar} aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 36 36" fill="none">
+        <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
               <stop stopColor="var(--grape)" />
@@ -69,62 +69,69 @@ export function AssistantAvatarHeader({
   )
 }
 
+function stripEllipsis(text: string) {
+  return text.replace(/[….]+$/, '')
+}
+
 export function ThinkingIndicator({
   status,
-  elapsedMs,
 }: {
   status: string
-  elapsedMs: number
+  elapsedMs?: number
 }) {
   return (
     <div className={styles.thinkingBar} role="status" aria-live="polite">
-      <span className={styles.thinkingText}>{status || '正在思考…'}</span>
-      <span className={styles.thinkingTimer}>· {formatElapsed(elapsedMs)}</span>
+      <span className={styles.thinkingText}>{stripEllipsis(status) || '正在思考'}</span>
     </div>
   )
 }
 
-export function ToolStepsBar({
+export function ThinkingProcess({
+  reasoning,
+  reasoningMs,
   steps,
+  streaming,
   expanded,
   onToggle,
 }: {
-  steps: ToolStep[]
+  reasoning?: string
+  reasoningMs?: number
+  steps?: ToolStep[]
+  streaming?: boolean
   expanded: boolean
   onToggle: () => void
 }) {
-  if (steps.length === 0) return null
-  const runningStep = steps.find((step) => step.status === 'running')
-  const totalMs = steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0)
+  const hasSteps = Boolean(steps && steps.length > 0)
+  if (!reasoning && !hasSteps) return null
+
+  const runningStep = steps?.find((step) => step.status === 'running')
+  const toolsMs = (steps ?? []).reduce((sum, step) => sum + (step.durationMs ?? 0), 0)
+  const totalMs = (reasoningMs && reasoningMs > 0 ? reasoningMs : 0) + toolsMs
+  const isActive = Boolean(runningStep || streaming)
   const summaryText = runningStep
-    ? runningStep.label
-    : `已调用 ${steps.length} 个工具步骤${totalMs > 0 ? ` · ${formatElapsed(totalMs)}` : ''}`
+    ? stripEllipsis(runningStep.label)
+    : streaming
+      ? `正在思考${totalMs > 0 ? ` · ${formatElapsed(totalMs)}` : ''}`
+      : totalMs > 0
+        ? `用时 ${formatElapsed(totalMs)}`
+        : hasSteps
+          ? `已执行 ${steps!.length} 步`
+          : '已思考'
 
   return (
-    <div className={styles.toolSteps}>
+    <div className={styles.processBlock} data-active={isActive ? 'true' : undefined}>
       <button
         type="button"
-        className={styles.toolStepsToggle}
+        className={styles.processToggle}
         aria-expanded={expanded}
         onClick={onToggle}
       >
-        <span className={styles.toolStepsState} data-running={runningStep ? 'true' : 'false'} aria-hidden="true">
-          {runningStep ? (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-            </svg>
-          ) : (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          )}
-        </span>
-        <span className={styles.toolStepsSummary}>{summaryText}</span>
+        <span className={styles.processSummary}>{summaryText}</span>
         <svg
-          className={styles.toolStepsChevron}
+          className={styles.processChevron}
           data-expanded={expanded ? 'true' : 'false'}
-          width="14"
-          height="14"
+          width="13"
+          height="13"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -133,22 +140,27 @@ export function ToolStepsBar({
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <polyline points="6 9 12 15 18 9" />
+          <polyline points="9 6 15 12 9 18" />
         </svg>
       </button>
 
       {expanded && (
-        <ul className={styles.toolStepsList} aria-label="工具调用步骤">
-          {steps.map((step) => (
-            <li key={step.id} className={styles.toolStepItem} data-status={step.status}>
-              <span className={styles.toolStepDot} aria-hidden="true" />
-              <span className={styles.toolStepLabel}>{step.label}</span>
-              {step.durationMs != null && (
-                <span className={styles.toolStepTime}>{formatElapsed(step.durationMs)}</span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className={styles.processBody}>
+          {reasoning && <div className={styles.processReasoning}>{reasoning}</div>}
+          {hasSteps && (
+            <ul className={styles.processSteps} aria-label="工具调用步骤">
+              {steps!.map((step) => (
+                <li key={step.id} className={styles.toolStepItem} data-status={step.status}>
+                  <span className={styles.toolStepDot} aria-hidden="true" />
+                  <span className={styles.toolStepLabel}>{stripEllipsis(step.label)}</span>
+                  {step.durationMs != null && (
+                    <span className={styles.toolStepTime}>{formatElapsed(step.durationMs)}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   )
@@ -180,59 +192,6 @@ export function ErrorReplyCard({
           关闭
         </button>
       </div>
-    </div>
-  )
-}
-
-export function ReasoningCard({
-  content,
-  streaming,
-  elapsedMs,
-  expanded,
-  onToggle,
-}: {
-  content: string
-  streaming?: boolean
-  elapsedMs?: number
-  expanded: boolean
-  onToggle: () => void
-}) {
-  if (!content) return null
-  const timerText = elapsedMs && elapsedMs > 0 ? formatElapsed(elapsedMs) : ''
-  const title = streaming
-    ? `正在思考${timerText ? ` · ${timerText}` : ''}`
-    : timerText
-      ? `已思考 ${timerText}`
-      : '已思考'
-
-  return (
-    <div className={styles.reasoningCard} data-streaming={streaming ? 'true' : undefined}>
-      <button
-        type="button"
-        className={styles.reasoningToggle}
-        aria-expanded={expanded}
-        onClick={onToggle}
-      >
-        <span className={styles.reasoningTitle}>{title}</span>
-        <svg
-          className={styles.reasoningChevron}
-          data-expanded={expanded ? 'true' : 'false'}
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <polyline points="9 6 15 12 9 18" />
-        </svg>
-      </button>
-      {expanded && (
-        <div className={styles.reasoningBody}>{content}</div>
-      )}
     </div>
   )
 }

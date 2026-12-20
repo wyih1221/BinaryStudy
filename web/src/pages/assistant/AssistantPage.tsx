@@ -52,10 +52,9 @@ import {
   ErrorReplyCard,
   FollowUpSuggestions,
   ImageAttachments,
-  ReasoningCard,
   ReferenceChips,
   ThinkingIndicator,
-  ToolStepsBar,
+  ThinkingProcess,
   type ToolStep,
 } from './AssistantWidgets'
 import { MentionPopover } from './MentionPopover'
@@ -187,13 +186,11 @@ export function AssistantPage() {
   const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null)
   const [elapsedMs, setElapsedMs] = useState(0)
   const [streamReasoning, setStreamReasoning] = useState('')
-  const [streamReasoningExpanded, setStreamReasoningExpanded] = useState(true)
+  const [streamProcessExpanded, setStreamProcessExpanded] = useState(false)
   const [reasoningElapsedMs, setReasoningElapsedMs] = useState(0)
-  const [expandedReasoningByMsg, setExpandedReasoningByMsg] = useState<Record<number, boolean>>({})
+  const [expandedProcessByMsg, setExpandedProcessByMsg] = useState<Record<number, boolean>>({})
   const [streamToolSteps, setStreamToolSteps] = useState<ToolStep[]>([])
-  const [streamToolsExpanded, setStreamToolsExpanded] = useState(true)
   const [messageToolSteps, setMessageToolSteps] = useState<Record<number, ToolStep[]>>({})
-  const [expandedStepsByMsg, setExpandedStepsByMsg] = useState<Record<number, boolean>>({})
   const [references, setReferences] = useState<ChatReference[]>([])
   const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
   const [images, setImages] = useState<ChatImage[]>([])
@@ -539,15 +536,14 @@ export function AssistantPage() {
     setPendingUserText(raw)
     setPendingReferences(activeReferences)
     setPendingImages(activeImages)
-    setStreamStatus('正在连接助手…')
+    setStreamStatus('正在连接助手')
     setStreamReply('')
     setStreamReasoning('')
-    setStreamReasoningExpanded(true)
+    setStreamProcessExpanded(false)
     setReasoningElapsedMs(0)
     setStreamStartedAt(Date.now())
     setElapsedMs(0)
     setStreamToolSteps([])
-    setStreamToolsExpanded(true)
     setMentionState({ open: false, query: '', triggerStart: null })
     if (overrideText === undefined) {
       setMessage('')
@@ -594,7 +590,6 @@ export function AssistantPage() {
               ]
               streamToolStepsRef.current = nextSteps
               setStreamToolSteps(nextSteps)
-              setStreamToolsExpanded(true)
             }
           },
           onReasoning(chunk) {
@@ -611,10 +606,10 @@ export function AssistantPage() {
                 const doneSteps = finalizeToolSteps(streamToolStepsRef.current)
                 streamToolStepsRef.current = doneSteps
                 setStreamToolSteps(doneSteps)
-                setStreamToolsExpanded(false)
+                setStreamProcessExpanded(false)
               }
               if (streamReasoningRef.current) {
-                setStreamReasoningExpanded(false)
+                setStreamProcessExpanded(false)
                 if (reasoningStartedAtRef.current != null) {
                   setReasoningElapsedMs(Math.max(100, Date.now() - reasoningStartedAtRef.current))
                 }
@@ -1445,19 +1440,13 @@ export function AssistantPage() {
                         ) : (
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
-                            {item.reasoning && (
-                              <ReasoningCard
-                                content={item.reasoning}
-                                elapsedMs={item.reasoningMs}
-                                expanded={!!expandedReasoningByMsg[item.id]}
-                                onToggle={() => setExpandedReasoningByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
-                              />
-                            )}
-                            {msgSteps && msgSteps.length > 0 && (
-                              <ToolStepsBar
+                            {(item.reasoning || (msgSteps && msgSteps.length > 0)) && (
+                              <ThinkingProcess
+                                reasoning={item.reasoning}
+                                reasoningMs={item.reasoningMs}
                                 steps={msgSteps}
-                                expanded={!!expandedStepsByMsg[item.id]}
-                                onToggle={() => setExpandedStepsByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                                expanded={!!expandedProcessByMsg[item.id]}
+                                onToggle={() => setExpandedProcessByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
                               />
                             )}
                             <MarkdownReply content={item.content} />
@@ -1561,23 +1550,17 @@ export function AssistantPage() {
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
-                            {streamReasoning && (
-                              <ReasoningCard
-                                content={streamReasoning}
-                                streaming={!streamReply}
-                                elapsedMs={reasoningElapsedMs}
-                                expanded={streamReasoningExpanded}
-                                onToggle={() => setStreamReasoningExpanded((open) => !open)}
-                              />
-                            )}
-                            <ToolStepsBar
+                            <ThinkingProcess
+                              reasoning={streamReasoning}
+                              reasoningMs={reasoningElapsedMs}
                               steps={streamToolSteps}
-                              expanded={streamToolsExpanded}
-                              onToggle={() => setStreamToolsExpanded((open) => !open)}
+                              streaming={!streamReply}
+                              expanded={streamProcessExpanded}
+                              onToggle={() => setStreamProcessExpanded((open) => !open)}
                             />
                             {streamReply ? (
                               <MarkdownReply content={streamReply} streaming />
-                            ) : !streamReasoning ? (
+                            ) : !streamReasoning && streamToolSteps.length === 0 ? (
                               <ThinkingIndicator status={streamStatus} elapsedMs={elapsedMs} />
                             ) : null}
                           </div>
@@ -1591,10 +1574,10 @@ export function AssistantPage() {
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} badge="已停止生成" />
                             {stoppedTurn.toolSteps.length > 0 && (
-                              <ToolStepsBar
+                              <ThinkingProcess
                                 steps={stoppedTurn.toolSteps}
-                                expanded={streamToolsExpanded}
-                                onToggle={() => setStreamToolsExpanded((open) => !open)}
+                                expanded={streamProcessExpanded}
+                                onToggle={() => setStreamProcessExpanded((open) => !open)}
                               />
                             )}
                             {stoppedTurn.reply ? (

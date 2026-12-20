@@ -286,9 +286,9 @@ export async function streamConversationMessage(
         callbacks.onReasoning?.(rChunk)
       }
     }
-    callbacks.onStatus?.('正在读取今日学习记录…', 'today_activity')
+    callbacks.onStatus?.('正在读取今日学习记录', 'today_activity')
     await abortableWait(360, signal)
-    callbacks.onStatus?.('正在检索个人笔记…', 'search_notes')
+    callbacks.onStatus?.('正在检索个人笔记', 'search_notes')
     await abortableWait(360, signal)
     const modelLabel = payload.model || 'deepseek-flash'
     const refSummary = payload.references?.length
@@ -337,8 +337,8 @@ export async function streamConversationMessage(
       reasoning: mockReasoning || undefined,
       reasoningMs: mockReasoning ? 450 : undefined,
       toolSteps: [
-        { tool: 'today_activity', label: '正在读取今日学习记录…', durationMs: 360 },
-        { tool: 'search_notes', label: '正在检索个人笔记…', durationMs: 360 },
+        { tool: 'today_activity', label: '正在读取今日学习记录', durationMs: 360 },
+        { tool: 'search_notes', label: '正在检索个人笔记', durationMs: 360 },
       ],
       suggestions: ['用更通俗的例子解释', '结合我的错题再出两道练习', '整理成一篇浅蓝色笔记'],
     }
