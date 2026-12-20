@@ -20,7 +20,7 @@ interface AssistantModelMenuProps {
   containerRef: RefObject<HTMLDivElement>
   models: AIModelConfig[]
   model: AssistantModelId | undefined
-  orchestration?: { active: boolean; plannerName: string; select: () => void }
+  orchestration?: { active: boolean; plannerName: string; writerName: string; select: () => void }
   thinkingEffort: AssistantThinkingEffort
   open: boolean
   disabled: boolean
@@ -256,10 +256,20 @@ export function AssistantModelMenu({
               <div className={styles.modelListItems}>
                   {orchestration && (
                     <button type="button" aria-pressed={orchestration.active}
-                      className={styles.modelMenuItem} data-selected={orchestration.active ? 'true' : undefined}
+                      className={`${styles.modelMenuItem} ${styles.orchestrationOption}`} data-selected={orchestration.active ? 'true' : undefined}
                       onClick={() => { orchestration.select(); setView('card') }}>
-                      <span className={styles.composerMenuTitle}>编排模式</span>
-                      <span className={styles.modelSwitchLabel}>{orchestration.plannerName}</span>
+                      <span className={styles.orchestrationOptionText}>
+                        <span className={styles.composerMenuTitle}>编排模式</span>
+                        <span className={styles.orchestrationModelName} title={`${orchestration.plannerName} → ${orchestration.writerName}`}>
+                          {orchestration.plannerName === orchestration.writerName
+                            ? orchestration.plannerName : `${orchestration.plannerName} → ${orchestration.writerName}`}
+                        </span>
+                      </span>
+                      {orchestration.active && (
+                        <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
                     </button>
                   )}
                 {models.map((item) => {

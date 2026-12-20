@@ -229,7 +229,7 @@ export function AssistantPage() {
   )
   const planner = availableModels.find(item => item.id === orchestrationConfig?.planner)
   const writer = availableModels.find(item => item.id === orchestrationConfig?.writer)
-  const orchestrationAvailable = planner && writer && planner.id !== writer.id
+  const orchestrationAvailable = planner !== undefined && writer !== undefined
   const activeWriter = useOrchestration && orchestrationAvailable ? writer : undefined
   const currentModelConfig = (activeWriter ? planner : undefined)
     ?? availableModels.find((item) => item.id === model)
@@ -1462,7 +1462,7 @@ export function AssistantPage() {
               models={availableModels}
               model={currentModelConfig?.id}
               orchestration={orchestrationAvailable ? {
-                active: Boolean(activeWriter), plannerName: planner.name, select: () => setUseOrchestration(true),
+                active: Boolean(activeWriter), plannerName: planner.name, writerName: writer.name, select: () => setUseOrchestration(true),
               } : undefined}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}

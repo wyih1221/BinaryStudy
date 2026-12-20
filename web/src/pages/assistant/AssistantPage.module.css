@@ -1769,6 +1769,25 @@
   background: var(--grape-soft);
 }
 
+.orchestrationOption {
+  margin-bottom: 4px;
+  background: var(--cream);
+}
+
+.orchestrationOptionText {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.orchestrationModelName {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .modelCheck {
   color: var(--grape);
   flex-shrink: 0;

@@ -219,10 +219,6 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		if !ok {
 			return nil, false
 		}
-		if outputModel.ID == resolved.ID {
-			badAccountInput(c, "编排模型和输出模型须使用不同的模型配置")
-			return nil, false
-		}
 	}
 	files, err = readAssistantFiles(ctx, db, owner)
 	if err != nil {

@@ -32,7 +32,7 @@ export function SettingsPage() {
   const [confirmation, setConfirmation] = useState('')
   const logout = useAuth((s) => s.logout)
   const navigate = useNavigate()
-  const { hash } = useLocation()
+  const { hash, key } = useLocation()
   const { mode, setMode } = useTheme()
   const resetPractice = usePracticeStore((s) => s.reset)
 
@@ -44,8 +44,13 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (hash === '#assistant-name') assistantInput.current?.focus()
-    if (hash === '#ai-models') document.getElementById('ai-models')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [hash])
+    if (hash === '#ai-models') {
+      const frame = requestAnimationFrame(() => {
+        document.getElementById('ai-models')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [hash, key])
   const [dialog, setDialog] = useState<Dialog>(null)
 
   const [pwd, setPwd] = useState({ old: '', next: '' })
