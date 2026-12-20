@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,6 +72,7 @@ type assistantPreparedRun struct {
 	localScheduleChanges []assistantScheduleRequest
 	references           []assistantReference
 	images               []assistantImage
+	imageDestination     *assistantImageDestination
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools) (*assistantPreparedRun, bool) {
@@ -91,13 +93,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	var input struct {
 		Message              string
-		Draft                string               `json:"draft"`
-		Model                string               `json:"model"`
-		ThinkingEffort       string               `json:"thinkingEffort"`
-		DeepThinking         bool                 `json:"deepThinking"`
-		References           []assistantReference `json:"references"`
-		Images               []assistantImage     `json:"images"`
-		ReplaceFromMessageID int64                `json:"replaceFromMessageId"`
+		Draft                string                `json:"draft"`
+		Model                string                `json:"model"`
+		ThinkingEffort       string                `json:"thinkingEffort"`
+		DeepThinking         bool                  `json:"deepThinking"`
+		References           []assistantReference  `json:"references"`
+		Images               []assistantImageInput `json:"images"`
+		ReplaceFromMessageID int64                 `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
 	var replaceIsFirst bool
@@ -109,26 +111,20 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	history := []assistantContextMessage{}
 	var references []assistantReference
 	var referenceSummary []assistantReference
-	var images []assistantImage
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
 	if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
 		badAccountInput(c, "提问、图片或草稿内容过长")
 		return nil, false
 	}
-	if len(input.Images) > 10 {
-		badAccountInput(c, "单轮最多上传 10 张图片")
+	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID, input.Images)
+	if err != nil {
+		var inputErr assistantImageInputError
+		if errors.As(err, &inputErr) {
+			badAccountInput(c, inputErr.Error())
+		} else {
+			accountFailure(c, err)
+		}
 		return nil, false
-	}
-	for _, img := range input.Images {
-		if !strings.HasPrefix(img.DataURL, "data:image/") || len(img.DataURL) > 2<<20 {
-			badAccountInput(c, "图片格式无效或单张超过 2MB")
-			return nil, false
-		}
-		nameRunes := []rune(strings.TrimSpace(img.Name))
-		if len(nameRunes) > 120 {
-			nameRunes = nameRunes[:120]
-		}
-		images = append(images, assistantImage{Name: string(nameRunes), DataURL: img.DataURL})
 	}
 	input.Message = strings.TrimSpace(input.Message)
 	if input.Message == "" && len(images) > 0 {
@@ -232,6 +228,20 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
+	destination := assistantImageDestination{ConfigID: resolved.ID, BaseURL: resolved.BaseURL, ModelID: resolved.ModelID}
+	var imageDestination *assistantImageDestination
+	if resolved.SupportsVision && len(images) == 0 {
+		err := attachRecentAssistantImages(history, destination, func(messageID int64) (assistantMessageImages, error) {
+			return readAssistantMessageImages(ctx, db, owner, conversation.ID, messageID)
+		})
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+	}
+	if resolved.SupportsVision && len(images) > 0 {
+		imageDestination = &destination
+	}
 	if len(compact) > 0 {
 		through = compact[len(compact)-1].ID
 	}
@@ -299,6 +309,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		revoke:               revoke,
 		references:           referenceSummary,
 		images:               images,
+		imageDestination:     imageDestination,
 	}, true
 }
 

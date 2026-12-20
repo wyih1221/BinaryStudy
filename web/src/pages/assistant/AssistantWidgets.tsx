@@ -322,32 +322,49 @@ export function ImageAttachments({
   images,
   onRemove,
   onPreview,
+  onReference,
+  referenceDisabled,
 }: {
   images: ChatImage[]
   onRemove?: (index: number) => void
   onPreview?: (image: ChatImage) => void
+  onReference?: (image: ChatImage, index: number) => void
+  referenceDisabled?: boolean
 }) {
   if (images.length === 0) return null
   return (
     <div className={styles.imageStrip} aria-label="附带图片">
       {images.map((img, idx) => (
-        <div key={`${img.name ?? 'img'}-${idx}`} className={styles.imageThumb}>
-          <button
-            type="button"
-            className={styles.imageThumbBtn}
-            title={img.name || '查看大图'}
-            onClick={() => onPreview?.(img)}
-          >
-            <img src={img.dataUrl} alt={img.name || `图片 ${idx + 1}`} />
-          </button>
-          {onRemove && (
+        <div key={`${img.name ?? 'img'}-${idx}`} className={onReference ? styles.imageWithReference : undefined}>
+          <div className={styles.imageThumb}>
             <button
               type="button"
-              className={styles.imageThumbRemove}
-              aria-label={`移除图片 ${img.name || idx + 1}`}
-              onClick={() => onRemove(idx)}
+              className={styles.imageThumbBtn}
+              title={img.name || '查看大图'}
+              onClick={() => onPreview?.(img)}
             >
-              ×
+              <img src={img.dataUrl} alt={img.name || `图片 ${idx + 1}`} />
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                className={styles.imageThumbRemove}
+                aria-label={`移除图片 ${img.name || idx + 1}`}
+                onClick={() => onRemove(idx)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+          {onReference && (
+            <button
+              type="button"
+              className={styles.textAction}
+              aria-label={`引用图片 ${img.name || idx + 1}`}
+              disabled={referenceDisabled}
+              onClick={() => onReference(img, idx)}
+            >
+              引用
             </button>
           )}
         </div>

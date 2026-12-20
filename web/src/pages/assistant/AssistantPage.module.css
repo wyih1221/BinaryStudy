@@ -2123,6 +2123,12 @@
   margin-bottom: 8px;
 }
 
+.imageWithReference {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
 .imageThumb {
   position: relative;
   width: 68px;

@@ -36,6 +36,7 @@ import {
   type ScheduleChangeAction,
   type ChatReference,
   type ChatImage,
+  type ChatImageSource,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
@@ -63,6 +64,20 @@ import { ACCEPTED_FILE_ACCEPT, parseUploadedFile } from './fileAttachment'
 import styles from './AssistantPage.module.css'
 
 const MAX_IMAGES = 10
+
+type ComposerImage = ChatImage & { source?: ChatImageSource }
+
+type SendOptions = {
+  replaceFromMessageId?: number
+  restoreInputOnAbort?: boolean
+  draftPayload?: string
+  attachedDraft?: Draft
+  images?: ComposerImage[]
+}
+
+function referenceMessageImage(image: ChatImage, messageId: number, index: number): ComposerImage {
+  return { ...image, source: { messageId, imageNumber: index + 1 } }
+}
 const MAX_REFERENCES = 10
 
 function EditIcon() {
@@ -259,7 +274,7 @@ export function AssistantPage() {
   const [messageProcessEntries, setMessageProcessEntries] = useState<Record<number, ProcessEntry[]>>({})
   const [references, setReferences] = useState<ChatReference[]>([])
   const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
-  const [images, setImages] = useState<ChatImage[]>([])
+  const [images, setImages] = useState<ComposerImage[]>([])
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
   const [previewImage, setPreviewImage] = useState<ChatImage | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -277,12 +292,12 @@ export function AssistantPage() {
     userText: string
     reply: string
     processEntries: ProcessEntry[]
-    retryOptions?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft }
+    retryOptions?: SendOptions
   } | null>(null)
   const [failedTurn, setFailedTurn] = useState<{
     userText: string
     error: string
-    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft }
+    options?: SendOptions
   } | null>(null)
   const [error, setError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -312,7 +327,7 @@ export function AssistantPage() {
   const streamToolStepsRef = useRef<ToolStep[]>([])
   const streamProcessEntriesRef = useRef<ProcessEntry[]>([])
   const streamUserTextRef = useRef('')
-  const streamSendOptionsRef = useRef<{ replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft } | undefined>(undefined)
+  const streamSendOptionsRef = useRef<SendOptions | undefined>(undefined)
   const copyTimerRef = useRef<number>()
   const abortRef = useRef<AbortController | null>(null)
   const sendIntentRef = useRef<{ restoreInputOnAbort: boolean; rawText: string }>({
@@ -536,18 +551,13 @@ export function AssistantPage() {
 
   async function send(
     overrideText?: string,
-    options?: {
-      replaceFromMessageId?: number
-      restoreInputOnAbort?: boolean
-      draftPayload?: string
-      attachedDraft?: Draft
-    },
+    options?: SendOptions,
   ) {
     if (!currentModelConfig) {
       toast('请先在设置中添加并启用 AI 模型', 'error')
       return
     }
-    const rawImages = overrideText === undefined ? images : []
+    const rawImages = options?.images ?? (overrideText === undefined ? images : [])
     const activeImages = currentModelConfig.supportsVision ? rawImages : []
     if (rawImages.length > 0 && !currentModelConfig.supportsVision) {
       toast(`${currentModelConfig.name} 不支持视觉识别，已按纯文本发送`, 'ok')
@@ -635,7 +645,8 @@ export function AssistantPage() {
     const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
     sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
     streamUserTextRef.current = raw
-    streamSendOptionsRef.current = options
+    const retryOptions: SendOptions = { ...options, images: activeImages }
+    streamSendOptionsRef.current = retryOptions
     streamReplyRef.current = ''
     streamReasoningRef.current = ''
     reasoningStartedAtRef.current = null
@@ -684,7 +695,9 @@ export function AssistantPage() {
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
           references: activeReferences.length > 0 ? activeReferences : undefined,
-          images: activeImages.length > 0 ? activeImages : undefined,
+          images: activeImages.length > 0
+            ? activeImages.map(({ source, name, dataUrl }) => source ? { source } : { name, dataUrl })
+            : undefined,
           draft: draft
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
             : draftPayload },
@@ -845,16 +858,17 @@ export function AssistantPage() {
       )
 
       if (streamError) {
-        setFailedTurn({ userText: raw, error: streamError, options })
+        setFailedTurn({ userText: raw, error: streamError, options: retryOptions })
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
         if (sendIntentRef.current.restoreInputOnAbort) {
           setMessage(sendIntentRef.current.rawText)
+          setImages(activeImages)
         }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
-        setFailedTurn({ userText: raw, error: errMsg, options })
+        setFailedTurn({ userText: raw, error: errMsg, options: retryOptions })
       }
     } finally {
       if (abortRef.current === controller) {
@@ -1011,14 +1025,32 @@ export function AssistantPage() {
   function handleRegenerate(assistantIndex: number) {
     if (!messages || pending) return
     for (let i = assistantIndex - 1; i >= 0; i -= 1) {
-      if (messages[i].role === 'user') {
-        void send(messages[i].content, {
-          replaceFromMessageId: messages[i].id,
+      const item = messages[i]
+      if (item.role === 'user') {
+        void send(item.content, {
+          replaceFromMessageId: item.id,
           restoreInputOnAbort: false,
+          images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
         })
         return
       }
     }
+  }
+
+  function handleReferenceImage(messageId: number, image: ChatImage, index: number) {
+    if (pending) return
+    if (!currentModelConfig?.supportsVision) {
+      toast('请先切换到支持图片视觉理解的模型', 'error')
+      return
+    }
+    if (images.length >= MAX_IMAGES && !images.some((item) => item.dataUrl === image.dataUrl)) {
+      toast(`单轮最多添加 ${MAX_IMAGES} 张图片`, 'error')
+      return
+    }
+    setImages((previous) => previous.some((item) => item.dataUrl === image.dataUrl) || previous.length >= MAX_IMAGES
+      ? previous
+      : [...previous, referenceMessageImage(image, messageId, index)])
+    textareaRef.current?.focus()
   }
 
   function syncActiveTurn() {
@@ -1723,7 +1755,11 @@ export function AssistantPage() {
                                   type="button"
                                   className="bh-btn bh-btn-grape"
                                   disabled={!editingMessageText.trim() || !!pending}
-                                  onClick={() => void send(editingMessageText, { replaceFromMessageId: item.id, restoreInputOnAbort: false })}
+                                  onClick={() => void send(editingMessageText, {
+                                    replaceFromMessageId: item.id,
+                                    restoreInputOnAbort: false,
+                                    images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
+                                  })}
                                 >
                                   保存并重发
                                 </button>
@@ -1733,7 +1769,12 @@ export function AssistantPage() {
                             <>
                               {item.references && item.references.length > 0 && <ReferenceChips items={item.references} />}
                               {item.images && item.images.length > 0 && (
-                                <ImageAttachments images={item.images} onPreview={(img) => setPreviewImage(img)} />
+                                <ImageAttachments
+                                  images={item.images}
+                                  onPreview={setPreviewImage}
+                                  onReference={(image, index) => handleReferenceImage(item.id, image, index)}
+                                  referenceDisabled={!!pending}
+                                />
                               )}
                               <div className={styles.userBubble}>{item.content}</div>
                             </>

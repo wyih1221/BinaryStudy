@@ -56,6 +56,7 @@ type assistantImage struct {
 }
 
 type assistantMessageMeta struct {
+	assistantMessageImages
 	Reasoning   string               `json:"reasoning,omitempty"`
 	ReasoningMs int64                `json:"reasoningMs,omitempty"`
 	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
@@ -63,7 +64,6 @@ type assistantMessageMeta struct {
 	CreatedAt    string                 `json:"createdAt,omitempty"`
 	Suggestions []string             `json:"suggestions,omitempty"`
 	References  []assistantReference `json:"references,omitempty"`
-	Images      []assistantImage     `json:"images,omitempty"`
 }
 
 type assistantMessage struct {
@@ -86,9 +86,10 @@ type assistantMessage struct {
 }
 
 type assistantContextMessage struct {
-	ID      int64  `json:"-"`
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	ID      int64            `json:"-"`
+	Role    string           `json:"role"`
+	Content string           `json:"content"`
+	Images  []assistantImage `json:"images,omitempty"`
 }
 
 func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -537,7 +538,12 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 		var metaJSON *string
 		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || message.CreatedAt != "" || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
+			imageMeta := assistantMessageImages{Images: message.Images}
+			if len(message.Images) > 0 && message.Role == "user" {
+				imageMeta.Destination = prep.imageDestination
+			}
 			encoded, err := json.Marshal(assistantMessageMeta{
+				assistantMessageImages: imageMeta,
 				Reasoning:    message.Reasoning,
 				ReasoningMs:  message.ReasoningMs,
 				ToolSteps:    message.ToolSteps,
@@ -545,7 +551,6 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 				CreatedAt:    message.CreatedAt,
 				Suggestions:  message.Suggestions,
 				References:   message.References,
-				Images:       message.Images,
 			})
 			if err != nil {
 				return nil, err

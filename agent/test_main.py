@@ -1048,6 +1048,36 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("image_url", last_user["content"][1]["type"])
         self.assertEqual(tiny_png, last_user["content"][1]["image_url"]["url"])
 
+    def test_follow_up_keeps_images_on_their_original_turn_for_vision_models(self):
+        captured = []
+
+        async def fake_stream(_key, messages, *_args, **_kwargs):
+            captured.extend(messages)
+            yield "message", {"role": "assistant", "content": "回答"}
+
+        image = "data:image/png;base64,aW1hZ2U="
+        for supports_vision in (True, False):
+            with self.subTest(supports_vision=supports_vision):
+                captured.clear()
+                payload = {
+                    **self.input,
+                    "message": "上一张图的右下角是什么？",
+                    "supportsVision": supports_vision,
+                    "history": [
+                        {"role": "user", "content": "看看这张图", "images": [{"dataUrl": image}]},
+                        {"role": "assistant", "content": "我看到了图片"},
+                    ],
+                }
+                with patch("main.complete_stream", side_effect=fake_stream):
+                    response = self.client.post("/v7/stream", json=payload)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual({"role": "user", "content": payload["message"]}, captured[-1])
+                expected = [
+                    {"type": "text", "text": "看看这张图"},
+                    {"type": "image_url", "image_url": {"url": image}},
+                ] if supports_vision else "看看这张图"
+                self.assertEqual({"role": "user", "content": expected}, captured[-3])
+
     def test_custom_provider_endpoint_and_effort_stream(self):
         captured: dict = {}
 

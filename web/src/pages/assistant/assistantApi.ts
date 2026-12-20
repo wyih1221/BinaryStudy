@@ -41,6 +41,11 @@ export interface ChatImage {
   dataUrl: string
 }
 
+export interface ChatImageSource {
+  messageId: number
+  imageNumber: number
+}
+
 export interface ChatMessage {
   id: number
   role: 'user' | 'assistant'
@@ -275,7 +280,7 @@ export async function streamConversationMessage(
     thinkingEffort?: 'low' | 'medium' | 'high'
     deepThinking?: boolean
     references?: ChatReference[]
-    images?: ChatImage[]
+    images?: (ChatImage | { source: ChatImageSource })[]
   },
   callbacks: StreamCallbacks,
   signal: AbortSignal,
@@ -286,6 +291,20 @@ export async function streamConversationMessage(
     if (!entry) {
       callbacks.onError('会话不存在')
       return
+    }
+    const images: ChatImage[] = []
+    for (const image of payload.images ?? []) {
+      if ('source' in image) {
+        const { messageId, imageNumber } = image.source
+        const original = entry.messages.find((item) => item.id === messageId)?.images?.[imageNumber - 1]
+        if (!original) {
+          callbacks.onError('引用的图片已不可用，请重新选择')
+          return
+        }
+        images.push(original)
+      } else {
+        images.push(image)
+      }
     }
     const useDeepThinking = Boolean(payload.deepThinking) || payload.model === 'deepseek-reasoner'
     let mockReasoning = ''
@@ -337,7 +356,7 @@ export async function streamConversationMessage(
       role: 'user',
       content: payload.message,
       references: payload.references?.map(({ kind, id, title }) => ({ kind, id, title })),
-      images: payload.images,
+      images: images.length > 0 ? images : undefined,
     }
     const assistantMsg: ChatMessage = {
       id: mockNextMsgId++,
