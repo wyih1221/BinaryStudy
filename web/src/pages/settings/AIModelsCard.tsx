@@ -17,6 +17,7 @@ import { toast } from '../../lib/toast'
 import { useLocalValue } from '../../lib/useLocalList'
 import { useAuth, writeAccount } from '../../stores/auth'
 import { useAssistantModel, useSetAssistantModel } from '../../stores/assistant'
+import styles from './AIModelsCard.module.css'
 
 type ModelDraft = {
   id?: string
@@ -161,11 +162,7 @@ export function AIModelsCard() {
       setDefaultKeyDraft('')
       setDefaultDialogOpen(false)
       await refreshModels()
-      if (!key) {
-        toast('API Key 已移除', 'ok')
-      } else {
-        toast('已保存 DeepSeek API Key', 'ok')
-      }
+      toast(key ? '已保存 DeepSeek API Key' : 'API Key 已移除', 'ok')
     } catch (error) {
       toast(error instanceof Error ? error.message : '保存失败', 'error')
     } finally {
@@ -317,144 +314,103 @@ export function AIModelsCard() {
   }
 
   return (
-    <div id="ai-models" style={{ scrollMarginTop: 80 }}>
-      <div className="space-y-3">
+    <div id="ai-models" className={styles.root}>
+      <div className={styles.headerRow}>
+        <p className={styles.headerHint}>密钥在服务端加密保存，不会回显明文。</p>
+        <button type="button" onClick={openCreateDialog} className={`${styles.addBtn} v41-btn-grape`}>
+          + 新增模型
+        </button>
+      </div>
+
+      <div className={styles.list}>
         {models.map((model) => {
           const isActive = model.id === currentActiveId
           const isTesting = testingId === model.id
           const isBusy = busyId === model.id
+          const metaText = [
+            model.modelId,
+            `${formatTokens(model.contextWindow)} / ${formatTokens(model.maxOutputTokens)}`,
+            model.supportsThinking ? '思考强度' : '无思考调节',
+            model.supportsVision ? '视觉' : '纯文本',
+            model.hasApiKey ? '已配置 Key' : '未配置 Key',
+          ].join(' · ')
+
           return (
             <div
               key={model.id}
-              className="rounded-xl p-3.5"
-              style={{
-                background: 'var(--cream)',
-                border: `1px solid ${isActive ? 'var(--grape)' : 'var(--line)'}`,
-                opacity: model.enabled ? 1 : 0.72,
-              }}
+              className={[
+                styles.item,
+                isActive ? styles.itemActive : '',
+                !model.enabled ? styles.itemDisabled : '',
+              ].filter(Boolean).join(' ')}
             >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-[13px] font-bold" style={{ color: 'var(--ink)' }}>
-                      {model.name}
-                    </span>
-                    {model.isDefault && (
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[11px] font-bold"
-                        style={{ background: 'var(--card)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}
-                      >
-                        默认
-                      </span>
-                    )}
-                    {isActive && (
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[11px] font-bold"
-                        style={{ background: 'var(--grape-soft)', color: 'var(--grape)' }}
-                      >
-                        当前使用
-                      </span>
-                    )}
-                    {!model.enabled && (
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[11px] font-bold"
-                        style={{ background: 'var(--card)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}
-                      >
-                        已停用
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 break-all text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-                    {model.modelId} · 上下文 {formatTokens(model.contextWindow)} / 输出 {formatTokens(model.maxOutputTokens)}
-                    {model.hasApiKey ? ' · 已配置 Key' : ' · 未配置 Key'}
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px]"
-                      style={{ background: 'var(--card)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}
-                    >
-                      {model.supportsThinking ? '支持思考强度' : '无思考强度调节'}
-                    </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[11px]"
-                      style={{ background: 'var(--card)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}
-                    >
-                      {model.supportsVision ? '支持视觉' : '仅纯文本'}
-                    </span>
-                  </div>
+              <div className={styles.info}>
+                <div className={styles.titleRow}>
+                  <span className={styles.name}>{model.name}</span>
+                  {model.isDefault && <span className={styles.badge}>默认</span>}
+                  {isActive && <span className={`${styles.badge} ${styles.badgeActive}`}>当前使用</span>}
+                  {!model.enabled && <span className={styles.badge}>已停用</span>}
                 </div>
+                <p className={styles.meta}>{metaText}</p>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
-                  {!isActive && model.enabled && (
-                    <button
-                      type="button"
-                      onClick={() => void handleSetActive(model)}
-                      className="rounded-full px-3 py-1.5 text-[12px] font-bold v41-btn-clay-ghost"
-                    >
-                      设为当前
-                    </button>
-                  )}
+              <div className={styles.actions}>
+                {!isActive && model.enabled && (
                   <button
                     type="button"
-                    disabled={(!model.hasApiKey && !USE_MOCK) || isTesting}
-                    onClick={() => (model.isDefault ? void handleTestDefault() : void handleTestSaved(model))}
-                    className="rounded-full px-3 py-1.5 text-[12px] font-bold v41-btn-clay-ghost"
+                    onClick={() => void handleSetActive(model)}
+                    className={`${styles.actionBtn} v41-btn-clay-ghost`}
                   >
-                    {isTesting ? '测试中…' : '测试连接'}
+                    设为当前
                   </button>
-                  {model.isDefault ? (
+                )}
+                <button
+                  type="button"
+                  disabled={(!model.hasApiKey && !USE_MOCK) || isTesting}
+                  onClick={() => (model.isDefault ? void handleTestDefault() : void handleTestSaved(model))}
+                  className={`${styles.actionBtn} v41-btn-clay-ghost`}
+                >
+                  {isTesting ? '测试中…' : '测试连接'}
+                </button>
+                {model.isDefault ? (
+                  <button
+                    type="button"
+                    onClick={openDefaultKeyDialog}
+                    className={`${styles.actionBtn} v41-btn-grape`}
+                    style={{ color: '#fff' }}
+                  >
+                    配置 Key
+                  </button>
+                ) : (
+                  <>
                     <button
                       type="button"
-                      onClick={openDefaultKeyDialog}
-                      className="rounded-full px-3 py-1.5 text-[12px] font-bold text-white v41-btn-grape"
+                      disabled={isBusy}
+                      onClick={() => void handleToggleEnabled(model)}
+                      className={`${styles.actionBtn} v41-btn-clay-ghost`}
                     >
-                      配置 Key
+                      {model.enabled ? '停用' : '启用'}
                     </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleEnabled(model)}
-                        className="rounded-full px-3 py-1.5 text-[12px] font-bold v41-btn-clay-ghost"
-                      >
-                        {model.enabled ? '停用' : '启用'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEditDialog(model)}
-                        className="rounded-full px-3 py-1.5 text-[12px] font-bold v41-btn-clay-ghost"
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(model)}
-                        className="rounded-full px-3 py-1.5 text-[12px] font-bold"
-                        style={{ color: 'var(--err)', border: '1px solid var(--err)', background: 'transparent' }}
-                      >
-                        删除
-                      </button>
-                    </>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => openEditDialog(model)}
+                      className={`${styles.actionBtn} v41-btn-clay-ghost`}
+                    >
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(model)}
+                      className={styles.dangerBtn}
+                    >
+                      删除
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )
         })}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={openCreateDialog}
-          className="rounded-full px-4 py-2 text-[12px] font-bold text-white v41-btn-grape"
-        >
-          + 新增模型配置
-        </button>
-        <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-          支持任意 OpenAI 兼容接口（密钥加密保存，不回显明文）
-        </span>
       </div>
 
       <Modal
@@ -481,33 +437,30 @@ export function AIModelsCard() {
           </>
         }
       >
-        <div className="bh-field">
-          <label htmlFor="ai-key">API Key</label>
-          <input
-            id="ai-key"
-            type="password"
-            autoComplete="new-password"
-            spellCheck={false}
-            className="bh-input"
-            placeholder="sk-..."
-            value={defaultKeyDraft}
-            onChange={(e) => setDefaultKeyDraft(e.target.value)}
-          />
+        <div className={styles.formStack}>
+          <div className="bh-field">
+            <label htmlFor="ai-key">API Key</label>
+            <input
+              id="ai-key"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              className="bh-input"
+              placeholder="sk-..."
+              value={defaultKeyDraft}
+              onChange={(e) => setDefaultKeyDraft(e.target.value)}
+            />
+          </div>
+          <p className="bh-hint">{USE_MOCK ? '仅保存在本机浏览器。' : '输入新 Key 后保存可替换，留空并保存可移除。'}</p>
+          {defaultTestFeedback && (
+            <p
+              className={`${styles.feedback} ${defaultTestFeedback.ok ? styles.feedbackOk : styles.feedbackErr}`}
+              role="status"
+            >
+              {defaultTestFeedback.message}
+            </p>
+          )}
         </div>
-        <p className="bh-hint">{USE_MOCK ? '仅保存在本机浏览器。' : '输入新 Key 后保存可替换，留空并保存可移除。'}</p>
-        {defaultTestFeedback && (
-          <p
-            className="mt-2 rounded-xl px-3 py-2 text-[12px]"
-            role="status"
-            style={{
-              background: defaultTestFeedback.ok ? 'var(--grape-soft)' : 'rgba(239,68,68,0.1)',
-              color: defaultTestFeedback.ok ? 'var(--grape)' : 'var(--err)',
-              border: `1px solid ${defaultTestFeedback.ok ? 'var(--grape)' : 'var(--err)'}`,
-            }}
-          >
-            {defaultTestFeedback.message}
-          </p>
-        )}
       </Modal>
 
       <Modal
@@ -534,7 +487,7 @@ export function AIModelsCard() {
           </>
         }
       >
-        <div className="space-y-3">
+        <div className={styles.formStack}>
           <div className="bh-field">
             <label htmlFor="model-name">配置名称</label>
             <input
@@ -583,7 +536,7 @@ export function AIModelsCard() {
               onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className={styles.budgetGrid}>
             <div className="bh-field">
               <label htmlFor="model-context-window">上下文长度</label>
               <input
@@ -611,8 +564,8 @@ export function AIModelsCard() {
               />
             </div>
           </div>
-          <div className="flex flex-wrap pt-1 text-[12px]" style={{ color: 'var(--ink)', gap: '10px 18px' }}>
-            <label className="flex cursor-pointer items-center whitespace-nowrap" style={{ gap: 6 }}>
+          <div className={styles.checkGroup}>
+            <label className={styles.checkLabel}>
               <input
                 type="checkbox"
                 checked={draft.supportsThinking}
@@ -620,7 +573,7 @@ export function AIModelsCard() {
               />
               支持思考强度调节
             </label>
-            <label className="flex cursor-pointer items-center whitespace-nowrap" style={{ gap: 6 }}>
+            <label className={styles.checkLabel}>
               <input
                 type="checkbox"
                 checked={draft.supportsVision}
@@ -628,7 +581,7 @@ export function AIModelsCard() {
               />
               支持图片视觉理解
             </label>
-            <label className="flex cursor-pointer items-center whitespace-nowrap" style={{ gap: 6 }}>
+            <label className={styles.checkLabel}>
               <input
                 type="checkbox"
                 checked={draft.enabled}
@@ -639,13 +592,8 @@ export function AIModelsCard() {
           </div>
           {draftTestFeedback && (
             <p
-              className="rounded-xl px-3 py-2 text-[12px]"
+              className={`${styles.feedback} ${draftTestFeedback.ok ? styles.feedbackOk : styles.feedbackErr}`}
               role="status"
-              style={{
-                background: draftTestFeedback.ok ? 'var(--grape-soft)' : 'rgba(239,68,68,0.1)',
-                color: draftTestFeedback.ok ? 'var(--grape)' : 'var(--err)',
-                border: `1px solid ${draftTestFeedback.ok ? 'var(--grape)' : 'var(--err)'}`,
-              }}
             >
               {draftTestFeedback.message}
             </p>
@@ -664,8 +612,7 @@ export function AIModelsCard() {
             </button>
             <button
               type="button"
-              className="bh-btn bh-btn-grape"
-              style={{ background: 'var(--err)', boxShadow: '0 4px 12px -4px rgba(239,68,68,.45)' }}
+              className={`bh-btn bh-btn-grape ${styles.deleteConfirmBtn}`}
               disabled={saving}
               onClick={() => void handleDeleteConfirmed()}
             >
