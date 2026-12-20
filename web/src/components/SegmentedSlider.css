@@ -42,6 +42,7 @@ html.dark .seg-track[data-variant='indigo'] {
   color: var(--seg-ink);
   white-space: nowrap;
   cursor: pointer;
+  transition: color 0.18s ease;
 }
 
 :where(.seg-track) > button {
@@ -52,6 +53,7 @@ html.dark .seg-track[data-variant='indigo'] {
 
 .seg-track > button:is([aria-pressed='true'], [aria-selected='true']) {
   color: #fff;
+  transition: color 0.1s ease 0.22s;
 }
 
 .seg-pill {
@@ -66,5 +68,6 @@ html.dark .seg-track[data-variant='indigo'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .seg-track > button,
   .seg-pill { transition: none; }
 }

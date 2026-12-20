@@ -12,14 +12,24 @@ import styles from './LibraryFilterPanel.module.css'
 type TagTabKey = 'topic' | 'year' | 'type'
 type ChipTone = 'blue' | 'amber' | 'orange' | 'red' | undefined
 
+export interface FilterDifficultyOption {
+  value: string
+  label: string
+  color?: string
+  tone?: ChipTone
+}
+
 interface LibraryFilterPanelProps {
   header?: ReactNode
+  bare?: boolean
   subjects: string[]
   subject: string
   onSubjectChange: (subject: string) => void
-  favoritesOnly: boolean
-  onToggleFavorites: () => void
-  difficulties: QuestionLevel[]
+  showFavorites?: boolean
+  favoritesOnly?: boolean
+  onToggleFavorites?: () => void
+  difficulties?: QuestionLevel[]
+  difficultyOptions?: FilterDifficultyOption[]
   selectedDifficulties: string[]
   onToggleDifficulty: (level: string) => void
   topicGroups: TagGroup[]
@@ -28,11 +38,13 @@ interface LibraryFilterPanelProps {
   years: number[]
   selectedYears: number[]
   onToggleYear: (year: number) => void
+  questionTypes?: string[]
   selectedTypes: string[]
   onToggleType: (type: string) => void
   onApplyTags: (next: { topics: string[]; years: number[]; types: string[] }) => void
   keyword: string
   onKeywordChange: (keyword: string) => void
+  searchPlaceholder?: string
   hasFilter: boolean
   onReset: () => void
   resultCount: number
@@ -59,12 +71,15 @@ function tabTone(tab: TagTabKey): ChipTone {
 
 export function LibraryFilterPanel({
   header,
+  bare = false,
   subjects,
   subject,
   onSubjectChange,
-  favoritesOnly,
+  showFavorites = true,
+  favoritesOnly = false,
   onToggleFavorites,
-  difficulties,
+  difficulties = [],
+  difficultyOptions,
   selectedDifficulties,
   onToggleDifficulty,
   topicGroups,
@@ -73,11 +88,13 @@ export function LibraryFilterPanel({
   years,
   selectedYears,
   onToggleYear,
+  questionTypes = QUESTION_TYPES,
   selectedTypes,
   onToggleType,
   onApplyTags,
   keyword,
   onKeywordChange,
+  searchPlaceholder = '搜索题号、题干或解析',
   hasFilter,
   onReset,
   resultCount,
@@ -136,9 +153,9 @@ export function LibraryFilterPanel({
         selected: draftYears.map(String),
       })
     }
-    list.push({ key: 'type', label: '题型', values: QUESTION_TYPES, selected: draftTypes })
+    list.push({ key: 'type', label: '题型', values: questionTypes, selected: draftTypes })
     return list
-  }, [topicGroups, draftTopics, years, draftYears, draftTypes])
+  }, [topicGroups, draftTopics, years, draftYears, questionTypes, draftTypes])
 
   useEffect(() => {
     if (!tabs.some((tab) => tab.key === modalTab) && tabs[0]) {
@@ -179,13 +196,32 @@ export function LibraryFilterPanel({
     ).slice(0, 20)
   }, [modalQuery, tabs])
 
+  const resolvedDifficulties: FilterDifficultyOption[] = useMemo(
+    () =>
+      difficultyOptions ??
+      difficulties.map((level) => ({
+        value: level,
+        label: levelLabel(level),
+        color: DIFFICULTY_COLORS[level] ?? 'var(--ink)',
+        tone: difficultyTone(level),
+      })),
+    [difficultyOptions, difficulties],
+  )
+  const difficultyMap = useMemo(
+    () => new Map(resolvedDifficulties.map((item) => [item.value, item])),
+    [resolvedDifficulties],
+  )
+
   const selectedChips = [
-    ...selectedDifficulties.map((level) => ({
-      key: `diff:${level}`,
-      label: levelLabel(level as QuestionLevel),
-      tone: difficultyTone(level),
-      onRemove: () => onToggleDifficulty(level),
-    })),
+    ...selectedDifficulties.map((level) => {
+      const option = difficultyMap.get(level)
+      return {
+        key: `diff:${level}`,
+        label: option?.label ?? levelLabel(level as QuestionLevel),
+        tone: option?.tone ?? difficultyTone(level),
+        onRemove: () => onToggleDifficulty(level),
+      }
+    }),
     ...selectedTopics.map((val) => ({
       key: `topic:${val}`,
       label: val,
@@ -204,7 +240,7 @@ export function LibraryFilterPanel({
       tone: tabTone('type'),
       onRemove: () => onToggleType(val),
     })),
-    ...(favoritesOnly
+    ...(showFavorites && favoritesOnly && onToggleFavorites
       ? [{
           key: 'fav',
           label: '只看收藏',
@@ -234,10 +270,9 @@ export function LibraryFilterPanel({
     closeModal()
   }
 
-  return (
+  const rows = (
     <>
-      <div className={styles.card}>
-        {header && <div className={styles.cardHeader}>{header}</div>}
+      {header && <div className={styles.cardHeader}>{header}</div>}
         <div className={styles.row}>
           <span className={styles.label}>科目</span>
           <div className={styles.block}>
@@ -258,18 +293,20 @@ export function LibraryFilterPanel({
                 )
               })}
             </SegmentedSlider>
-            <button
-              type="button"
-              className={`${styles.favBtn}${favoritesOnly ? ` ${styles.favBtnOn}` : ''}`}
-              aria-pressed={favoritesOnly}
-              onClick={onToggleFavorites}
-            >
-              <svg viewBox="0 0 24 24" width="13" height="13" fill={favoritesOnly ? 'currentColor' : 'none'}
-                stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
-              </svg>
-              只看收藏
-            </button>
+            {showFavorites && onToggleFavorites && (
+              <button
+                type="button"
+                className={`${styles.favBtn}${favoritesOnly ? ` ${styles.favBtnOn}` : ''}`}
+                aria-pressed={favoritesOnly}
+                onClick={onToggleFavorites}
+              >
+                <svg viewBox="0 0 24 24" width="13" height="13" fill={favoritesOnly ? 'currentColor' : 'none'}
+                  stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
+                </svg>
+                只看收藏
+              </button>
+            )}
           </div>
         </div>
 
@@ -285,7 +322,7 @@ export function LibraryFilterPanel({
                 onClick={() => setDiffOpen((open) => !open)}
               >
                 {selectedDifficulties.length > 0 ? (
-                  <span>{selectedDifficulties.map((d) => levelLabel(d as QuestionLevel)).join(' ~ ')}</span>
+                  <span>{selectedDifficulties.map((d) => difficultyMap.get(d)?.label ?? levelLabel(d as QuestionLevel)).join(' ~ ')}</span>
                 ) : (
                   <span className={styles.comboPlaceholder}>题目难度范围</span>
                 )}
@@ -296,19 +333,19 @@ export function LibraryFilterPanel({
               </button>
               {diffOpen && (
                 <div className={styles.comboMenu} role="listbox" aria-label="选择题目难度">
-                  {difficulties.map((level) => {
-                    const selected = selectedDifficulties.includes(level)
+                  {resolvedDifficulties.map((opt) => {
+                    const selected = selectedDifficulties.includes(opt.value)
                     return (
                       <button
-                        key={level}
+                        key={opt.value}
                         type="button"
                         role="option"
                         aria-selected={selected}
                         className={styles.comboOpt}
-                        style={{ color: DIFFICULTY_COLORS[level] ?? 'var(--ink)' }}
-                        onClick={() => onToggleDifficulty(level)}
+                        style={{ color: opt.color ?? 'var(--ink)' }}
+                        onClick={() => onToggleDifficulty(opt.value)}
                       >
-                        <span>{levelLabel(level)}</span>
+                        <span>{opt.label}</span>
                         <span>{selected ? '✓' : ''}</span>
                       </button>
                     )
@@ -322,7 +359,7 @@ export function LibraryFilterPanel({
               className={styles.tagBtn}
               onClick={openModal}
             >
-              知识点/年份/题型
+              {years.length > 0 ? '知识点/年份/题型' : '知识点/题型'}
             </button>
 
             <span className={styles.inlineLabel}>关键词</span>
@@ -330,7 +367,7 @@ export function LibraryFilterPanel({
               <SearchInput
                 className={styles.searchInput}
                 type="search"
-                placeholder="搜索题号、题干或解析"
+                placeholder={searchPlaceholder}
                 value={keyword}
                 onChange={(event) => onKeywordChange(event.target.value)}
                 aria-label="搜索题目"
@@ -376,8 +413,13 @@ export function LibraryFilterPanel({
               </button>
             </div>
           )}
-        </div>
       </div>
+    </>
+  )
+
+  return (
+    <>
+      {bare ? rows : <div className={styles.card}>{rows}</div>}
 
       <Modal
         open={modalOpen}

@@ -17,7 +17,7 @@
 | 后端 | Go 1.27.4、Gin、REST API | 账号、题库、练习、班级和笔记业务 |
 | 数据库 | MySQL 8.0、`database/sql`、`go-sql-driver/mysql`、golang-migrate | 数据存储、SQL 查询和数据库迁移 |
 | 认证与加密 | JWT、Argon2id、AES-256-GCM | 登录会话、密码哈希和 AI API Key 加密 |
-| 智能助手（本地开发） | Python 3.11、FastAPI、Uvicorn、LangGraph、DeepSeek V4.1 Flash | Agent 服务、工具调用和笔记生成 |
+| 智能助手 | Python 3.11、FastAPI、Uvicorn、LangGraph、DeepSeek V4.1 Flash | Agent 服务、工具调用和笔记生成 |
 | 部署 | GitHub Actions、Nginx、systemd | 自动构建发布、静态托管、API 反向代理和服务管理 |
 
 浏览器通过 REST API 访问 Go 后端，由后端处理鉴权和 MySQL 数据读写。启用智能助手时，Go 后端读取当前用户的学习统计，调用本地 Agent 生成内容，再将笔记保存到 MySQL。 [架构与接口设计](docs/设计.md)

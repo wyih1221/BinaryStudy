@@ -1,23 +1,37 @@
-import { SearchInput } from '../../components/SearchInput'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   customQuestionApi, customQuestionPageSize, customQuestionTypes, customSubjects,
   initialCustomQuestionFilters,
 } from '../../api/customQuestions'
-import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput } from '../../api/customQuestions'
+import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput, CustomQuestionType } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
 import { Modal } from '../../components/Modal'
 import { Pagination } from '../../components/Pagination'
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { QuestionTags } from '../../components/QuestionTags'
+import tagChipStyles from '../../components/TagChip.module.css'
 import { toast } from '../../lib/toast'
 import { libraryCustomQuestionPath } from '../../lib/studyRoutes'
 import { useAuth } from '../../stores/auth'
-import { blankCustomQuestion, CustomQuestionEditor } from './CustomQuestionEditor'
+import { CustomQuestionEditor } from './CustomQuestionEditor'
+import { LibraryFilterPanel } from './LibraryFilterPanel'
+import type { TagGroup } from './libraryTagOrder'
+import paperStyles from './PracticePaperBuilder.module.css'
 import styles from './CustomQuestions.module.css'
 
 const initialFilters = initialCustomQuestionFilters
+const SUBJECT_TABS = ['全部', ...customSubjects]
+const DIFFICULTY_OPTIONS = [1, 2, 3, 4, 5].map((value) => ({
+  value: String(value),
+  label: `${value} 级`,
+}))
+const CUSTOM_TYPE_LABELS = Object.values(customQuestionTypes)
+const TYPE_KEY_BY_LABEL = Object.fromEntries(
+  Object.entries(customQuestionTypes).map(([key, label]) => [label, key]),
+) as Record<string, CustomQuestionType>
 
 type EditorState = { title: string; initial: CustomQuestionInput; id?: number }
 
@@ -26,12 +40,11 @@ function draftFrom({ type, subject, chapter, difficulty, stem, topics, options, 
   return { type, subject, chapter, difficulty, stem, topics, options, answer, referenceAnswer, scorePoints, analysis, source }
 }
 
-export function CustomQuestionLibrary() {
+export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement | null } = {}) {
   const userId = useAuth((state) => state.user?.id)
   const client = useQueryClient()
   const listKey = ['custom-questions', userId]
   const [filters, setFilters] = useState(initialFilters)
-  const [search, setSearch] = useState(initialFilters)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
@@ -41,8 +54,8 @@ export function CustomQuestionLibrary() {
   const listTop = useRef<HTMLDivElement>(null)
 
   const list = useQuery({
-    queryKey: [...listKey, search, page],
-    queryFn: () => customQuestionApi.list(search, page),
+    queryKey: [...listKey, filters, page],
+    queryFn: () => customQuestionApi.list(filters, page),
     enabled: Boolean(userId) && !USE_MOCK,
     placeholderData: keepPreviousData,
   })
@@ -68,7 +81,6 @@ export function CustomQuestionLibrary() {
 
   function applyFilters(next: CustomQuestionFilters) {
     setFilters(next)
-    setSearch(next)
     setPage(1)
   }
 
@@ -106,92 +118,137 @@ export function CustomQuestionLibrary() {
     }
   }
 
+  const topicGroups = useMemo<TagGroup[]>(() => {
+    const bySubject = new Map<string, Set<string>>()
+    for (const item of list.data?.items ?? []) {
+      if (!item.topics.length) continue
+      const set = bySubject.get(item.subject) ?? new Set<string>()
+      for (const topic of item.topics) set.add(topic)
+      bySubject.set(item.subject, set)
+    }
+    if (filters.topic) {
+      const targetSubject = filters.subject || '已选知识点'
+      const set = bySubject.get(targetSubject) ?? new Set<string>()
+      set.add(filters.topic)
+      bySubject.set(targetSubject, set)
+    }
+    return [...bySubject.entries()].map(([subject, values]) => ({
+      subject,
+      values: [...values].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    }))
+  }, [list.data?.items, filters.topic, filters.subject])
+
+  const hasFilters = Object.entries(filters).some(([key, value]) => key !== 'sort' && value)
+
+  const filterPanel = (
+    <LibraryFilterPanel
+      bare={Boolean(filterSlot)}
+      subjects={SUBJECT_TABS}
+      subject={filters.subject || '全部'}
+      onSubjectChange={(next) => applyFilters({ ...filters, subject: next === '全部' ? '' : next })}
+      showFavorites={false}
+      difficultyOptions={DIFFICULTY_OPTIONS}
+      selectedDifficulties={filters.difficulty ? [filters.difficulty] : []}
+      onToggleDifficulty={(val) =>
+        applyFilters({ ...filters, difficulty: filters.difficulty === val ? '' : val })
+      }
+      topicGroups={topicGroups}
+      selectedTopics={filters.topic ? [filters.topic] : []}
+      onToggleTopic={(val) => applyFilters({ ...filters, topic: filters.topic === val ? '' : val })}
+      years={[]}
+      selectedYears={[]}
+      onToggleYear={() => {}}
+      questionTypes={CUSTOM_TYPE_LABELS}
+      selectedTypes={filters.type ? [customQuestionTypes[filters.type as CustomQuestionType]] : []}
+      onToggleType={(label) => {
+        const key = TYPE_KEY_BY_LABEL[label] ?? ''
+        applyFilters({ ...filters, type: filters.type === key ? '' : key })
+      }}
+      onApplyTags={({ topics, types }) => {
+        const nextTopic = topics.find((t) => t !== filters.topic) ?? topics[0] ?? ''
+        const currentTypeLabel = filters.type ? customQuestionTypes[filters.type as CustomQuestionType] : ''
+        const nextTypeLabel = types.find((t) => t !== currentTypeLabel) ?? types[0] ?? ''
+        applyFilters({
+          ...filters,
+          topic: nextTopic,
+          type: nextTypeLabel ? (TYPE_KEY_BY_LABEL[nextTypeLabel] ?? '') : '',
+        })
+      }}
+      keyword={filters.keyword}
+      onKeywordChange={(value) => applyFilters({ ...filters, keyword: value })}
+      searchPlaceholder="搜索题干、章节或解析"
+      hasFilter={hasFilters}
+      onReset={() => applyFilters(initialFilters)}
+      resultCount={USE_MOCK ? 0 : (list.data?.total ?? 0)}
+    />
+  )
+
   if (USE_MOCK) {
-    return <div className={styles.empty}>自建题保存在账号下。启用真实后端后即可使用「我的题库」。</div>
+    return (
+      <section aria-label="我的题库">
+        {filterSlot ? createPortal(filterPanel, filterSlot) : filterPanel}
+        <div className={styles.empty}>自建题保存在账号下。启用真实后端后即可使用「我的题库」。</div>
+      </section>
+    )
   }
 
   const question = detail.data
-  const hasFilters = Object.entries(search).some(([key, value]) => key !== 'sort' && value)
+  const items = list.data?.items ?? []
   return (
-    <section className={styles.panel} aria-label="我的题库">
-      <header className={styles.heading}>
-        <div>
-          <h2>我的题库</h2>
-        </div>
-        <button type="button" className="bh-btn bh-btn-grape"
-          onClick={() => setEditor({ title: '新建题目', initial: blankCustomQuestion })}>＋ 新建题目</button>
-      </header>
+    <section aria-label="我的题库">
+      {filterSlot ? createPortal(filterPanel, filterSlot) : filterPanel}
 
-      <form className={styles.filters} onSubmit={(event) => { event.preventDefault(); applyFilters(filters) }}>
-        <label className={styles.search}>关键词
-          <SearchInput maxLength={100} placeholder="搜题干或解析" value={filters.keyword}
-            onChange={(e) => setFilters({ ...filters, keyword: e.target.value })} />
-        </label>
-        <label>科目
-          <select className="bh-input" value={filters.subject} onChange={(e) => setFilters({ ...filters, subject: e.target.value })}>
-            <option value="">全部科目</option>
-            {customSubjects.map((name) => <option key={name}>{name}</option>)}
-          </select>
-        </label>
-        <label>题型
-          <select className="bh-input" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })}>
-            <option value="">全部题型</option>
-            {Object.entries(customQuestionTypes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
-        </label>
-        <label>难度
-          <select className="bh-input" value={filters.difficulty} onChange={(e) => setFilters({ ...filters, difficulty: e.target.value })}>
-            <option value="">全部难度</option>
-            {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} 级</option>)}
-          </select>
-        </label>
-        <label>章节
-          <input className="bh-input" maxLength={100} value={filters.chapter}
-            onChange={(e) => setFilters({ ...filters, chapter: e.target.value })} />
-        </label>
-        <label>知识点
-          <input className="bh-input" maxLength={64} placeholder="例如 栈" value={filters.topic}
-            onChange={(e) => setFilters({ ...filters, topic: e.target.value })} />
-        </label>
-        <label>排序
-          <select className="bh-input" value={filters.sort}
-            onChange={(e) => setFilters({ ...filters, sort: e.target.value === 'oldest' ? 'oldest' : 'newest' })}>
-            <option value="newest">最新创建</option><option value="oldest">最早创建</option>
-          </select>
-        </label>
-        <div className={styles.actions}>
-          <button type="submit" className="bh-btn bh-btn-grape">筛选</button>
-          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => applyFilters(initialFilters)}>重置</button>
-        </div>
-      </form>
-
-      <div ref={listTop} className={styles.list} aria-busy={list.isFetching}>
-        {list.isError && <div className={styles.empty}>
-          <p role="alert">{list.error.message}</p>
-          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void list.refetch()}>重试</button>
-        </div>}
-        {!list.isError && list.data?.items.length === 0 && <div className={styles.empty}>
-          <b>{hasFilters ? '没有匹配的题目' : '还没有自建题'}</b>
-          <p>{hasFilters ? '可以调整筛选条件再试。' : '点击「新建题目」录入第一道题。'}</p>
-        </div>}
-        {!list.isError && list.data && !list.isPlaceholderData && list.data.items.length > 0 && <>
-          <Pagination page={page} pageCount={pageCount} label="自建题分页" onChange={changePage} />
-          {list.data.items.map((item) => (
-            <article className={styles.row} key={item.id}>
-              <div className={styles.rowContent}>
-                <div className={styles.meta}>
-                  <span>{customQuestionTypes[item.type]}</span><span>{item.subject}</span>
-                  {item.chapter && <span>{item.chapter}</span>}<span>难度 {item.difficulty}</span>
-                </div>
-                <Link className={styles.stem} to={libraryCustomQuestionPath(item.id)}>{item.stem}</Link>
-                <QuestionTags topics={item.topics} />
+      <div ref={listTop} className={paperStyles.listSection} aria-busy={list.isFetching}>
+        {list.isError && (
+          <div className="bh-empty">
+            <b role="alert">{list.error.message}</b>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void list.refetch()}>重试</button>
+          </div>
+        )}
+        {!list.isError && list.data && items.length === 0 && (
+          <div className="bh-empty">
+            <b>{hasFilters ? '没有匹配的题目' : '还没有自建题'}</b>
+            {hasFilters ? '可以调整筛选条件再试。' : '点击右上角「＋ 新建题目」录入第一道题。'}
+            {hasFilters && (
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => applyFilters(initialFilters)}>重置筛选</button>
+            )}
+          </div>
+        )}
+        {!list.isError && list.data && !list.isPlaceholderData && items.length > 0 && (
+          <>
+            <div className={paperStyles.listCard}>
+              <div className="bh-lib-list">
+                {items.map((item) => (
+                  <div className="bh-lib-item" key={item.id} style={{ justifyContent: 'space-between' }}>
+                    <Link className="bh-lib-main min-w-0 overflow-hidden" to={libraryCustomQuestionPath(item.id)}>
+                      <QuestionMarkdown className="bh-lib-stem" text={item.stem} singleLine />
+                      <span className={paperStyles.questionTags}>
+                        <span className={tagChipStyles.chip}>难度 {item.difficulty}</span>
+                        <span className={tagChipStyles.chip} data-tone="blue">{item.subject}</span>
+                        <span className={tagChipStyles.chip} data-tone="orange">{customQuestionTypes[item.type]}</span>
+                        {item.chapter && (
+                          <span className={tagChipStyles.chip} data-tone="orange">{item.chapter}</span>
+                        )}
+                        {item.topics.map((topic) => (
+                          <span key={topic} className={tagChipStyles.chip} data-tone="blue" title={topic}>{topic}</span>
+                        ))}
+                      </span>
+                    </Link>
+                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setSelected(item.id)}
+                      aria-label={'管理题目 ' + item.id}>管理</button>
+                  </div>
+                ))}
               </div>
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setSelected(item.id)}
-                aria-label={'管理题目 ' + item.id}>管理</button>
-            </article>
-          ))}
-          <Pagination page={page} pageCount={pageCount} label="自建题分页底部" onChange={changePage} />
-        </>}
+              <Pagination
+                variant="library"
+                page={page}
+                pageCount={pageCount}
+                label="自建题分页"
+                onChange={changePage}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       {selected !== null && (

@@ -60,3 +60,82 @@
   opacity: .45;
   cursor: default;
 }
+
+.libraryBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 14px;
+  margin: 12px -14px -14px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 13px 13px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.librarySticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.totalText {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.totalText b {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.pageButtons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pageButtons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, #5284f5 16%, var(--paper));
+  color: color-mix(in srgb, #4d7cec 72%, var(--ink));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, opacity .14s ease;
+}
+
+.pageButtons button:not(:disabled, .pageActive):hover {
+  background: color-mix(in srgb, #5284f5 26%, var(--paper));
+}
+
+.pageButtons button:focus-visible {
+  outline: 2px solid var(--grape);
+  outline-offset: 2px;
+}
+
+.pageButtons button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.pageButtons button.pageActive {
+  background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+  color: #fff;
+}

@@ -46,6 +46,16 @@
   transform: translateY(-2px);
 }
 
+.libraryMain {
+  overflow-x: clip;
+}
+
+:global(.v41-main) > .libraryContent:global(.app-page-content) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 :global(.v41-main) > .selectionPage:global(.app-page-content) {
   display: flex;
   flex-direction: column;
