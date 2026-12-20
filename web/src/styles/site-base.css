@@ -5504,8 +5504,8 @@ html.sprint {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background-image: url(/favicon.png);
-  background-size: 145% auto;
+  background-image: url(/brand-logo.png);
+  background-size: 95% auto;
   background-position: center;
   background-repeat: no-repeat;
 }
