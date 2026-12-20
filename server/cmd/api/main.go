@@ -38,7 +38,7 @@ func main() {
 			router.POST("/api/auth/register", register(db, []byte(secret)))
 			router.POST("/api/auth/login", login(db, []byte(secret)))
 			router.GET("/api/me", currentUser(db, []byte(secret)))
-			accountRoutes(router, db, []byte(secret), os.Getenv("AI_KEY_ENCRYPTION_KEY"))
+			accountRoutes(router, db, []byte(secret))
 			if err := assistantRoutes(router, db, []byte(secret), os.Getenv("AI_KEY_ENCRYPTION_KEY"), os.Getenv("AGENT_ENABLED") == "true"); err != nil {
 				log.Fatal(err)
 			}

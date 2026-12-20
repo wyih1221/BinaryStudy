@@ -11,7 +11,6 @@ import { Link } from 'react-router-dom'
 import type { AIModelConfig } from '../../api/types'
 import {
   ASSISTANT_THINKING_EFFORTS,
-  DEFAULT_ASSISTANT_MODEL_CONFIG,
   type AssistantModelId,
   type AssistantThinkingEffort,
 } from '../../stores/assistant'
@@ -20,7 +19,7 @@ import styles from './AssistantPage.module.css'
 interface AssistantModelMenuProps {
   containerRef: RefObject<HTMLDivElement>
   models: AIModelConfig[]
-  model: AssistantModelId
+  model: AssistantModelId | undefined
   thinkingEffort: AssistantThinkingEffort
   open: boolean
   disabled: boolean
@@ -57,12 +56,8 @@ export function AssistantModelMenu({
     }
   }, [open])
 
-  const availableModels = models.length > 0 ? models : [DEFAULT_ASSISTANT_MODEL_CONFIG]
-  const currentModelMeta =
-    availableModels.find((m) => m.id === model) ??
-    availableModels.find((m) => m.isDefault) ??
-    availableModels[0]
-  const supportsThinking = Boolean(currentModelMeta.supportsThinking)
+  const currentModelMeta = models.find((item) => item.id === model)
+  const supportsThinking = Boolean(currentModelMeta?.supportsThinking)
   const rawEffortIndex = ASSISTANT_THINKING_EFFORTS.findIndex((e) => e.id === thinkingEffort)
   const effortIndex = rawEffortIndex >= 0 ? rawEffortIndex : 1
   const currentEffortMeta = ASSISTANT_THINKING_EFFORTS[effortIndex]
@@ -136,6 +131,14 @@ export function AssistantModelMenu({
   }
 
   const trackStyle = { '--effort-progress': String(displayProgress) } as CSSProperties
+
+  if (!currentModelMeta) {
+    return (
+      <Link to="/settings#ai-models" className={styles.modelManageLink}>
+        配置模型
+      </Link>
+    )
+  }
 
   return (
     <div ref={containerRef} className={styles.modelMenuWrap}>
@@ -244,10 +247,10 @@ export function AssistantModelMenu({
                 </button>
               </div>
               <div className={styles.modelListItems}>
-                {availableModels.map((item) => {
+                {models.map((item) => {
                   const selected = item.id === currentModelMeta.id
                   const caps = [
-                    item.isDefault ? '默认' : item.modelId,
+                    item.modelId,
                     !item.supportsThinking ? '无思考调节' : '',
                     !item.supportsVision ? '纯文本' : '',
                   ]

@@ -271,7 +271,7 @@ export async function streamConversationMessage(
     message: string
     replaceFromMessageId?: number
     draft?: string
-    model?: string
+    model: string
     thinkingEffort?: 'low' | 'medium' | 'high'
     deepThinking?: boolean
     references?: ChatReference[]
@@ -300,12 +300,11 @@ export async function streamConversationMessage(
     await abortableWait(360, signal)
     callbacks.onStatus?.('正在检索个人笔记', 'search_notes')
     await abortableWait(360, signal)
-    const modelLabel = payload.model || 'deepseek-flash'
     const refSummary = payload.references?.length
       ? `（已参考 ${payload.references.map((r) => r.title).join('、')}）`
       : ''
     const replyText = [
-      `收到你的问题：**${payload.message}**${refSummary}（当前模型：\`${modelLabel}\`）`,
+      `收到你的问题：**${payload.message}**${refSummary}（当前模型：\`${payload.model}\`）`,
       '',
       '这是一个包含深度思考、工具步骤与代码块的流式响应演示：',
       '1. 等待首字期间显示思考状态与实时计时，工具调用过程支持展开/收起查看。',

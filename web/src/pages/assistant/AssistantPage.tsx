@@ -15,7 +15,6 @@ import {
   useSetAssistantModel,
   useAssistantThinkingEffort,
   useSetAssistantThinkingEffort,
-  DEFAULT_ASSISTANT_MODEL_CONFIG,
 } from '../../stores/assistant'
 import { AssistantModelMenu } from './AssistantModelMenu'
 import { useAuth } from '../../stores/auth'
@@ -201,18 +200,13 @@ export function AssistantPage() {
     queryFn: listAIModels,
     enabled: USE_MOCK || owner != null,
   })
-  const availableModels = useMemo(() => {
-    const list = modelsQuery.data?.models ?? [DEFAULT_ASSISTANT_MODEL_CONFIG]
-    const enabled = list.filter((item) => item.isDefault || item.enabled)
-    return enabled.length > 0 ? enabled : [DEFAULT_ASSISTANT_MODEL_CONFIG]
-  }, [modelsQuery.data])
-  const currentModelConfig = useMemo(
-    () =>
-      availableModels.find((item) => item.id === model) ??
-      availableModels.find((item) => item.isDefault) ??
-      availableModels[0],
-    [availableModels, model],
+  const availableModels = useMemo(
+    () => (modelsQuery.data?.models ?? []).filter((item) => item.enabled),
+    [modelsQuery.data],
   )
+  const currentModelConfig = availableModels.find((item) => item.id === model)
+    ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)
+    ?? availableModels[0]
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
   const [params, setParams] = useSearchParams()
@@ -548,6 +542,10 @@ export function AssistantPage() {
       attachedDraft?: Draft
     },
   ) {
+    if (!currentModelConfig) {
+      toast('请先在设置中添加并启用 AI 模型', 'error')
+      return
+    }
     const rawImages = overrideText === undefined ? images : []
     const activeImages = currentModelConfig.supportsVision ? rawImages : []
     if (rawImages.length > 0 && !currentModelConfig.supportsVision) {
@@ -1136,8 +1134,8 @@ export function AssistantPage() {
   async function addImageFiles(fileList: FileList | File[]) {
     const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'))
     if (incoming.length === 0) return
-    if (!currentModelConfig.supportsVision) {
-      toast(`${currentModelConfig.name} 不支持图片视觉理解，请切换支持视觉的模型`, 'error')
+    if (!currentModelConfig?.supportsVision) {
+      toast(`当前模型不支持图片视觉理解，请切换支持视觉的模型`, 'error')
       return
     }
     const remaining = MAX_IMAGES - images.length
@@ -1244,7 +1242,7 @@ export function AssistantPage() {
           onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
           onPreview={(img) => setPreviewImage(img)}
         />
-        {images.length > 0 && !currentModelConfig.supportsVision && (
+        {images.length > 0 && currentModelConfig && !currentModelConfig.supportsVision && (
           <div className={styles.visionDowngradeBanner} role="status">
             当前模型「{currentModelConfig.name}」不支持视觉识别，发送时将忽略图片并仅提交文字。
           </div>
@@ -1328,11 +1326,11 @@ export function AssistantPage() {
                     type="button"
                     role="menuitem"
                     className={styles.composerMenuItem}
-                    disabled={!currentModelConfig.supportsVision}
+                    disabled={!currentModelConfig?.supportsVision}
                     onClick={() => {
                       setAttachMenuOpen(false)
-                      if (!currentModelConfig.supportsVision) {
-                        toast(`${currentModelConfig.name} 不支持图片视觉理解`, 'error')
+                      if (!currentModelConfig?.supportsVision) {
+                        toast(`当前模型不支持图片视觉理解`, 'error')
                         return
                       }
                       imageInputRef.current?.click()
@@ -1346,7 +1344,7 @@ export function AssistantPage() {
                     <span className={styles.composerMenuText}>
                       <span className={styles.composerMenuTitle}>上传图片</span>
                       <span className={styles.composerMenuDesc}>
-                        {currentModelConfig.supportsVision ? `最多 ${MAX_IMAGES} 张` : '当前模型仅纯文本'}
+                        {currentModelConfig?.supportsVision ? `最多 ${MAX_IMAGES} 张` : '当前模型仅纯文本'}
                       </span>
                     </span>
                   </button>
@@ -1393,7 +1391,7 @@ export function AssistantPage() {
             <AssistantModelMenu
               containerRef={modelMenuRef}
               models={availableModels}
-              model={currentModelConfig.id}
+              model={currentModelConfig?.id}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}
               disabled={!!pending}
@@ -1409,7 +1407,7 @@ export function AssistantPage() {
               className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
               aria-label={isStreaming ? '停止生成' : '发送消息'}
               title={isStreaming ? '停止' : '发送'}
-              disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0 && !references.some((r) => r.kind === 'file')))}
+              disabled={!isStreaming && (composerDisabled || !currentModelConfig || (!message.trim() && images.length === 0 && !references.some((r) => r.kind === 'file')))}
               onClick={() => (isStreaming ? cancelStreaming() : void send())}
             >
               {isStreaming ? (

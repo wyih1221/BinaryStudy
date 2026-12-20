@@ -6,7 +6,6 @@ export interface AccountSettings {
   wrongbookAuto: boolean
   statsPublic: boolean
   rankOptIn: boolean
-  hasAIKey: boolean
   activeAIModel?: string
 }
 
@@ -17,7 +16,6 @@ export interface AIModelConfig {
   modelId: string
   hasApiKey: boolean
   enabled: boolean
-  isDefault: boolean
   supportsThinking: boolean
   supportsVision: boolean
   contextWindow: number

@@ -1,19 +1,13 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { DEFAULT_AI_MODEL_CONFIG, DEFAULT_AI_MODEL_ID, setMockActiveModel } from '../api/aiModels'
+import { setMockActiveModel } from '../api/aiModels'
 import { USE_MOCK } from '../lib/token'
 import { updateAccountSettings, useAuth } from './auth'
 
 export const DEFAULT_ASSISTANT_NAME = '智能助手'
 export const ASSISTANT_NAME_LIMIT = 24
 
-export const ASSISTANT_MODELS = [
-  { id: DEFAULT_AI_MODEL_ID, label: DEFAULT_AI_MODEL_CONFIG.name, desc: '默认模型' },
-] as const
-
 export type AssistantModelId = string
-export const DEFAULT_ASSISTANT_MODEL: AssistantModelId = DEFAULT_AI_MODEL_ID
-export const DEFAULT_ASSISTANT_MODEL_CONFIG = DEFAULT_AI_MODEL_CONFIG
 
 export const ASSISTANT_THINKING_EFFORTS = [
   { id: 'low', label: '低' },
@@ -66,21 +60,19 @@ export function useAssistantModel(): AssistantModelId {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const localModel = useAssistantPreferences((state) => state.models[userId])
   const accountModel = useAuth((state) => state.user?.settings?.activeAIModel)
-  if (USE_MOCK) return localModel || DEFAULT_ASSISTANT_MODEL
-  return accountModel || localModel || DEFAULT_ASSISTANT_MODEL
+  return (USE_MOCK ? localModel : accountModel) ?? ''
 }
 
 export function useSetAssistantModel() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const setModel = useAssistantPreferences((state) => state.setModel)
   return (model: AssistantModelId) => {
-    const next = model || DEFAULT_ASSISTANT_MODEL
-    setModel(userId, next)
+    setModel(userId, model)
     if (USE_MOCK) {
-      setMockActiveModel(next)
+      setMockActiveModel(model)
       return
     }
-    void updateAccountSettings({ activeAIModel: next }).catch(() => {
+    void updateAccountSettings({ activeAIModel: model }).catch(() => {
       // Keep local selection silently if offline; UI will re-sync on next fetch.
     })
   }

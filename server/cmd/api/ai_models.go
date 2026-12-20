@@ -22,17 +22,14 @@ import (
 )
 
 const (
-	defaultAIModelID        = "deepseek-flash"
-	defaultAIModelName      = "DeepSeek V4.1 Flash"
-	defaultAIModelBaseURL   = "https://api.deepseek.com/chat/completions"
-	defaultAIContextWindow  = 128000
-	defaultAIMaxOutput      = 8192
-	maxCustomAIModels       = 20
-	minAIContextWindow      = 4096
-	maxAIContextWindow      = 2000000
-	minAIMaxOutput          = 512
-	maxAIMaxOutput          = 131072
-	customAIModelIDPrefix   = "custom:"
+	defaultAIContextWindow = 128000
+	defaultAIMaxOutput     = 8192
+	maxCustomAIModels      = 20
+	minAIContextWindow     = 4096
+	maxAIContextWindow     = 2000000
+	minAIMaxOutput         = 512
+	maxAIMaxOutput         = 131072
+	customAIModelIDPrefix  = "custom:"
 )
 
 type aiModelConfig struct {
@@ -42,7 +39,6 @@ type aiModelConfig struct {
 	ModelID          string `json:"modelId"`
 	HasAPIKey        bool   `json:"hasApiKey"`
 	Enabled          bool   `json:"enabled"`
-	IsDefault        bool   `json:"isDefault"`
 	SupportsThinking bool   `json:"supportsThinking"`
 	SupportsVision   bool   `json:"supportsVision"`
 	ContextWindow    int    `json:"contextWindow"`
@@ -52,22 +48,6 @@ type aiModelConfig struct {
 type resolvedAIModel struct {
 	aiModelConfig
 	apiKey []byte
-}
-
-func defaultAIModelConfig(hasKey bool) aiModelConfig {
-	return aiModelConfig{
-		ID:               defaultAIModelID,
-		Name:             defaultAIModelName,
-		BaseURL:          defaultAIModelBaseURL,
-		ModelID:          defaultAIModelID,
-		HasAPIKey:        hasKey,
-		Enabled:          true,
-		IsDefault:        true,
-		SupportsThinking: true,
-		SupportsVision:   true,
-		ContextWindow:    defaultAIContextWindow,
-		MaxOutputTokens:  defaultAIMaxOutput,
-	}
 }
 
 func encryptAIKey(key []byte, plain string) ([]byte, error) {
@@ -148,7 +128,7 @@ func normalizeAIBudget(contextWindow, maxOutputTokens int) (int, int) {
 
 func isValidActiveAIModel(ctx context.Context, db *sql.DB, userID int64, modelID string) (bool, error) {
 	trimmed := strings.TrimSpace(modelID)
-	if trimmed == "" || trimmed == defaultAIModelID {
+	if trimmed == "" {
 		return true, nil
 	}
 	numID, ok := parseCustomAIModelID(trimmed)
@@ -167,18 +147,17 @@ func isValidActiveAIModel(ctx context.Context, db *sql.DB, userID int64, modelID
 }
 
 func listUserAIModels(ctx context.Context, db *sql.DB, userID int64) (string, []aiModelConfig, error) {
-	var hasDefaultKey bool
-	activeID := defaultAIModelID
+	var activeID string
 	err := db.QueryRowContext(ctx,
-		"SELECT s.ai_key_enc IS NOT NULL, COALESCE(s.active_ai_model, 'deepseek-flash') FROM "+userTable+
+		"SELECT COALESCE(s.active_ai_model, '') FROM "+userTable+
 			" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.deleted_at IS NULL",
 		userID,
-	).Scan(&hasDefaultKey, &activeID)
+	).Scan(&activeID)
 	if err != nil {
 		return "", nil, err
 	}
 
-	models := []aiModelConfig{defaultAIModelConfig(hasDefaultKey)}
+	models := []aiModelConfig{}
 	rows, err := db.QueryContext(ctx,
 		"SELECT id, name, base_url, model_id, api_key_enc IS NOT NULL, enabled, supports_thinking, supports_vision, context_window, max_output_tokens "+
 			"FROM user_ai_model WHERE user_id=? ORDER BY id ASC",
@@ -189,7 +168,8 @@ func listUserAIModels(ctx context.Context, db *sql.DB, userID int64) (string, []
 	}
 	defer rows.Close()
 
-	activeValid := activeID == defaultAIModelID
+	var firstEnabled string
+	activeValid := false
 	for rows.Next() {
 		var numID int64
 		var m aiModelConfig
@@ -198,8 +178,11 @@ func listUserAIModels(ctx context.Context, db *sql.DB, userID int64) (string, []
 		}
 		m.ID = fmt.Sprintf("%s%d", customAIModelIDPrefix, numID)
 		m.ContextWindow, m.MaxOutputTokens = normalizeAIBudget(m.ContextWindow, m.MaxOutputTokens)
-		if m.ID == activeID && m.Enabled {
-			activeValid = true
+		if m.Enabled {
+			if firstEnabled == "" {
+				firstEnabled = m.ID
+			}
+			activeValid = activeValid || m.ID == activeID
 		}
 		models = append(models, m)
 	}
@@ -207,7 +190,7 @@ func listUserAIModels(ctx context.Context, db *sql.DB, userID int64) (string, []
 		return "", nil, err
 	}
 	if !activeValid {
-		activeID = defaultAIModelID
+		activeID = firstEnabled
 	}
 	return activeID, models, nil
 }
@@ -219,11 +202,17 @@ func resolveUserAIModel(c *gin.Context, ctx context.Context, db *sql.DB, encKey 
 	}
 	targetID := strings.TrimSpace(requestedModel)
 	if targetID == "" {
-		_ = db.QueryRowContext(ctx, "SELECT COALESCE(active_ai_model, 'deepseek-flash') FROM user_setting WHERE user_id=?", owner).Scan(&targetID)
-		targetID = strings.TrimSpace(targetID)
+
+		activeID, _, err := listUserAIModels(ctx, db, owner)
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+		targetID = activeID
 	}
 	if targetID == "" {
-		targetID = defaultAIModelID
+		badAccountInput(c, "请先在设置中添加并启用 AI 模型")
+		return nil, false
 	}
 
 	if numID, isCustom := parseCustomAIModelID(targetID); isCustom {
@@ -257,27 +246,8 @@ func resolveUserAIModel(c *gin.Context, ctx context.Context, db *sql.DB, encKey 
 		return &resolvedAIModel{aiModelConfig: m, apiKey: apiKey}, true
 	}
 
-	switch targetID {
-	case defaultAIModelID, "deepseek-chat", "deepseek-reasoner":
-	default:
-		badAccountInput(c, "不支持的模型选项")
-		return nil, false
-	}
-
-	var encrypted []byte
-	err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
-		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.deleted_at IS NULL", owner).Scan(&encrypted)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
-	apiKey, ok := assistantModelKey(c, encKey, encrypted, enabled)
-	if !ok {
-		return nil, false
-	}
-	cfg := defaultAIModelConfig(true)
-	cfg.ModelID = targetID
-	return &resolvedAIModel{aiModelConfig: cfg, apiKey: apiKey}, true
+	badAccountInput(c, "所选模型配置不存在或已被删除")
+	return nil, false
 }
 
 func aiModelListResponse(ctx context.Context, db *sql.DB, owner int64, extra gin.H) (gin.H, error) {
@@ -433,7 +403,6 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 			ModelID:          modelID,
 			HasAPIKey:        true,
 			Enabled:          isEnabled,
-			IsDefault:        false,
 			SupportsThinking: supportsThinking,
 			SupportsVision:   supportsVision,
 			ContextWindow:    cw,
@@ -560,7 +529,7 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 		}
 		fullID := fmt.Sprintf("%s%d", customAIModelIDPrefix, numID)
 		if !current.Enabled {
-			if _, err := tx.ExecContext(ctx, "UPDATE user_setting SET active_ai_model=? WHERE user_id=? AND active_ai_model=?", defaultAIModelID, owner, fullID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE user_setting SET active_ai_model=? WHERE user_id=? AND active_ai_model=?", "", owner, fullID); err != nil {
 				accountFailure(c, err)
 				return
 			}
@@ -614,7 +583,7 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 			return
 		}
 		fullID := fmt.Sprintf("%s%d", customAIModelIDPrefix, numID)
-		if _, err := tx.ExecContext(ctx, "UPDATE user_setting SET active_ai_model=? WHERE user_id=? AND active_ai_model=?", defaultAIModelID, owner, fullID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE user_setting SET active_ai_model=? WHERE user_id=? AND active_ai_model=?", "", owner, fullID); err != nil {
 			accountFailure(c, err)
 			return
 		}
@@ -648,11 +617,11 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 			return
 		}
 		var input struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			BaseURL  string `json:"baseUrl"`
-			ModelID  string `json:"modelId"`
-			APIKey   string `json:"apiKey"`
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			BaseURL string `json:"baseUrl"`
+			ModelID string `json:"modelId"`
+			APIKey  string `json:"apiKey"`
 		}
 		if !bindAccountInput(c, &input) {
 			return
@@ -663,87 +632,70 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 		apiKeyPlain := strings.TrimSpace(input.APIKey)
 
 		targetID := strings.TrimSpace(input.ID)
-		if targetID == defaultAIModelID || (targetID == "" && baseURL == "" && modelID == "") {
-			providerName = defaultAIModelName
-			modelID = defaultAIModelID
-			baseURL = ""
+		if targetID != "" {
+			numID, ok := parseCustomAIModelID(targetID)
+			if !ok {
+				badAccountInput(c, "无效的模型配置编号")
+				return
+			}
+			var savedName, savedURL, savedModel string
+			var savedEnc []byte
+			err := db.QueryRowContext(ctx,
+				"SELECT name, base_url, model_id, api_key_enc FROM user_ai_model WHERE id=? AND user_id=?",
+				numID, owner,
+			).Scan(&savedName, &savedURL, &savedModel, &savedEnc)
+			if errors.Is(err, sql.ErrNoRows) {
+				c.JSON(http.StatusNotFound, response{Code: 40401, Message: "模型配置不存在"})
+				return
+			}
+			if err != nil {
+				accountFailure(c, err)
+				return
+			}
+			if providerName == "" {
+				providerName = savedName
+			}
+			if baseURL == "" {
+				baseURL = savedURL
+			}
+			if modelID == "" {
+				modelID = savedModel
+			}
 			if apiKeyPlain == "" {
-				var enc []byte
-				err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
-					" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.deleted_at IS NULL", owner).Scan(&enc)
+				decrypted, err := decryptAIKey(encKey, savedEnc)
 				if err != nil {
-					accountFailure(c, err)
-					return
-				}
-				decrypted, ok := assistantModelKey(c, encKey, enc, enabled)
-				if !ok {
+					badAccountInput(c, fmt.Sprintf("无法读取「%s」的 API Key，请在设置中重新保存", savedName))
 					return
 				}
 				apiKeyPlain = string(decrypted)
 			}
-		} else {
-			if numID, isCustom := parseCustomAIModelID(targetID); isCustom {
-				var savedName, savedURL, savedModel string
-				var savedEnc []byte
-				err := db.QueryRowContext(ctx,
-					"SELECT name, base_url, model_id, api_key_enc FROM user_ai_model WHERE id=? AND user_id=?",
-					numID, owner,
-				).Scan(&savedName, &savedURL, &savedModel, &savedEnc)
-				if errors.Is(err, sql.ErrNoRows) {
-					c.JSON(http.StatusNotFound, response{Code: 40401, Message: "模型配置不存在"})
-					return
-				}
-				if err != nil {
-					accountFailure(c, err)
-					return
-				}
-				if providerName == "" {
-					providerName = savedName
-				}
-				if baseURL == "" {
-					baseURL = savedURL
-				}
-				if modelID == "" {
-					modelID = savedModel
-				}
-				if apiKeyPlain == "" {
-					decrypted, err := decryptAIKey(encKey, savedEnc)
-					if err != nil {
-						badAccountInput(c, fmt.Sprintf("无法读取「%s」的 API Key，请在设置中重新保存", savedName))
-						return
-					}
-					apiKeyPlain = string(decrypted)
-				}
-			}
-			validatedURL, err := validateAIModelBaseURL(baseURL)
-			if err != nil {
-				badAccountInput(c, err.Error())
-				return
-			}
-			baseURL = validatedURL
-			if modelID == "" || len(modelID) > 120 {
-				badAccountInput(c, "模型标识需为 1 至 120 个字符")
-				return
-			}
-			if apiKeyPlain == "" || len(apiKeyPlain) > 1024 {
-				badAccountInput(c, "请输入有效的 API Key")
-				return
-			}
-			if providerName == "" {
-				providerName = modelID
-			}
+		}
+		validatedURL, err := validateAIModelBaseURL(baseURL)
+		if err != nil {
+			badAccountInput(c, err.Error())
+			return
+		}
+		baseURL = validatedURL
+		if modelID == "" || len(modelID) > 120 {
+			badAccountInput(c, "模型标识需为 1 至 120 个字符")
+			return
+		}
+		if apiKeyPlain == "" || len(apiKeyPlain) > 1024 {
+			badAccountInput(c, "请输入有效的 API Key")
+			return
+		}
+		if providerName == "" {
+			providerName = modelID
 		}
 
 		agentBody := gin.H{
-			"message":  "",
-			"history":  []any{},
-			"activity": gin.H{},
-			"test":     true,
-			"model":    modelID,
-		}
-		if baseURL != "" {
-			agentBody["baseUrl"] = baseURL
-			agentBody["providerName"] = providerName
+			"message":      "",
+			"history":      []any{},
+			"activity":     gin.H{},
+			"test":         true,
+			"model":        modelID,
+			"baseUrl":      baseURL,
+			"providerName": providerName,
 		}
 		encoded, err := json.Marshal(agentBody)
 		if err != nil {

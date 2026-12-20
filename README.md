@@ -5,7 +5,7 @@
 - **刷题与复习** · 历年真题、自建题库、个人组卷、错题本、做题记录和学习统计。
 - **班级学习** · 入班申请与邀请、发布作业或考试、在线提交和批改。
 - **学习工具** · 笔记、课程表、日历、番茄钟和思维导图。
-- **智能助手（本地开发）** · 使用 DeepSeek V4.1 Flash 对话，根据当天的做题和专注记录生成笔记。
+- **智能助手（本地开发）** · 使用自行接入的 OpenAI 兼容模型对话，根据当天的做题和专注记录生成笔记。
 
 ## 技术栈
 
@@ -17,7 +17,7 @@
 | 后端 | Go 1.27.4、Gin、REST API | 账号、题库、练习、班级和笔记业务 |
 | 数据库 | MySQL 8.0、`database/sql`、`go-sql-driver/mysql`、golang-migrate | 数据存储、SQL 查询和数据库迁移 |
 | 认证与加密 | JWT、Argon2id、AES-256-GCM | 登录会话、密码哈希和 AI API Key 加密 |
-| 智能助手 | Python 3.11、FastAPI、Uvicorn、LangGraph、DeepSeek V4.1 Flash | Agent 服务、工具调用和笔记生成 |
+| 智能助手 | Python 3.11、FastAPI、Uvicorn、LangGraph、OpenAI 兼容模型 | Agent 服务、工具调用和笔记生成 |
 | 部署 | GitHub Actions、Nginx、systemd | 自动构建发布、静态托管、API 反向代理和服务管理 |
 
 浏览器通过 REST API 访问 Go 后端，由后端处理鉴权和 MySQL 数据读写。启用智能助手时，Go 后端读取当前用户的学习统计，调用本地 Agent 生成内容，再将笔记保存到 MySQL。 [架构与接口设计](docs/设计.md)
@@ -70,7 +70,7 @@ API_PROXY_TARGET=http://127.0.0.1:8082
 npm ci
 ```
 
-首次使用助手，在「设置 → AI 服务」保存 DeepSeek 官方 API Key，再到助手页试一句「总结我今天的学习，写成一篇浅蓝色笔记」。启用助手的 Go 启动脚本会保留本地加密密钥，重启后可以继续使用已保存的 API Key。如果重新回到登录页，重新登录即可。 [本地设置页](http://localhost:5173/settings)
+首次使用助手，在「设置 → AI 服务 → 新增模型」填写服务商的接口地址、模型标识和 API Key，可在保存前测试连接，再到助手页试一句「总结我今天的学习，写成一篇浅蓝色笔记」。启用助手的 Go 启动脚本会保留本地加密密钥，重启后可以继续使用已保存的 API Key。如果重新回到登录页，重新登录即可。 [本地设置页](http://localhost:5173/settings)
 
 ### 仅预览前端
 

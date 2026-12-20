@@ -2,20 +2,16 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createAIModel,
-  DEFAULT_AI_MODEL_CONFIG,
-  DEFAULT_AI_MODEL_ID,
   deleteAIModel,
   listAIModels,
   testAIModel,
   updateAIModel,
 } from '../../api/aiModels'
-import { authApi } from '../../api/auth'
 import type { AIModelConfig } from '../../api/types'
 import { Modal } from '../../components/Modal'
 import { USE_MOCK } from '../../lib/token'
 import { toast } from '../../lib/toast'
-import { useLocalValue } from '../../lib/useLocalList'
-import { useAuth, writeAccount } from '../../stores/auth'
+import { useAuth } from '../../stores/auth'
 import { useAssistantModel, useSetAssistantModel } from '../../stores/assistant'
 import styles from './AIModelsCard.module.css'
 
@@ -44,7 +40,7 @@ function formatTokens(value: number) {
 function emptyDraft(): ModelDraft {
   return {
     name: '',
-    baseUrl: 'https://api.openai.com/v1',
+    baseUrl: '',
     modelId: '',
     apiKey: '',
     hasApiKey: false,
@@ -74,15 +70,9 @@ function draftFromConfig(m: AIModelConfig): ModelDraft {
 
 export function AIModelsCard() {
   const owner = useAuth((s) => s.user?.id)
-  const settings = useAuth((s) => s.user?.settings)
   const queryClient = useQueryClient()
   const activeModel = useAssistantModel()
   const setActiveModel = useSetAssistantModel()
-
-  const [mockAiKey, setMockAiKey] = useLocalValue<string>('bh.aiKey', '')
-  const [defaultDialogOpen, setDefaultDialogOpen] = useState(false)
-  const [defaultKeyDraft, setDefaultKeyDraft] = useState('')
-  const [defaultTestFeedback, setDefaultTestFeedback] = useState<TestFeedback>(null)
 
   const [modelDialogOpen, setModelDialogOpen] = useState(false)
   const [draft, setDraft] = useState<ModelDraft>(emptyDraft)
@@ -98,19 +88,11 @@ export function AIModelsCard() {
     queryFn: listAIModels,
   })
 
-  const models = modelsQuery.data?.models ?? [
-    { ...DEFAULT_AI_MODEL_CONFIG, hasApiKey: USE_MOCK ? Boolean(mockAiKey) : Boolean(settings?.hasAIKey) },
-  ]
-  const currentActiveId = modelsQuery.data?.activeModelId || activeModel || DEFAULT_AI_MODEL_ID
+  const models = modelsQuery.data?.models ?? []
+  const currentActiveId = modelsQuery.data?.activeModelId ?? activeModel
 
   async function refreshModels() {
     await queryClient.invalidateQueries({ queryKey: ['ai-models'] })
-  }
-
-  function openDefaultKeyDialog() {
-    setDefaultKeyDraft(USE_MOCK ? mockAiKey : '')
-    setDefaultTestFeedback(null)
-    setDefaultDialogOpen(true)
   }
 
   function openCreateDialog() {
@@ -123,51 +105,6 @@ export function AIModelsCard() {
     setDraft(draftFromConfig(model))
     setDraftTestFeedback(null)
     setModelDialogOpen(true)
-  }
-
-  async function handleTestDefault(keyOverride?: string) {
-    setTestingId(DEFAULT_AI_MODEL_ID)
-    setDefaultTestFeedback(null)
-    try {
-      const result = await testAIModel({
-        id: DEFAULT_AI_MODEL_ID,
-        name: DEFAULT_AI_MODEL_CONFIG.name,
-        apiKey: keyOverride?.trim() || undefined,
-      })
-      setDefaultTestFeedback({ ok: true, message: result.message })
-      toast(result.message, 'ok')
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : '连接测试失败'
-      setDefaultTestFeedback({ ok: false, message: msg })
-      toast(msg, 'error')
-    } finally {
-      setTestingId(null)
-    }
-  }
-
-  async function handleSaveDefaultKey() {
-    const key = defaultKeyDraft.trim()
-    if (saving) return
-    if (USE_MOCK) {
-      setMockAiKey(key)
-      setDefaultDialogOpen(false)
-      await refreshModels()
-      toast(key ? '已保存到本机' : 'API Key 已移除', 'ok')
-      return
-    }
-    setSaving(true)
-    try {
-      const ok = await writeAccount(() => authApi.saveAIKey(key))
-      if (!ok) return
-      setDefaultKeyDraft('')
-      setDefaultDialogOpen(false)
-      await refreshModels()
-      toast(key ? '已保存 DeepSeek API Key' : 'API Key 已移除', 'ok')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '保存失败', 'error')
-    } finally {
-      setSaving(false)
-    }
   }
 
   function validateDraft(): { contextWindow: number; maxOutputTokens: number } | null {
@@ -323,6 +260,11 @@ export function AIModelsCard() {
       </div>
 
       <div className={styles.list}>
+        {modelsQuery.isPending && <p className={styles.headerHint}>正在加载模型配置…</p>}
+        {modelsQuery.isError && <p className={styles.headerHint} role="alert">加载模型配置失败，请刷新后重试。</p>}
+        {modelsQuery.isSuccess && models.length === 0 && (
+          <p className={styles.headerHint}>还没有模型。点击「新增模型」填写接口地址、模型标识和 API Key。</p>
+        )}
         {models.map((model) => {
           const isActive = model.id === currentActiveId
           const isTesting = testingId === model.id
@@ -347,7 +289,6 @@ export function AIModelsCard() {
               <div className={styles.info}>
                 <div className={styles.titleRow}>
                   <span className={styles.name}>{model.name}</span>
-                  {model.isDefault && <span className={styles.badge}>默认</span>}
                   {isActive && <span className={`${styles.badge} ${styles.badgeActive}`}>当前使用</span>}
                   {!model.enabled && <span className={styles.badge}>已停用</span>}
                 </div>
@@ -367,101 +308,38 @@ export function AIModelsCard() {
                 <button
                   type="button"
                   disabled={(!model.hasApiKey && !USE_MOCK) || isTesting}
-                  onClick={() => (model.isDefault ? void handleTestDefault() : void handleTestSaved(model))}
+                  onClick={() => void handleTestSaved(model)}
                   className={`${styles.actionBtn} v41-btn-clay-ghost`}
                 >
                   {isTesting ? '测试中…' : '测试连接'}
                 </button>
-                {model.isDefault ? (
-                  <button
-                    type="button"
-                    onClick={openDefaultKeyDialog}
-                    className={`${styles.actionBtn} v41-btn-grape`}
-                    style={{ color: '#fff' }}
-                  >
-                    配置 Key
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleToggleEnabled(model)}
-                      className={`${styles.actionBtn} v41-btn-clay-ghost`}
-                    >
-                      {model.enabled ? '停用' : '启用'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditDialog(model)}
-                      className={`${styles.actionBtn} v41-btn-clay-ghost`}
-                    >
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(model)}
-                      className={styles.dangerBtn}
-                    >
-                      删除
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleToggleEnabled(model)}
+                  className={`${styles.actionBtn} v41-btn-clay-ghost`}
+                >
+                  {model.enabled ? '停用' : '启用'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEditDialog(model)}
+                  className={`${styles.actionBtn} v41-btn-clay-ghost`}
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(model)}
+                  className={styles.dangerBtn}
+                >
+                  删除
+                </button>
               </div>
             </div>
           )
         })}
       </div>
-
-      <Modal
-        open={defaultDialogOpen}
-        disablePointerDismissal
-        title="DeepSeek V4.1 Flash API Key"
-        onClose={() => setDefaultDialogOpen(false)}
-        footer={
-          <>
-            <button
-              type="button"
-              className="bh-btn bh-btn-ghost"
-              disabled={testingId === DEFAULT_AI_MODEL_ID || (!defaultKeyDraft.trim() && !settings?.hasAIKey && !USE_MOCK)}
-              onClick={() => void handleTestDefault(defaultKeyDraft)}
-            >
-              {testingId === DEFAULT_AI_MODEL_ID ? '测试中…' : '测试连接'}
-            </button>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDefaultDialogOpen(false)}>
-              取消
-            </button>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={saving} onClick={() => void handleSaveDefaultKey()}>
-              保存
-            </button>
-          </>
-        }
-      >
-        <div className={styles.formStack}>
-          <div className="bh-field">
-            <label htmlFor="ai-key">API Key</label>
-            <input
-              id="ai-key"
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              className="bh-input"
-              placeholder="sk-..."
-              value={defaultKeyDraft}
-              onChange={(e) => setDefaultKeyDraft(e.target.value)}
-            />
-          </div>
-          <p className="bh-hint">{USE_MOCK ? '仅保存在本机浏览器。' : '输入新 Key 后保存可替换，留空并保存可移除。'}</p>
-          {defaultTestFeedback && (
-            <p
-              className={`${styles.feedback} ${defaultTestFeedback.ok ? styles.feedbackOk : styles.feedbackErr}`}
-              role="status"
-            >
-              {defaultTestFeedback.message}
-            </p>
-          )}
-        </div>
-      </Modal>
 
       <Modal
         open={modelDialogOpen}
@@ -622,7 +500,7 @@ export function AIModelsCard() {
         }
       >
         <p className="bh-modal-text">
-          确定删除「{deleteTarget?.name}」吗？若该模型为当前默认使用，将自动切回 DeepSeek V4.1 Flash。
+          确定删除「{deleteTarget?.name}」吗？删除当前模型后，将使用列表中首个已启用的模型。
         </p>
       </Modal>
     </div>

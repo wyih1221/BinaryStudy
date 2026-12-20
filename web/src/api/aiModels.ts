@@ -27,22 +27,6 @@ export interface TestAIModelInput {
   apiKey?: string
 }
 
-export const DEFAULT_AI_MODEL_ID = 'deepseek-flash'
-
-export const DEFAULT_AI_MODEL_CONFIG: AIModelConfig = {
-  id: DEFAULT_AI_MODEL_ID,
-  name: 'DeepSeek V4.1 Flash',
-  baseUrl: 'https://api.deepseek.com/chat/completions',
-  modelId: DEFAULT_AI_MODEL_ID,
-  hasApiKey: false,
-  enabled: true,
-  isDefault: true,
-  supportsThinking: true,
-  supportsVision: true,
-  contextWindow: 128000,
-  maxOutputTokens: 8192,
-}
-
 const MOCK_MODELS_KEY = 'bh.aiModels'
 const MOCK_ACTIVE_KEY = 'bh.activeAiModel'
 
@@ -66,31 +50,27 @@ function writeMockCustomModels(items: AIModelConfig[]) {
 
 function readMockActiveModel(): string {
   try {
-    return localStorage.getItem(MOCK_ACTIVE_KEY) || DEFAULT_AI_MODEL_ID
+    return localStorage.getItem(MOCK_ACTIVE_KEY) ?? ''
   } catch {
-    return DEFAULT_AI_MODEL_ID
+    return ''
   }
 }
 
 export function setMockActiveModel(id: string) {
   try {
-    localStorage.setItem(MOCK_ACTIVE_KEY, id || DEFAULT_AI_MODEL_ID)
+    localStorage.setItem(MOCK_ACTIVE_KEY, id)
   } catch {
     /* ignore */
   }
 }
 
 function mockListResponse(): AIModelListResponse {
-  const hasDefaultKey = Boolean(localStorage.getItem('bh.aiKey'))
-  const customs = readMockCustomModels()
+  const models = readMockCustomModels()
   const active = readMockActiveModel()
-  const validActive =
-    active === DEFAULT_AI_MODEL_ID || customs.some((m) => m.id === active && m.enabled)
-      ? active
-      : DEFAULT_AI_MODEL_ID
+  const enabled = models.filter((model) => model.enabled)
   return {
-    activeModelId: validActive,
-    models: [{ ...DEFAULT_AI_MODEL_CONFIG, hasApiKey: hasDefaultKey }, ...customs],
+    activeModelId: enabled.find((model) => model.id === active)?.id ?? enabled[0]?.id ?? '',
+    models,
   }
 }
 
@@ -109,7 +89,6 @@ export async function createAIModel(input: SaveAIModelInput): Promise<AIModelLis
       modelId: input.modelId.trim(),
       hasApiKey: Boolean(input.apiKey?.trim()),
       enabled: input.enabled ?? true,
-      isDefault: false,
       supportsThinking: Boolean(input.supportsThinking),
       supportsVision: Boolean(input.supportsVision),
       contextWindow: input.contextWindow ?? 128000,
@@ -147,7 +126,7 @@ export async function updateAIModel(
     if (!updated) throw new Error('模型配置不存在')
     writeMockCustomModels(next)
     if (!(updated as AIModelConfig).enabled && readMockActiveModel() === id) {
-      setMockActiveModel(DEFAULT_AI_MODEL_ID)
+      setMockActiveModel('')
     }
     return { ...mockListResponse(), model: updated }
   }
@@ -163,7 +142,7 @@ export async function deleteAIModel(id: string): Promise<AIModelListResponse> {
     const next = readMockCustomModels().filter((m) => m.id !== id)
     writeMockCustomModels(next)
     if (readMockActiveModel() === id) {
-      setMockActiveModel(DEFAULT_AI_MODEL_ID)
+      setMockActiveModel('')
     }
     return mockListResponse()
   }
@@ -172,7 +151,7 @@ export async function deleteAIModel(id: string): Promise<AIModelListResponse> {
 
 export async function testAIModel(input: TestAIModelInput): Promise<{ message: string }> {
   if (USE_MOCK) {
-    const label = input.name?.trim() || input.modelId?.trim() || DEFAULT_AI_MODEL_CONFIG.name
+    const label = input.name?.trim() || input.modelId?.trim() || '模型'
     return { message: `${label} 连接测试通过（演示环境）` }
   }
   return request<{ message: string }>('POST', '/api/ai/test-model', input)

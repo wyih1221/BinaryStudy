@@ -1,6 +1,5 @@
 from datetime import date as dt_date, timedelta
 import json
-import os
 import re
 import time
 from typing import Annotated, Literal, TypedDict
@@ -14,12 +13,6 @@ from lunar_python.util import HolidayUtil
 from pydantic import BaseModel, ConfigDict, Field
 
 app = FastAPI()
-MODEL = "deepseek-flash"
-ALLOWED_MODELS = ("deepseek-flash", "deepseek-chat", "deepseek-reasoner")
-MODEL_URL = "https://api.deepseek.com/chat/completions"
-VISION_MODEL = os.getenv("ASSISTANT_VISION_MODEL", "").strip()
-VISION_MODEL_URL = os.getenv("ASSISTANT_VISION_MODEL_URL", "").strip()
-VISION_API_KEY = os.getenv("ASSISTANT_VISION_API_KEY", "").strip()
 PROTOCOL_VERSION = 7
 SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答。
 总结今天时，先调用 today_activity 获取真实记录。只描述记录提供的事实，记录为空时如实说明。
@@ -355,8 +348,8 @@ class RunInput(BaseModel):
     saved_notes: list[SavedNote] = Field(default_factory=list, max_length=4, alias="savedNotes")
     note_access: NoteAccess | None = Field(default=None, alias="noteAccess")
     need_title: bool = Field(default=False, alias="needTitle")
-    model: str | None = None
-    base_url: str | None = Field(default=None, alias="baseUrl")
+    model: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    base_url: str = Field(alias="baseUrl", min_length=1, max_length=255, pattern=r"^https?://")
     provider_name: str | None = Field(default=None, alias="providerName")
     thinking_effort: Literal["low", "medium", "high"] | None = Field(default=None, alias="thinkingEffort")
     supports_thinking: bool = Field(default=True, alias="supportsThinking")
@@ -737,29 +730,6 @@ def normalize_chat_completions_url(base_url: str) -> str:
     return f"{cleaned}/chat/completions"
 
 
-def resolve_model(requested: str | None) -> str:
-    if requested in ALLOWED_MODELS:
-        return requested
-    return MODEL
-
-
-def resolve_model_endpoint(api_key: str, model: str | None, has_images: bool, base_url: str | None = None):
-    if base_url and base_url.strip():
-        active_model = (model or "").strip() or MODEL
-        return active_model, normalize_chat_completions_url(base_url), api_key
-    active_model = resolve_model(model)
-    target_url = MODEL_URL
-    target_key = api_key
-    if has_images:
-        if VISION_MODEL:
-            active_model = VISION_MODEL
-        if VISION_MODEL_URL:
-            target_url = VISION_MODEL_URL
-        if VISION_API_KEY:
-            target_key = VISION_API_KEY
-    return active_model, target_url, target_key
-
-
 def compute_max_tokens(
     max_output_tokens: int,
     has_tools: bool,
@@ -781,7 +751,6 @@ def apply_thinking_params(
     payload: dict,
     *,
     target_url: str,
-    base_url: str | None,
     active_model: str,
     supports_thinking: bool,
     deep_thinking: bool,
@@ -795,7 +764,7 @@ def apply_thinking_params(
             effort = "medium"
         else:
             effort = "low"
-    is_deepseek = (not base_url) or ("deepseek" in target_url.lower())
+    is_deepseek = "deepseek" in target_url.lower()
     if is_deepseek:
         payload["thinking"] = {"type": "disabled" if effort == "low" else "enabled"}
         return None
@@ -817,7 +786,10 @@ async def complete(
     supports_thinking=True,
     max_output_tokens=8192,
 ):
-    active_model, target_url, target_key = resolve_model_endpoint(api_key, model, has_images, base_url=base_url)
+    if not model or not base_url:
+        raise HTTPException(422, "Missing model configuration")
+    active_model = model.strip()
+    target_url = normalize_chat_completions_url(base_url)
     has_read_note = any(tool["function"]["name"] == "read_note" for tool in tools) if tools else False
     payload = {
         "model": active_model,
@@ -827,7 +799,6 @@ async def complete(
     optional_param = apply_thinking_params(
         payload,
         target_url=target_url,
-        base_url=base_url,
         active_model=active_model,
         supports_thinking=supports_thinking,
         deep_thinking=deep_thinking,
@@ -840,12 +811,12 @@ async def complete(
     try:
         async with httpx.AsyncClient(timeout=90 if not tools else 25) as client:
             response = await client.post(target_url, json=payload, headers={
-                "Authorization": f"Bearer {target_key}",
+                "Authorization": f"Bearer {api_key}",
             })
             if response.status_code == 400 and optional_param and optional_param in payload:
                 payload.pop(optional_param, None)
                 response = await client.post(target_url, json=payload, headers={
-                    "Authorization": f"Bearer {target_key}",
+                    "Authorization": f"Bearer {api_key}",
                 })
             response.raise_for_status()
             return response.json()["choices"][0]["message"]
@@ -899,7 +870,10 @@ async def complete_stream(
     supports_thinking=True,
     max_output_tokens=8192,
 ):
-    active_model, target_url, target_key = resolve_model_endpoint(api_key, model, has_images, base_url=base_url)
+    if not model or not base_url:
+        raise HTTPException(422, "Missing model configuration")
+    active_model = model.strip()
+    target_url = normalize_chat_completions_url(base_url)
     has_read_note = any(tool["function"]["name"] == "read_note" for tool in tools) if tools else False
     payload = {
         "model": active_model,
@@ -911,7 +885,6 @@ async def complete_stream(
     optional_param = apply_thinking_params(
         payload,
         target_url=target_url,
-        base_url=base_url,
         active_model=active_model,
         supports_thinking=supports_thinking,
         deep_thinking=deep_thinking,
@@ -930,7 +903,7 @@ async def complete_stream(
                     "POST",
                     target_url,
                     json=payload,
-                    headers={"Authorization": f"Bearer {target_key}"},
+                    headers={"Authorization": f"Bearer {api_key}"},
                 ) as response:
                     if response.status_code == 400 and attempt == 0 and optional_param and optional_param in payload:
                         payload.pop(optional_param, None)
@@ -1248,7 +1221,7 @@ async def practice_coach_reply(access: NoteAccess, action: str, need_title: bool
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model": MODEL, "protocolVersion": PROTOCOL_VERSION}
+    return {"status": "ok", "protocolVersion": PROTOCOL_VERSION}
 
 
 def local_draft_reply(body: RunInput):
@@ -1378,46 +1351,38 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     if scheme != "Bearer" or not api_key:
         raise HTTPException(401, "Missing model credential")
     if body.test:
-        if body.base_url:
-            label = (body.provider_name or body.model or "自定义模型").strip()
-            try:
-                reply = await complete(
-                    api_key,
-                    [{"role": "user", "content": "调用 test_connection 工具验证连接。"}],
-                    [PROBE],
-                    force="test_connection",
-                    model=body.model,
-                    base_url=body.base_url,
-                    supports_thinking=False,
-                    max_output_tokens=256,
-                )
-                calls = reply.get("tool_calls") or []
-                if len(calls) == 1 and calls[0].get("function", {}).get("name") == "test_connection":
-                    return {"message": f"{label} 连接与工具调用测试通过"}
-            except HTTPException as exc:
-                detail = exc.detail if isinstance(exc.detail, dict) else {}
-                upstream = detail.get("upstreamStatus")
-                if upstream not in (400, 422):
-                    raise
+        label = (body.provider_name or body.model or "自定义模型").strip()
+        try:
             reply = await complete(
                 api_key,
-                [{"role": "user", "content": "请只回复 OK"}],
-                [],
+                [{"role": "user", "content": "调用 test_connection 工具验证连接。"}],
+                [PROBE],
+                force="test_connection",
                 model=body.model,
                 base_url=body.base_url,
                 supports_thinking=False,
-                max_output_tokens=64,
+                max_output_tokens=256,
             )
-            if not isinstance(reply.get("content"), str) or not reply["content"].strip():
-                raise HTTPException(502, "Model returned no usable message")
-            return {"message": f"{label} 连接测试通过（基础对话可用，暂不支持工具调用）"}
-        reply = await complete(api_key, [
-            {"role": "user", "content": "调用 test_connection 工具验证连接。"},
-        ], [PROBE], force="test_connection")
-        calls = reply.get("tool_calls") or []
-        if len(calls) != 1 or calls[0].get("function", {}).get("name") != "test_connection":
-            raise HTTPException(422, "Tool call verification failed")
-        return {"message": "DeepSeek V4.1 Flash 连接与工具调用测试通过"}
+            calls = reply.get("tool_calls") or []
+            if len(calls) == 1 and calls[0].get("function", {}).get("name") == "test_connection":
+                return {"message": f"{label} 连接与工具调用测试通过"}
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            upstream = detail.get("upstreamStatus")
+            if upstream not in (400, 422):
+                raise
+        reply = await complete(
+            api_key,
+            [{"role": "user", "content": "请只回复 OK"}],
+            [],
+            model=body.model,
+            base_url=body.base_url,
+            supports_thinking=False,
+            max_output_tokens=64,
+        )
+        if not isinstance(reply.get("content"), str) or not reply["content"].strip():
+            raise HTTPException(502, "Model returned no usable message")
+        return {"message": f"{label} 连接测试通过（基础对话可用，暂不支持工具调用）"}
     access = body.note_access if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") else None
     if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") and access is None:
         raise HTTPException(422, "Missing note access")
@@ -1445,7 +1410,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     run_state = {
         "messages": messages,
         "api_key": api_key,
-        "model": body.model.strip() if body.base_url and body.model else resolve_model(body.model),
+        "model": body.model.strip(),
         "base_url": body.base_url,
         "provider_name": body.provider_name,
         "thinking_effort": body.thinking_effort,
@@ -1833,7 +1798,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             state: RunState = {
                 "messages": messages,
                 "api_key": api_key,
-                "model": body.model.strip() if body.base_url and body.model else resolve_model(body.model),
+                "model": body.model.strip(),
                 "base_url": body.base_url,
                 "provider_name": body.provider_name,
                 "thinking_effort": body.thinking_effort,

@@ -10,11 +10,9 @@ export const authApi = {
   updateProfile: (input: Pick<User, 'username' | 'email'>) =>
     request<User>('PATCH', '/api/me', input),
 
-  updateSettings: (input: Partial<Omit<AccountSettings, 'hasAIKey'>>) =>
+  updateSettings: (input: Partial<AccountSettings>) =>
     request<User>('PATCH', '/api/me/settings', input),
 
-  saveAIKey: (key: string) => request<User>('PUT', '/api/me/ai', { key }),
-  testAIKey: () => request<{ message: string }>('POST', '/api/ai/test-key'),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<null>('PUT', '/api/me/password', { currentPassword, newPassword }),
   deleteAccount: (currentPassword: string) =>

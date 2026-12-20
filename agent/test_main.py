@@ -8,6 +8,9 @@ from fastapi.testclient import TestClient
 from main import app
 
 
+TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
+
+
 def tool_call(name, **arguments):
     return {"tool_calls": [{
         "id": name,
@@ -21,7 +24,7 @@ class RecentNoteTest(unittest.TestCase):
         self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
 
     def send(self, message, notes, path="/v2/run"):
-        response = self.client.post(path, json={"message": message, "activity": {}, "savedNotes": notes})
+        response = self.client.post(path, json={**TEST_MODEL, "message": message, "activity": {}, "savedNotes": notes})
         self.assertEqual(200, response.status_code, response.text)
         return response.json()
 
@@ -63,6 +66,7 @@ class PersonalNoteTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         self.input = {
+            **TEST_MODEL,
             "message": "把上个月手写的线性表笔记正文和标签改一下",
             "activity": {"date": "2026-12-14"},
             "noteAccess": {"port": 12345, "token": "a" * 64},
@@ -169,6 +173,7 @@ class StreamTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         self.input = {
+            **TEST_MODEL,
             "message": "帮我总结一下栈和队列",
             "activity": {"date": "2026-12-15"},
             "noteAccess": {"port": 12345, "token": "a" * 64},
@@ -941,6 +946,14 @@ class StreamTest(unittest.TestCase):
         res_bad = self.client.post("/v7/stream", json=payload_too_long)
         self.assertEqual(422, res_bad.status_code)
 
+    def test_model_configuration_required(self):
+        for field in ("model", "baseUrl"):
+            payload = {name: value for name, value in self.input.items() if name != field}
+            for endpoint in ("run", "stream"):
+                with self.subTest(field=field, endpoint=endpoint):
+                    response = self.client.post(f"/v7/{endpoint}", json=payload)
+                    self.assertEqual(422, response.status_code)
+
     def test_model_passthrough_in_stream(self):
         captured: dict = {}
 
@@ -1085,7 +1098,6 @@ class StreamTest(unittest.TestCase):
         opt = apply_thinking_params(
             custom_payload,
             target_url="https://api.example.com/v1/chat/completions",
-            base_url="https://api.example.com/v1",
             active_model="o3-mini",
             supports_thinking=True,
             deep_thinking=True,
@@ -1098,7 +1110,6 @@ class StreamTest(unittest.TestCase):
         opt2 = apply_thinking_params(
             no_think_payload,
             target_url="https://api.example.com/v1/chat/completions",
-            base_url="https://api.example.com/v1",
             active_model="gpt-4o-mini",
             supports_thinking=False,
             deep_thinking=True,

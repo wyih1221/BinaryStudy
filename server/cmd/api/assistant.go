@@ -73,34 +73,21 @@ type assistantPreparedRun struct {
 	images               []assistantImage
 }
 
-func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
+func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools) (*assistantPreparedRun, bool) {
 	owner, version, ok := authenticate(c, secret)
 	if !ok {
 		unauthorized(c)
 		return nil, false
 	}
-	var encrypted []byte
-	var err error
-	var conversation assistantConversation
-	var revision int64
-	if test {
-		err = db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
-			" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", owner, version).Scan(&encrypted)
-		if err != nil {
-			accountFailure(c, err)
-			return nil, false
-		}
-	} else {
-		var active int
-		if err = db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active); err != nil {
-			accountFailure(c, err)
-			return nil, false
-		}
-		conversation, revision, err = readAssistantConversation(ctx, db, owner, assistantConversationID(c))
-		if err != nil {
-			assistantConversationFailure(c, err)
-			return nil, false
-		}
+	var active int
+	if err := db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active); err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	conversation, revision, err := readAssistantConversation(ctx, db, owner, assistantConversationID(c))
+	if err != nil {
+		assistantConversationFailure(c, err)
+		return nil, false
 	}
 	var input struct {
 		Message              string
@@ -123,192 +110,172 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var references []assistantReference
 	var referenceSummary []assistantReference
 	var images []assistantImage
-	if !test {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
-		if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
-			badAccountInput(c, "提问、图片或草稿内容过长")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
+	if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
+		badAccountInput(c, "提问、图片或草稿内容过长")
+		return nil, false
+	}
+	if len(input.Images) > 10 {
+		badAccountInput(c, "单轮最多上传 10 张图片")
+		return nil, false
+	}
+	for _, img := range input.Images {
+		if !strings.HasPrefix(img.DataURL, "data:image/") || len(img.DataURL) > 2<<20 {
+			badAccountInput(c, "图片格式无效或单张超过 2MB")
 			return nil, false
 		}
-		if len(input.Images) > 10 {
-			badAccountInput(c, "单轮最多上传 10 张图片")
-			return nil, false
+		nameRunes := []rune(strings.TrimSpace(img.Name))
+		if len(nameRunes) > 120 {
+			nameRunes = nameRunes[:120]
 		}
-		for _, img := range input.Images {
-			if !strings.HasPrefix(img.DataURL, "data:image/") || len(img.DataURL) > 2<<20 {
-				badAccountInput(c, "图片格式无效或单张超过 2MB")
-				return nil, false
-			}
-			nameRunes := []rune(strings.TrimSpace(img.Name))
-			if len(nameRunes) > 120 {
-				nameRunes = nameRunes[:120]
-			}
-			images = append(images, assistantImage{Name: string(nameRunes), DataURL: img.DataURL})
-		}
-		input.Message = strings.TrimSpace(input.Message)
-		if input.Message == "" && len(images) > 0 {
-			input.Message = "请帮我解析这张图片的内容。"
-		} else if input.Message == "" {
-			for _, ref := range input.References {
-				if ref.Kind == "file" {
-					input.Message = "请帮我解析这个文件的内容。"
-					break
-				}
-			}
-		}
-		if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
-			badAccountInput(c, "请输入 1 至 10000 个字符")
-			return nil, false
-		}
-		input.Model = strings.TrimSpace(input.Model)
-		input.ThinkingEffort = strings.TrimSpace(input.ThinkingEffort)
-		switch input.ThinkingEffort {
-		case "", "low", "medium", "high":
-		default:
-			badAccountInput(c, "不支持的思考强度档位")
-			return nil, false
-		}
-		if len(input.References) > 10 {
-			badAccountInput(c, "单轮最多引用 10 项内容")
-			return nil, false
-		}
+		images = append(images, assistantImage{Name: string(nameRunes), DataURL: img.DataURL})
+	}
+	input.Message = strings.TrimSpace(input.Message)
+	if input.Message == "" && len(images) > 0 {
+		input.Message = "请帮我解析这张图片的内容。"
+	} else if input.Message == "" {
 		for _, ref := range input.References {
-			switch ref.Kind {
-			case "note", "mistake", "mindmap", "file":
-			default:
-				badAccountInput(c, "不支持的引用类型")
-				return nil, false
-			}
-			titleRunes := []rune(strings.TrimSpace(ref.Title))
-			if len(titleRunes) > 120 {
-				titleRunes = titleRunes[:120]
-			}
-			contentRunes := []rune(strings.TrimSpace(ref.Content))
-			if len(contentRunes) > 8000 {
-				contentRunes = contentRunes[:8000]
-			}
-			title := string(titleRunes)
-			if title == "" {
-				continue
-			}
-			references = append(references, assistantReference{
-				Kind:    ref.Kind,
-				ID:      strings.TrimSpace(ref.ID),
-				Title:   title,
-				Content: string(contentRunes),
-			})
-			referenceSummary = append(referenceSummary, assistantReference{
-				Kind:  ref.Kind,
-				ID:    strings.TrimSpace(ref.ID),
-				Title: title,
-			})
-		}
-		if input.ReplaceFromMessageID > 0 {
-			replaceIsFirst, err = validateAssistantReplaceMessage(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
-			if err != nil {
-				assistantConversationFailure(c, err)
-				return nil, false
-			}
-		}
-		if input.Draft == "" && input.ReplaceFromMessageID == 0 {
-			if rename := explicitAssistantRename(input.Message); rename != nil {
-				return &assistantPreparedRun{
-					owner: owner, version: version, conversation: conversation, revision: revision,
-					message: input.Message, localRename: rename, revoke: func() {},
-				}, true
-			}
-			if changes := explicitScheduleChanges(input.Message); len(changes) > 0 {
-				return &assistantPreparedRun{
-					owner: owner, version: version, conversation: conversation, revision: revision,
-					message: input.Message, localScheduleChanges: changes, revoke: func() {},
-				}, true
+			if ref.Kind == "file" {
+				input.Message = "请帮我解析这个文件的内容。"
+				break
 			}
 		}
 	}
-	var apiKey []byte
-	providerName := defaultAIModelName
-	var resolved *resolvedAIModel
-	if test {
-		apiKey, ok = assistantModelKey(c, key, encrypted, enabled)
-		if !ok {
-			return nil, false
-		}
-	} else {
-		resolved, ok = resolveUserAIModel(c, ctx, db, key, owner, input.Model, enabled)
-		if !ok {
-			return nil, false
-		}
-		apiKey = resolved.apiKey
-		providerName = resolved.Name
+	if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
+		badAccountInput(c, "请输入 1 至 10000 个字符")
+		return nil, false
 	}
-	if !test {
-		files, err = readAssistantFiles(ctx, db, owner)
-		if err != nil {
-			accountFailure(c, err)
+	input.Model = strings.TrimSpace(input.Model)
+	input.ThinkingEffort = strings.TrimSpace(input.ThinkingEffort)
+	switch input.ThinkingEffort {
+	case "", "low", "medium", "high":
+	default:
+		badAccountInput(c, "不支持的思考强度档位")
+		return nil, false
+	}
+	if len(input.References) > 10 {
+		badAccountInput(c, "单轮最多引用 10 项内容")
+		return nil, false
+	}
+	for _, ref := range input.References {
+		switch ref.Kind {
+		case "note", "mistake", "mindmap", "file":
+		default:
+			badAccountInput(c, "不支持的引用类型")
 			return nil, false
 		}
-		err = db.QueryRowContext(ctx, "SELECT COALESCE(context_summary,''),summary_through FROM assistant_conversation WHERE id=? AND owner_id=?", conversation.ID, owner).Scan(&summary, &cursor)
-		if err != nil {
-			accountFailure(c, err)
-			return nil, false
+		titleRunes := []rune(strings.TrimSpace(ref.Title))
+		if len(titleRunes) > 120 {
+			titleRunes = titleRunes[:120]
 		}
-		if input.ReplaceFromMessageID > 0 && input.ReplaceFromMessageID <= cursor {
-			summary, cursor, reset = "", 0, true
+		contentRunes := []rune(strings.TrimSpace(ref.Content))
+		if len(contentRunes) > 8000 {
+			contentRunes = contentRunes[:8000]
 		}
-		history, err = readAssistantContext(ctx, db, owner, conversation.ID, cursor, input.ReplaceFromMessageID)
+		title := string(titleRunes)
+		if title == "" {
+			continue
+		}
+		references = append(references, assistantReference{
+			Kind:    ref.Kind,
+			ID:      strings.TrimSpace(ref.ID),
+			Title:   title,
+			Content: string(contentRunes),
+		})
+		referenceSummary = append(referenceSummary, assistantReference{
+			Kind:  ref.Kind,
+			ID:    strings.TrimSpace(ref.ID),
+			Title: title,
+		})
+	}
+	if input.ReplaceFromMessageID > 0 {
+		replaceIsFirst, err = validateAssistantReplaceMessage(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
 		if err != nil {
 			assistantConversationFailure(c, err)
 			return nil, false
 		}
-		compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
-		if len(compact) > 0 {
-			through = compact[len(compact)-1].ID
+	}
+	if input.Draft == "" && input.ReplaceFromMessageID == 0 {
+		if rename := explicitAssistantRename(input.Message); rename != nil {
+			return &assistantPreparedRun{
+				owner: owner, version: version, conversation: conversation, revision: revision,
+				message: input.Message, localRename: rename, revoke: func() {},
+			}, true
 		}
-		activity, err = readAssistantActivity(ctx, db, owner, time.Now())
-		if err != nil {
-			accountFailure(c, err)
-			return nil, false
+		if changes := explicitScheduleChanges(input.Message); len(changes) > 0 {
+			return &assistantPreparedRun{
+				owner: owner, version: version, conversation: conversation, revision: revision,
+				message: input.Message, localScheduleChanges: changes, revoke: func() {},
+			}, true
 		}
 	}
-	run := gin.H{"message": input.Message, "history": history, "activity": activity, "test": test}
+	resolved, ok := resolveUserAIModel(c, ctx, db, key, owner, input.Model, enabled)
+	if !ok {
+		return nil, false
+	}
+	files, err = readAssistantFiles(ctx, db, owner)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	err = db.QueryRowContext(ctx, "SELECT COALESCE(context_summary,''),summary_through FROM assistant_conversation WHERE id=? AND owner_id=?", conversation.ID, owner).Scan(&summary, &cursor)
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	if input.ReplaceFromMessageID > 0 && input.ReplaceFromMessageID <= cursor {
+		summary, cursor, reset = "", 0, true
+	}
+	history, err = readAssistantContext(ctx, db, owner, conversation.ID, cursor, input.ReplaceFromMessageID)
+	if err != nil {
+		assistantConversationFailure(c, err)
+		return nil, false
+	}
+	compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
+	if len(compact) > 0 {
+		through = compact[len(compact)-1].ID
+	}
+	activity, err = readAssistantActivity(ctx, db, owner, time.Now())
+	if err != nil {
+		accountFailure(c, err)
+		return nil, false
+	}
+	run := gin.H{"message": input.Message, "history": history, "activity": activity}
 	var grant *assistantNoteGrant
 	revoke := func() {}
-	if !test {
-		run["model"] = resolved.ModelID
-		run["providerName"] = resolved.Name
-		run["supportsThinking"] = resolved.SupportsThinking
-		run["supportsVision"] = resolved.SupportsVision
-		run["contextWindow"] = resolved.ContextWindow
-		run["maxOutputTokens"] = resolved.MaxOutputTokens
-		if !resolved.IsDefault {
-			run["baseUrl"] = resolved.BaseURL
+	run["model"] = resolved.ModelID
+	run["providerName"] = resolved.Name
+	run["supportsThinking"] = resolved.SupportsThinking
+	run["supportsVision"] = resolved.SupportsVision
+	run["contextWindow"] = resolved.ContextWindow
+	run["maxOutputTokens"] = resolved.MaxOutputTokens
+	run["baseUrl"] = resolved.BaseURL
+	if resolved.SupportsThinking {
+		if input.ThinkingEffort != "" {
+			run["thinkingEffort"] = input.ThinkingEffort
 		}
-		if resolved.SupportsThinking {
-			if input.ThinkingEffort != "" {
-				run["thinkingEffort"] = input.ThinkingEffort
-			}
-			if input.DeepThinking || input.ThinkingEffort == "medium" || input.ThinkingEffort == "high" {
-				run["deepThinking"] = true
-			}
+		if input.DeepThinking || input.ThinkingEffort == "medium" || input.ThinkingEffort == "high" {
+			run["deepThinking"] = true
 		}
-		if len(references) > 0 {
-			run["references"] = references
-		}
-		if len(images) > 0 {
-			run["images"] = images
-		}
-		run["draft"] = input.Draft
-		run["agents"] = files.Agents
-		run["memory"] = files.Memory
-		run["summary"] = summary
-		run["needTitle"] = revision == 0 || (input.ReplaceFromMessageID > 0 && replaceIsFirst)
-		if through > 0 {
-			run["compact"] = compact
-		}
-		token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID)
-		grant = scope
-		revoke = revokeFn
-		run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
 	}
+	if len(references) > 0 {
+		run["references"] = references
+	}
+	if len(images) > 0 {
+		run["images"] = images
+	}
+	run["draft"] = input.Draft
+	run["agents"] = files.Agents
+	run["memory"] = files.Memory
+	run["summary"] = summary
+	run["needTitle"] = revision == 0 || (input.ReplaceFromMessageID > 0 && replaceIsFirst)
+	if through > 0 {
+		run["compact"] = compact
+	}
+	token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID)
+	grant = scope
+	revoke = revokeFn
+	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
 	payload, err := json.Marshal(run)
 	if err != nil {
 		revoke()
@@ -321,8 +288,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		version:              version,
 		conversation:         conversation,
 		revision:             revision,
-		apiKey:               apiKey,
-		providerName:         providerName,
+		apiKey:               resolved.apiKey,
+		providerName:         resolved.Name,
 		message:              input.Message,
 		replaceFromMessageID: input.ReplaceFromMessageID,
 		replaceIsFirst:       replaceIsFirst,
@@ -333,23 +300,6 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		references:           referenceSummary,
 		images:               images,
 	}, true
-}
-
-func assistantModelKey(c *gin.Context, key, encrypted []byte, enabled bool) ([]byte, bool) {
-	if !enabled || len(key) != 32 {
-		c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "助手服务尚未启用"})
-		return nil, false
-	}
-	if len(encrypted) == 0 {
-		badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
-		return nil, false
-	}
-	apiKey, err := decryptAIKey(key, encrypted)
-	if err != nil {
-		badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
-		return nil, false
-	}
-	return apiKey, true
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
@@ -454,74 +404,65 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	streamClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	for _, route := range []struct {
-		path string
-		test bool
-	}{{"/api/assistant/conversations/:id/messages", false}, {"/api/ai/test-key", true}} {
-		router.POST(route.path, func(c *gin.Context) {
-			ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
-			defer cancel()
-			prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools, route.test)
-			if !ok {
-				return
-			}
-			defer prep.revoke()
-			if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
-				data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
-				if err != nil {
-					assistantConversationFailure(c, err)
-					return
-				}
-				c.JSON(http.StatusOK, response{Data: data})
-				return
-			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/run", bytes.NewReader(prep.payload))
-			if err != nil {
-				accountFailure(c, err)
-				return
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
-			res, err := client.Do(req)
-			if err != nil {
-				c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
-				return
-			}
-			defer res.Body.Close()
-			if res.StatusCode == http.StatusNotFound {
-				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "Agent 版本过旧，请重启本地 Agent 服务"})
-				return
-			}
-			if res.StatusCode != http.StatusOK {
-				message := assistantErrorMessage(res, prep.providerName)
-				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: message})
-				return
-			}
-			var reply assistantReply
-			if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&reply); err != nil || strings.TrimSpace(reply.Message) == "" {
-				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效结果"})
-				return
-			}
-			if route.test {
-				c.JSON(http.StatusOK, response{Data: gin.H{"message": reply.Message}})
-				return
-			}
-			data, validationErr, err := validateAndSaveAssistantReply(ctx, db, prep, reply)
-			if validationErr != "" {
-				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: validationErr})
-				return
-			}
+	router.POST("/api/assistant/conversations/:id/messages", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
+		defer cancel()
+		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
+		if !ok {
+			return
+		}
+		defer prep.revoke()
+		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
+			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
 				assistantConversationFailure(c, err)
 				return
 			}
 			c.JSON(http.StatusOK, response{Data: data})
-		})
-	}
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/run", bytes.NewReader(prep.payload))
+		if err != nil {
+			accountFailure(c, err)
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
+		res, err := client.Do(req)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
+			return
+		}
+		defer res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "Agent 版本过旧，请重启本地 Agent 服务"})
+			return
+		}
+		if res.StatusCode != http.StatusOK {
+			message := assistantErrorMessage(res, prep.providerName)
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: message})
+			return
+		}
+		var reply assistantReply
+		if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&reply); err != nil || strings.TrimSpace(reply.Message) == "" {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "助手返回了无效结果"})
+			return
+		}
+		data, validationErr, err := validateAndSaveAssistantReply(ctx, db, prep, reply)
+		if validationErr != "" {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: validationErr})
+			return
+		}
+		if err != nil {
+			assistantConversationFailure(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, response{Data: data})
+	})
 	router.POST("/api/assistant/conversations/:id/messages/stream", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
 		defer cancel()
-		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools, false)
+		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
 			return
 		}

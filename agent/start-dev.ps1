@@ -7,7 +7,7 @@ try {
     } catch [System.Net.WebException], [System.Net.Http.HttpRequestException], [System.OperationCanceledException] {
         # No healthy Agent answered. Continue with normal startup.
     }
-    if ($running.status -eq 'ok' -and $running.model -eq 'deepseek-flash') {
+    if ($running.status -eq 'ok') {
         if ($running.protocolVersion -ne 7) {
             throw 'An older BinaryStudy Agent is running on port 8000. Stop it in its PowerShell window (Ctrl+C), then run this script again.'
         }
