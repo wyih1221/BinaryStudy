@@ -56,7 +56,7 @@ export function AssistantAvatarHeader({
   return (
     <div className={styles.assistantHeader}>
       <span className={styles.assistantAvatar} aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
+        <svg width="24" height="24" viewBox="0 0 36 36" fill="none">
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
               <stop stopColor="var(--grape)" />
@@ -218,6 +218,7 @@ const referenceKindLabel: Record<ChatReference['kind'], string> = {
   note: '笔记',
   mistake: '错题',
   mindmap: '导图',
+  file: '文件',
 }
 
 export function ReferenceChips({

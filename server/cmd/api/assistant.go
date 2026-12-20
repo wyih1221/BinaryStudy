@@ -124,13 +124,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var referenceSummary []assistantReference
 	var images []assistantImage
 	if !test {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
 		if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
 			badAccountInput(c, "提问、图片或草稿内容过长")
 			return nil, false
 		}
-		if len(input.Images) > 4 {
-			badAccountInput(c, "单轮最多上传 4 张图片")
+		if len(input.Images) > 10 {
+			badAccountInput(c, "单轮最多上传 10 张图片")
 			return nil, false
 		}
 		for _, img := range input.Images {
@@ -147,6 +147,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		input.Message = strings.TrimSpace(input.Message)
 		if input.Message == "" && len(images) > 0 {
 			input.Message = "请帮我解析这张图片的内容。"
+		} else if input.Message == "" {
+			for _, ref := range input.References {
+				if ref.Kind == "file" {
+					input.Message = "请帮我解析这个文件的内容。"
+					break
+				}
+			}
 		}
 		if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
 			badAccountInput(c, "请输入 1 至 10000 个字符")
@@ -160,13 +167,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			badAccountInput(c, "不支持的思考强度档位")
 			return nil, false
 		}
-		if len(input.References) > 6 {
-			badAccountInput(c, "单轮最多引用 6 项内容")
+		if len(input.References) > 10 {
+			badAccountInput(c, "单轮最多引用 10 项内容")
 			return nil, false
 		}
 		for _, ref := range input.References {
 			switch ref.Kind {
-			case "note", "mistake", "mindmap":
+			case "note", "mistake", "mindmap", "file":
 			default:
 				badAccountInput(c, "不支持的引用类型")
 				return nil, false
@@ -176,8 +183,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 				titleRunes = titleRunes[:120]
 			}
 			contentRunes := []rune(strings.TrimSpace(ref.Content))
-			if len(contentRunes) > 4000 {
-				contentRunes = contentRunes[:4000]
+			if len(contentRunes) > 8000 {
+				contentRunes = contentRunes[:8000]
 			}
 			title := string(titleRunes)
 			if title == "" {

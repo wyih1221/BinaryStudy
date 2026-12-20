@@ -60,6 +60,7 @@ type assistantMessageMeta struct {
 	ReasoningMs int64                `json:"reasoningMs,omitempty"`
 	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
 	ProcessSteps []assistantProcessStep `json:"processSteps,omitempty"`
+	CreatedAt    string                 `json:"createdAt,omitempty"`
 	Suggestions []string             `json:"suggestions,omitempty"`
 	References  []assistantReference `json:"references,omitempty"`
 	Images      []assistantImage     `json:"images,omitempty"`
@@ -78,6 +79,7 @@ type assistantMessage struct {
 	ReasoningMs     int64                     `json:"reasoningMs,omitempty"`
 	ToolSteps       []assistantToolStep       `json:"toolSteps,omitempty"`
 	ProcessSteps    []assistantProcessStep    `json:"processSteps,omitempty"`
+	CreatedAt       string                    `json:"createdAt,omitempty"`
 	Suggestions     []string                  `json:"suggestions,omitempty"`
 	References      []assistantReference      `json:"references,omitempty"`
 	Images          []assistantImage          `json:"images,omitempty"`
@@ -166,6 +168,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
 				message.ProcessSteps = meta.ProcessSteps
+				message.CreatedAt = meta.CreatedAt
 				message.Suggestions = meta.Suggestions
 				message.References = meta.References
 				message.Images = meta.Images
@@ -453,6 +456,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 		}
 	}
+	nowISO := time.Now().UTC().Format(time.RFC3339)
 	answer := assistantMessage{
 		Role:        "assistant",
 		Content:     reply.Message,
@@ -460,6 +464,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		ReasoningMs:  reply.ReasoningMs,
 		ToolSteps:    reply.ToolSteps,
 		ProcessSteps: reply.ProcessSteps,
+		CreatedAt:    nowISO,
 		Suggestions:  reply.Suggestions,
 	}
 	if reply.LearningCreation != nil {
@@ -510,7 +515,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
-	messages := []assistantMessage{{Role: "user", Content: content, References: prep.references, Images: prep.images}, answer}
+	messages := []assistantMessage{{Role: "user", Content: content, CreatedAt: nowISO, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {
 		message := &messages[i]
 		var editJSON *string
@@ -531,12 +536,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			editJSON = &raw
 		}
 		var metaJSON *string
-		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
+		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || message.CreatedAt != "" || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
 			encoded, err := json.Marshal(assistantMessageMeta{
 				Reasoning:    message.Reasoning,
 				ReasoningMs:  message.ReasoningMs,
 				ToolSteps:    message.ToolSteps,
 				ProcessSteps: message.ProcessSteps,
+				CreatedAt:    message.CreatedAt,
 				Suggestions:  message.Suggestions,
 				References:   message.References,
 				Images:       message.Images,

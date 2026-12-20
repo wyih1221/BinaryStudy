@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { diaryListQuery } from '../../api/diary'
 import { mindMapApi, mindMapListQuery } from '../../api/mindmap'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
+import tagStyles from '../../components/TagChip.module.css'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import type { ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
@@ -13,6 +15,7 @@ interface MentionCandidate {
   id: string
   title: string
   subtitle: string
+  searchText: string
   content?: string
 }
 
@@ -52,14 +55,18 @@ export function MentionPopover({
   open,
   owner,
   query,
+  triggerMode,
   selected,
+  maxReferences,
   onSelect,
   onClose,
 }: {
   open: boolean
   owner: number | undefined
   query: string
+  triggerMode?: boolean
   selected: ChatReference[]
+  maxReferences: number
   onSelect: (ref: ChatReference) => void
   onClose: () => void
 }) {
@@ -67,6 +74,9 @@ export function MentionPopover({
   const [filter, setFilter] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const [loadingId, setLoadingId] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
 
   const notesQuery = useQuery({
     ...diaryListQuery(owner),
@@ -81,66 +91,86 @@ export function MentionPopover({
 
   const searchKeyword = (query || filter).trim().toLowerCase()
 
-  const candidates = useMemo<MentionCandidate[]>(() => {
-    if (tab === 'note') {
-      const list = notesQuery.data ?? []
-      return list
-        .filter((item) => !item.deleted)
-        .map((item) => ({
+  const allNotes = useMemo<MentionCandidate[]>(() => {
+    const list = notesQuery.data ?? []
+    return list
+      .filter((item) => !item.deleted)
+      .map((item) => {
+        const title = item.title.trim() || '无标题笔记'
+        const subtitle = `${item.date}${item.tags?.length ? ` · ${item.tags.slice(0, 3).join(' ')}` : ''}`
+        return {
           kind: 'note' as const,
           id: String(item.at),
-          title: item.title.trim() || '无标题笔记',
-          subtitle: `${item.date}${item.tags?.length ? ` · ${item.tags.slice(0, 3).join(' ')}` : ''}`,
+          title,
+          subtitle,
+          searchText: `${title} ${subtitle} ${item.body.slice(0, 400)}`.toLowerCase(),
           content: item.body.slice(0, 3000),
-        }))
-        .filter((item) => !searchKeyword || `${item.title} ${item.subtitle}`.toLowerCase().includes(searchKeyword))
-        .slice(0, 20)
-    }
+        }
+      })
+  }, [notesQuery.data])
 
-    if (tab === 'mistake') {
-      const byId = new Map(questions.map((q) => [q.id, q]))
-      return wrongItems
-        .map((w) => {
-          const q = byId.get(w.id)
-          if (!q) return null
-          const stem = q.stem.replace(/\s+/g, ' ').trim()
-          const title = stem.length > 36 ? `${stem.slice(0, 36)}…` : stem
-          const optionsText = q.options?.map((o) => `${o.key}. ${o.text}`).join('\n') ?? ''
-          const correctAnalysis = q.options?.find((o) => o.key === q.answer)?.analysis
-          const content = [
-            `科目：${q.subject} · 章节：${q.chapter} · 题型：${q.type}`,
-            `题干：${q.stem}`,
-            optionsText ? `选项：\n${optionsText}` : '',
-            q.answer ? `正确答案：${Array.isArray(q.answer) ? q.answer.join(', ') : q.answer}` : '',
-            correctAnalysis ? `解析：${correctAnalysis}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n')
-            .slice(0, 2000)
-          return {
-            kind: 'mistake' as const,
-            id: String(q.id),
-            title,
-            subtitle: `${q.subject} · ${q.chapter}`,
-            content,
-          }
-        })
-        .filter((item): item is NonNullable<typeof item> => item !== null)
-        .filter((item) => !searchKeyword || `${item.title} ${item.subtitle}`.toLowerCase().includes(searchKeyword))
-        .slice(0, 20)
-    }
+  const allMistakes = useMemo<MentionCandidate[]>(() => {
+    const byId = new Map(questions.map((q) => [q.id, q]))
+    return wrongItems
+      .map((w) => {
+        const q = byId.get(w.id)
+        if (!q) return null
+        const stem = q.stem.replace(/\s+/g, ' ').trim()
+        const title = stem.length > 36 ? `${stem.slice(0, 36)}…` : stem
+        const subtitle = `${q.subject} · ${q.chapter}`
+        const optionsText = q.options?.map((o) => `${o.key}. ${o.text}`).join('\n') ?? ''
+        const correctAnalysis = q.options?.find((o) => o.key === q.answer)?.analysis
+        const content = [
+          `科目：${q.subject} · 章节：${q.chapter} · 题型：${q.type}`,
+          `题干：${q.stem}`,
+          optionsText ? `选项：\n${optionsText}` : '',
+          q.answer ? `正确答案：${Array.isArray(q.answer) ? q.answer.join(', ') : q.answer}` : '',
+          correctAnalysis ? `解析：${correctAnalysis}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+          .slice(0, 2000)
+        return {
+          kind: 'mistake' as const,
+          id: String(q.id),
+          title,
+          subtitle,
+          searchText: `${stem} ${subtitle}`.toLowerCase(),
+          content,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+  }, [wrongItems, questions])
 
+  const allMindMaps = useMemo<MentionCandidate[]>(() => {
     const maps = mindMapsQuery.data ?? []
-    return maps
-      .map((m) => ({
+    return maps.map((m) => {
+      const subtitle = `${m.isOfficial ? '官方 408' : '个人导图'} · ${m.subject} · ${m.nodeCount} 节点`
+      return {
         kind: 'mindmap' as const,
         id: String(m.id),
         title: m.title,
-        subtitle: `${m.isOfficial ? '官方 408' : '个人导图'} · ${m.subject} · ${m.nodeCount} 节点`,
-      }))
-      .filter((item) => !searchKeyword || `${item.title} ${item.subtitle}`.toLowerCase().includes(searchKeyword))
-      .slice(0, 20)
-  }, [tab, notesQuery.data, wrongItems, questions, mindMapsQuery.data, searchKeyword])
+        subtitle,
+        searchText: `${m.title} ${subtitle}`.toLowerCase(),
+      }
+    })
+  }, [mindMapsQuery.data])
+
+  const tabCounts: Record<MentionTab, number> = {
+    note: allNotes.length,
+    mistake: allMistakes.length,
+    mindmap: allMindMaps.length,
+  }
+
+  const candidates = useMemo<MentionCandidate[]>(() => {
+    const pool = tab === 'note' ? allNotes : tab === 'mistake' ? allMistakes : allMindMaps
+    const filtered = searchKeyword ? pool.filter((item) => item.searchText.includes(searchKeyword)) : pool
+    return filtered.slice(0, 30)
+  }, [tab, allNotes, allMistakes, allMindMaps, searchKeyword])
+
+  const isLoading =
+    (tab === 'note' && notesQuery.isLoading) ||
+    (tab === 'mindmap' && mindMapsQuery.isLoading)
 
   useEffect(() => {
     setActiveIndex(0)
@@ -150,6 +180,25 @@ export function MentionPopover({
     if (!open) {
       setFilter('')
       return
+    }
+    if (!triggerMode) {
+      requestAnimationFrame(() => searchInputRef.current?.focus())
+    }
+  }, [open, triggerMode])
+
+  useEffect(() => {
+    if (!open) return
+    const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+    activeEl?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex, open, candidates.length])
+
+  useEffect(() => {
+    if (!open) return
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as Node | null
+      if (target && rootRef.current && !rootRef.current.contains(target)) {
+        onClose()
+      }
     }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -161,18 +210,28 @@ export function MentionPopover({
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
         setActiveIndex((idx) => (candidates.length ? (idx - 1 + candidates.length) % candidates.length : 0))
-      } else if (e.key === 'Enter' && !e.shiftKey && candidates[activeIndex] && document.activeElement?.closest('[data-mention-popover]')) {
+      } else if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        candidates[activeIndex] &&
+        (document.activeElement?.closest('[data-mention-popover]') || triggerMode)
+      ) {
         e.preventDefault()
         void pickCandidate(candidates[activeIndex])
       }
     }
+    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, candidates, activeIndex, onClose])
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, candidates, activeIndex, triggerMode, onClose])
 
   async function pickCandidate(item: MentionCandidate) {
-    if (selected.some((s) => s.kind === item.kind && s.id === item.id)) {
-      onClose()
+    const isPicked = selected.some((s) => s.kind === item.kind && s.id === item.id)
+    if (isPicked) {
+      onSelect({ kind: item.kind, id: item.id, title: item.title, content: item.content })
       return
     }
     if (item.kind === 'mindmap' && !item.content) {
@@ -203,9 +262,9 @@ export function MentionPopover({
   if (!open) return null
 
   return (
-    <div className={styles.mentionPopover} data-mention-popover="true" role="dialog" aria-label="引用学习资料">
+    <div ref={rootRef} className={styles.mentionPopover} data-mention-popover="true" role="dialog" aria-label="引用学习资料">
       <div className={styles.mentionHeader}>
-        <div className={styles.mentionTabs} role="tablist">
+        <SegmentedSlider variant="gray" role="tablist" aria-label="资料分类" className={styles.mentionSeg}>
           {(
             [
               { id: 'note', label: '个人笔记' },
@@ -218,32 +277,38 @@ export function MentionPopover({
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              className={styles.mentionTab}
-              data-active={tab === item.id ? 'true' : undefined}
+              className={styles.mentionSegBtn}
               onClick={() => setTab(item.id)}
             >
-              {item.label}
+              <span>{item.label}</span>
+              <span className={styles.mentionSegCount}>{tabCounts[item.id]}</span>
             </button>
           ))}
+        </SegmentedSlider>
+        <div className={styles.mentionHeaderRight}>
+          <span className={styles.mentionQuota}>已选 {selected.length}/{maxReferences}</span>
+          <button type="button" className={styles.textAction} onClick={onClose}>
+            关闭
+          </button>
         </div>
-        <button type="button" className={styles.textAction} onClick={onClose}>
-          关闭
-        </button>
       </div>
-      {!query && (
+      {!triggerMode && (
         <div className={styles.mentionSearchWrap}>
           <input
+            ref={searchInputRef}
             type="search"
             className="bh-input"
-            placeholder="搜索标题、科目或关键词…"
+            placeholder="搜索标题、正文、标签或科目…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             aria-label="筛选引用项"
           />
         </div>
       )}
-      <ul className={styles.mentionList} role="listbox">
-        {candidates.length === 0 ? (
+      <ul ref={listRef} className={styles.mentionList} role="listbox" aria-multiselectable="true">
+        {isLoading ? (
+          <li className={styles.mentionEmpty}>正在加载资料…</li>
+        ) : candidates.length === 0 ? (
           <li className={styles.mentionEmpty}>暂无匹配的资料</li>
         ) : (
           candidates.map((item, idx) => {
@@ -253,15 +318,24 @@ export function MentionPopover({
                 <button
                   type="button"
                   role="option"
-                  aria-selected={idx === activeIndex}
+                  data-index={idx}
+                  aria-selected={isPicked}
                   className={styles.mentionItem}
                   data-highlighted={idx === activeIndex ? 'true' : undefined}
+                  data-picked={isPicked ? 'true' : undefined}
                   disabled={loadingId === item.id}
+                  onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => void pickCandidate(item)}
                 >
                   <span className={styles.mentionItemTitle}>{item.title}</span>
-                  <span className={styles.mentionItemSub}>
-                    {loadingId === item.id ? '读取中…' : isPicked ? '已引用' : item.subtitle}
+                  <span className={styles.mentionItemMeta}>
+                    {loadingId === item.id ? (
+                      <span className={styles.mentionItemSub}>读取中…</span>
+                    ) : isPicked ? (
+                      <span className={tagStyles.chip} data-tone="blue">已选</span>
+                    ) : (
+                      <span className={styles.mentionItemSub}>{item.subtitle}</span>
+                    )}
                   </span>
                 </button>
               </li>

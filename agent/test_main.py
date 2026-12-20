@@ -896,6 +896,27 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("today_activity", steps[1]["tool"])
         self.assertEqual("再根据结果写总结。", steps[2]["content"])
 
+    def test_file_reference_and_ten_image_limit(self):
+        one_px_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        ok_payload = {
+            **self.input,
+            "references": [{"kind": "file", "id": "f1", "title": "notes.md", "content": "栈是 LIFO"}],
+            "images": [{"name": f"{i}.png", "dataUrl": one_px_png} for i in range(10)],
+        }
+        async def step1(*_args, **_kwargs):
+            yield ("delta", "收到")
+            yield ("message", {"role": "assistant", "content": "收到"})
+
+        with patch("main.complete_stream", side_effect=step1):
+            res_ok = self.client.post("/v7/stream", json=ok_payload)
+        self.assertEqual(200, res_ok.status_code)
+
+        too_many_images = {
+            **self.input,
+            "images": [{"name": f"{i}.png", "dataUrl": one_px_png} for i in range(11)],
+        }
+        self.assertEqual(422, self.client.post("/v7/stream", json=too_many_images).status_code)
+
     def test_run_extracts_title_tag(self):
         payload = {**self.input, "needTitle": True}
         reply = {"role": "assistant", "content": "[[TITLE: 二叉树遍历总结]]\n前序、中序、后序。"}

@@ -30,7 +30,7 @@ export interface PersistedProcessStep {
 }
 
 export interface ChatReference {
-  kind: 'note' | 'mistake' | 'mindmap'
+  kind: 'note' | 'mistake' | 'mindmap' | 'file'
   id: string
   title: string
   content?: string
@@ -54,6 +54,7 @@ export interface ChatMessage {
   reasoningMs?: number
   toolSteps?: PersistedToolStep[]
   processSteps?: PersistedProcessStep[]
+  createdAt?: string
   suggestions?: string[]
   references?: ChatReference[]
   images?: ChatImage[]
@@ -131,7 +132,7 @@ const mockConversations = new Map<number, Transcript>([
     {
       conversation: { id: 101, title: '栈和队列的核心区别', updatedAt: new Date().toISOString() },
       messages: [
-        { id: 1001, role: 'user', content: '帮我梳理一下数据结构中栈和队列的核心区别' },
+        { id: 1001, role: 'user', content: '帮我梳理一下数据结构中栈和队列的核心区别', createdAt: new Date().toISOString() },
         {
           id: 1002,
           role: 'assistant',

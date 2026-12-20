@@ -59,7 +59,11 @@ import {
   type ToolStep,
 } from './AssistantWidgets'
 import { MentionPopover } from './MentionPopover'
+import { ACCEPTED_FILE_ACCEPT, parseUploadedFile } from './fileAttachment'
 import styles from './AssistantPage.module.css'
+
+const MAX_IMAGES = 10
+const MAX_REFERENCES = 10
 
 function EditIcon() {
   return (
@@ -99,19 +103,20 @@ function groupConversations(list: Conversation[]) {
   ].filter((group) => group.items.length > 0)
 }
 
-const AFTERNOON_GREETINGS = [
-  '下午好，今天学点什么？',
-  '下午好，接下来学什么？',
-  '下午好，有什么想聊的？',
+const GREETING_PROMPTS = [
+  '今天学点什么？',
+  '接下来学什么？',
+  '有什么想聊的？',
 ] as const
 
 function getWelcomeGreeting(now = new Date()): string {
   const hour = now.getHours()
-  if (hour >= 5 && hour < 11) return '早上好，今天学点什么？'
-  if (hour >= 11 && hour < 14) return '中午好，歇会儿再学？'
-  if (hour >= 14 && hour < 18) return AFTERNOON_GREETINGS[Math.floor(Math.random() * AFTERNOON_GREETINGS.length)]
-  if (hour >= 18 && hour < 23) return '晚上好，今天复盘点什么？'
-  return '夜深了，早点休息'
+  const prompt = GREETING_PROMPTS[Math.floor(Math.random() * GREETING_PROMPTS.length)]
+  if (hour >= 5 && hour < 11) return `早上好，${prompt}`
+  if (hour >= 11 && hour < 14) return `中午好，${prompt}`
+  if (hour >= 14 && hour < 18) return `下午好，${prompt}`
+  if (hour >= 18 && hour < 23) return `晚上好，${prompt}`
+  return `夜深了，${prompt}`
 }
 
 function finalizeToolSteps(steps: ToolStep[], now = Date.now()): ToolStep[] {
@@ -139,6 +144,44 @@ function finalizeProcessEntries(entries: ProcessEntry[], now = Date.now()): Proc
     }
     return entry
   })
+}
+
+function summarizePreviewText(raw: string, maxLen: number) {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#*`>~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+}
+
+const WEEKDAY_NAMES = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+
+function formatMessageTime(iso?: string, now = new Date()): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  if (isSameDay) return hm
+
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const dayOffset = (now.getDay() + 6) % 7 // 周一为一周开始
+  weekStart.setDate(weekStart.getDate() - dayOffset)
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekEnd.getDate() + 7)
+  if (date >= weekStart && date < weekEnd) {
+    return `${WEEKDAY_NAMES[date.getDay()]} ${hm}`
+  }
+
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${hm}`
+  }
+  return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${hm}`
 }
 
 export function AssistantPage() {
@@ -225,6 +268,7 @@ export function AssistantPage() {
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
   const [previewImage, setPreviewImage] = useState<ChatImage | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const attachMenuRef = useRef<HTMLDivElement>(null)
   const modelMenuRef = useRef<HTMLDivElement>(null)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
@@ -249,6 +293,8 @@ export function AssistantPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
+  const [activeTurnId, setActiveTurnId] = useState('')
+  const [hoveredTurn, setHoveredTurn] = useState<{ idx: number; top: number } | null>(null)
   const [copiedId, setCopiedId] = useState<number | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -263,6 +309,7 @@ export function AssistantPage() {
   const [editingMessageText, setEditingMessageText] = useState('')
 
   const messageListRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
   const autoScrollRef = useRef(true)
   const streamReplyRef = useRef('')
   const streamReasoningRef = useRef('')
@@ -292,6 +339,42 @@ export function AssistantPage() {
   }, [history.data, searchQuery])
 
   const groupedHistory = useMemo(() => groupConversations(filteredHistory), [filteredHistory])
+
+  const turnAnchors = useMemo(() => {
+    const anchors: Array<{ id: string; prompt: string; reply: string; createdAt?: string }> = []
+    const list = messages ?? []
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i]
+      if (item.role !== 'user') continue
+      const imgNote = item.images?.length ? `（${item.images.length} 张图片）` : ''
+      const prompt = `${item.content.replace(/\s+/g, ' ').trim().slice(0, 80)}${imgNote}`
+      const next = list[i + 1]
+      const reply = next?.role === 'assistant' ? summarizePreviewText(next.content, 120) : ''
+      anchors.push({ id: String(item.id), prompt, reply, createdAt: item.createdAt })
+    }
+    if (pendingUserText) {
+      const imgNote = pendingImages.length ? `（${pendingImages.length} 张图片）` : ''
+      anchors.push({
+        id: 'pending',
+        prompt: `${pendingUserText.replace(/\s+/g, ' ').trim().slice(0, 80)}${imgNote}`,
+        reply: summarizePreviewText(streamReply, 120) || '正在生成回复',
+        createdAt: streamStartedAt ? new Date(streamStartedAt).toISOString() : undefined,
+      })
+    } else if (stoppedTurn) {
+      anchors.push({
+        id: 'stopped',
+        prompt: stoppedTurn.userText.replace(/\s+/g, ' ').trim().slice(0, 80),
+        reply: summarizePreviewText(stoppedTurn.reply, 120) || '已停止生成',
+      })
+    } else if (failedTurn) {
+      anchors.push({
+        id: 'failed',
+        prompt: failedTurn.userText.replace(/\s+/g, ' ').trim().slice(0, 80),
+        reply: summarizePreviewText(failedTurn.error, 120),
+      })
+    }
+    return anchors
+  }, [messages, pendingUserText, pendingImages.length, streamReply, streamStartedAt, stoppedTurn, failedTurn])
 
   useEffect(() => {
     setAttached(undefined)
@@ -471,7 +554,8 @@ export function AssistantPage() {
       toast(`${currentModelConfig.name} 不支持视觉识别，已按纯文本发送`, 'ok')
     }
     const typedText = (overrideText ?? message).trim()
-    const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : '')
+    const hasFileRef = (overrideText === undefined ? references : []).some((r) => r.kind === 'file')
+    const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : hasFileRef ? '请帮我解析这个文件的内容。' : '')
     if (pending || !raw) return
 
     const draft = options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
@@ -741,11 +825,15 @@ export function AssistantPage() {
               }
             }
             if (attached && overrideText === undefined) setAttached(undefined)
+            const fallbackCreatedAt = new Date().toISOString()
+            const stampedMessages = turn.messages.map((m) =>
+              m.createdAt ? m : { ...m, createdAt: fallbackCreatedAt },
+            )
             queryClient.setQueryData<Transcript>(key, (previous) => {
-              if (!previous) return turn
+              if (!previous) return { ...turn, messages: stampedMessages }
               return {
                 conversation: turn.conversation,
-                messages: [...previous.messages.filter((item) => item.id < turn.messages[0].id), ...turn.messages],
+                messages: [...previous.messages.filter((item) => item.id < stampedMessages[0].id), ...stampedMessages],
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
@@ -934,6 +1022,38 @@ export function AssistantPage() {
     }
   }
 
+  function syncActiveTurn() {
+    const el = messageListRef.current
+    if (!el) return
+    const nodes = Array.from(el.querySelectorAll<HTMLElement>('[data-turn-anchor]'))
+    if (nodes.length === 0) return
+    const threshold = el.getBoundingClientRect().top + 72
+    let current = nodes[0].dataset.turnAnchor ?? ''
+    for (const node of nodes) {
+      if (node.getBoundingClientRect().top <= threshold) {
+        current = node.dataset.turnAnchor ?? current
+      } else {
+        break
+      }
+    }
+    setActiveTurnId(current)
+  }
+
+  function jumpToTurn(anchorId: string) {
+    const el = messageListRef.current
+    if (!el) return
+    const target = el.querySelector<HTMLElement>(`[data-turn-anchor="${anchorId}"]`)
+    if (!target) return
+    autoScrollRef.current = false
+    const nextTop = Math.max(0, el.scrollTop + (target.getBoundingClientRect().top - el.getBoundingClientRect().top) - 12)
+    el.scrollTo({ top: nextTop, behavior: 'smooth' })
+    setActiveTurnId(anchorId)
+  }
+
+  useEffect(() => {
+    syncActiveTurn()
+  }, [currentId, turnAnchors.length, hasMessages])
+
   function handleFeedScroll() {
     const el = messageListRef.current
     if (!el) return
@@ -945,6 +1065,7 @@ export function AssistantPage() {
       autoScrollRef.current = true
       setShowScrollBottom(false)
     }
+    syncActiveTurn()
   }
 
   function scrollToBottom() {
@@ -988,22 +1109,28 @@ export function AssistantPage() {
   }
 
   function handleSelectReference(ref: ChatReference) {
-    if (references.length >= 5) {
-      toast('单轮最多引用 5 项资料', 'error')
-      setMentionState({ open: false, query: '', triggerStart: null })
+    const exists = references.some((item) => item.kind === ref.kind && item.id === ref.id)
+    const isTrigger = mentionState.triggerStart != null
+    if (exists && !isTrigger) {
+      setReferences((prev) => prev.filter((item) => !(item.kind === ref.kind && item.id === ref.id)))
       return
     }
-    if (!references.some((item) => item.kind === ref.kind && item.id === ref.id)) {
+    if (!exists && references.length >= MAX_REFERENCES) {
+      toast(`单轮最多引用 ${MAX_REFERENCES} 项资料或文件`, 'error')
+      if (isTrigger) setMentionState({ open: false, query: '', triggerStart: null })
+      return
+    }
+    if (!exists) {
       setReferences((prev) => [...prev, ref])
     }
-    if (mentionState.triggerStart != null) {
-      const before = message.slice(0, mentionState.triggerStart)
-      const after = message.slice(mentionState.triggerStart + 1 + mentionState.query.length)
+    if (isTrigger) {
+      const before = message.slice(0, mentionState.triggerStart!)
+      const after = message.slice(mentionState.triggerStart! + 1 + mentionState.query.length)
       const next = `${before}@${ref.title} ${after.replace(/^\s+/, '')}`
       setMessage(next)
+      setMentionState({ open: false, query: '', triggerStart: null })
+      requestAnimationFrame(() => textareaRef.current?.focus())
     }
-    setMentionState({ open: false, query: '', triggerStart: null })
-    requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
   async function addImageFiles(fileList: FileList | File[]) {
@@ -1013,20 +1140,55 @@ export function AssistantPage() {
       toast(`${currentModelConfig.name} 不支持图片视觉理解，请切换支持视觉的模型`, 'error')
       return
     }
-    const remaining = 4 - images.length
+    const remaining = MAX_IMAGES - images.length
     if (remaining <= 0) {
-      toast('单轮最多上传 4 张图片', 'error')
+      toast(`单轮最多上传 ${MAX_IMAGES} 张图片`, 'error')
       return
     }
     const batch = incoming.slice(0, remaining)
     try {
       const compressed = await Promise.all(batch.map((file) => compressImageFile(file)))
-      setImages((prev) => [...prev, ...compressed].slice(0, 4))
+      setImages((prev) => [...prev, ...compressed].slice(0, MAX_IMAGES))
       if (incoming.length > remaining) {
-        toast('已截取前 4 张图片', 'ok')
+        toast(`已截取前 ${MAX_IMAGES} 张图片`, 'ok')
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : '图片处理失败', 'error')
+    }
+  }
+
+  async function addUploadedFiles(fileList: FileList | File[]) {
+    const all = Array.from(fileList)
+    if (all.length === 0) return
+    const imageFiles = all.filter((f) => f.type.startsWith('image/'))
+    const docFiles = all.filter((f) => !f.type.startsWith('image/'))
+    if (imageFiles.length > 0) {
+      void addImageFiles(imageFiles)
+    }
+    if (docFiles.length === 0) return
+    const remaining = MAX_REFERENCES - references.length
+    if (remaining <= 0) {
+      toast(`单轮最多引用 ${MAX_REFERENCES} 项资料或文件`, 'error')
+      return
+    }
+    const parsed: ChatReference[] = []
+    for (const file of docFiles.slice(0, remaining)) {
+      try {
+        const ref = await parseUploadedFile(file)
+        if (!references.some((item) => item.kind === ref.kind && item.id === ref.id)
+          && !parsed.some((item) => item.id === ref.id)) {
+          parsed.push(ref)
+        }
+      } catch (err) {
+        toast(err instanceof Error ? err.message : `读取「${file.name}」失败`, 'error')
+      }
+    }
+    if (parsed.length > 0) {
+      setReferences((prev) => [...prev, ...parsed].slice(0, MAX_REFERENCES))
+      toast(`已添加 ${parsed.length} 个文件`, 'ok')
+    }
+    if (docFiles.length > remaining) {
+      toast(`已达到 ${MAX_REFERENCES} 项引用/文件上限`, 'ok')
     }
   }
 
@@ -1051,7 +1213,9 @@ export function AssistantPage() {
           open={mentionState.open}
           owner={owner}
           query={mentionState.query}
+          triggerMode={mentionState.triggerStart != null}
           selected={references}
+          maxReferences={MAX_REFERENCES}
           onSelect={handleSelectReference}
           onClose={() => setMentionState({ open: false, query: '', triggerStart: null })}
         />
@@ -1096,6 +1260,17 @@ export function AssistantPage() {
             e.target.value = ''
           }}
         />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_FILE_ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void addUploadedFiles(e.target.files)
+            e.target.value = ''
+          }}
+        />
         <textarea
           ref={textareaRef}
           className={styles.composerInput}
@@ -1103,7 +1278,7 @@ export function AssistantPage() {
           aria-label="消息"
           aria-describedby={statusText ? 'assistant-status' : undefined}
           maxLength={10000}
-          placeholder={`向 ${name} 提问，输入 @ 引用资料，或粘贴图片…`}
+          placeholder={`向 ${name} 提问，输入 @ 引用资料，或上传图片/文件…`}
           value={message}
           disabled={composerDisabled}
           onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
@@ -1171,8 +1346,26 @@ export function AssistantPage() {
                     <span className={styles.composerMenuText}>
                       <span className={styles.composerMenuTitle}>上传图片</span>
                       <span className={styles.composerMenuDesc}>
-                        {currentModelConfig.supportsVision ? '最多 4 张' : '当前模型仅纯文本'}
+                        {currentModelConfig.supportsVision ? `最多 ${MAX_IMAGES} 张` : '当前模型仅纯文本'}
                       </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.composerMenuItem}
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      fileInputRef.current?.click()
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    <span className={styles.composerMenuText}>
+                      <span className={styles.composerMenuTitle}>上传文件</span>
+                      <span className={styles.composerMenuDesc}>TXT / MD / DOCX / XLSX / CSV / 代码</span>
                     </span>
                   </button>
                   <button
@@ -1216,7 +1409,7 @@ export function AssistantPage() {
               className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
               aria-label={isStreaming ? '停止生成' : '发送消息'}
               title={isStreaming ? '停止' : '发送'}
-              disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0))}
+              disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0 && !references.some((r) => r.kind === 'file')))}
               onClick={() => (isStreaming ? cancelStreaming() : void send())}
             >
               {isStreaming ? (
@@ -1406,7 +1599,7 @@ export function AssistantPage() {
           </div>
         </aside>
 
-        <section className={styles.stage} aria-label="助手对话">
+        <section ref={stageRef} className={styles.stage} aria-label="助手对话">
           <header className={styles.stageHeader}>
             <button
               type="button"
@@ -1512,7 +1705,7 @@ export function AssistantPage() {
                               })),
                             ]
                       return (
-                      <div key={item.id} className={styles.messageRow} data-role={item.role} data-latest={isLatest ? 'true' : undefined}>
+                      <div key={item.id} className={styles.messageRow} data-role={item.role} data-turn-anchor={item.role === 'user' ? String(item.id) : undefined} data-latest={isLatest ? 'true' : undefined}>
                         {item.role === 'user' ? (
                           editingMessageId === item.id ? (
                             <div className={styles.editUserBox}>
@@ -1591,6 +1784,11 @@ export function AssistantPage() {
                         )}
                         {editingMessageId !== item.id && (
                           <div className={styles.turnActions}>
+                            {item.role === 'user' && formatMessageTime(item.createdAt) && (
+                              <time className={styles.messageTime} dateTime={item.createdAt}>
+                                {formatMessageTime(item.createdAt)}
+                              </time>
+                            )}
                             <button
                               type="button"
                               className={styles.iconActionBtn}
@@ -1642,13 +1840,18 @@ export function AssistantPage() {
                                 </svg>
                               </button>
                             )}
+                            {item.role === 'assistant' && formatMessageTime(item.createdAt) && (
+                              <time className={styles.messageTime} dateTime={item.createdAt}>
+                                {formatMessageTime(item.createdAt)}
+                              </time>
+                            )}
                           </div>
                         )}
                       </div>
                     )})}
                     {pendingUserText && (
                       <>
-                        <div className={styles.messageRow} data-role="user">
+                        <div className={styles.messageRow} data-role="user" data-turn-anchor="pending">
                           {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
                           {pendingImages.length > 0 && (
                             <ImageAttachments images={pendingImages} onPreview={(img) => setPreviewImage(img)} />
@@ -1676,7 +1879,7 @@ export function AssistantPage() {
                     )}
                     {!pendingUserText && stoppedTurn && (
                       <>
-                        <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{stoppedTurn.userText}</div></div>
+                        <div className={styles.messageRow} data-role="user" data-turn-anchor="stopped"><div className={styles.userBubble}>{stoppedTurn.userText}</div></div>
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} badge="已停止生成" />
@@ -1727,7 +1930,7 @@ export function AssistantPage() {
                     )}
                     {!pendingUserText && failedTurn && (
                       <>
-                        <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{failedTurn.userText}</div></div>
+                        <div className={styles.messageRow} data-role="user" data-turn-anchor="failed"><div className={styles.userBubble}>{failedTurn.userText}</div></div>
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
@@ -1743,19 +1946,6 @@ export function AssistantPage() {
                     )}
                   </div>
                 </div>
-
-                {showScrollBottom && (
-                  <div className={styles.scrollBottomWrap}>
-                    <button
-                      type="button"
-                      className={`bh-btn bh-btn-ghost ${styles.scrollBottomBtn}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={scrollToBottom}
-                    >
-                      <span>回到底部</span>
-                    </button>
-                  </div>
-                )}
               </div>
             </>
           ) : (
@@ -1784,7 +1974,83 @@ export function AssistantPage() {
               </div>
             </div>
           )}
-          <div className={styles.composerWrap}>{composerNode}</div>
+          <div className={styles.composerWrap}>
+            {hasMessages && showScrollBottom && (
+              <div className={styles.scrollBottomWrap}>
+                <button
+                  type="button"
+                  className={styles.scrollBottomBtn}
+                  aria-label="回到底部"
+                  title="回到底部"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={scrollToBottom}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 5v14" />
+                    <path d="m19 12-7 7-7-7" />
+                  </svg>
+                </button>
+              </div>
+            )}
+            {composerNode}
+          </div>
+          {hasMessages && turnAnchors.length > 1 && (
+            <>
+              <nav
+                className={styles.turnDotsNav}
+                aria-label="对话轮次导航"
+                onMouseLeave={() => setHoveredTurn(null)}
+              >
+                {turnAnchors.map((turn, idx) => (
+                  <button
+                    key={turn.id}
+                    type="button"
+                    className={styles.turnDotBtn}
+                    data-active={activeTurnId === turn.id ? 'true' : undefined}
+                    aria-label={`跳转到第 ${idx + 1} 轮对话`}
+                    onMouseEnter={(e) => {
+                      const stage = stageRef.current
+                      if (!stage) return
+                      const rect = e.currentTarget.getBoundingClientRect()
+                      const stageRect = stage.getBoundingClientRect()
+                      const rawTop = rect.top + rect.height / 2 - stageRect.top
+                      const clamped = Math.min(Math.max(72, rawTop), Math.max(72, stageRect.height - 90))
+                      setHoveredTurn({ idx, top: clamped })
+                    }}
+                    onFocus={(e) => {
+                      const stage = stageRef.current
+                      if (!stage) return
+                      const rect = e.currentTarget.getBoundingClientRect()
+                      const stageRect = stage.getBoundingClientRect()
+                      const rawTop = rect.top + rect.height / 2 - stageRect.top
+                      const clamped = Math.min(Math.max(72, rawTop), Math.max(72, stageRect.height - 90))
+                      setHoveredTurn({ idx, top: clamped })
+                    }}
+                    onBlur={() => setHoveredTurn(null)}
+                    onClick={() => jumpToTurn(turn.id)}
+                  />
+                ))}
+              </nav>
+              {hoveredTurn && turnAnchors[hoveredTurn.idx] && (
+                <div className={styles.turnPreviewCard} style={{ top: hoveredTurn.top }} aria-hidden="true">
+                  <div className={styles.turnPreviewPrompt}>
+                    {turnAnchors[hoveredTurn.idx].prompt || '无内容'}
+                  </div>
+                  {turnAnchors[hoveredTurn.idx].reply && (
+                    <div className={styles.turnPreviewReply}>
+                      {turnAnchors[hoveredTurn.idx].reply}
+                    </div>
+                  )}
+                  <div className={styles.turnPreviewMeta}>
+                    <span>第 {hoveredTurn.idx + 1} 轮（共 {turnAnchors.length} 轮）</span>
+                    {formatMessageTime(turnAnchors[hoveredTurn.idx].createdAt) && (
+                      <span>{formatMessageTime(turnAnchors[hoveredTurn.idx].createdAt)}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </section>
         </div>
       </div>
