@@ -19,6 +19,62 @@ const studyPageTitles: Record<string, string> = {
 
 type TimerMode = 'focus' | 'break'
 
+interface PersistedTimer {
+  mode: TimerMode
+  focusMins: number
+  breakMins: number
+  label: string
+  left: number
+  running: boolean
+  startedAt: string
+  endAt: number | null
+}
+
+function timerStorageKey(userId: number) {
+  return `bh.focus.timer:${userId}`
+}
+
+function readPersistedTimer(userId: number | undefined): PersistedTimer | null {
+  if (userId == null) return null
+  try {
+    const raw = localStorage.getItem(timerStorageKey(userId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PersistedTimer>
+    if (
+      (parsed.mode !== 'focus' && parsed.mode !== 'break') ||
+      typeof parsed.focusMins !== 'number' ||
+      typeof parsed.breakMins !== 'number' ||
+      typeof parsed.left !== 'number' ||
+      typeof parsed.running !== 'boolean' ||
+      typeof parsed.startedAt !== 'string'
+    ) {
+      return null
+    }
+    return {
+      mode: parsed.mode,
+      focusMins: parsed.focusMins,
+      breakMins: parsed.breakMins,
+      label: typeof parsed.label === 'string' ? parsed.label : '',
+      left: parsed.left,
+      running: parsed.running,
+      startedAt: parsed.startedAt,
+      endAt: typeof parsed.endAt === 'number' ? parsed.endAt : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writePersistedTimer(userId: number | undefined, data: PersistedTimer | null) {
+  if (userId == null) return
+  try {
+    if (data) localStorage.setItem(timerStorageKey(userId), JSON.stringify(data))
+    else localStorage.removeItem(timerStorageKey(userId))
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
+
 const DEFAULT_FOCUS_MINUTES = 25
 const DEFAULT_BREAK_MINUTES = 5
 export const MAX_FOCUS_MINUTES = 180
@@ -27,23 +83,54 @@ export const MAX_BREAK_MINUTES = 30
 function useFocusTimerState(userId: number | undefined) {
   const { pathname } = useLocation()
   const queryClient = useQueryClient()
-  const [mode, setMode] = useState<TimerMode>('focus')
-  const [focusMins, setFocusMins] = useState(DEFAULT_FOCUS_MINUTES)
-  const [breakMins, setBreakMins] = useState(DEFAULT_BREAK_MINUTES)
+  const restoredRef = useRef<PersistedTimer | null | undefined>(undefined)
+  if (restoredRef.current === undefined) {
+    restoredRef.current = readPersistedTimer(userId)
+  }
+  const restored = restoredRef.current
+  const restoredTotal = restored ? (restored.mode === 'focus' ? restored.focusMins : restored.breakMins) * 60 : DEFAULT_FOCUS_MINUTES * 60
+  const restoredEndAt = restored?.running && restored.endAt != null ? restored.endAt : null
+  const restoredLeft = restored
+    ? restoredEndAt != null
+      ? Math.max(0, Math.ceil((restoredEndAt - Date.now()) / 1000))
+      : Math.max(1, Math.min(restoredTotal, Math.floor(restored.left)))
+    : DEFAULT_FOCUS_MINUTES * 60
+
+  const [mode, setMode] = useState<TimerMode>(restored?.mode ?? 'focus')
+  const [focusMins, setFocusMins] = useState(restored?.focusMins ?? DEFAULT_FOCUS_MINUTES)
+  const [breakMins, setBreakMins] = useState(restored?.breakMins ?? DEFAULT_BREAK_MINUTES)
   const [customFocus, setCustomFocus] = useState('')
-  const [customBreak, setCustomBreak] = useState(String(DEFAULT_BREAK_MINUTES))
-  const [label, setLabel] = useState('')
-  const [left, setLeft] = useState(DEFAULT_FOCUS_MINUTES * 60)
-  const [running, setRunning] = useState(false)
+  const [customBreak, setCustomBreak] = useState(String(restored?.breakMins ?? DEFAULT_BREAK_MINUTES))
+  const [label, setLabel] = useState(restored?.label ?? '')
+  const [left, setLeft] = useState(restoredLeft)
+  const [running, setRunning] = useState(restoredEndAt != null)
   const [saving, setSaving] = useState(false)
   const [recordVersion, setRecordVersion] = useState(0)
-  const [startedAt, setStartedAt] = useState<string | null>(null)
+  const [startedAt, setStartedAt] = useState<string | null>(restored?.startedAt ?? null)
   const timerActive = startedAt !== null
   const configurationLocked = timerActive || saving
   const minutes = mode === 'focus' ? focusMins : breakMins
   const totalSeconds = minutes * 60
-  const endAtRef = useRef<number | null>(null)
+  const endAtRef = useRef<number | null>(restoredEndAt)
   const baseTitleRef = useRef('')
+
+  useEffect(() => {
+    if (userId == null) return
+    if (startedAt === null) {
+      writePersistedTimer(userId, null)
+      return
+    }
+    writePersistedTimer(userId, {
+      mode,
+      focusMins,
+      breakMins,
+      label,
+      left,
+      running,
+      startedAt,
+      endAt: endAtRef.current,
+    })
+  }, [userId, mode, focusMins, breakMins, label, left, running, startedAt])
 
   const saveFocusRecord = useCallback(async (actualSeconds: number, status: FocusStatus) => {
     setStartedAt(null)

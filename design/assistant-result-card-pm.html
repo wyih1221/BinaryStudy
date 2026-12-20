@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智能助手 · 批量执行结果卡片 PM（6 版）</title>
+  <style>
+    :root {
+      /* 沿用 web/src/styles/tokens.css 令牌 */
+      --cream: #f3f4f6;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --mango: #f59e0b;
+      --mango-deep: #d97706;
+      --mango-soft: #fef3c7;
+      --err: #ef4444;
+      --err-soft: #fee2e2;
+      --line: #e5e7eb;
+      --line-strong: #d1d5db;
+      --shadow-soft: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 8px 20px -10px rgba(79, 70, 229, 0.12);
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+      /* 全页严格 5 档字号：24 / 16 / 14 / 13 / 12 px */
+      --fs-xl: 24px;
+      --fs-md: 16px;
+      --fs-base: 14px;
+      --fs-sm: 13px;
+      --fs-xs: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+    }
+    button, a { font-family: inherit; }
+
+    .pm-board {
+      width: min(calc(100% - 32px), 1600px);
+      margin: 0 auto;
+      padding: 20px 0 56px;
+    }
+
+    .pm-header {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 18px 20px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--shadow-soft);
+    }
+
+    .pm-header h1 {
+      margin: 0;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .pm-header p {
+      margin: 0;
+      color: var(--ink-faint);
+      font-size: var(--fs-sm);
+    }
+
+    .pm-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pm-tabs {
+      display: inline-flex;
+      padding: 3px;
+      gap: 3px;
+      background: var(--cream);
+      border-radius: 999px;
+      border: 1px solid var(--line);
+    }
+
+    .pm-tab {
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pm-tab.active {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(30, 27, 75, 0.08);
+    }
+
+    .pm-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    @media (max-width: 980px) {
+      .pm-grid { grid-template-columns: 1fr; }
+    }
+
+    .pm-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 18px 20px 22px;
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .pm-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .pm-card-head h2 {
+      margin: 0;
+      font-size: var(--fs-md);
+      font-weight: 800;
+    }
+
+    .pm-ref {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--grape);
+      background: var(--grape-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .pm-note {
+      margin: -6px 0 0;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+
+    /* 模拟对话上下文 */
+    .chat-ctx {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      background: var(--paper-2);
+      border: 1px dashed var(--line-strong);
+      border-radius: 14px;
+    }
+
+    .msg-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: var(--fs-base);
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .msg-meta {
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+      margin-top: -4px;
+    }
+
+    .msg-text {
+      margin: 0;
+      font-size: var(--fs-base);
+      color: var(--ink);
+    }
+
+    .msg-actions {
+      display: flex;
+      gap: 12px;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      margin-top: 2px;
+    }
+
+    .msg-actions span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* 通用小图标与徽章 */
+    .ico {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      display: inline-grid;
+      place-items: center;
+    }
+
+    .dot-color {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #b88600;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .st-ok { color: var(--mint-deep); }
+    .st-warn { color: var(--mango-deep); }
+    .st-err { color: var(--err); }
+
+    .btn-open {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--grape);
+      background: var(--grape-soft);
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .btn-open:hover { background: var(--grape-soft2); }
+
+    .btn-primary {
+      height: 30px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 0;
+      background: var(--grape);
+      color: #fff;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-ghost {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .confirm-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    /* ---------------- V1: ChatGPT 极简折叠胶囊 ---------------- */
+    .v1-pill {
+      display: inline-flex;
+      flex-direction: column;
+      max-width: 100%;
+    }
+    .v1-summary {
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .v1-summary::-webkit-details-marker { display: none; }
+    .v1-summary:hover { background: var(--grape-soft); border-color: var(--grape-soft2); }
+    .v1-summary .chev { color: var(--ink-faint); transition: transform 160ms ease; }
+    details[open] > .v1-summary .chev { transform: rotate(180deg); }
+    .v1-body {
+      margin-top: 8px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+      overflow: hidden;
+    }
+    .v1-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--line);
+    }
+    .v1-row:first-child { border-top: 0; }
+    .v1-row-main { min-width: 0; flex: 1; }
+    .v1-row-title { font-size: var(--fs-sm); font-weight: 700; color: var(--ink); }
+    .v1-row-sub { font-size: var(--fs-xs); color: var(--ink-faint); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* ---------------- V2: Claude 结果优先结构化卡片 ---------------- */
+    .v2-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .v2-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--paper-2);
+      border-bottom: 1px solid var(--line);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+    }
+    .v2-head-left { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+    .v2-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 14px;
+      border-top: 1px solid var(--line);
+    }
+    .v2-row:first-of-type { border-top: 0; }
+    .v2-ico {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      background: var(--grape-soft);
+      color: var(--grape);
+    }
+    .v2-ico.map { background: #ecfdf5; color: var(--mint-deep); }
+    .v2-ico.course { background: var(--mango-soft); color: var(--mango-deep); }
+    .v2-main { min-width: 0; flex: 1; }
+    .v2-title { font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .v2-sub { font-size: var(--fs-xs); color: var(--ink-faint); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .v2-foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* ---------------- V3: Notion AI 原生文档行 ---------------- */
+    .v3-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .v3-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      text-decoration: none;
+      color: var(--ink);
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    a.v3-item:hover { background: var(--grape-soft); border-color: var(--grape-soft2); }
+    .v3-title { font-size: var(--fs-sm); font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .v3-chip {
+      margin-left: auto;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+      background: var(--cream);
+      padding: 2px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .v3-arrow { color: var(--ink-faint); font-size: var(--fs-xs); flex-shrink: 0; }
+    .v3-foot { font-size: var(--fs-xs); color: var(--ink-faint); padding-left: 4px; }
+
+    /* ---------------- V4: shadcn AI Elements Trace ---------------- */
+    .v4-trace {
+      position: relative;
+      padding-left: 20px;
+    }
+    .v4-trace::before {
+      content: '';
+      position: absolute;
+      left: 7px;
+      top: 10px;
+      bottom: 10px;
+      width: 1.5px;
+      background: var(--line);
+    }
+    .v4-trigger {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink);
+      padding: 4px 0;
+    }
+    .v4-trigger::-webkit-details-marker { display: none; }
+    .v4-dot {
+      position: absolute;
+      left: 1px;
+      width: 13px;
+      height: 13px;
+      border-radius: 999px;
+      background: var(--mint-soft);
+      border: 2px solid var(--mint-deep);
+    }
+    .v4-dot.warn { background: var(--mango-soft); border-color: var(--mango-deep); }
+    .v4-dot.err { background: var(--err-soft); border-color: var(--err); }
+    .v4-panel {
+      margin-top: 6px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .v4-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: var(--fs-xs);
+    }
+    .v4-line-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .v4-tag { font-weight: 700; color: var(--ink); }
+    .v4-meta { color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* ---------------- V5: 混合紧凑卡片（推荐参考） ---------------- */
+    .v5-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .v5-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    .v5-summary::-webkit-details-marker { display: none; }
+    .v5-summary-left { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 700; }
+    .v5-badge {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--mint-soft);
+      color: var(--mint-deep);
+    }
+    .v5-badge.warn { background: var(--mango-soft); color: var(--mango-deep); }
+    .v5-badge.err { background: var(--err-soft); color: var(--err); }
+    .v5-list {
+      border-top: 1px solid var(--line);
+      padding: 4px 14px;
+    }
+    .v5-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+    }
+    .v5-row:first-child { border-top: 0; }
+    .v5-main { min-width: 0; flex: 1; }
+    .v5-title { font-size: var(--fs-sm); font-weight: 700; }
+    .v5-sub { font-size: var(--fs-xs); color: var(--ink-faint); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .v5-detail {
+      margin-top: 4px;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+    .v5-detail summary { cursor: pointer; color: var(--ink-soft); font-weight: 600; width: fit-content; }
+    .v5-detail-box {
+      margin-top: 4px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      white-space: pre-wrap;
+    }
+
+    /* ---------------- V6: 横向结果芯片 + 折叠明细 ---------------- */
+    .v6-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .v6-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    a.v6-chip:hover { border-color: var(--grape-soft2); background: var(--grape-soft); color: var(--grape); }
+    .v6-more {
+      margin-top: 6px;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+    .v6-more summary { cursor: pointer; width: fit-content; font-weight: 600; }
+    .v6-more-box {
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-header">
+      <h1>批量执行结果卡片 · PM 候选稿（6 版）</h1>
+      <p>参考 ChatGPT 折叠胶囊、Claude 结果优先卡片、Notion AI 原生文档行、shadcn AI Elements 三段式 Trace。点击各版里的折叠条可展开/收起；切换下方状态预览「全部成功 / 待确认 / 部分失败」。</p>
+      <div class="pm-toolbar">
+        <div class="pm-tabs" role="tablist" aria-label="状态切换">
+          <button type="button" class="pm-tab active" data-state="ok">全部成功（默认）</button>
+          <button type="button" class="pm-tab" data-state="pending">待确认</button>
+          <button type="button" class="pm-tab" data-state="partial">部分失败</button>
+        </div>
+        <span style="font-size: var(--fs-xs); color: var(--ink-faint);">已去除「成功，已回读核对」「修改前 无」「0 项失败」和原始色值/周数数组</span>
+      </div>
+    </header>
+
+    <main class="pm-grid" id="grid"></main>
+  </div>
+
+  <script>
+    const ICONS = {
+      note: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
+      map: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="15" y="15" width="6" height="5" rx="1"/><path d="M9 6h6M9 6c3 0 3 11.5 6 11.5"/></svg>',
+      course: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+      ok: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>',
+      warn: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>',
+      err: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/></svg>',
+      chev: '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    };
+
+    const DATA = {
+      ok: {
+        summary: '已完成 3 项创建',
+        badge: '已完成',
+        badgeCls: '',
+        dotCls: '',
+        statusIco: `<span class="ico st-ok">${ICONS.ok}</span>`,
+        items: [
+          { kind: 'note', label: 'AI 综合测试笔记', tag: '新建笔记', meta: '3 个标签 · 测试、复盘、AI', url: '#', detail: '1. 复习栈与队列核心区别\n2. 整理本周高频错题\n3. 完善 AI 工具调用流程' },
+          { kind: 'map', label: 'AI 综合测试导图', tag: '新建导图', meta: '自定义 · 7 个节点', url: '#', detail: '数据结构\n├─ 线性表（顺序表 / 链表）\n└─ 树与图（遍历 / 最短路径）' },
+          { kind: 'course', label: 'AI 综合测试课', tag: '大三上课表', meta: '<span class="dot-color"></span>周六 1–2 节 · 第 1–16 周 · 线上', url: '', detail: '' },
+        ],
+        showConfirm: false,
+      },
+      pending: {
+        summary: '待确认 3 项创建',
+        badge: '待确认',
+        badgeCls: 'warn',
+        dotCls: 'warn',
+        statusIco: `<span class="ico st-warn">${ICONS.warn}</span>`,
+        items: [
+          { kind: 'note', label: 'AI 综合测试笔记', tag: '新建笔记', meta: '3 个标签 · 测试、复盘、AI', url: '', detail: '1. 复习栈与队列核心区别\n2. 整理本周高频错题\n3. 完善 AI 工具调用流程' },
+          { kind: 'map', label: 'AI 综合测试导图', tag: '新建导图', meta: '自定义 · 7 个节点', url: '', detail: '数据结构\n├─ 线性表（顺序表 / 链表）\n└─ 树与图（遍历 / 最短路径）' },
+          { kind: 'course', label: 'AI 综合测试课', tag: '大三上课表', meta: '<span class="dot-color"></span>周六 1–2 节 · 第 1–16 周 · 线上', url: '', detail: '' },
+        ],
+        showConfirm: true,
+      },
+      partial: {
+        summary: '完成 2 项，1 项失败',
+        badge: '部分失败',
+        badgeCls: 'err',
+        dotCls: 'err',
+        statusIco: `<span class="ico st-err">${ICONS.err}</span>`,
+        items: [
+          { kind: 'note', label: 'AI 综合测试笔记', tag: '新建笔记', meta: '3 个标签 · 测试、复盘、AI', url: '#', failed: false },
+          { kind: 'map', label: 'AI 综合测试导图', tag: '新建导图', meta: '自定义 · 7 个节点', url: '#', failed: false },
+          { kind: 'course', label: 'AI 综合测试课', tag: '大三上课表', meta: '周六 1–2 节与《高等数学》冲突', url: '', failed: true },
+        ],
+        showConfirm: false,
+        showRetry: true,
+      },
+    };
+
+    const confirmButtons = (d) => d.showConfirm
+      ? `<div class="confirm-bar"><button class="btn-ghost">取消</button><button class="btn-primary">确认批量创建</button></div>`
+      : d.showRetry
+      ? `<div class="confirm-bar"><button class="btn-ghost">重试失败项</button></div>`
+      : '';
+
+    const itemStatusIco = (it, d) => d.showConfirm
+      ? ''
+      : it.failed
+      ? `<span class="ico st-err">${ICONS.err}</span>`
+      : `<span class="ico st-ok">${ICONS.ok}</span>`;
+
+    const variants = [
+      {
+        id: 'V1',
+        title: 'V1 · ChatGPT 极简折叠胶囊',
+        ref: 'ChatGPT',
+        note: '全部成功时默认收成 1 颗胶囊；待确认或失败时自动展开。',
+        render: (d) => `
+          <details class="v1-pill" ${d.showConfirm || d.showRetry ? 'open' : ''}>
+            <summary class="v1-summary">
+              ${d.statusIco}
+              <span>${d.summary}</span>
+              ${ICONS.chev}
+            </summary>
+            <div class="v1-body">
+              ${d.items.map(it => `
+                <div class="v1-row">
+                  ${itemStatusIco(it, d)}
+                  <div class="v1-row-main">
+                    <div class="v1-row-title">${it.tag} · ${it.label}</div>
+                    <div class="v1-row-sub">${it.meta}</div>
+                  </div>
+                  ${it.url ? `<a class="btn-open" href="javascript:void(0)">打开 →</a>` : ''}
+                </div>
+              `).join('')}
+            </div>
+            ${confirmButtons(d)}
+          </details>
+        `,
+      },
+      {
+        id: 'V2',
+        title: 'V2 · Claude 结果优先小卡片',
+        ref: 'Claude',
+        note: '彩色类型图标 + 紧凑单行 + 胶囊「打开」按钮，一眼扫完不啰嗦。',
+        render: (d) => `
+          <div class="v2-card">
+            <div class="v2-head">
+              <span class="v2-head-left">${d.statusIco} ${d.summary}</span>
+              <span>${d.badge}</span>
+            </div>
+            ${d.items.map(it => `
+              <div class="v2-row">
+                <span class="v2-ico ${it.kind}">${ICONS[it.kind]}</span>
+                <div class="v2-main">
+                  <div class="v2-title">${it.label}</div>
+                  <div class="v2-sub">${it.tag} · ${it.meta}</div>
+                </div>
+                ${it.failed ? `<span class="ico st-err">${ICONS.err}</span>` : it.url ? `<a class="btn-open" href="javascript:void(0)">打开</a>` : ''}
+              </div>
+            `).join('')}
+            ${d.showConfirm ? `<div class="v2-foot"><button class="btn-ghost">取消</button><button class="btn-primary">确认创建</button></div>` : d.showRetry ? `<div class="v2-foot"><button class="btn-ghost">重试失败项</button></div>` : ''}
+          </div>
+        `,
+      },
+      {
+        id: 'V3',
+        title: 'V3 · Notion AI 原生文档行',
+        ref: 'Notion AI',
+        note: '去掉大灰框！直接用 3 个轻量可点击文档行，像工作区条目一样自然。',
+        render: (d) => `
+          <div class="v3-list">
+            ${d.items.map(it => it.url
+              ? `<a class="v3-item" href="javascript:void(0)">
+                   <span class="ico" style="color: var(--ink-soft)">${ICONS[it.kind]}</span>
+                   <span class="v3-title">${it.label}</span>
+                   <span class="v3-chip">${it.tag}</span>
+                   <span class="v3-arrow">→</span>
+                 </a>`
+              : `<div class="v3-item">
+                   <span class="ico ${it.failed ? 'st-err' : ''}">${it.failed ? ICONS.err : ICONS[it.kind]}</span>
+                   <span class="v3-title">${it.label}</span>
+                   <span class="v3-chip">${it.meta}</span>
+                 </div>`
+            ).join('')}
+            <div class="v3-foot">${d.summary}</div>
+            ${confirmButtons(d)}
+          </div>
+        `,
+      },
+      {
+        id: 'V4',
+        title: 'V4 · shadcn AI Elements 三段式 Trace',
+        ref: 'shadcn / AI',
+        note: '左侧细时间线 + 状态圆点；默认折叠成一行，点开看结构化明细。',
+        render: (d) => `
+          <details class="v4-trace" ${d.showConfirm || d.showRetry ? 'open' : ''}>
+            <summary class="v4-trigger">
+              <span class="v4-dot ${d.dotCls}" aria-hidden="true"></span>
+              <span>${d.summary}</span>
+              ${ICONS.chev}
+            </summary>
+            <div class="v4-panel">
+              ${d.items.map(it => `
+                <div class="v4-line">
+                  <div class="v4-line-left">
+                    ${itemStatusIco(it, d)}
+                    <span class="v4-tag">${it.label}</span>
+                    <span class="v4-meta">${it.meta}</span>
+                  </div>
+                  ${it.url ? `<a class="btn-open" href="javascript:void(0)">打开</a>` : ''}
+                </div>
+              `).join('')}
+            </div>
+            ${confirmButtons(d)}
+          </details>
+        `,
+      },
+      {
+        id: 'V5',
+        title: 'V5 · 混合紧凑卡片（折叠头 + 内容预览）',
+        ref: '综合推荐',
+        note: '保留「查看内容」但默认收起；头部可整卡折叠，课程色值转圆点、周数合并。',
+        render: (d) => `
+          <details class="v5-card" open>
+            <summary class="v5-summary">
+              <span class="v5-summary-left">
+                ${d.statusIco}
+                <span>${d.summary}</span>
+              </span>
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span class="v5-badge ${d.badgeCls}">${d.badge}</span>
+                ${ICONS.chev}
+              </span>
+            </summary>
+            <div class="v5-list">
+              ${d.items.map(it => `
+                <div class="v5-row">
+                  <span class="v2-ico ${it.kind}">${ICONS[it.kind]}</span>
+                  <div class="v5-main">
+                    <div class="v5-title">${it.label}</div>
+                    <div class="v5-sub">${it.tag} · ${it.meta}</div>
+                    ${it.detail ? `<details class="v5-detail"><summary>查看内容</summary><div class="v5-detail-box">${it.detail}</div></details>` : ''}
+                  </div>
+                  ${it.failed ? `<span class="ico st-err">${ICONS.err}</span>` : it.url ? `<a class="btn-open" href="javascript:void(0)">打开</a>` : ''}
+                </div>
+              `).join('')}
+            </div>
+            ${d.showConfirm ? `<div class="v2-foot"><button class="btn-ghost">取消</button><button class="btn-primary">确认批量创建</button></div>` : d.showRetry ? `<div class="v2-foot"><button class="btn-ghost">重试失败项</button></div>` : ''}
+          </details>
+        `,
+      },
+      {
+        id: 'V6',
+        title: 'V6 · 横向结果芯片 + 折叠明细',
+        ref: '极简流式',
+        note: '占高度最小！成功结果横向排成一排可点击芯片，明细藏在下方一行。',
+        render: (d) => `
+          <div>
+            <div class="v6-chips">
+              ${d.items.map(it => it.url
+                ? `<a class="v6-chip" href="javascript:void(0)">${ICONS[it.kind]}<span>${it.label}</span></a>`
+                : `<span class="v6-chip">${it.failed ? `<span class="ico st-err">${ICONS.err}</span>` : ICONS[it.kind]}<span>${it.label}</span></span>`
+              ).join('')}
+            </div>
+            <details class="v6-more" ${d.showConfirm || d.showRetry ? 'open' : ''}>
+              <summary>${d.summary} · 查看明细</summary>
+              <div class="v6-more-box">
+                ${d.items.map(it => `<div style="display:flex;gap:8px;align-items:center;">${itemStatusIco(it, d)}<strong>${it.tag}</strong><span>${it.meta}</span></div>`).join('')}
+              </div>
+            </details>
+            ${confirmButtons(d)}
+          </div>
+        `,
+      },
+    ];
+
+    let currentState = 'ok';
+    const grid = document.getElementById('grid');
+
+    function draw() {
+      const d = DATA[currentState];
+      grid.innerHTML = variants.map(v => `
+        <article class="pm-card">
+          <div class="pm-card-head">
+            <h2>${v.title}</h2>
+            <span class="pm-ref">${v.ref}</span>
+          </div>
+          <p class="pm-note">${v.note}</p>
+          <div class="chat-ctx">
+            <div class="msg-head">
+              <img src="../web/public/brand-logo.png" width="20" height="20" alt="" style="display:block;transform:translateY(0.5px);">
+              <span>小小彦</span>
+            </div>
+            <div class="msg-meta">用时 9 秒 &gt;</div>
+            <p class="msg-text">${currentState === 'pending' ? '请核对以下内容，确认后会保存：' : currentState === 'partial' ? '有 2 项已创建，1 项课程存在时间冲突：' : '已为你创建好这 3 项内容：'}</p>
+            ${v.render(d)}
+            <div class="msg-actions"><span>复制</span><span>重新生成</span></div>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    document.querySelectorAll('.pm-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentState = btn.dataset.state;
+        document.querySelectorAll('.pm-tab').forEach(b => b.classList.toggle('active', b === btn));
+        draw();
+      });
+    });
+
+    draw();
+  </script>
+</body>
+</html>

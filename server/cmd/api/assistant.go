@@ -437,7 +437,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		return http.ErrUseLastResponse
 	}}
 	router.POST("/api/assistant/conversations/:id/messages", func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
 		defer cancel()
 		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
@@ -495,7 +495,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		c.JSON(http.StatusOK, response{Data: data})
 	})
 	router.POST("/api/assistant/conversations/:id/messages/stream", func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 180*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
 		defer cancel()
 		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
@@ -556,6 +556,9 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		flusher, _ := c.Writer.(http.Flusher)
 
 		writeSSE := func(event string, data []byte) {
+			if c.Request.Context().Err() != nil {
+				return
+			}
 			_, _ = fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", event, data)
 			if flusher != nil {
 				flusher.Flush()

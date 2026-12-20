@@ -11,8 +11,10 @@ import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import {
+  useAssistantAutoExecute,
   useAssistantName,
   useAssistantModel,
+  useSetAssistantAutoExecute,
   useSetAssistantModel,
   useAssistantThinkingEffort,
   useAssistantOrchestration,
@@ -72,6 +74,36 @@ import { ACCEPTED_FILE_ACCEPT, parseUploadedFile } from './fileAttachment'
 import styles from './AssistantPage.module.css'
 
 const MAX_IMAGES = 10
+const INFLIGHT_KEY = 'bh.assistant.inflight'
+
+interface InflightTurn {
+  convId: string
+  prevCount: number
+  startedAt: number
+}
+
+function readInflight(): InflightTurn | null {
+  try {
+    const raw = sessionStorage.getItem(INFLIGHT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<InflightTurn>
+    if (typeof parsed.convId === 'string' && typeof parsed.prevCount === 'number' && typeof parsed.startedAt === 'number') {
+      return { convId: parsed.convId, prevCount: parsed.prevCount, startedAt: parsed.startedAt }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function writeInflight(entry: InflightTurn | null) {
+  try {
+    if (entry) sessionStorage.setItem(INFLIGHT_KEY, JSON.stringify(entry))
+    else sessionStorage.removeItem(INFLIGHT_KEY)
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
 
 type ComposerImage = ChatImage & { source?: ChatImageSource }
 
@@ -220,9 +252,10 @@ export function AssistantPage() {
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
-  const [automaticOwner, setAutomaticOwner] = useState<number>()
+  const savedAutoExecute = useAssistantAutoExecute()
+  const setAutoExecute = useSetAssistantAutoExecute()
   const [automaticResults, setAutomaticResults] = useState<Record<number, string>>({})
-  const autoExecute = owner != null && automaticOwner === owner
+  const autoExecute = owner != null && savedAutoExecute
   const modelsQuery = useQuery({
     queryKey: ['ai-models', owner ?? 'guest'],
     queryFn: listAIModels,
@@ -253,12 +286,39 @@ export function AssistantPage() {
     enabled: USE_MOCK || owner != null,
     retry: false,
   })
+  const [pending, setPending] = useState<'send' | 'edit'>()
+  const inflight = readInflight()
+  const inflightActive = Boolean(
+    !pending &&
+    currentId != null &&
+    inflight &&
+    inflight.convId === currentId &&
+    Date.now() - inflight.startedAt < 180_000,
+  )
   const transcript = useQuery({
     queryKey: transcriptKey,
     queryFn: () => getConversation(String(currentId)),
     enabled: (USE_MOCK || owner != null) && currentId != null,
     retry: false,
+    refetchInterval: (query) => {
+      if (!inflightActive || !inflight) return false
+      if (Date.now() - inflight.startedAt >= 180_000) return false
+      return (query.state.data?.messages.length ?? 0) <= inflight.prevCount ? 2000 : false
+    },
   })
+
+  useEffect(() => {
+    const entry = readInflight()
+    if (!entry) return
+    if (Date.now() - entry.startedAt >= 180_000) {
+      writeInflight(null)
+      return
+    }
+    if (currentId === entry.convId && (transcript.data?.messages.length ?? 0) > entry.prevCount) {
+      writeInflight(null)
+      void queryClient.invalidateQueries({ queryKey: historyKey })
+    }
+  }, [currentId, historyKey, queryClient, transcript.data?.messages.length])
 
   const [attached, setAttached] = useState<Draft>()
   const [plan, setPlan] = useState<Transcript['notePlan']>()
@@ -275,7 +335,6 @@ export function AssistantPage() {
     options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean }
   } | null>(null)
   const [message, setMessage] = useState('')
-  const [pending, setPending] = useState<'send' | 'edit'>()
   const [pendingUserText, setPendingUserText] = useState('')
   const [streamStatus, setStreamStatus] = useState('')
   const [streamReply, setStreamReply] = useState('')
@@ -497,7 +556,6 @@ export function AssistantPage() {
 
   useEffect(
     () => () => {
-      abortRef.current?.abort()
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
     },
     [],
@@ -575,6 +633,7 @@ export function AssistantPage() {
     }
     abortRef.current.abort()
     abortRef.current = null
+    writeInflight(null)
   }
 
   async function send(
@@ -718,6 +777,8 @@ export function AssistantPage() {
         setParams({ conversation: id }, { replace: true })
       }
       const key = [...historyKey, id]
+      const prevCount = id === currentId ? (transcript.data?.messages.length ?? 0) : 0
+      writeInflight({ convId: id, prevCount, startedAt: Date.now() })
       let streamError = ''
       let automaticWork: Promise<void> | undefined
 
@@ -823,6 +884,7 @@ export function AssistantPage() {
             setStreamReply((prev) => prev + chunk)
           },
           onDone(turn) {
+            writeInflight(null)
             const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
             const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
@@ -960,6 +1022,7 @@ export function AssistantPage() {
             }
           },
           onError(msg) {
+            writeInflight(null)
             streamError = msg
           },
         },
@@ -1542,7 +1605,7 @@ export function AssistantPage() {
                   <label className={styles.autoExecuteToggle}>
                     自动执行
                     <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
-                      onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
+                      onChange={event => setAutoExecute(event.target.checked)} />
                     <span className={styles.autoExecuteTrack} aria-hidden="true" />
                   </label>
                 </div>

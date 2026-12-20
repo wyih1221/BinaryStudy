@@ -25,10 +25,12 @@ interface AssistantPreferences {
   names: Record<string, string>
   models: Record<string, AssistantModelId>
   deepThinking: Record<string, boolean>
+  autoExecute: Record<string, boolean>
   thinkingEfforts: Record<string, AssistantThinkingEffort>
   setName: (userId: string, name: string) => void
   setModel: (userId: string, model: AssistantModelId) => void
   setDeepThinking: (userId: string, enabled: boolean) => void
+  setAutoExecute: (userId: string, enabled: boolean) => void
   setThinkingEffort: (userId: string, effort: AssistantThinkingEffort) => void
 }
 
@@ -46,10 +48,12 @@ const useAssistantPreferences = create<AssistantPreferences>()(persist(
     names: {},
     models: {},
     deepThinking: {},
+    autoExecute: {},
     thinkingEfforts: {},
     setName: (userId, name) => set((state) => ({ names: { ...state.names, [userId]: name } })),
     setModel: (userId, model) => set((state) => ({ models: { ...state.models, [userId]: model } })),
     setDeepThinking: (userId, enabled) => set((state) => ({ deepThinking: { ...state.deepThinking, [userId]: enabled } })),
+    setAutoExecute: (userId, enabled) => set((state) => ({ autoExecute: { ...state.autoExecute, [userId]: enabled } })),
     setThinkingEffort: (userId, effort) => set((state) => ({ thinkingEfforts: { ...state.thinkingEfforts, [userId]: effort } })),
   }),
   { name: 'bh.assistant' },
@@ -111,6 +115,17 @@ export function useSetAssistantDeepThinking() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const setDeepThinking = useAssistantPreferences((state) => state.setDeepThinking)
   return (enabled: boolean) => setDeepThinking(userId, enabled)
+}
+
+export function useAssistantAutoExecute(): boolean {
+  const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
+  return useAssistantPreferences((state) => Boolean(state.autoExecute?.[userId]))
+}
+
+export function useSetAssistantAutoExecute() {
+  const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
+  const setAutoExecute = useAssistantPreferences((state) => state.setAutoExecute)
+  return (enabled: boolean) => setAutoExecute(userId, enabled)
 }
 
 export function useAssistantThinkingEffort(): AssistantThinkingEffort {

@@ -110,7 +110,7 @@ export function ThinkingProcess({
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')
     : streaming
-      ? `正在思考${totalMs > 0 ? ` · ${formatElapsed(totalMs)}` : ''}`
+      ? `正在思考${totalMs > 0 ? ` ${formatElapsed(totalMs)}` : ''}`
       : totalMs > 0
         ? `用时 ${formatElapsed(totalMs)}`
         : hasTools
