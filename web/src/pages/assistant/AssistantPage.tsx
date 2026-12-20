@@ -1364,12 +1364,6 @@ export function AssistantPage() {
         />
         <div className={styles.composerFooter}>
           <div className={styles.composerToolsLeft}>
-            <label className={styles.autoExecuteToggle} title="自动执行当前账号有权限的创建和删除操作">
-              <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
-                onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
-              <span className={styles.autoExecuteTrack} aria-hidden="true" />
-              自动执行
-            </label>
             <div ref={attachMenuRef} className={styles.menuAnchor}>
               <button
                 type="button"
@@ -1455,6 +1449,12 @@ export function AssistantPage() {
                 </div>
               )}
             </div>
+            <label className={styles.autoExecuteToggle} title="自动执行当前账号有权限的创建和删除操作">
+              <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
+                onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
+              <span className={styles.autoExecuteTrack} aria-hidden="true" />
+              自动执行
+            </label>
           </div>
           <div className={styles.composerToolsRight}>
             <AssistantModelMenu
