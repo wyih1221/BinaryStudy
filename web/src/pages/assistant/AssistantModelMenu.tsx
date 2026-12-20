@@ -1,0 +1,241 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react'
+import {
+  ASSISTANT_MODELS,
+  ASSISTANT_THINKING_EFFORTS,
+  type AssistantModelId,
+  type AssistantThinkingEffort,
+} from '../../stores/assistant'
+import styles from './AssistantPage.module.css'
+
+interface AssistantModelMenuProps {
+  containerRef: RefObject<HTMLDivElement>
+  model: AssistantModelId
+  thinkingEffort: AssistantThinkingEffort
+  open: boolean
+  disabled: boolean
+  onToggle: () => void
+  onSelectModel: (model: AssistantModelId) => void
+  onSelectThinkingEffort: (effort: AssistantThinkingEffort) => void
+}
+
+const DOT_POSITIONS = ['11px', '50%', 'calc(100% - 11px)'] as const
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
+export function AssistantModelMenu({
+  containerRef,
+  model,
+  thinkingEffort,
+  open,
+  disabled,
+  onToggle,
+  onSelectModel,
+  onSelectThinkingEffort,
+}: AssistantModelMenuProps) {
+  const [view, setView] = useState<'card' | 'models'>('card')
+  const [dragProgress, setDragProgress] = useState<number | null>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setView('card')
+      setDragProgress(null)
+    }
+  }, [open])
+
+  const currentModelMeta = ASSISTANT_MODELS.find((m) => m.id === model) ?? ASSISTANT_MODELS[0]
+  const rawEffortIndex = ASSISTANT_THINKING_EFFORTS.findIndex((e) => e.id === thinkingEffort)
+  const effortIndex = rawEffortIndex >= 0 ? rawEffortIndex : 1
+  const currentEffortMeta = ASSISTANT_THINKING_EFFORTS[effortIndex]
+  const displayProgress = dragProgress ?? effortIndex / 2
+
+  function updateFromClientX(clientX: number) {
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const ratio = clamp((clientX - rect.left - 11) / Math.max(1, rect.width - 22), 0, 1)
+    setDragProgress(ratio)
+    const nextIndex = Math.round(ratio * 2)
+    const nextEffort = ASSISTANT_THINKING_EFFORTS[nextIndex].id
+    if (nextEffort !== thinkingEffort) {
+      onSelectThinkingEffort(nextEffort)
+    }
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    event.preventDefault()
+    event.currentTarget.focus()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    updateFromClientX(event.clientX)
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (dragProgress === null) return
+    updateFromClientX(event.clientX)
+  }
+
+  function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    setDragProgress(null)
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    let nextIndex = effortIndex
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      nextIndex = Math.max(0, effortIndex - 1)
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      nextIndex = Math.min(ASSISTANT_THINKING_EFFORTS.length - 1, effortIndex + 1)
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = ASSISTANT_THINKING_EFFORTS.length - 1
+    } else {
+      return
+    }
+    event.preventDefault()
+    const nextEffort = ASSISTANT_THINKING_EFFORTS[nextIndex].id
+    if (nextEffort !== thinkingEffort) {
+      onSelectThinkingEffort(nextEffort)
+    }
+  }
+
+  const trackStyle = { '--effort-progress': String(displayProgress) } as CSSProperties
+
+  return (
+    <div ref={containerRef} className={styles.modelMenuWrap}>
+      <button
+        type="button"
+        className={styles.modelTrigger}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`选择模型与思考强度，当前 ${currentModelMeta.label}，思考强度${currentEffortMeta.label}`}
+        title={`${currentModelMeta.label} · 思考强度：${currentEffortMeta.label}`}
+        disabled={disabled}
+        onClick={onToggle}
+      >
+        <span className={styles.modelDot} aria-hidden="true" />
+        <span className={styles.modelTriggerLabel}>{currentModelMeta.label}</span>
+        <span className={styles.modelTriggerTier}>{currentEffortMeta.label}</span>
+        <svg className={styles.modelChevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          className={styles.modelMenu}
+          data-view={view}
+          role="dialog"
+          aria-label="模型与思考强度"
+        >
+          {view === 'card' ? (
+            <>
+              <div className={styles.modelCardHeader}>
+                <div className={styles.modelEffortValue} aria-live="polite">
+                  {currentEffortMeta.label}
+                </div>
+                <button
+                  type="button"
+                  className={styles.modelSwitchBtn}
+                  onClick={() => setView('models')}
+                  aria-label={`切换模型，当前 ${currentModelMeta.label}`}
+                >
+                  <span className={styles.modelSwitchLabel}>{currentModelMeta.label}</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                className={styles.effortSlider}
+                role="slider"
+                tabIndex={0}
+                aria-label="思考强度"
+                aria-valuemin={0}
+                aria-valuemax={2}
+                aria-valuenow={effortIndex}
+                aria-valuetext={currentEffortMeta.label}
+                data-dragging={dragProgress !== null ? 'true' : undefined}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerEnd}
+                onPointerCancel={handlePointerEnd}
+                onKeyDown={handleKeyDown}
+              >
+                <div ref={trackRef} className={styles.effortTrack} style={trackStyle}>
+                  <span className={styles.effortFill} aria-hidden="true" />
+                  {ASSISTANT_THINKING_EFFORTS.map((item, index) => (
+                    <span
+                      key={item.id}
+                      className={styles.effortDot}
+                      style={{ left: DOT_POSITIONS[index] }}
+                      data-passed={index < effortIndex ? 'true' : undefined}
+                      data-active={index === effortIndex ? 'true' : undefined}
+                      aria-hidden="true"
+                    />
+                  ))}
+                  <span className={styles.effortThumb} aria-hidden="true" />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.modelListHeader}>
+                <button
+                  type="button"
+                  className={styles.modelBackBtn}
+                  onClick={() => setView('card')}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                  <span>选择模型</span>
+                </button>
+              </div>
+              <div className={styles.modelListItems}>
+                {ASSISTANT_MODELS.map((item) => {
+                  const selected = item.id === model
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      className={styles.modelMenuItem}
+                      data-selected={selected ? 'true' : undefined}
+                      onClick={() => {
+                        onSelectModel(item.id)
+                        setView('card')
+                      }}
+                    >
+                      <span className={styles.composerMenuText}>
+                        <span className={styles.composerMenuTitle}>{item.label}</span>
+                        <span className={styles.composerMenuDesc}>{item.desc}</span>
+                      </span>
+                      {selected && (
+                        <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

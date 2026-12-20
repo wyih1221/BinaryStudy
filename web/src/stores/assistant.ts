@@ -15,13 +15,24 @@ export const ASSISTANT_MODELS = [
 export type AssistantModelId = (typeof ASSISTANT_MODELS)[number]['id']
 export const DEFAULT_ASSISTANT_MODEL: AssistantModelId = 'deepseek-flash'
 
+export const ASSISTANT_THINKING_EFFORTS = [
+  { id: 'low', label: '低' },
+  { id: 'medium', label: '中' },
+  { id: 'high', label: '高' },
+] as const
+
+export type AssistantThinkingEffort = (typeof ASSISTANT_THINKING_EFFORTS)[number]['id']
+export const DEFAULT_ASSISTANT_THINKING_EFFORT: AssistantThinkingEffort = 'medium'
+
 interface AssistantPreferences {
   names: Record<string, string>
   models: Record<string, AssistantModelId>
   deepThinking: Record<string, boolean>
+  thinkingEfforts: Record<string, AssistantThinkingEffort>
   setName: (userId: string, name: string) => void
   setModel: (userId: string, model: AssistantModelId) => void
   setDeepThinking: (userId: string, enabled: boolean) => void
+  setThinkingEffort: (userId: string, effort: AssistantThinkingEffort) => void
 }
 
 const useAssistantPreferences = create<AssistantPreferences>()(persist(
@@ -29,9 +40,11 @@ const useAssistantPreferences = create<AssistantPreferences>()(persist(
     names: {},
     models: {},
     deepThinking: {},
+    thinkingEfforts: {},
     setName: (userId, name) => set((state) => ({ names: { ...state.names, [userId]: name } })),
     setModel: (userId, model) => set((state) => ({ models: { ...state.models, [userId]: model } })),
     setDeepThinking: (userId, enabled) => set((state) => ({ deepThinking: { ...state.deepThinking, [userId]: enabled } })),
+    setThinkingEffort: (userId, effort) => set((state) => ({ thinkingEfforts: { ...state.thinkingEfforts, [userId]: effort } })),
   }),
   { name: 'bh.assistant' },
 ))
@@ -70,4 +83,16 @@ export function useSetAssistantDeepThinking() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const setDeepThinking = useAssistantPreferences((state) => state.setDeepThinking)
   return (enabled: boolean) => setDeepThinking(userId, enabled)
+}
+
+export function useAssistantThinkingEffort(): AssistantThinkingEffort {
+  const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
+  const effort = useAssistantPreferences((state) => state.thinkingEfforts?.[userId])
+  return ASSISTANT_THINKING_EFFORTS.some((e) => e.id === effort) ? effort : DEFAULT_ASSISTANT_THINKING_EFFORT
+}
+
+export function useSetAssistantThinkingEffort() {
+  const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
+  const setThinkingEffort = useAssistantPreferences((state) => state.setThinkingEffort)
+  return (effort: AssistantThinkingEffort) => setThinkingEffort(userId, effort)
 }

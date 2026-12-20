@@ -14,9 +14,10 @@ import {
   useSetAssistantModel,
   useAssistantDeepThinking,
   useSetAssistantDeepThinking,
-  ASSISTANT_MODELS,
-  type AssistantModelId,
+  useAssistantThinkingEffort,
+  useSetAssistantThinkingEffort,
 } from '../../stores/assistant'
+import { AssistantModelMenu } from './AssistantModelMenu'
 import { useAuth } from '../../stores/auth'
 import {
   batchDeleteConversations,
@@ -117,6 +118,8 @@ export function AssistantPage() {
   const setModel = useSetAssistantModel()
   const deepThinking = useAssistantDeepThinking()
   const setDeepThinking = useSetAssistantDeepThinking()
+  const thinkingEffort = useAssistantThinkingEffort()
+  const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
@@ -912,13 +915,6 @@ export function AssistantPage() {
   const historyCount = history.data?.length ?? 0
   const allFilteredSelected =
     filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
-  const currentModelMeta = ASSISTANT_MODELS.find((m) => m.id === model) ?? ASSISTANT_MODELS[0]
-  const modelTierLabel =
-    deepThinking || model === 'deepseek-reasoner'
-      ? '深度推理'
-      : model === 'deepseek-chat'
-        ? '均衡'
-        : '快速'
 
   const statusText =
     error ||
@@ -1085,59 +1081,19 @@ export function AssistantPage() {
             </button>
           </div>
           <div className={styles.composerToolsRight}>
-            <div ref={modelMenuRef} className={styles.modelMenuWrap}>
-              <button
-                type="button"
-                className={styles.modelTrigger}
-                aria-expanded={modelMenuOpen}
-                aria-haspopup="listbox"
-                aria-label={`选择模型，当前 ${currentModelMeta.label}，${modelTierLabel}`}
-                title={`${currentModelMeta.label} · ${currentModelMeta.desc}`}
-                disabled={!!pending}
-                onClick={() => {
-                  setAttachMenuOpen(false)
-                  setModelMenuOpen((open) => !open)
-                }}
-              >
-                <span className={styles.modelDot} aria-hidden="true" />
-                <span className={styles.modelTriggerLabel}>{currentModelMeta.label}</span>
-                <span className={styles.modelTriggerTier}>{modelTierLabel}</span>
-                <svg className={styles.modelChevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              {modelMenuOpen && (
-                <div className={styles.modelMenu} role="listbox" aria-label="切换对话模型">
-                  {ASSISTANT_MODELS.map((item) => {
-                    const selected = item.id === model
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={styles.modelMenuItem}
-                        data-selected={selected ? 'true' : undefined}
-                        onClick={() => {
-                          setModel(item.id as AssistantModelId)
-                          setModelMenuOpen(false)
-                        }}
-                      >
-                        <span className={styles.composerMenuText}>
-                          <span className={styles.composerMenuTitle}>{item.label}</span>
-                          <span className={styles.composerMenuDesc}>{item.desc}</span>
-                        </span>
-                        {selected && (
-                          <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <AssistantModelMenu
+              containerRef={modelMenuRef}
+              model={model}
+              thinkingEffort={thinkingEffort}
+              open={modelMenuOpen}
+              disabled={!!pending}
+              onToggle={() => {
+                setAttachMenuOpen(false)
+                setModelMenuOpen((open) => !open)
+              }}
+              onSelectModel={setModel}
+              onSelectThinkingEffort={setThinkingEffort}
+            />
             <button
               type="button"
               className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
