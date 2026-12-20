@@ -387,6 +387,56 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("error", parse_sse(response.text)[-1][0])
         gateway.assert_not_called()
 
+    def test_learning_creation_preview_bundles_note_maps_and_courses(self):
+        self.input["message"] = "都行，创建吧"
+        note = {"title": "复习清单", "body": "测试内容", "paper": "cream",
+                "tags": [f"复习标签{i}" for i in range(30)]}
+        maps = [{"title": f"导图{i}", "subject": "数据结构"} for i in range(5)]
+        courses = [{"operation": "add_course", "course_name": f"示例课{i}",
+                    "meetings": [{"day": i + 1, "start": 1, "end": 1, "weeks": [1], "room": "线上"}]} for i in range(3)]
+        expected = {"notes": [note], "mind_maps": maps, "courses": courses}
+
+        async def bundled(_key, _messages, tools, **_kwargs):
+            self.assertIn("plan_learning_creation", [tool["function"]["name"] for tool in tools])
+            yield "message", tool_call("plan_learning_creation", **expected)
+
+        async def split(*_args, **_kwargs):
+            calls = [tool_call("create_note", **note),
+                     *[tool_call("mutate_mindmap", operation="create", **item) for item in maps],
+                     tool_call("plan_schedule_changes", changes=courses)]
+            batch = [reply["tool_calls"][0] for reply in calls]
+            for index, item in enumerate(batch):
+                item["id"] = str(index)
+            yield "message", {"tool_calls": batch}
+
+        for model in (bundled, split):
+            with self.subTest(model=model.__name__), patch("main.complete_stream", side_effect=model), \
+                    patch("main.gateway_data") as gateway:
+                response = self.client.post("/v7/stream", json=self.input)
+                event, reply = parse_sse(response.text)[-1]
+                self.assertEqual("done", event, reply)
+                self.assertEqual(expected, reply["learningCreation"])
+                gateway.assert_not_called()
+
+    def test_learning_creation_waits_for_queries_before_preview(self):
+        note = {"title": "今日复习", "body": "完成真实记录中的做题", "paper": "cream"}
+
+        async def fake_stream(_key, messages, _tools, **_kwargs):
+            if messages[-1]["role"] == "user":
+                calls = [tool_call("today_activity"), tool_call("create_note", **note)]
+                yield "message", {"tool_calls": [reply["tool_calls"][0] for reply in calls]}
+            else:
+                self.assertEqual("today_activity", messages[-2]["tool_call_id"])
+                self.assertEqual("尚未创建", json.loads(messages[-1]["content"])["status"])
+                yield "message", tool_call("plan_learning_creation", notes=[note])
+
+        with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data") as gateway:
+            response = self.client.post("/v7/stream", json=self.input)
+        event, reply = parse_sse(response.text)[-1]
+        self.assertEqual("done", event, reply)
+        self.assertEqual([note], reply["learningCreation"]["notes"])
+        gateway.assert_not_called()
+
     def test_title_rename_tool_only_proposes_a_preview(self):
         self.input["message"] = "去掉刚才那篇笔记和那张导图标题前的「【测试】」"
         arguments = {"prefix": "【测试】", "note_ids": [21], "mind_map_ids": [43]}

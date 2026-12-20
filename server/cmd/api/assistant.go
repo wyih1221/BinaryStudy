@@ -28,22 +28,23 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
-	Plan            json.RawMessage            `json:"notePlan,omitempty"`
-	SchedulePlan    json.RawMessage            `json:"schedulePlan,omitempty"`
-	ScheduleMutated bool                       `json:"scheduleMutated,omitempty"`
-	MindMapPlan     json.RawMessage            `json:"mindMapPlan,omitempty"`
-	MindMapMutated  bool                       `json:"mindMapMutated,omitempty"`
-	UtilityPlan     json.RawMessage            `json:"utilityPlan,omitempty"`
-	FortuneMutated  bool                       `json:"fortuneMutated,omitempty"`
-	FocusMutated    bool                       `json:"focusMutated,omitempty"`
-	Summary         string                     `json:"summary"`
-	Title           string                     `json:"title,omitempty"`
-	Message         string                     `json:"message"`
-	Note            *diaryInput                `json:"note,omitempty"`
-	OpenNoteID      int64                      `json:"openNoteId,omitempty"`
-	EditNote        *assistantNoteEditInput    `json:"editNote,omitempty"`
-	Rename          *assistantRenameInput      `json:"rename,omitempty"`
-	ScheduleChanges []assistantScheduleRequest `json:"scheduleChanges,omitempty"`
+	Plan             json.RawMessage            `json:"notePlan,omitempty"`
+	SchedulePlan     json.RawMessage            `json:"schedulePlan,omitempty"`
+	ScheduleMutated  bool                       `json:"scheduleMutated,omitempty"`
+	MindMapPlan      json.RawMessage            `json:"mindMapPlan,omitempty"`
+	MindMapMutated   bool                       `json:"mindMapMutated,omitempty"`
+	UtilityPlan      json.RawMessage            `json:"utilityPlan,omitempty"`
+	FortuneMutated   bool                       `json:"fortuneMutated,omitempty"`
+	FocusMutated     bool                       `json:"focusMutated,omitempty"`
+	Summary          string                     `json:"summary"`
+	Title            string                     `json:"title,omitempty"`
+	Message          string                     `json:"message"`
+	Note             *diaryInput                `json:"note,omitempty"`
+	OpenNoteID       int64                      `json:"openNoteId,omitempty"`
+	EditNote         *assistantNoteEditInput    `json:"editNote,omitempty"`
+	Rename           *assistantRenameInput      `json:"rename,omitempty"`
+	ScheduleChanges  []assistantScheduleRequest `json:"scheduleChanges,omitempty"`
+	LearningCreation *assistantLearningCreation `json:"learningCreation,omitempty"`
 }
 
 type assistantPreparedRun struct {
@@ -243,6 +244,18 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 		planCount++
 	}
 	if len(reply.ScheduleChanges) != 0 {
+		planCount++
+	}
+	if creation := reply.LearningCreation; creation != nil {
+		count := len(creation.Notes) + len(creation.MindMaps) + len(creation.Courses)
+		if count == 0 || count > 30 {
+			return nil, "一次批量创建需包含 1 至 30 个项目", nil
+		}
+		for _, course := range creation.Courses {
+			if course.Operation != "add_course" {
+				return nil, "批量创建只支持新增课表课程", nil
+			}
+		}
 		planCount++
 	}
 	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan, reply.UtilityPlan} {

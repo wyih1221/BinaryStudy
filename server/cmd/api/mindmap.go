@@ -348,18 +348,7 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 		}
 	}
 
-	tagsJSON, err := json.Marshal(tags)
-	if err != nil {
-		return nil, err
-	}
-	result, err := db.ExecContext(ctx,
-		"INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,tags,sort_order,data,created_at,updated_at) VALUES (?,0,NULL,?,?,?,?,0,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
-		owner, subject, chapter, title, tagsJSON, data,
-	)
-	if err != nil {
-		return nil, err
-	}
-	id, err := result.LastInsertId()
+	id, err := insertPersonalMindMap(ctx, db, owner, title, subject, chapter, tags, data)
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +357,21 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 		return nil, err
 	}
 	return gin.H{"item": item}, nil
+}
+
+func insertPersonalMindMap(ctx context.Context, db diaryWriter, owner int64, title, subject, chapter string, tags []string, data string) (int64, error) {
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return 0, err
+	}
+	result, err := db.ExecContext(ctx,
+		"INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,tags,sort_order,data,created_at,updated_at) VALUES (?,0,NULL,?,?,?,?,0,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
+		owner, subject, chapter, title, tagsJSON, data,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 func mindMapUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {

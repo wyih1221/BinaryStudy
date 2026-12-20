@@ -397,7 +397,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 	answer := assistantMessage{Role: "assistant", Content: reply.Message}
-	if len(reply.ScheduleChanges) != 0 {
+	if reply.LearningCreation != nil {
+		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, reply.LearningCreation, prep.activity.Date)
+		if err != nil {
+			return nil, err
+		}
+		answer.Content = "这是批量创建预览。请核对笔记、思维导图和课程内容，确认后才会保存。"
+	} else if len(reply.ScheduleChanges) != 0 {
 		answer.ScheduleChanges, err = previewScheduleChanges(ctx, tx, owner, reply.ScheduleChanges)
 		if err != nil {
 			return nil, err

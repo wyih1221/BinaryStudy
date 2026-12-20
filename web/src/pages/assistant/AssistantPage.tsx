@@ -550,6 +550,10 @@ export function AssistantPage() {
       }
       if (edit.action === 'confirm' && updated.scheduleChanges?.status === 'applied' && !updated.scheduleChanges.retry) {
         void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+        if (updated.scheduleChanges.creation) {
+          void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+          void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+        }
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '更新失败，请重试')

@@ -38,6 +38,10 @@ type assistantScheduleItem struct {
 	Status  string                   `json:"status,omitempty"`
 	Reason  string                   `json:"reason,omitempty"`
 	Patches []schedulePatch          `json:"patches,omitempty"`
+	Note    *diaryInput              `json:"newNote,omitempty"`
+	NewMap  *assistantMapDraft       `json:"newMap,omitempty"`
+	Detail  string                   `json:"detail,omitempty"`
+	URL     string                   `json:"url,omitempty"`
 }
 
 type assistantScheduleChanges struct {
@@ -46,6 +50,7 @@ type assistantScheduleChanges struct {
 	Revision int                     `json:"revision"`
 	Items    []assistantScheduleItem `json:"items"`
 	Retry    []assistantScheduleItem `json:"retry,omitempty"`
+	Creation bool                    `json:"creation,omitempty"`
 }
 
 const scheduleChangesKind = "schedule"
@@ -392,6 +397,9 @@ func applyScheduleItem(ctx context.Context, tx *sql.Tx, owner int64, current sch
 	if item.Status == "failed" {
 		return current, nil
 	}
+	if item.Note != nil || item.NewMap != nil {
+		return current, applyLearningCreationItem(ctx, tx, owner, item)
+	}
 	if len(item.Patches) == 0 {
 		if item.Status == "skipped" {
 			latest, _, err := prepareScheduleItem(current, item.Request, item.Index, time.Now().In(statsLocation).Format(time.DateOnly))
@@ -555,6 +563,9 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			plan.Retry = nil
 		} else {
 			plan.Status, message.Content = "cancelled", "已取消课表修改。"
+			if plan.Creation {
+				message.Content = "已取消批量创建。"
+			}
 		}
 		return true, nil
 	case pending && action == "confirm":
@@ -586,6 +597,9 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			}
 		}
 		message.Content = fmt.Sprintf("课表已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
+		if plan.Creation {
+			message.Content = fmt.Sprintf("创建结果已逐项回读。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
+		}
 		return true, nil
 	case !pending && plan.Status == "applied" && action == "retry":
 		base, err := readAssistantSchedule(ctx, tx, owner, false)
@@ -594,7 +608,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		}
 		today := time.Now().In(statsLocation).Format(time.DateOnly)
 		for _, failed := range plan.Items {
-			if failed.Status != "failed" {
+			if failed.Status != "failed" || failed.Request.Operation == "" {
 				continue
 			}
 			item, next, err := prepareScheduleItem(base, failed.Request, failed.Index, today)

@@ -227,7 +227,7 @@ export function applyFields(item: Target, plan: NotePlan): DiaryInput {
     .filter(tag => !plan.remove_tags?.includes(tag))
   const date = plan.date ?? item.date
   if (!isMatch(date, 'yyyy-MM-dd')) throw new Error('日期无效')
-  if (tags.length > 20 || tags.some(tag => !tag.trim() || [...tag].length > 30)) throw new Error('标签数量或长度超限')
+  if (tags.length > 30 || tags.some(tag => !tag.trim() || [...tag].length > 30)) throw new Error('标签数量或长度超限')
   const body = plan.body ?? item.body
   return {
     title: plan.title ?? item.title,

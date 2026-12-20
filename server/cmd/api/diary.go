@@ -474,8 +474,8 @@ func (input *diaryInput) normalize() error {
 			tags = append(tags, tag)
 		}
 	}
-	if len(tags) > 20 {
-		return diaryInputError("标签最多 20 个")
+	if len(tags) > 30 {
+		return diaryInputError("一篇笔记最多 30 个标签")
 	}
 	input.Tags = tags
 	if len(input.Photos) > 50 {

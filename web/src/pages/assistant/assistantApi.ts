@@ -49,15 +49,19 @@ export interface ScheduleChangePlan {
   revision: number
   items: ScheduleChangeItem[]
   retry?: ScheduleChangeItem[]
+  creation?: boolean
 }
 
 interface ScheduleChangeItem {
   index: number
+  request?: { operation?: string }
   label: string
   before?: string
   after?: string
   status?: 'succeeded' | 'failed' | 'skipped'
   reason?: string
+  detail?: string
+  url?: string
 }
 
 export interface Transcript {
