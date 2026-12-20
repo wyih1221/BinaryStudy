@@ -211,7 +211,7 @@
   accent-color: var(--grape);
 }
 
-/* ---------- 右侧主对话区（方案 B：轻浮动角标 + 欢迎态居中输入） ---------- */
+/* ---------- 右侧主对话区（极简顶栏 + 欢迎态留白居中 + 贴底输入区） ---------- */
 .stage {
   position: relative;
   flex: 1;
@@ -222,32 +222,13 @@
   background: var(--paper);
 }
 
-.floatBar {
+.stageHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 16px 4px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px 4px;
   flex-shrink: 0;
-}
-
-.modelPicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  max-width: 48%;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper-2);
-  color: var(--ink);
-  flex-shrink: 0;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.modelPicker:hover {
-  border-color: var(--grape);
 }
 
 .modelDot {
@@ -258,47 +239,13 @@
   flex-shrink: 0;
 }
 
-.modelSelect {
-  min-width: 0;
-  max-width: 100%;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  outline: none;
-  padding-right: 2px;
-}
-
-.modelSelect:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.floatPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 34px;
-  max-width: min(100%, 420px);
-  padding: 0 8px 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
-  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.05);
-}
-
 .floatToggleBtn {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink-faint);
   cursor: pointer;
@@ -313,10 +260,10 @@
 
 .floatTitle {
   min-width: 0;
+  max-width: min(100%, 480px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-right: 4px;
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
@@ -358,27 +305,27 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: 24px 20px 56px;
+  padding: 24px 20px;
 }
 
 .welcomeHeading {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 14px;
   text-align: center;
 }
 
-.welcomeSpark {
+.welcomeIcon {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
   background: var(--grape-soft);
+  border: 1px solid var(--grape-soft2);
   color: var(--grape);
-  font-size: 20px;
   flex-shrink: 0;
 }
 
@@ -387,54 +334,8 @@
   overflow-wrap: anywhere;
   font-size: 24px;
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.3;
   color: var(--ink);
-}
-
-.welcomeComposer {
-  width: 100%;
-  max-width: 720px;
-}
-
-.promptPills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 720px;
-}
-
-.promptPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper-2);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-.promptPill svg {
-  color: var(--grape);
-  flex-shrink: 0;
-}
-
-.promptPill:hover:not(:disabled) {
-  border-color: var(--grape);
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-}
-
-.promptPill:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 /* ---------- 消息滚动区 ---------- */
@@ -1143,18 +1044,19 @@
 
 /* ---------- 输入区 ---------- */
 .composerWrap {
-  padding: 8px 20px 16px;
+  flex-shrink: 0;
+  padding: 8px 20px 24px;
   background: var(--paper);
 }
 
 .composerBox {
   position: relative;
   width: 100%;
-  max-width: 720px;
+  max-width: 680px;
   margin: 0 auto;
-  padding: 12px 14px 10px;
+  padding: 14px 14px 10px;
   border: 1px solid var(--line-strong);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--paper);
   box-shadow: var(--shadow-soft);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -1168,7 +1070,7 @@
 .composerInput {
   display: block;
   width: 100%;
-  min-height: 26px;
+  min-height: 44px;
   max-height: 160px;
   padding: 2px 4px;
   border: 0;
@@ -1199,23 +1101,242 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
-.composerMeta {
+.composerToolsLeft {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1;
+  flex-shrink: 0;
+}
+
+.composerToolsRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.composerActions {
+.menuAnchor {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.modelMenuWrap {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.composerPlusBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.composerPlusBtn:hover:not(:disabled) {
+  border-color: var(--grape);
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+}
+
+.composerPlusBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composerMenu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 35;
+  min-width: 192px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow-float);
+  display: grid;
+  gap: 2px;
+}
+
+.composerMenuItem {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.composerMenuItem:hover {
+  background: var(--cream);
+}
+
+.composerMenuAt {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--grape);
   flex-shrink: 0;
+}
+
+.composerMenuText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.composerMenuTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.composerMenuDesc {
+  font-size: 12px;
+  color: var(--ink-faint);
+  line-height: 1.3;
+}
+
+.modelTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: min(240px, 100%);
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.modelTrigger:hover:not(:disabled) {
+  border-color: var(--grape);
+}
+
+.modelTrigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modelTriggerLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modelTriggerTier {
+  color: var(--ink-faint);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.modelChevron {
+  color: var(--ink-faint);
+  flex-shrink: 0;
+}
+
+.modelMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 35;
+  width: 236px;
+  max-width: calc(100vw - 48px);
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow-float);
+  display: grid;
+  gap: 2px;
+}
+
+.modelMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.modelMenuItem:hover {
+  background: var(--cream);
+}
+
+.modelMenuItem[data-selected='true'] {
+  background: var(--grape-soft);
+}
+
+.modelCheck {
+  color: var(--grape);
+  flex-shrink: 0;
+}
+
+.modelMenuHint {
+  margin: 4px 2px 0;
+  padding: 6px 8px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-faint);
+  line-height: 1.4;
+}
+
+.composerBelow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 680px;
+  min-height: 18px;
+  margin: 6px auto 0;
+  padding: 0 6px;
 }
 
 .composerStatus {
@@ -1243,6 +1364,7 @@
   height: 34px;
   padding: 0;
   border-radius: 999px;
+  flex-shrink: 0;
 }
 
 /* ---------- 移动端与触屏适配 ---------- */
@@ -1699,21 +1821,50 @@
 }
 
 @media (max-width: 767px) {
-  .floatBar {
+  .stageHeader {
     padding: 10px 12px 2px;
   }
 
   .welcomeCenter {
-    padding: 20px 12px 36px;
-    gap: 16px;
+    padding: 20px 12px;
   }
 
   .composerWrap {
-    padding: 8px 12px 12px;
+    padding: 6px 12px 14px;
   }
 
   .shortcutHint {
     display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .composerBox {
+    padding: 12px 10px 10px;
+  }
+
+  .composerFooter {
+    gap: 6px;
+  }
+
+  .composerToolsLeft,
+  .composerToolsRight {
+    gap: 4px;
+  }
+
+  .modelTriggerTier {
+    display: none;
+  }
+
+  .modelTrigger {
+    max-width: 100%;
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .composerToolBtn {
+    padding: 0 8px;
+    gap: 4px;
   }
 }
 
@@ -1725,13 +1876,16 @@
   .historyRowActions,
   .floatToggleBtn,
   .noteCard,
-  .promptPill,
   .composerBox,
+  .composerPlusBtn,
+  .composerMenuItem,
+  .composerToolBtn,
+  .modelTrigger,
+  .modelMenuItem,
   .textAction,
   .iconActionBtn,
   .toolStepsToggle,
-  .toolStepsChevron,
-  .modelPicker {
+  .toolStepsChevron {
     transition: none;
   }
 

@@ -60,89 +60,11 @@ import {
 import { MentionPopover } from './MentionPopover'
 import styles from './AssistantPage.module.css'
 
-const starterPrompts = [
-  {
-    id: 'summary',
-    title: '总结今日学习',
-    desc: '汇总今天的做题与专注，生成一篇浅蓝色笔记',
-    prompt: '总结我今天的学习，写成一篇浅蓝色笔记',
-  },
-  {
-    id: 'stats',
-    title: '查看今日进度',
-    desc: '统计今天完成的题目数量与专注时长',
-    prompt: '帮我统计今天做了多少题、专注了多久',
-  },
-  {
-    id: 'search',
-    title: '检索个人笔记',
-    desc: '按标题、关键词或日期找回之前写过的笔记',
-    prompt: '帮我找一下我之前写过的学习笔记',
-  },
-  {
-    id: 'qa',
-    title: '知识点答疑',
-    desc: '梳理数据结构中栈和队列的核心区别与应用场景',
-    prompt: '帮我梳理一下数据结构中栈和队列的核心区别',
-  },
-  {
-    id: 'coach',
-    title: '按错题组卷',
-    desc: '诊断最近错题并生成可开始的个人练习',
-    prompt: '根据最近错题生成复练',
-  },
-  {
-    id: 'coach-review',
-    title: '复评上次练习',
-    desc: '按同一批错题比较复练前后的作答结果',
-    prompt: '复评复练结果',
-  },
-  {
-    id: 'rename',
-    title: '批量改标题',
-    desc: '输入要删除的标题前缀，发送后查看预览',
-    prompt: '去掉所有笔记和个人思维导图标题的「」前缀',
-  },
-] as const
-
-function PromptIcon({ id }: { id: (typeof starterPrompts)[number]['id'] }) {
-  if (id === 'summary') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      </svg>
-    )
-  }
-  if (id === 'stats' || id === 'coach-review') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 3v18h18" />
-        <path d="m19 9-5 5-4-4-3 3" />
-      </svg>
-    )
-  }
-  if (id === 'coach') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M8 3H5v18h14V3h-3M9 11l2 2 4-4M9 17h6" />
-        <rect x="8" y="2" width="8" height="4" rx="1" />
-      </svg>
-    )
-  }
-  if (id === 'search') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </svg>
-    )
-  }
+function EditIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-      <path d="M12 17h.01" />
-      <circle cx="12" cy="12" r="10" />
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
     </svg>
   )
 }
@@ -251,6 +173,10 @@ export function AssistantPage() {
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
   const [previewImage, setPreviewImage] = useState<ChatImage | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const attachMenuRef = useRef<HTMLDivElement>(null)
+  const modelMenuRef = useRef<HTMLDivElement>(null)
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [mentionState, setMentionState] = useState<{ open: boolean; query: string; triggerStart: number | null }>({
     open: false,
     query: '',
@@ -344,7 +270,34 @@ export function AssistantPage() {
     setStoppedTurn(null)
     setFailedTurn(null)
     setMentionState({ open: false, query: '', triggerStart: null })
+    setAttachMenuOpen(false)
+    setModelMenuOpen(false)
   }, [currentId])
+
+  useEffect(() => {
+    if (!attachMenuOpen && !modelMenuOpen) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node
+      if (attachMenuOpen && !attachMenuRef.current?.contains(target)) {
+        setAttachMenuOpen(false)
+      }
+      if (modelMenuOpen && !modelMenuRef.current?.contains(target)) {
+        setModelMenuOpen(false)
+      }
+    }
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setAttachMenuOpen(false)
+        setModelMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [attachMenuOpen, modelMenuOpen])
 
   useLayoutEffect(() => {
     const list = messageListRef.current
@@ -775,12 +728,6 @@ export function AssistantPage() {
     }
   }
 
-  function handleStarterClick(prompt: string) {
-    if (!pending && (currentId == null || transcript.data || USE_MOCK)) {
-      void send(prompt, { restoreInputOnAbort: false })
-    }
-  }
-
   function openRenameModal(conv: Conversation) {
     setRenameTarget(conv)
     setRenameDraft(conv.title)
@@ -960,162 +907,260 @@ export function AssistantPage() {
   const historyCount = history.data?.length ?? 0
   const allFilteredSelected =
     filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
+  const currentModelMeta = ASSISTANT_MODELS.find((m) => m.id === model) ?? ASSISTANT_MODELS[0]
+  const modelTierLabel =
+    deepThinking || model === 'deepseek-reasoner'
+      ? '深度推理'
+      : model === 'deepseek-chat'
+        ? '均衡'
+        : '快速'
 
   const composerNode = (
-    <div className={styles.composerBox}>
-      <MentionPopover
-        open={mentionState.open}
-        owner={owner}
-        query={mentionState.query}
-        selected={references}
-        onSelect={handleSelectReference}
-        onClose={() => setMentionState({ open: false, query: '', triggerStart: null })}
-      />
-      {localDraftNotice && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
-          <span className="min-w-0 break-words">{localDraftNotice.text}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            {localDraftNotice.count > 0 && (
-              <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
-            )}
-            <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
+    <>
+      <div className={styles.composerBox}>
+        <MentionPopover
+          open={mentionState.open}
+          owner={owner}
+          query={mentionState.query}
+          selected={references}
+          onSelect={handleSelectReference}
+          onClose={() => setMentionState({ open: false, query: '', triggerStart: null })}
+        />
+        {localDraftNotice && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
+            <span className="min-w-0 break-words">{localDraftNotice.text}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {localDraftNotice.count > 0 && (
+                <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
+              )}
+              <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
+            </div>
+          </div>
+        )}
+        {attached && (
+          <button type="button" className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
+            <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
+          </button>
+        )}
+        <ReferenceChips
+          items={references}
+          onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
+        />
+        <ImageAttachments
+          images={images}
+          onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+          onPreview={(img) => setPreviewImage(img)}
+        />
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void addImageFiles(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        <textarea
+          ref={textareaRef}
+          className={styles.composerInput}
+          rows={2}
+          aria-label="消息"
+          aria-describedby="assistant-status"
+          maxLength={10000}
+          placeholder={`向 ${name} 提问，输入 @ 引用资料，或粘贴图片…`}
+          value={message}
+          disabled={composerDisabled}
+          onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
+          onPaste={(e) => {
+            const files = e.clipboardData?.files
+            if (files && Array.from(files).some((f) => f.type.startsWith('image/'))) {
+              e.preventDefault()
+              void addImageFiles(files)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (mentionState.open && event.key === 'Escape') {
+              event.preventDefault()
+              setMentionState({ open: false, query: '', triggerStart: null })
+              return
+            }
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending && !mentionState.open) {
+              event.preventDefault()
+              void send()
+            }
+          }}
+        />
+        <div className={styles.composerFooter}>
+          <div className={styles.composerToolsLeft}>
+            <div ref={attachMenuRef} className={styles.menuAnchor}>
+              <button
+                type="button"
+                className={styles.composerPlusBtn}
+                aria-label="添加图片或引用资料"
+                aria-expanded={attachMenuOpen}
+                aria-haspopup="menu"
+                title="添加图片或引用资料"
+                disabled={composerDisabled || isStreaming}
+                onClick={() => {
+                  setModelMenuOpen(false)
+                  setAttachMenuOpen((open) => !open)
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+              {attachMenuOpen && (
+                <div className={styles.composerMenu} role="menu" aria-label="添加附件或引用">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.composerMenuItem}
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      imageInputRef.current?.click()
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                      <circle cx="9" cy="9" r="2" />
+                      <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                    </svg>
+                    <span className={styles.composerMenuText}>
+                      <span className={styles.composerMenuTitle}>上传图片</span>
+                      <span className={styles.composerMenuDesc}>最多 4 张</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.composerMenuItem}
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      setMentionState((prev) =>
+                        prev.open ? { open: false, query: '', triggerStart: null } : { open: true, query: '', triggerStart: null },
+                      )
+                    }}
+                  >
+                    <span className={styles.composerMenuAt} aria-hidden="true">@</span>
+                    <span className={styles.composerMenuText}>
+                      <span className={styles.composerMenuTitle}>@ 引用资料</span>
+                      <span className={styles.composerMenuDesc}>笔记 / 错题 / 导图</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className={styles.composerToolBtn}
+              aria-pressed={deepThinking}
+              data-active={deepThinking ? 'true' : undefined}
+              disabled={composerDisabled || isStreaming}
+              title="开启后展示深度思考过程并持久保存"
+              onClick={() => setDeepThinking(!deepThinking)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
+                <path d="M9 21h6" />
+              </svg>
+              <span>深度思考</span>
+            </button>
+          </div>
+          <div className={styles.composerToolsRight}>
+            <div ref={modelMenuRef} className={styles.modelMenuWrap}>
+              <button
+                type="button"
+                className={styles.modelTrigger}
+                aria-expanded={modelMenuOpen}
+                aria-haspopup="listbox"
+                aria-label={`选择模型，当前 ${currentModelMeta.label}，${modelTierLabel}`}
+                title={`${currentModelMeta.label} · ${currentModelMeta.desc}`}
+                disabled={!!pending}
+                onClick={() => {
+                  setAttachMenuOpen(false)
+                  setModelMenuOpen((open) => !open)
+                }}
+              >
+                <span className={styles.modelDot} aria-hidden="true" />
+                <span className={styles.modelTriggerLabel}>{currentModelMeta.label}</span>
+                <span className={styles.modelTriggerTier}>{modelTierLabel}</span>
+                <svg className={styles.modelChevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {modelMenuOpen && (
+                <div className={styles.modelMenu} role="listbox" aria-label="切换对话模型">
+                  {ASSISTANT_MODELS.map((item) => {
+                    const selected = item.id === model
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={styles.modelMenuItem}
+                        data-selected={selected ? 'true' : undefined}
+                        onClick={() => {
+                          setModel(item.id as AssistantModelId)
+                          setModelMenuOpen(false)
+                        }}
+                      >
+                        <span className={styles.composerMenuText}>
+                          <span className={styles.composerMenuTitle}>{item.label}</span>
+                          <span className={styles.composerMenuDesc}>{item.desc}</span>
+                        </span>
+                        {selected && (
+                          <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                    )
+                  })}
+                  <p className={styles.modelMenuHint}>
+                    {deepThinking ? '当前已开启深度思考' : '可配合左侧「深度思考」展示推理过程'}
+                  </p>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
+              aria-label={isStreaming ? '停止生成' : '发送消息'}
+              title={isStreaming ? '停止' : '发送'}
+              disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0))}
+              onClick={() => (isStreaming ? cancelStreaming() : void send())}
+            >
+              {isStreaming ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              ) : (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 19V5" />
+                  <path d="m5 12 7-7 7 7" />
+                </svg>
+              )}
+            </button>
           </div>
         </div>
-      )}
-      {attached && (
-        <button type="button" className="bh-btn bh-btn-ghost max-w-full" disabled={!!pending} onClick={() => setAttached(undefined)}>
-          <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
-        </button>
-      )}
-      <ReferenceChips
-        items={references}
-        onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
-      />
-      <ImageAttachments
-        images={images}
-        onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
-        onPreview={(img) => setPreviewImage(img)}
-      />
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        onChange={(e) => {
-          if (e.target.files) void addImageFiles(e.target.files)
-          e.target.value = ''
-        }}
-      />
-      <textarea
-        ref={textareaRef}
-        className={styles.composerInput}
-        rows={1}
-        aria-label="消息"
-        aria-describedby="assistant-status"
-        maxLength={10000}
-        placeholder={`向 ${name} 提问，输入 @ 可引用资料，支持粘贴或上传图片…`}
-        value={message}
-        disabled={composerDisabled}
-        onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
-        onPaste={(e) => {
-          const files = e.clipboardData?.files
-          if (files && Array.from(files).some((f) => f.type.startsWith('image/'))) {
-            e.preventDefault()
-            void addImageFiles(files)
-          }
-        }}
-        onKeyDown={(event) => {
-          if (mentionState.open && event.key === 'Escape') {
-            event.preventDefault()
-            setMentionState({ open: false, query: '', triggerStart: null })
-            return
-          }
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending && !mentionState.open) {
-            event.preventDefault()
-            void send()
-          }
-        }}
-      />
-      <div className={styles.composerFooter}>
-        <div className={styles.composerMeta}>
-          <button
-            type="button"
-            className={styles.composerToolBtn}
-            disabled={composerDisabled || isStreaming}
-            title="上传图片或截图提问（最多 4 张）"
-            onClick={() => imageInputRef.current?.click()}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-              <circle cx="9" cy="9" r="2" />
-              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-            </svg>
-            <span>图片</span>
-          </button>
-          <button
-            type="button"
-            className={styles.composerToolBtn}
-            data-active={mentionState.open ? 'true' : undefined}
-            disabled={composerDisabled || isStreaming}
-            title="引用个人笔记、错题或思维导图"
-            onClick={() =>
-              setMentionState((prev) =>
-                prev.open ? { open: false, query: '', triggerStart: null } : { open: true, query: '', triggerStart: null },
-              )
-            }
-          >
-            <span>@</span>
-            <span>引用</span>
-          </button>
-          <button
-            type="button"
-            className={styles.composerToolBtn}
-            aria-pressed={deepThinking}
-            data-active={deepThinking ? 'true' : undefined}
-            disabled={composerDisabled || isStreaming}
-            title="开启后展示深度思考过程并持久保存"
-            onClick={() => setDeepThinking(!deepThinking)}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
-              <path d="M9 21h6" />
-            </svg>
-            <span>深度思考</span>
-          </button>
-          <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
-            {error ||
-              (isStreaming
-                ? '助手正在生成，点击右侧停止按钮可随时取消…'
-                : USE_MOCK
-                  ? '本地演示模式'
-                  : <span className={styles.shortcutHint}>Enter 发送</span>)}
-          </p>
-        </div>
-        <div className={styles.composerActions}>
-          {message.length > 0 && <span className={styles.charCount}>{message.length}/10000</span>}
-          <button
-            type="button"
-            className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
-            aria-label={isStreaming ? '停止生成' : '发送消息'}
-            title={isStreaming ? '停止' : '发送'}
-            disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0))}
-            onClick={() => (isStreaming ? cancelStreaming() : void send())}
-          >
-            {isStreaming ? (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="2" />
-              </svg>
-            ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 19V5" />
-                <path d="m5 12 7-7 7 7" />
-              </svg>
-            )}
-          </button>
-        </div>
       </div>
-    </div>
+      <div className={styles.composerBelow}>
+        <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
+          {error ||
+            (isStreaming
+              ? '助手正在生成，点击右侧停止按钮可随时取消…'
+              : USE_MOCK
+                ? '本地演示模式'
+                : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
+        </p>
+        {message.length > 0 && <span className={styles.charCount}>{message.length}/10000</span>}
+      </div>
+    </>
   )
 
   return (
@@ -1264,7 +1309,7 @@ export function AssistantPage() {
                                 title="重命名"
                                 onClick={() => openRenameModal(item)}
                               >
-                                <PromptIcon id="summary" />
+                                <EditIcon />
                               </button>
                               <DeleteIconButton aria-label={`删除「${item.title}」`} title="删除对话" onClick={() => confirmDeleteSingle(item)} />
                             </div>
@@ -1282,59 +1327,45 @@ export function AssistantPage() {
         </aside>
 
         <section className={styles.stage} aria-label="助手对话">
-          <header className={styles.floatBar}>
-            <div className={styles.floatPill}>
-              <button
-                type="button"
-                className={styles.floatToggleBtn}
-                onClick={toggleHistoryPane}
-                aria-label="切换会话历史栏"
-                title="切换会话历史栏"
+          <header className={styles.stageHeader}>
+            <button
+              type="button"
+              className={styles.floatToggleBtn}
+              onClick={toggleHistoryPane}
+              aria-label="切换会话历史栏"
+              title="切换会话历史栏"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <path d="M9 3v18" />
-                </svg>
-              </button>
-              <span className={styles.floatTitle}>{currentConversation?.title || `${name} · 新对话`}</span>
-              {currentConversation && (
-                <button
-                  type="button"
-                  className={iconStyles.button}
-                  title="重命名对话"
-                  aria-label="重命名对话"
-                  onClick={() => openRenameModal(currentConversation)}
-                >
-                  <PromptIcon id="summary" />
-                </button>
-              )}
-            </div>
-            <label className={styles.modelPicker} title="切换当前对话模型">
-              <span className={styles.modelDot} aria-hidden="true" />
-              <select
-                className={styles.modelSelect}
-                aria-label="选择模型"
-                disabled={!!pending}
-                value={model}
-                onChange={(e) => setModel(e.target.value as AssistantModelId)}
-              >
-                {ASSISTANT_MODELS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M9 3v18" />
+              </svg>
+            </button>
+            {hasMessages && (
+              <>
+                <span className={styles.floatTitle}>{currentConversation?.title || `${name} · 新对话`}</span>
+                {currentConversation && (
+                  <button
+                    type="button"
+                    className={iconStyles.button}
+                    title="重命名对话"
+                    aria-label="重命名对话"
+                    onClick={() => openRenameModal(currentConversation)}
+                  >
+                    <EditIcon />
+                  </button>
+                )}
+              </>
+            )}
           </header>
 
           {currentId != null && transcript.isError ? (
@@ -1631,44 +1662,20 @@ export function AssistantPage() {
                   </div>
                 )}
               </div>
-
-              <div className={styles.composerWrap}>{composerNode}</div>
             </>
           ) : (
             <div className={styles.welcomeCenter}>
               <div className={styles.welcomeHeading}>
-                <span className={styles.welcomeSpark} aria-hidden="true">✦</span>
-                <h1 className={styles.welcomeTitle}>你好，我是 {name}</h1>
-              </div>
-              <div className={styles.welcomeComposer}>{composerNode}</div>
-              <div className={styles.promptPills}>
-                {starterPrompts.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={styles.promptPill}
-                    title={item.desc}
-                    disabled={!!pending || (currentId != null && !transcript.data && !USE_MOCK)}
-                    onClick={() => {
-                      if (item.id === 'rename') {
-                        setMessage(item.prompt)
-                        requestAnimationFrame(() => {
-                          const position = item.prompt.indexOf('」')
-                          textareaRef.current?.focus()
-                          textareaRef.current?.setSelectionRange(position, position)
-                        })
-                      } else {
-                        handleStarterClick(item.prompt)
-                      }
-                    }}
-                  >
-                    <PromptIcon id={item.id} />
-                    <span>{item.title}</span>
-                  </button>
-                ))}
+                <span className={styles.welcomeIcon} aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9L12 3z" />
+                  </svg>
+                </span>
+                <h1 className={styles.welcomeTitle}>你想让我帮你学什么？</h1>
               </div>
             </div>
           )}
+          <div className={styles.composerWrap}>{composerNode}</div>
         </section>
         </div>
       </div>
