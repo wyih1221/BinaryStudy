@@ -18,9 +18,14 @@ type assistantLearningMap struct {
 }
 
 type assistantLearningCreation struct {
-	Notes    []diaryInput               `json:"notes"`
+	Notes    []assistantLearningNote    `json:"notes"`
 	MindMaps []assistantLearningMap     `json:"mind_maps"`
 	Courses  []assistantScheduleRequest `json:"courses"`
+}
+
+type assistantLearningNote struct {
+	diaryInput
+	RequestedTagCount int `json:"requested_tag_count"`
 }
 
 type assistantMapDraft struct {
@@ -62,8 +67,12 @@ func prepareLearningMap(input assistantLearningMap) (assistantMapDraft, error) {
 
 func previewLearningCreation(ctx context.Context, tx *sql.Tx, owner int64, input *assistantLearningCreation, today string) (*assistantScheduleChanges, error) {
 	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", Creation: true}
-	for _, note := range input.Notes {
+	for _, proposed := range input.Notes {
+		note := proposed.diaryInput
 		item := assistantScheduleItem{Index: len(plan.Items), Label: "新建笔记 · " + note.Title}
+		note.Tags = uniqueDiaryTags(note.Tags)
+		requested := max(proposed.RequestedTagCount, len(note.Tags))
+		note.Tags = note.Tags[:min(len(note.Tags), maxDiaryTags)]
 		if note.Date == "" {
 			note.Date = today
 		}
@@ -77,6 +86,10 @@ func previewLearningCreation(ctx context.Context, tx *sql.Tx, owner int64, input
 			item.Note = &note
 			item.After = fmt.Sprintf("%d 个标签：%s", len(note.Tags), strings.Join(note.Tags, "、"))
 			item.Detail = note.Body
+			if requested > maxDiaryTags {
+				item.Status = "deferred"
+				item.Reason = fmt.Sprintf("要求 %d 个标签，超过每篇笔记 %d 个的上限。笔记暂未创建。", requested, maxDiaryTags)
+			}
 		}
 		plan.Items = append(plan.Items, item)
 	}
@@ -105,6 +118,58 @@ func previewLearningCreation(ctx context.Context, tx *sql.Tx, owner int64, input
 		}
 	}
 	return plan, nil
+}
+
+func previewReducedLearningNotes(plan *assistantScheduleChanges) bool {
+	if !plan.Creation || plan.Status == "cancelled" || len(plan.Retry) != 0 {
+		return false
+	}
+	changed := false
+	for i, item := range plan.Items {
+		if item.Status != "deferred" || item.Note == nil {
+			continue
+		}
+		item.Status, item.Reason = "", ""
+		if plan.Status == "pending" {
+			plan.Items[i] = item
+		} else {
+			plan.Retry = append(plan.Retry, item)
+		}
+		changed = true
+	}
+	return changed
+}
+
+func deferredLearningNoteMessage(plan *assistantScheduleChanges) string {
+	var notesDeferred, maps, courses int
+	for _, item := range plan.Items {
+		switch {
+		case item.Status == "deferred":
+			notesDeferred++
+		case item.Status == "succeeded" && item.NewMap != nil:
+			maps++
+		case item.Status == "succeeded" && item.Request.Operation == "add_course":
+			courses++
+		}
+	}
+	if notesDeferred == 0 {
+		return ""
+	}
+	if plan.Status == "pending" {
+		return "笔记标签超过 30 个的上限，暂未加入创建项目。你可以先确认其余项目，也可以减少标签后一起创建。"
+	}
+	var completed []string
+	if maps > 0 {
+		completed = append(completed, fmt.Sprintf("%d 张思维导图", maps))
+	}
+	if courses > 0 {
+		completed = append(completed, fmt.Sprintf("%d 门课程", courses))
+	}
+	message := ""
+	if len(completed) > 0 {
+		message = "已创建并核对 " + strings.Join(completed, "和") + "。"
+	}
+	return message + "超出标签上限的笔记还没有创建。要减少标签后补建吗？"
 }
 
 func applyLearningCreationItem(ctx context.Context, tx *sql.Tx, owner int64, item *assistantScheduleItem) error {

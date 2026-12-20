@@ -430,6 +430,8 @@ func bindDiaryInput(c *gin.Context) (diaryInput, error) {
 	return input, nil
 }
 
+const maxDiaryTags = 30
+
 func (input *diaryInput) normalize() error {
 	input.Title = strings.TrimSpace(input.Title)
 	if utf8.RuneCountInString(input.Title) > 200 {
@@ -459,22 +461,13 @@ func (input *diaryInput) normalize() error {
 	if utf8.RuneCountInString(input.Mood) > 40 {
 		return diaryInputError("心情最多 40 个字")
 	}
-	tags := make([]string, 0, len(input.Tags))
-	seen := make(map[string]bool, len(input.Tags))
-	for _, tag := range input.Tags {
-		tag = strings.TrimSpace(tag)
-		if tag == "" {
-			continue
-		}
+	tags := uniqueDiaryTags(input.Tags)
+	for _, tag := range tags {
 		if utf8.RuneCountInString(tag) > 30 {
 			return diaryInputError("单个标签最多 30 个字")
 		}
-		if !seen[tag] {
-			seen[tag] = true
-			tags = append(tags, tag)
-		}
 	}
-	if len(tags) > 30 {
+	if len(tags) > maxDiaryTags {
 		return diaryInputError("一篇笔记最多 30 个标签")
 	}
 	input.Tags = tags
@@ -517,6 +510,19 @@ func (input *diaryInput) normalize() error {
 		input.Photos = []diaryPhoto{}
 	}
 	return nil
+}
+
+func uniqueDiaryTags(raw []string) []string {
+	tags := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, tag := range raw {
+		tag = strings.TrimSpace(tag)
+		if tag != "" && !seen[tag] {
+			seen[tag] = true
+			tags = append(tags, tag)
+		}
+	}
+	return tags
 }
 
 func newDiaryPhotoID() (string, error) {

@@ -403,6 +403,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 		answer.Content = "这是批量创建预览。请核对笔记、思维导图和课程内容，确认后才会保存。"
+		if noteMessage := deferredLearningNoteMessage(answer.ScheduleChanges); noteMessage != "" {
+			answer.Content = noteMessage
+		}
 	} else if len(reply.ScheduleChanges) != 0 {
 		answer.ScheduleChanges, err = previewScheduleChanges(ctx, tx, owner, reply.ScheduleChanges)
 		if err != nil {

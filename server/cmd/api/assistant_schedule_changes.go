@@ -394,7 +394,7 @@ func previewScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, reques
 }
 
 func applyScheduleItem(ctx context.Context, tx *sql.Tx, owner int64, current schedulePayload, item *assistantScheduleItem) (schedulePayload, error) {
-	if item.Status == "failed" {
+	if item.Status == "failed" || item.Status == "deferred" {
 		return current, nil
 	}
 	if item.Note != nil || item.NewMap != nil {
@@ -493,7 +493,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 		if !bindAccountInput(c, &input) {
 			return nil
 		}
-		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" {
+		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" && input.Action != "reduce-note-tags" {
 			badAccountInput(c, "请选择确认、取消或重新预览课表修改")
 			return nil
 		}
@@ -558,6 +558,12 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 	plan := message.ScheduleChanges
 	pending := plan.Status == "pending" || len(plan.Retry) != 0
 	switch {
+	case action == "reduce-note-tags":
+		changed := previewReducedLearningNotes(plan)
+		if changed && plan.Status == "pending" {
+			message.Content = "已减少笔记标签，请核对新的预览。确认后才会创建。"
+		}
+		return changed, nil
 	case pending && action == "cancel":
 		if len(plan.Retry) != 0 {
 			plan.Retry = nil
@@ -585,7 +591,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			plan.Items[item.Index] = item
 		}
 		plan.Status, plan.Retry = "applied", nil
-		var success, failure, skipped int
+		var success, failure, skipped, deferred int
 		for _, item := range plan.Items {
 			switch item.Status {
 			case "succeeded":
@@ -594,11 +600,16 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 				failure++
 			case "skipped":
 				skipped++
+			case "deferred":
+				deferred++
 			}
 		}
 		message.Content = fmt.Sprintf("课表已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
 		if plan.Creation {
 			message.Content = fmt.Sprintf("创建结果已逐项回读。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
+			if noteMessage := deferredLearningNoteMessage(plan); noteMessage != "" {
+				message.Content += fmt.Sprintf("待调整 %d 项。\n\n%s", deferred, noteMessage)
+			}
 		}
 		return true, nil
 	case !pending && plan.Status == "applied" && action == "retry":

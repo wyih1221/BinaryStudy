@@ -24,6 +24,7 @@ import {
   type Conversation,
   type Transcript,
   type TitleRenameAction,
+  type ScheduleChangeAction,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
@@ -522,7 +523,8 @@ export function AssistantPage() {
 
   async function handleEditAction(edit:
     | { kind: 'note'; id: number; action: 'confirm' | 'cancel' }
-    | { kind: 'rename' | 'schedule'; id: number; action: TitleRenameAction; revision: number },
+    | { kind: 'rename'; id: number; action: TitleRenameAction; revision: number }
+    | { kind: 'schedule'; id: number; action: ScheduleChangeAction; revision: number },
   ) {
     if (pending || currentId == null) return
     setError('')
@@ -530,7 +532,9 @@ export function AssistantPage() {
     try {
       const updated = edit.kind === 'note'
         ? await updateNoteEdit(currentId, edit.id, edit.action)
-        : await (edit.kind === 'rename' ? updateTitleRename : updateScheduleChanges)(currentId, edit.id, edit.action, edit.revision)
+        : edit.kind === 'rename'
+          ? await updateTitleRename(currentId, edit.id, edit.action, edit.revision)
+          : await updateScheduleChanges(currentId, edit.id, edit.action, edit.revision)
       queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
         previous
           ? {

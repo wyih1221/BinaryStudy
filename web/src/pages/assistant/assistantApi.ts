@@ -43,6 +43,7 @@ interface TitleRenameItem {
 }
 
 export type TitleRenameAction = 'confirm' | 'cancel' | 'retry'
+export type ScheduleChangeAction = TitleRenameAction | 'reduce-note-tags'
 
 export interface ScheduleChangePlan {
   status: 'pending' | 'applied' | 'cancelled'
@@ -58,7 +59,7 @@ interface ScheduleChangeItem {
   label: string
   before?: string
   after?: string
-  status?: 'succeeded' | 'failed' | 'skipped'
+  status?: 'succeeded' | 'failed' | 'skipped' | 'deferred'
   reason?: string
   detail?: string
   url?: string
@@ -225,7 +226,7 @@ export function updateTitleRename(conversationId: string, messageId: number, act
   return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/title-rename`, { action, revision })
 }
 
-export function updateScheduleChanges(conversationId: string, messageId: number, action: TitleRenameAction, revision: number) {
+export function updateScheduleChanges(conversationId: string, messageId: number, action: ScheduleChangeAction, revision: number) {
   return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/schedule-changes`, { action, revision })
 }
 
