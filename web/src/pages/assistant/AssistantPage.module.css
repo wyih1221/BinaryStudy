@@ -634,16 +634,6 @@
   overflow-wrap: anywhere;
 }
 
-.processSteps {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .toolStepItem {
   display: flex;
   align-items: center;

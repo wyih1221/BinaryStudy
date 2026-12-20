@@ -55,6 +55,7 @@ import {
   ReferenceChips,
   ThinkingIndicator,
   ThinkingProcess,
+  type ProcessEntry,
   type ToolStep,
 } from './AssistantWidgets'
 import { MentionPopover } from './MentionPopover'
@@ -107,13 +108,31 @@ function getWelcomeGreeting(now = new Date()): string {
   return '夜深了，早点休息'
 }
 
-function finalizeToolSteps(steps: ToolStep[]): ToolStep[] {
-  const now = Date.now()
+function finalizeToolSteps(steps: ToolStep[], now = Date.now()): ToolStep[] {
   return steps.map((step) =>
     step.status === 'running'
       ? { ...step, status: 'done' as const, durationMs: Math.max(100, now - step.startedAt) }
       : step,
   )
+}
+
+function finalizeProcessEntries(entries: ProcessEntry[], now = Date.now()): ProcessEntry[] {
+  return entries.map((entry) => {
+    if (entry.kind === 'tool' && entry.status === 'running') {
+      return {
+        ...entry,
+        status: 'done' as const,
+        durationMs: Math.max(100, now - (entry.startedAt ?? now)),
+      }
+    }
+    if (entry.kind === 'reasoning' && entry.durationMs == null && entry.startedAt != null) {
+      return {
+        ...entry,
+        durationMs: Math.max(100, now - entry.startedAt),
+      }
+    }
+    return entry
+  })
 }
 
 export function AssistantPage() {
@@ -191,6 +210,8 @@ export function AssistantPage() {
   const [expandedProcessByMsg, setExpandedProcessByMsg] = useState<Record<number, boolean>>({})
   const [streamToolSteps, setStreamToolSteps] = useState<ToolStep[]>([])
   const [messageToolSteps, setMessageToolSteps] = useState<Record<number, ToolStep[]>>({})
+  const [streamProcessEntries, setStreamProcessEntries] = useState<ProcessEntry[]>([])
+  const [messageProcessEntries, setMessageProcessEntries] = useState<Record<number, ProcessEntry[]>>({})
   const [references, setReferences] = useState<ChatReference[]>([])
   const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
   const [images, setImages] = useState<ChatImage[]>([])
@@ -209,7 +230,7 @@ export function AssistantPage() {
   const [stoppedTurn, setStoppedTurn] = useState<{
     userText: string
     reply: string
-    toolSteps: ToolStep[]
+    processEntries: ProcessEntry[]
     retryOptions?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft }
   } | null>(null)
   const [failedTurn, setFailedTurn] = useState<{
@@ -240,6 +261,7 @@ export function AssistantPage() {
   const streamReasoningRef = useRef('')
   const reasoningStartedAtRef = useRef<number | null>(null)
   const streamToolStepsRef = useRef<ToolStep[]>([])
+  const streamProcessEntriesRef = useRef<ProcessEntry[]>([])
   const streamUserTextRef = useRef('')
   const streamSendOptionsRef = useRef<{ replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft } | undefined>(undefined)
   const copyTimerRef = useRef<number>()
@@ -408,14 +430,15 @@ export function AssistantPage() {
     if (!abortRef.current) return
     const partialReply = streamReplyRef.current
     const partialSteps = finalizeToolSteps(streamToolStepsRef.current)
+    const partialEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
     const userText = streamUserTextRef.current
     const retryOptions = streamSendOptionsRef.current
-    if (partialReply.trim() || partialSteps.length > 0) {
+    if (partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
       sendIntentRef.current.restoreInputOnAbort = false
       setStoppedTurn({
         userText,
         reply: partialReply,
-        toolSteps: partialSteps,
+        processEntries: partialEntries,
         retryOptions,
       })
       toast('已停止生成', 'ok')
@@ -527,6 +550,7 @@ export function AssistantPage() {
     streamReasoningRef.current = ''
     reasoningStartedAtRef.current = null
     streamToolStepsRef.current = []
+    streamProcessEntriesRef.current = []
     const activeReferences = overrideText === undefined ? references : []
 
     const controller = new AbortController()
@@ -544,6 +568,7 @@ export function AssistantPage() {
     setStreamStartedAt(Date.now())
     setElapsedMs(0)
     setStreamToolSteps([])
+    setStreamProcessEntries([])
     setMentionState({ open: false, query: '', triggerStart: null })
     if (overrideText === undefined) {
       setMessage('')
@@ -590,29 +615,70 @@ export function AssistantPage() {
               ]
               streamToolStepsRef.current = nextSteps
               setStreamToolSteps(nextSteps)
+              const nextEntries: ProcessEntry[] = [
+                ...finalizeProcessEntries(streamProcessEntriesRef.current, now),
+                {
+                  id: `tool-${tool}-${now}-${streamProcessEntriesRef.current.length}`,
+                  kind: 'tool',
+                  tool,
+                  label: text,
+                  status: 'running',
+                  startedAt: now,
+                },
+              ]
+              streamProcessEntriesRef.current = nextEntries
+              setStreamProcessEntries(nextEntries)
             }
           },
           onReasoning(chunk) {
+            const now = Date.now()
             if (reasoningStartedAtRef.current == null) {
-              const now = Date.now()
               reasoningStartedAtRef.current = now
             }
             streamReasoningRef.current += chunk
             setStreamReasoning((prev) => prev + chunk)
+            const rawPrev = streamProcessEntriesRef.current
+            const lastRaw = rawPrev[rawPrev.length - 1]
+            let nextEntries: ProcessEntry[]
+            if (lastRaw && lastRaw.kind === 'reasoning' && lastRaw.durationMs == null) {
+              nextEntries = [
+                ...rawPrev.slice(0, -1),
+                { ...lastRaw, content: (lastRaw.content ?? '') + chunk },
+              ]
+            } else {
+              nextEntries = [
+                ...finalizeProcessEntries(rawPrev, now),
+                {
+                  id: `reasoning-${now}-${rawPrev.length}`,
+                  kind: 'reasoning',
+                  content: chunk,
+                  startedAt: now,
+                },
+              ]
+            }
+            streamProcessEntriesRef.current = nextEntries
+            setStreamProcessEntries(nextEntries)
           },
           onDelta(chunk) {
             if (!streamReplyRef.current) {
+              const now = Date.now()
               if (streamToolStepsRef.current.length > 0) {
-                const doneSteps = finalizeToolSteps(streamToolStepsRef.current)
+                const doneSteps = finalizeToolSteps(streamToolStepsRef.current, now)
                 streamToolStepsRef.current = doneSteps
                 setStreamToolSteps(doneSteps)
-                setStreamProcessExpanded(false)
+              }
+              if (streamProcessEntriesRef.current.length > 0) {
+                const doneEntries = finalizeProcessEntries(streamProcessEntriesRef.current, now)
+                streamProcessEntriesRef.current = doneEntries
+                setStreamProcessEntries(doneEntries)
               }
               if (streamReasoningRef.current) {
                 setStreamProcessExpanded(false)
                 if (reasoningStartedAtRef.current != null) {
-                  setReasoningElapsedMs(Math.max(100, Date.now() - reasoningStartedAtRef.current))
+                  setReasoningElapsedMs(Math.max(100, now - reasoningStartedAtRef.current))
                 }
+              } else if (streamToolStepsRef.current.length > 0) {
+                setStreamProcessExpanded(false)
               }
             }
             streamReplyRef.current += chunk
@@ -620,9 +686,15 @@ export function AssistantPage() {
           },
           onDone(turn) {
             const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
+            const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
-            if (finalSteps.length > 0 && lastMsg?.role === 'assistant') {
-              setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
+            if (lastMsg?.role === 'assistant') {
+              if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
+                setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
+              }
+              if (finalEntries.length > 0 && (!lastMsg.processSteps || lastMsg.processSteps.length === 0)) {
+                setMessageProcessEntries((prev) => ({ ...prev, [lastMsg.id]: finalEntries }))
+              }
             }
             if (turn.notePlan) {
               setPlan({
@@ -706,6 +778,7 @@ export function AssistantPage() {
       setStreamStartedAt(null)
       setElapsedMs(0)
       setStreamToolSteps([])
+    setStreamProcessEntries([])
     }
   }
 
@@ -1402,6 +1475,35 @@ export function AssistantPage() {
                           startedAt: 0,
                           durationMs: step.durationMs,
                         }))
+                      const msgEntries: ProcessEntry[] =
+                        item.processSteps && item.processSteps.length > 0
+                          ? item.processSteps.map((step, pIdx) => ({
+                              id: `persisted-proc-${item.id}-${pIdx}`,
+                              kind: step.kind,
+                              content: step.content,
+                              tool: step.tool,
+                              label: step.label,
+                              status: step.kind === 'tool' ? ('done' as const) : undefined,
+                              durationMs: step.durationMs,
+                            }))
+                          : messageProcessEntries[item.id] ?? [
+                              ...(item.reasoning
+                                ? [{
+                                    id: `legacy-reasoning-${item.id}`,
+                                    kind: 'reasoning' as const,
+                                    content: item.reasoning,
+                                    durationMs: item.reasoningMs,
+                                  }]
+                                : []),
+                              ...(msgSteps ?? []).map((step) => ({
+                                id: step.id,
+                                kind: 'tool' as const,
+                                tool: step.tool,
+                                label: step.label,
+                                status: step.status,
+                                durationMs: step.durationMs,
+                              })),
+                            ]
                       return (
                       <div key={item.id} className={styles.messageRow} data-role={item.role} data-latest={isLatest ? 'true' : undefined}>
                         {item.role === 'user' ? (
@@ -1440,11 +1542,10 @@ export function AssistantPage() {
                         ) : (
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
-                            {(item.reasoning || (msgSteps && msgSteps.length > 0)) && (
+                            {msgEntries.length > 0 && (
                               <ThinkingProcess
-                                reasoning={item.reasoning}
-                                reasoningMs={item.reasoningMs}
-                                steps={msgSteps}
+                                entries={msgEntries}
+                                fallbackTotalMs={item.reasoningMs}
                                 expanded={!!expandedProcessByMsg[item.id]}
                                 onToggle={() => setExpandedProcessByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
                               />
@@ -1551,16 +1652,15 @@ export function AssistantPage() {
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
                             <ThinkingProcess
-                              reasoning={streamReasoning}
-                              reasoningMs={reasoningElapsedMs}
-                              steps={streamToolSteps}
+                              entries={streamProcessEntries}
+                              fallbackTotalMs={reasoningElapsedMs}
                               streaming={!streamReply}
                               expanded={streamProcessExpanded}
                               onToggle={() => setStreamProcessExpanded((open) => !open)}
                             />
                             {streamReply ? (
                               <MarkdownReply content={streamReply} streaming />
-                            ) : !streamReasoning && streamToolSteps.length === 0 ? (
+                            ) : streamProcessEntries.length === 0 ? (
                               <ThinkingIndicator status={streamStatus} elapsedMs={elapsedMs} />
                             ) : null}
                           </div>
@@ -1573,9 +1673,9 @@ export function AssistantPage() {
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} badge="已停止生成" />
-                            {stoppedTurn.toolSteps.length > 0 && (
+                            {stoppedTurn.processEntries.length > 0 && (
                               <ThinkingProcess
-                                steps={stoppedTurn.toolSteps}
+                                entries={stoppedTurn.processEntries}
                                 expanded={streamProcessExpanded}
                                 onToggle={() => setStreamProcessExpanded((open) => !open)}
                               />

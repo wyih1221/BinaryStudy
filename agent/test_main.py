@@ -873,6 +873,29 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("今日学习总结", done["title"])
         self.assertEqual("今天完成了 3 道题。", done["message"])
 
+    def test_stream_records_interleaved_process_steps(self):
+        async def step1(*_args, **_kwargs):
+            yield ("reasoning", "先查询今天的学习记录。")
+            yield ("message", tool_call("today_activity"))
+
+        async def step2(*_args, **_kwargs):
+            yield ("reasoning", "再根据结果写总结。")
+            yield ("delta", "今天完成了 3 道题。")
+            yield ("message", {"role": "assistant", "content": "今天完成了 3 道题。"})
+
+        payload = {**self.input, "deepThinking": True, "message": "总结今天"}
+        with (
+            patch("main.complete_stream", side_effect=[step1(), step2()]),
+            patch("main.note_data", new_callable=AsyncMock, return_value={"date": "2026-12-20", "practiceCount": 3}),
+        ):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        done = [data for name, data in events if name == "done"][-1]
+        steps = done["processSteps"]
+        self.assertEqual(["reasoning", "tool", "reasoning"], [s["kind"] for s in steps])
+        self.assertEqual("先查询今天的学习记录。", steps[0]["content"])
+        self.assertEqual("today_activity", steps[1]["tool"])
+        self.assertEqual("再根据结果写总结。", steps[2]["content"])
+
     def test_run_extracts_title_tag(self):
         payload = {**self.input, "needTitle": True}
         reply = {"role": "assistant", "content": "[[TITLE: 二叉树遍历总结]]\n前序、中序、后序。"}

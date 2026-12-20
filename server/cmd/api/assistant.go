@@ -37,6 +37,7 @@ type assistantReply struct {
 	Reasoning        string                     `json:"reasoning,omitempty"`
 	ReasoningMs      int64                      `json:"reasoningMs,omitempty"`
 	ToolSteps        []assistantToolStep        `json:"toolSteps,omitempty"`
+	ProcessSteps     []assistantProcessStep     `json:"processSteps,omitempty"`
 	Suggestions      []string                   `json:"suggestions,omitempty"`
 	Summary          string                     `json:"summary"`
 	Title            string                     `json:"title,omitempty"`

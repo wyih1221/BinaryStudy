@@ -11,6 +11,17 @@ export interface ToolStep {
   durationMs?: number
 }
 
+export interface ProcessEntry {
+  id: string
+  kind: 'reasoning' | 'tool'
+  content?: string
+  tool?: string
+  label?: string
+  status?: 'running' | 'done'
+  startedAt?: number
+  durationMs?: number
+}
+
 export function formatElapsed(ms: number) {
   if (ms < 1000) {
     return `${Math.max(0.1, Math.floor(ms / 100) / 10).toFixed(1)} 秒`
@@ -87,35 +98,43 @@ export function ThinkingIndicator({
 }
 
 export function ThinkingProcess({
-  reasoning,
-  reasoningMs,
-  steps,
+  entries,
+  fallbackTotalMs,
   streaming,
   expanded,
   onToggle,
 }: {
-  reasoning?: string
-  reasoningMs?: number
-  steps?: ToolStep[]
+  entries: ProcessEntry[]
+  fallbackTotalMs?: number
   streaming?: boolean
   expanded: boolean
   onToggle: () => void
 }) {
-  const hasSteps = Boolean(steps && steps.length > 0)
-  if (!reasoning && !hasSteps) return null
+  if (entries.length === 0) return null
 
-  const runningStep = steps?.find((step) => step.status === 'running')
-  const toolsMs = (steps ?? []).reduce((sum, step) => sum + (step.durationMs ?? 0), 0)
-  const totalMs = (reasoningMs && reasoningMs > 0 ? reasoningMs : 0) + toolsMs
-  const isActive = Boolean(runningStep || streaming)
-  const summaryText = runningStep
-    ? stripEllipsis(runningStep.label)
+  let runningTool: ProcessEntry | undefined
+  let toolCount = 0
+  let entriesMs = 0
+  for (const entry of entries) {
+    if (entry.kind === 'tool') {
+      toolCount += 1
+      if (entry.status === 'running') runningTool = entry
+    }
+    if (entry.durationMs && entry.durationMs > 0) {
+      entriesMs += entry.durationMs
+    }
+  }
+  const hasTools = toolCount > 0
+  const totalMs = entriesMs > 0 ? entriesMs : (fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : 0)
+  const isActive = Boolean(runningTool || streaming)
+  const summaryText = runningTool
+    ? stripEllipsis(runningTool.label ?? '')
     : streaming
       ? `正在思考${totalMs > 0 ? ` · ${formatElapsed(totalMs)}` : ''}`
       : totalMs > 0
         ? `用时 ${formatElapsed(totalMs)}`
-        : hasSteps
-          ? `已执行 ${steps!.length} 步`
+        : hasTools
+          ? `已执行 ${toolCount} 步`
           : '已思考'
 
   return (
@@ -146,19 +165,18 @@ export function ThinkingProcess({
 
       {expanded && (
         <div className={styles.processBody}>
-          {reasoning && <div className={styles.processReasoning}>{reasoning}</div>}
-          {hasSteps && (
-            <ul className={styles.processSteps} aria-label="工具调用步骤">
-              {steps!.map((step) => (
-                <li key={step.id} className={styles.toolStepItem} data-status={step.status}>
-                  <span className={styles.toolStepDot} aria-hidden="true" />
-                  <span className={styles.toolStepLabel}>{stripEllipsis(step.label)}</span>
-                  {step.durationMs != null && (
-                    <span className={styles.toolStepTime}>{formatElapsed(step.durationMs)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
+          {entries.map((entry) =>
+            entry.kind === 'reasoning' ? (
+              <div key={entry.id} className={styles.processReasoning}>{entry.content}</div>
+            ) : (
+              <div key={entry.id} className={styles.toolStepItem} data-status={entry.status ?? 'done'}>
+                <span className={styles.toolStepDot} aria-hidden="true" />
+                <span className={styles.toolStepLabel}>{stripEllipsis(entry.label ?? '')}</span>
+                {entry.durationMs != null && (
+                  <span className={styles.toolStepTime}>{formatElapsed(entry.durationMs)}</span>
+                )}
+              </div>
+            ),
           )}
         </div>
       )}

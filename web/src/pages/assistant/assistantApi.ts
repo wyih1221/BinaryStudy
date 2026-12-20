@@ -21,6 +21,14 @@ export interface PersistedToolStep {
   durationMs?: number
 }
 
+export interface PersistedProcessStep {
+  kind: 'reasoning' | 'tool'
+  content?: string
+  tool?: string
+  label?: string
+  durationMs?: number
+}
+
 export interface ChatReference {
   kind: 'note' | 'mistake' | 'mindmap'
   id: string
@@ -45,6 +53,7 @@ export interface ChatMessage {
   reasoning?: string
   reasoningMs?: number
   toolSteps?: PersistedToolStep[]
+  processSteps?: PersistedProcessStep[]
   suggestions?: string[]
   references?: ChatReference[]
   images?: ChatImage[]

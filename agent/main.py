@@ -1855,6 +1855,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             reasoning_started_at: float | None = None
             reasoning_ms = 0
             tool_steps_log: list[dict] = []
+            process_steps_log: list[dict] = []
 
             while True:
                 steps = state["steps"] + 1
@@ -1862,6 +1863,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {**update_summary, "message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"})
                     return
                 title_parser = TitleTagStreamParser(body.need_title)
+                step_reasoning_parts: list[str] = []
+                step_reasoning_t0: float | None = None
                 tools, force = _build_tools_and_force(state)
                 message = None
                 async for kind, payload in complete_stream(
@@ -1880,7 +1883,10 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if kind == "reasoning":
                         if reasoning_started_at is None:
                             reasoning_started_at = time.monotonic()
+                        if step_reasoning_t0 is None:
+                            step_reasoning_t0 = time.monotonic()
                         reasoning_parts.append(payload)
+                        step_reasoning_parts.append(payload)
                         yield sse_event("reasoning", {"content": payload})
                     elif kind == "delta":
                         if reasoning_started_at is not None and reasoning_ms == 0:
@@ -1894,6 +1900,13 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         message = payload
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
+                if step_reasoning_parts:
+                    step_r_ms = max(100, int((time.monotonic() - (step_reasoning_t0 or time.monotonic())) * 1000))
+                    process_steps_log.append({
+                        "kind": "reasoning",
+                        "content": "".join(step_reasoning_parts),
+                        "durationMs": step_r_ms,
+                    })
 
                 calls = message.get("tool_calls") or []
                 if not calls:
@@ -1927,6 +1940,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         result["reasoningMs"] = reasoning_ms
                     if is_v7 and tool_steps_log:
                         result["toolSteps"] = tool_steps_log
+                    if is_v7 and process_steps_log:
+                        result["processSteps"] = process_steps_log
                     if suggestions:
                         result["suggestions"] = suggestions
                     if "open_note_id" in state:
@@ -1963,6 +1978,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     per_ms = max(100, tool_dur_ms // len(step_labels))
                     for tool_name, status_text in step_labels:
                         tool_steps_log.append({"tool": tool_name, "label": status_text, "durationMs": per_ms})
+                        process_steps_log.append({"kind": "tool", "tool": tool_name, "label": status_text, "durationMs": per_ms})
                 if "result" in update:
                     res_payload = {**update["result"], **update_summary}
                     if body.need_title and not res_payload.get("title"):
@@ -1976,6 +1992,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         res_payload["reasoningMs"] = reasoning_ms or max(100, int((time.monotonic() - reasoning_started_at) * 1000)) if reasoning_started_at else 0
                     if is_v7 and tool_steps_log:
                         res_payload["toolSteps"] = tool_steps_log
+                    if is_v7 and process_steps_log:
+                        res_payload["processSteps"] = process_steps_log
                     yield sse_event("done", res_payload)
                     return
                 state.update(update)

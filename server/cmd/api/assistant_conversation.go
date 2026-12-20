@@ -35,6 +35,14 @@ type assistantToolStep struct {
 	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
+type assistantProcessStep struct {
+	Kind       string `json:"kind"`
+	Content    string `json:"content,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Label      string `json:"label,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
 type assistantReference struct {
 	Kind    string `json:"kind"`
 	ID      string `json:"id"`
@@ -50,7 +58,8 @@ type assistantImage struct {
 type assistantMessageMeta struct {
 	Reasoning   string               `json:"reasoning,omitempty"`
 	ReasoningMs int64                `json:"reasoningMs,omitempty"`
-	ToolSteps   []assistantToolStep  `json:"toolSteps,omitempty"`
+	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
+	ProcessSteps []assistantProcessStep `json:"processSteps,omitempty"`
 	Suggestions []string             `json:"suggestions,omitempty"`
 	References  []assistantReference `json:"references,omitempty"`
 	Images      []assistantImage     `json:"images,omitempty"`
@@ -68,6 +77,7 @@ type assistantMessage struct {
 	Reasoning       string                    `json:"reasoning,omitempty"`
 	ReasoningMs     int64                     `json:"reasoningMs,omitempty"`
 	ToolSteps       []assistantToolStep       `json:"toolSteps,omitempty"`
+	ProcessSteps    []assistantProcessStep    `json:"processSteps,omitempty"`
 	Suggestions     []string                  `json:"suggestions,omitempty"`
 	References      []assistantReference      `json:"references,omitempty"`
 	Images          []assistantImage          `json:"images,omitempty"`
@@ -155,6 +165,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				message.Reasoning = meta.Reasoning
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
+				message.ProcessSteps = meta.ProcessSteps
 				message.Suggestions = meta.Suggestions
 				message.References = meta.References
 				message.Images = meta.Images
@@ -445,10 +456,11 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	answer := assistantMessage{
 		Role:        "assistant",
 		Content:     reply.Message,
-		Reasoning:   reply.Reasoning,
-		ReasoningMs: reply.ReasoningMs,
-		ToolSteps:   reply.ToolSteps,
-		Suggestions: reply.Suggestions,
+		Reasoning:    reply.Reasoning,
+		ReasoningMs:  reply.ReasoningMs,
+		ToolSteps:    reply.ToolSteps,
+		ProcessSteps: reply.ProcessSteps,
+		Suggestions:  reply.Suggestions,
 	}
 	if reply.LearningCreation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, reply.LearningCreation, prep.activity.Date)
@@ -519,14 +531,15 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			editJSON = &raw
 		}
 		var metaJSON *string
-		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
+		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
 			encoded, err := json.Marshal(assistantMessageMeta{
-				Reasoning:   message.Reasoning,
-				ReasoningMs: message.ReasoningMs,
-				ToolSteps:   message.ToolSteps,
-				Suggestions: message.Suggestions,
-				References:  message.References,
-				Images:      message.Images,
+				Reasoning:    message.Reasoning,
+				ReasoningMs:  message.ReasoningMs,
+				ToolSteps:    message.ToolSteps,
+				ProcessSteps: message.ProcessSteps,
+				Suggestions:  message.Suggestions,
+				References:   message.References,
+				Images:       message.Images,
 			})
 			if err != nil {
 				return nil, err
