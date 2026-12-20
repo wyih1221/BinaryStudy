@@ -49,10 +49,10 @@ func TestParseSSEBlock(t *testing.T) {
 }
 
 func TestMapAssistantErrorStatus(t *testing.T) {
-	if msg := mapAssistantErrorStatus(502, http.StatusUnauthorized); !strings.Contains(msg, "401") {
+	if msg := mapAssistantErrorStatus(502, http.StatusUnauthorized, "DeepSeek"); !strings.Contains(msg, "401") {
 		t.Fatalf("expected 401 message, got %q", msg)
 	}
-	if msg := mapAssistantErrorStatus(http.StatusUnprocessableEntity, 0); !strings.Contains(msg, "工具调用") {
+	if msg := mapAssistantErrorStatus(http.StatusUnprocessableEntity, 0, "DeepSeek"); !strings.Contains(msg, "工具调用") {
 		t.Fatalf("expected 422 message, got %q", msg)
 	}
 }

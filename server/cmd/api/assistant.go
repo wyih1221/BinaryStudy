@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -60,6 +58,7 @@ type assistantPreparedRun struct {
 	conversation         assistantConversation
 	revision             int64
 	apiKey               []byte
+	providerName         string
 	message              string
 	replaceFromMessageID int64
 	replaceIsFirst       bool
@@ -80,15 +79,22 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	var encrypted []byte
-	err := db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
-		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", owner, version).Scan(&encrypted)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
+	var err error
 	var conversation assistantConversation
 	var revision int64
-	if !test {
+	if test {
+		err = db.QueryRowContext(ctx, "SELECT s.ai_key_enc FROM "+userTable+
+			" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", owner, version).Scan(&encrypted)
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+	} else {
+		var active int
+		if err = db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active); err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
 		conversation, revision, err = readAssistantConversation(ctx, db, owner, assistantConversationID(c))
 		if err != nil {
 			assistantConversationFailure(c, err)
@@ -99,6 +105,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		Message              string
 		Draft                string               `json:"draft"`
 		Model                string               `json:"model"`
+		ThinkingEffort       string               `json:"thinkingEffort"`
 		DeepThinking         bool                 `json:"deepThinking"`
 		References           []assistantReference `json:"references"`
 		Images               []assistantImage     `json:"images"`
@@ -145,10 +152,11 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			return nil, false
 		}
 		input.Model = strings.TrimSpace(input.Model)
-		switch input.Model {
-		case "", "deepseek-flash", "deepseek-chat", "deepseek-reasoner":
+		input.ThinkingEffort = strings.TrimSpace(input.ThinkingEffort)
+		switch input.ThinkingEffort {
+		case "", "low", "medium", "high":
 		default:
-			badAccountInput(c, "不支持的模型选项")
+			badAccountInput(c, "不支持的思考强度档位")
 			return nil, false
 		}
 		if len(input.References) > 6 {
@@ -208,9 +216,21 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			}
 		}
 	}
-	apiKey, ok := assistantModelKey(c, key, encrypted, enabled)
-	if !ok {
-		return nil, false
+	var apiKey []byte
+	providerName := defaultAIModelName
+	var resolved *resolvedAIModel
+	if test {
+		apiKey, ok = assistantModelKey(c, key, encrypted, enabled)
+		if !ok {
+			return nil, false
+		}
+	} else {
+		resolved, ok = resolveUserAIModel(c, ctx, db, key, owner, input.Model, enabled)
+		if !ok {
+			return nil, false
+		}
+		apiKey = resolved.apiKey
+		providerName = resolved.Name
 	}
 	if !test {
 		files, err = readAssistantFiles(ctx, db, owner)
@@ -231,7 +251,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			assistantConversationFailure(c, err)
 			return nil, false
 		}
-		compact, history = splitHistory(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft))
+		compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
 		if len(compact) > 0 {
 			through = compact[len(compact)-1].ID
 		}
@@ -245,11 +265,22 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var grant *assistantNoteGrant
 	revoke := func() {}
 	if !test {
-		if input.Model != "" {
-			run["model"] = input.Model
+		run["model"] = resolved.ModelID
+		run["providerName"] = resolved.Name
+		run["supportsThinking"] = resolved.SupportsThinking
+		run["supportsVision"] = resolved.SupportsVision
+		run["contextWindow"] = resolved.ContextWindow
+		run["maxOutputTokens"] = resolved.MaxOutputTokens
+		if !resolved.IsDefault {
+			run["baseUrl"] = resolved.BaseURL
 		}
-		if input.DeepThinking {
-			run["deepThinking"] = true
+		if resolved.SupportsThinking {
+			if input.ThinkingEffort != "" {
+				run["thinkingEffort"] = input.ThinkingEffort
+			}
+			if input.DeepThinking || input.ThinkingEffort == "medium" || input.ThinkingEffort == "high" {
+				run["deepThinking"] = true
+			}
 		}
 		if len(references) > 0 {
 			run["references"] = references
@@ -283,6 +314,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		conversation:         conversation,
 		revision:             revision,
 		apiKey:               apiKey,
+		providerName:         providerName,
 		message:              input.Message,
 		replaceFromMessageID: input.ReplaceFromMessageID,
 		replaceIsFirst:       replaceIsFirst,
@@ -304,17 +336,7 @@ func assistantModelKey(c *gin.Context, key, encrypted []byte, enabled bool) ([]b
 		badAccountInput(c, "请先在设置中保存 DeepSeek API Key")
 		return nil, false
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
-	}
-	apiKey, err := aead.Open(nil, nil, encrypted, nil)
+	apiKey, err := decryptAIKey(key, encrypted)
 	if err != nil {
 		badAccountInput(c, "无法读取已保存的 API Key，请在设置中重新保存")
 		return nil, false
@@ -408,6 +430,7 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
 	assistantConversationRoutes(router, db, secret)
 	assistantFileRoutes(router, db, secret)
+	aiModelRoutes(router, db, secret, keyConfig, enabled)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
 	var noteTools *assistantNoteTools
 	if enabled && len(key) == 32 {
@@ -462,7 +485,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 			if res.StatusCode != http.StatusOK {
-				message := assistantErrorMessage(res)
+				message := assistantErrorMessage(res, prep.providerName)
 				c.JSON(http.StatusBadGateway, response{Code: 50202, Message: message})
 				return
 			}
@@ -533,7 +556,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		if res.StatusCode != http.StatusOK {
-			message := assistantErrorMessage(res)
+			message := assistantErrorMessage(res, prep.providerName)
 			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: message})
 			return
 		}
@@ -584,7 +607,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 					} `json:"detail"`
 				}
 				_ = json.Unmarshal(eventData, &payload)
-				writeError(mapAssistantErrorStatus(payload.Status, payload.Detail.UpstreamStatus))
+				writeError(mapAssistantErrorStatus(payload.Status, payload.Detail.UpstreamStatus, prep.providerName))
 				return
 			case "done":
 				var reply assistantReply
@@ -630,19 +653,23 @@ func parseSSEBlock(lines []string) (string, []byte) {
 	return eventName, []byte(strings.Join(dataParts, "\n"))
 }
 
-func mapAssistantErrorStatus(statusCode, upstreamStatus int) string {
+func mapAssistantErrorStatus(statusCode, upstreamStatus int, providerName string) string {
+	label := strings.TrimSpace(providerName)
+	if label == "" {
+		label = "DeepSeek"
+	}
 	switch upstreamStatus {
 	case http.StatusUnauthorized:
-		return "DeepSeek 鉴权失败（HTTP 401），请核对并重新保存官方 API Key"
+		return fmt.Sprintf("%s 鉴权失败（HTTP 401），请核对并重新保存 API Key", label)
 	case http.StatusForbidden:
-		return "DeepSeek 请求被拒绝（HTTP 403），请检查账户权限或网络代理"
+		return fmt.Sprintf("%s 请求被拒绝（HTTP 403），请检查账户权限或网络代理", label)
 	case http.StatusPaymentRequired:
-		return "DeepSeek API 余额不足（HTTP 402），请在开放平台查看余额"
+		return fmt.Sprintf("%s API 余额不足（HTTP 402），请检查账户余额", label)
 	case http.StatusTooManyRequests:
-		return "DeepSeek 请求达到限额（HTTP 429），请稍后重试"
+		return fmt.Sprintf("%s 请求达到限额（HTTP 429），请稍后重试", label)
 	default:
 		if upstreamStatus >= 300 && upstreamStatus <= 599 {
-			return fmt.Sprintf("DeepSeek 请求失败（HTTP %d）", upstreamStatus)
+			return fmt.Sprintf("%s 请求失败（HTTP %d）", label, upstreamStatus)
 		}
 	}
 	if statusCode == http.StatusUnprocessableEntity {
@@ -651,32 +678,17 @@ func mapAssistantErrorStatus(statusCode, upstreamStatus int) string {
 	return "模型连接失败或响应无效，请稍后重试"
 }
 
-func assistantErrorMessage(res *http.Response) string {
+func assistantErrorMessage(res *http.Response, providerName string) string {
 	var payload struct {
 		Detail struct {
 			UpstreamStatus int `json:"upstreamStatus"`
 		} `json:"detail"`
 	}
+	var upstream int
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&payload); err == nil {
-		switch status := payload.Detail.UpstreamStatus; status {
-		case http.StatusUnauthorized:
-			return "DeepSeek 鉴权失败（HTTP 401），请核对并重新保存官方 API Key"
-		case http.StatusForbidden:
-			return "DeepSeek 请求被拒绝（HTTP 403），请检查账户权限或网络代理"
-		case http.StatusPaymentRequired:
-			return "DeepSeek API 余额不足（HTTP 402），请在开放平台查看余额"
-		case http.StatusTooManyRequests:
-			return "DeepSeek 请求达到限额（HTTP 429），请稍后重试"
-		default:
-			if status >= 300 && status <= 599 {
-				return fmt.Sprintf("DeepSeek 请求失败（HTTP %d）", status)
-			}
-		}
+		upstream = payload.Detail.UpstreamStatus
 	}
-	if res.StatusCode == http.StatusUnprocessableEntity {
-		return "模型没有返回有效的工具调用结果，请重试"
-	}
-	return "模型连接失败或响应无效，请稍后重试"
+	return mapAssistantErrorStatus(res.StatusCode, upstream, providerName)
 }
 
 func readAssistantActivity(ctx context.Context, db *sql.DB, owner int64, now time.Time) (assistantActivity, error) {

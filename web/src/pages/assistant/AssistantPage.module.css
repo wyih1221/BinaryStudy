@@ -320,11 +320,8 @@
 .welcomeIcon {
   display: inline-grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  background: var(--grape-soft);
-  border: 1px solid var(--grape-soft2);
+  width: 36px;
+  height: 36px;
   color: var(--grape);
   flex-shrink: 0;
 }
@@ -1447,6 +1444,60 @@
 .modelListItems {
   display: grid;
   gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.modelDowngradeNote {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.modelBudgetMeta {
+  margin-top: 8px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.modelManageFooter {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.modelManageLink {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--grape);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.modelManageLink:hover {
+  background: var(--cream);
+}
+
+.visionDowngradeBanner {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .modelMenuItem {
@@ -1993,9 +2044,15 @@
   }
 
   .modelTrigger {
-    max-width: 100%;
+    max-width: min(190px, 100%);
     padding: 0 8px;
     gap: 4px;
+  }
+
+  .modelMenu {
+    right: -40px;
+    width: min(240px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
   }
 
   .composerToolBtn {

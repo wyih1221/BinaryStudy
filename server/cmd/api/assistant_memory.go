@@ -126,13 +126,20 @@ func rememberMessage(memory, message string) string {
 
 // UTF-8 bytes plus framing conservatively bound input tokens without a model tokenizer.
 func splitHistory(history []assistantContextMessage, used int) ([]assistantContextMessage, []assistantContextMessage) {
+	return splitHistoryWithBudget(history, used, defaultAIContextWindow)
+}
+
+func splitHistoryWithBudget(history []assistantContextMessage, used, contextWindow int) ([]assistantContextMessage, []assistantContextMessage) {
+	cw, _ := normalizeAIBudget(contextWindow, defaultAIMaxOutput)
+	keepBytes := min(1600000, max(8000, cw*500000/defaultAIContextWindow))
+	triggerBytes := min(2400000, max(12000, cw*800000/defaultAIContextWindow))
 	cut := 0
 	for i := len(history) - 1; i >= 0; i-- {
 		used += len(history[i].Content) + 16
-		if used > 500000 && cut == 0 && history[i].Role == "user" {
+		if used > keepBytes && cut == 0 && history[i].Role == "user" {
 			cut = min(i+2, len(history))
 		}
-		if used >= 800000 && cut > 0 {
+		if used >= triggerBytes && cut > 0 {
 			return history[:cut], history[cut:]
 		}
 	}

@@ -1,19 +1,19 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { DEFAULT_AI_MODEL_CONFIG, DEFAULT_AI_MODEL_ID, setMockActiveModel } from '../api/aiModels'
 import { USE_MOCK } from '../lib/token'
-import { useAuth } from './auth'
+import { updateAccountSettings, useAuth } from './auth'
 
 export const DEFAULT_ASSISTANT_NAME = '智能助手'
 export const ASSISTANT_NAME_LIMIT = 24
 
 export const ASSISTANT_MODELS = [
-  { id: 'deepseek-flash', label: 'DeepSeek Flash', desc: '快速响应（默认）' },
-  { id: 'deepseek-chat', label: 'DeepSeek Chat', desc: '均衡通用' },
-  { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', desc: '深度推理' },
+  { id: DEFAULT_AI_MODEL_ID, label: DEFAULT_AI_MODEL_CONFIG.name, desc: '默认模型' },
 ] as const
 
-export type AssistantModelId = (typeof ASSISTANT_MODELS)[number]['id']
-export const DEFAULT_ASSISTANT_MODEL: AssistantModelId = 'deepseek-flash'
+export type AssistantModelId = string
+export const DEFAULT_ASSISTANT_MODEL: AssistantModelId = DEFAULT_AI_MODEL_ID
+export const DEFAULT_ASSISTANT_MODEL_CONFIG = DEFAULT_AI_MODEL_CONFIG
 
 export const ASSISTANT_THINKING_EFFORTS = [
   { id: 'low', label: '低' },
@@ -64,14 +64,26 @@ export function useSetAssistantName() {
 
 export function useAssistantModel(): AssistantModelId {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
-  const model = useAssistantPreferences((state) => state.models[userId])
-  return ASSISTANT_MODELS.some((m) => m.id === model) ? model : DEFAULT_ASSISTANT_MODEL
+  const localModel = useAssistantPreferences((state) => state.models[userId])
+  const accountModel = useAuth((state) => state.user?.settings?.activeAIModel)
+  if (USE_MOCK) return localModel || DEFAULT_ASSISTANT_MODEL
+  return accountModel || localModel || DEFAULT_ASSISTANT_MODEL
 }
 
 export function useSetAssistantModel() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const setModel = useAssistantPreferences((state) => state.setModel)
-  return (model: AssistantModelId) => setModel(userId, model)
+  return (model: AssistantModelId) => {
+    const next = model || DEFAULT_ASSISTANT_MODEL
+    setModel(userId, next)
+    if (USE_MOCK) {
+      setMockActiveModel(next)
+      return
+    }
+    void updateAccountSettings({ activeAIModel: next }).catch(() => {
+      // Keep local selection silently if offline; UI will re-sync on next fetch.
+    })
+  }
 }
 
 export function useAssistantDeepThinking(): boolean {

@@ -262,6 +262,7 @@ export async function streamConversationMessage(
     replaceFromMessageId?: number
     draft?: string
     model?: string
+    thinkingEffort?: 'low' | 'medium' | 'high'
     deepThinking?: boolean
     references?: ChatReference[]
     images?: ChatImage[]

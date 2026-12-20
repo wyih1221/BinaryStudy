@@ -5,6 +5,7 @@ import { DeleteIconButton } from '../../components/DeleteIconButton'
 import iconStyles from '../../components/CardIconButton.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
+import { listAIModels } from '../../api/aiModels'
 import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
@@ -12,10 +13,9 @@ import {
   useAssistantName,
   useAssistantModel,
   useSetAssistantModel,
-  useAssistantDeepThinking,
-  useSetAssistantDeepThinking,
   useAssistantThinkingEffort,
   useSetAssistantThinkingEffort,
+  DEFAULT_ASSISTANT_MODEL_CONFIG,
 } from '../../stores/assistant'
 import { AssistantModelMenu } from './AssistantModelMenu'
 import { useAuth } from '../../stores/auth'
@@ -99,6 +99,15 @@ function groupConversations(list: Conversation[]) {
   ].filter((group) => group.items.length > 0)
 }
 
+function getWelcomeGreeting(now = new Date()): string {
+  const hour = now.getHours()
+  if (hour >= 5 && hour < 11) return '早上好，今天学点什么？'
+  if (hour >= 11 && hour < 14) return '中午好，歇会儿再学？'
+  if (hour >= 14 && hour < 18) return '下午好，卡在哪个知识点了？'
+  if (hour >= 18 && hour < 23) return '晚上好，今天复盘点什么？'
+  return '夜深了，早点休息'
+}
+
 function finalizeToolSteps(steps: ToolStep[]): ToolStep[] {
   const now = Date.now()
   return steps.map((step) =>
@@ -116,11 +125,26 @@ export function AssistantPage() {
   const name = useAssistantName()
   const model = useAssistantModel()
   const setModel = useSetAssistantModel()
-  const deepThinking = useAssistantDeepThinking()
-  const setDeepThinking = useSetAssistantDeepThinking()
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
+  const modelsQuery = useQuery({
+    queryKey: ['ai-models', owner ?? 'guest'],
+    queryFn: listAIModels,
+    enabled: USE_MOCK || owner != null,
+  })
+  const availableModels = useMemo(() => {
+    const list = modelsQuery.data?.models ?? [DEFAULT_ASSISTANT_MODEL_CONFIG]
+    const enabled = list.filter((item) => item.isDefault || item.enabled)
+    return enabled.length > 0 ? enabled : [DEFAULT_ASSISTANT_MODEL_CONFIG]
+  }, [modelsQuery.data])
+  const currentModelConfig = useMemo(
+    () =>
+      availableModels.find((item) => item.id === model) ??
+      availableModels.find((item) => item.isDefault) ??
+      availableModels[0],
+    [availableModels, model],
+  )
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
   const [params, setParams] = useSearchParams()
@@ -156,7 +180,7 @@ export function AssistantPage() {
     options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean }
   } | null>(null)
   const [message, setMessage] = useState('')
-  const [pending, setPending] = useState<'new' | 'send' | 'edit'>()
+  const [pending, setPending] = useState<'send' | 'edit'>()
   const [pendingUserText, setPendingUserText] = useState('')
   const [streamStatus, setStreamStatus] = useState('')
   const [streamReply, setStreamReply] = useState('')
@@ -358,18 +382,29 @@ export function AssistantPage() {
     return conversation
   }
 
-  async function startConversation() {
+  function startConversation() {
     abortActiveStream(true)
-    setPending('new')
+    setAttached(undefined)
+    setMessage('')
+    setReferences([])
+    setImages([])
     setError('')
-    try {
-      const conv = await ensureNewConversation()
-      selectConversation(conv.id)
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '新建会话失败，请重试')
-    } finally {
-      setPending(undefined)
-    }
+    setEditingMessageId(null)
+    setStoppedTurn(null)
+    setFailedTurn(null)
+    setLocalDraftNotice(null)
+    setPendingDraftScope(null)
+    setMentionState({ open: false, query: '', triggerStart: null })
+    setAttachMenuOpen(false)
+    setModelMenuOpen(false)
+    setDrawerOpen(false)
+    setParams((prev) => {
+      if (!prev.has('conversation')) return prev
+      const next = new URLSearchParams(prev)
+      next.delete('conversation')
+      return next
+    })
+    textareaRef.current?.focus()
   }
 
   function cancelStreaming() {
@@ -403,7 +438,11 @@ export function AssistantPage() {
       attachedDraft?: Draft
     },
   ) {
-    const activeImages = overrideText === undefined ? images : []
+    const rawImages = overrideText === undefined ? images : []
+    const activeImages = currentModelConfig.supportsVision ? rawImages : []
+    if (rawImages.length > 0 && !currentModelConfig.supportsVision) {
+      toast(`${currentModelConfig.name} 不支持视觉识别，已按纯文本发送`, 'ok')
+    }
     const typedText = (overrideText ?? message).trim()
     const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : '')
     if (pending || !raw) return
@@ -530,8 +569,9 @@ export function AssistantPage() {
       await streamConversationMessage(
         id,
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
-          model,
-          deepThinking,
+          model: currentModelConfig.id,
+          thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
+          deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0 ? activeImages : undefined,
           draft: draft
@@ -894,6 +934,10 @@ export function AssistantPage() {
   async function addImageFiles(fileList: FileList | File[]) {
     const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'))
     if (incoming.length === 0) return
+    if (!currentModelConfig.supportsVision) {
+      toast(`${currentModelConfig.name} 不支持图片视觉理解，请切换支持视觉的模型`, 'error')
+      return
+    }
     const remaining = 4 - images.length
     if (remaining <= 0) {
       toast('单轮最多上传 4 张图片', 'error')
@@ -961,6 +1005,11 @@ export function AssistantPage() {
           onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
           onPreview={(img) => setPreviewImage(img)}
         />
+        {images.length > 0 && !currentModelConfig.supportsVision && (
+          <div className={styles.visionDowngradeBanner} role="status">
+            当前模型「{currentModelConfig.name}」不支持视觉识别，发送时将忽略图片并仅提交文字。
+          </div>
+        )}
         <input
           ref={imageInputRef}
           type="file"
@@ -1029,8 +1078,13 @@ export function AssistantPage() {
                     type="button"
                     role="menuitem"
                     className={styles.composerMenuItem}
+                    disabled={!currentModelConfig.supportsVision}
                     onClick={() => {
                       setAttachMenuOpen(false)
+                      if (!currentModelConfig.supportsVision) {
+                        toast(`${currentModelConfig.name} 不支持图片视觉理解`, 'error')
+                        return
+                      }
                       imageInputRef.current?.click()
                     }}
                   >
@@ -1041,7 +1095,9 @@ export function AssistantPage() {
                     </svg>
                     <span className={styles.composerMenuText}>
                       <span className={styles.composerMenuTitle}>上传图片</span>
-                      <span className={styles.composerMenuDesc}>最多 4 张</span>
+                      <span className={styles.composerMenuDesc}>
+                        {currentModelConfig.supportsVision ? '最多 4 张' : '当前模型仅纯文本'}
+                      </span>
                     </span>
                   </button>
                   <button
@@ -1064,26 +1120,12 @@ export function AssistantPage() {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className={styles.composerToolBtn}
-              aria-pressed={deepThinking}
-              data-active={deepThinking ? 'true' : undefined}
-              disabled={composerDisabled || isStreaming}
-              title="开启后展示深度思考过程并持久保存"
-              onClick={() => setDeepThinking(!deepThinking)}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
-                <path d="M9 21h6" />
-              </svg>
-              <span>深度思考</span>
-            </button>
           </div>
           <div className={styles.composerToolsRight}>
             <AssistantModelMenu
               containerRef={modelMenuRef}
-              model={model}
+              models={availableModels}
+              model={currentModelConfig.id}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}
               disabled={!!pending}
@@ -1147,10 +1189,10 @@ export function AssistantPage() {
               type="button"
               className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
               disabled={!!pending}
-              onClick={() => void startConversation()}
+              onClick={startConversation}
             >
               <span aria-hidden="true">＋</span>
-              <span>{pending === 'new' ? '正在新建…' : '新建对话'}</span>
+              <span>新建对话</span>
             </button>
             <div className={styles.sidebarSearchWrap}>
               <SearchInput
@@ -1630,11 +1672,25 @@ export function AssistantPage() {
             <div className={styles.welcomeCenter}>
               <div className={styles.welcomeHeading}>
                 <span className={styles.welcomeIcon} aria-hidden="true">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9L12 3z" />
+                  <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+                    <defs>
+                      <linearGradient id="bh-welcome-sparkle" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                        <stop stopColor="var(--grape)" />
+                        <stop offset="1" stopColor="var(--sky)" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M15.5 4.5c.35 4.55 3.45 7.65 8 8-4.55.35-7.65 3.45-8 8-.35-4.55-3.45-7.65-8-8 4.55-.35 7.65-3.45 8-8Z"
+                      fill="url(#bh-welcome-sparkle)"
+                    />
+                    <path
+                      d="M27.5 18.5c.22 2.65 1.85 4.28 4.5 4.5-2.65.22-4.28 1.85-4.5 4.5-.22-2.65-1.85-4.28-4.5-4.5 2.65-.22 4.28-1.85 4.5-4.5Z"
+                      fill="url(#bh-welcome-sparkle)"
+                      opacity="0.82"
+                    />
                   </svg>
                 </span>
-                <h1 className={styles.welcomeTitle}>你想让我帮你学什么？</h1>
+                <h1 className={styles.welcomeTitle}>{getWelcomeGreeting()}</h1>
               </div>
             </div>
           )}

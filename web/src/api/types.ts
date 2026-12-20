@@ -7,6 +7,21 @@ export interface AccountSettings {
   statsPublic: boolean
   rankOptIn: boolean
   hasAIKey: boolean
+  activeAIModel?: string
+}
+
+export interface AIModelConfig {
+  id: string
+  name: string
+  baseUrl: string
+  modelId: string
+  hasApiKey: boolean
+  enabled: boolean
+  isDefault: boolean
+  supportsThinking: boolean
+  supportsVision: boolean
+  contextWindow: number
+  maxOutputTokens: number
 }
 
 export interface User {

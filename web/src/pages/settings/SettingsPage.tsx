@@ -1,3 +1,4 @@
+import { AIModelsCard } from './AIModelsCard'
 import { AssistantFiles } from './AssistantFiles'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -6,7 +7,6 @@ import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
-import { useLocalValue } from '../../lib/useLocalList'
 import { useTheme } from '../../lib/theme'
 import type { ThemeMode } from '../../lib/theme'
 import { authApi } from '../../api/auth'
@@ -16,7 +16,7 @@ import { updateAccountSettings, useAuth, writeAccount } from '../../stores/auth'
 import { ASSISTANT_NAME_LIMIT, DEFAULT_ASSISTANT_NAME, useAssistantName, useSetAssistantName } from '../../stores/assistant'
 import { usePracticeStore } from '../../stores/practice'
 
-type Dialog = 'password' | 'aiKey' | 'logout' | 'destroy' | null
+type Dialog = 'password' | 'logout' | 'destroy' | null
 
 const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: string }> = [
   { mode: 'light', label: '浅色', desc: '米白纸卡', preview: 'linear-gradient(135deg, #fff, #eef2ff)' },
@@ -66,8 +66,6 @@ export function SettingsPage() {
   const { mode, setMode } = useTheme()
   const resetPractice = usePracticeStore((s) => s.reset)
 
-  const [aiKey, setAiKey] = useLocalValue<string>('bh.aiKey', '')
-  const [testingKey, setTestingKey] = useState(false)
   const assistantName = useAssistantName()
   const setAssistantName = useSetAssistantName()
   const [assistantDraft, setAssistantDraft] = useState(assistantName)
@@ -76,10 +74,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (hash === '#assistant-name') assistantInput.current?.focus()
+    if (hash === '#ai-models') document.getElementById('ai-models')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [hash])
   const [dialog, setDialog] = useState<Dialog>(null)
 
-  const [keyDraft, setKeyDraft] = useState(aiKey)
   const [pwd, setPwd] = useState({ old: '', next: '' })
 
   async function runSave(action: () => Promise<boolean>, onSuccess: () => void) {
@@ -109,40 +107,6 @@ export function SettingsPage() {
     setPwd({ old: '', next: '' })
     setDialog(null)
     toast('密码已更新（演示环境不会真正校验原密码）', 'ok')
-  }
-
-  function saveAiKey() {
-    const key = keyDraft.trim()
-    if (!USE_MOCK) {
-      void runSave(
-        () => writeAccount(() => authApi.saveAIKey(key)),
-        () => {
-          setKeyDraft('')
-          setDialog(null)
-          if (!key) {
-            toast('API Key 已移除', 'ok')
-            return
-          }
-          void testSavedAIKey()
-        },
-      )
-      return
-    }
-    setAiKey(key)
-    setDialog(null)
-    toast('已保存到本机', 'ok')
-  }
-
-  async function testSavedAIKey() {
-    setTestingKey(true)
-    try {
-      const result = await authApi.testAIKey()
-      toast(result.message, 'ok')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '连接失败', 'error')
-    } finally {
-      setTestingKey(false)
-    }
   }
 
   function doLogout() {
@@ -188,38 +152,9 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <Card title="AI 服务" desc={USE_MOCK ? "Key 只保存在本机浏览器" : "DeepSeek V4.1 Flash · Key 在服务端加密保存"}>
-          <div className="flex flex-wrap items-center gap-3">
-            <span
-              className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-[12px]"
-              style={{
-                background: 'var(--cream)',
-                color: aiKey ? 'var(--ink)' : 'var(--ink-faint)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              {USE_MOCK ? (aiKey ? '已配置 API Key' : '未配置 API Key') : (settings?.hasAIKey ? '已配置 API Key' : '未配置 API Key')}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setKeyDraft(USE_MOCK ? aiKey : '')
-                setDialog('aiKey')
-              }}
-              className="rounded-full px-4 py-2 text-[12px] font-bold text-white v41-btn-grape"
-            >
-              配置 Key
-            </button>
-            <button
-              type="button"
-              disabled={USE_MOCK || !settings?.hasAIKey || testingKey}
-              onClick={testSavedAIKey}
-              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              {testingKey ? '测试中…' : '测试连接'}
-            </button>
-          </div>
-          <form className="mt-4" onSubmit={(event) => {
+        <Card title="AI 服务" desc={USE_MOCK ? "演示模式 · 配置仅保存在本机浏览器" : "默认内置 DeepSeek V4.1 Flash，可新增多个 OpenAI 兼容服务商"}>
+          <AIModelsCard />
+          <form className="mt-5 border-t pt-4" style={{ borderColor: 'var(--line)' }} onSubmit={(event) => {
             event.preventDefault()
             const value = assistantDraft.trim()
             if (!USE_MOCK) {
@@ -384,37 +319,6 @@ export function SettingsPage() {
             onChange={(e) => setPwd({ ...pwd, next: e.target.value })}
           />
         </div>
-      </Modal>
-
-      <Modal
-        open={dialog === 'aiKey'}
-        disablePointerDismissal
-        title="AI 服务商 Key"
-        onClose={() => setDialog(null)}
-        footer={
-          <>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setDialog(null)}>
-              取消
-            </button>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={saveAiKey}>
-              保存
-            </button>
-          </>
-        }
-      >
-        <div className="bh-field">
-          <label htmlFor="ai-key">API Key</label>
-          <input
-            id="ai-key" type="password"
-            autoComplete="new-password"
-            spellCheck={false}
-            className="bh-input"
-            placeholder="sk-..."
-            value={keyDraft}
-            onChange={(e) => setKeyDraft(e.target.value)}
-          />
-        </div>
-        <p className="bh-hint">{USE_MOCK ? '仅保存在本机浏览器。' : '输入新 Key 后保存可替换。留空并保存可移除。'}</p>
       </Modal>
 
       <Modal

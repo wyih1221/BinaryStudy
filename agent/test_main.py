@@ -862,3 +862,127 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("text", last_user["content"][0]["type"])
         self.assertEqual("image_url", last_user["content"][1]["type"])
         self.assertEqual(tiny_png, last_user["content"][1]["image_url"]["url"])
+
+    def test_custom_provider_endpoint_and_effort_stream(self):
+        captured: dict = {}
+
+        async def step1(_key, messages, *_args, **kwargs):
+            captured["messages"] = messages
+            captured.update(kwargs)
+            yield ("delta", "ok")
+            yield ("message", {"role": "assistant", "content": "ok"})
+
+        payload = {
+            **self.input,
+            "model": "gpt-4.1-mini",
+            "baseUrl": "https://api.example.com/v1",
+            "providerName": "MyProvider",
+            "thinkingEffort": "high",
+            "supportsThinking": True,
+            "supportsVision": True,
+            "contextWindow": 64000,
+            "maxOutputTokens": 4096,
+        }
+        with patch("main.complete_stream", side_effect=step1):
+            res = self.client.post("/v7/stream", json=payload)
+        self.assertEqual(200, res.status_code)
+        self.assertEqual("gpt-4.1-mini", captured.get("model"))
+        self.assertEqual("https://api.example.com/v1", captured.get("base_url"))
+        self.assertEqual("high", captured.get("thinking_effort"))
+        self.assertEqual(4096, captured.get("max_output_tokens"))
+        self.assertTrue(captured.get("supports_thinking"))
+
+    def test_normalize_url_and_thinking_params_and_budgets(self):
+        from main import apply_thinking_params, compute_max_tokens, normalize_chat_completions_url
+
+        self.assertEqual(
+            "https://api.example.com/v1/chat/completions",
+            normalize_chat_completions_url("https://api.example.com/v1/"),
+        )
+        self.assertEqual(
+            "https://api.example.com/v1/chat/completions",
+            normalize_chat_completions_url("https://api.example.com/v1/chat/completions"),
+        )
+        self.assertEqual(2048, compute_max_tokens(4096, False, False, True, "low"))
+        self.assertEqual(3072, compute_max_tokens(4096, False, False, True, "medium"))
+        self.assertEqual(4096, compute_max_tokens(4096, False, False, True, "high"))
+        self.assertEqual(4096, compute_max_tokens(4096, False, False, False, "low"))
+        self.assertEqual(1800, compute_max_tokens(4096, True, False, True, "high"))
+
+        custom_payload: dict = {}
+        opt = apply_thinking_params(
+            custom_payload,
+            target_url="https://api.example.com/v1/chat/completions",
+            base_url="https://api.example.com/v1",
+            active_model="o3-mini",
+            supports_thinking=True,
+            deep_thinking=True,
+            thinking_effort="high",
+        )
+        self.assertEqual("reasoning_effort", opt)
+        self.assertEqual("high", custom_payload.get("reasoning_effort"))
+
+        no_think_payload: dict = {}
+        opt2 = apply_thinking_params(
+            no_think_payload,
+            target_url="https://api.example.com/v1/chat/completions",
+            base_url="https://api.example.com/v1",
+            active_model="gpt-4o-mini",
+            supports_thinking=False,
+            deep_thinking=True,
+            thinking_effort="high",
+        )
+        self.assertIsNone(opt2)
+        self.assertNotIn("thinking", no_think_payload)
+        self.assertNotIn("reasoning_effort", no_think_payload)
+
+    def test_vision_disabled_degrades_to_text_only(self):
+        captured: dict = {}
+
+        async def step1(_key, messages, *_args, **kwargs):
+            captured["messages"] = messages
+            captured["has_images"] = kwargs.get("has_images")
+            yield ("delta", "已按纯文本处理。")
+            yield ("message", {"role": "assistant", "content": "已按纯文本处理。"})
+
+        tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        payload = {
+            **self.input,
+            "message": "帮我解释栈",
+            "supportsVision": False,
+            "images": [{"name": "stack.png", "dataUrl": tiny_png}],
+        }
+        with patch("main.complete_stream", side_effect=step1):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("已按纯文本处理。", done["message"])
+        self.assertFalse(captured.get("has_images"))
+        last_user = captured["messages"][-1]
+        self.assertIsInstance(last_user["content"], str)
+        self.assertIn("不支持视觉识别", captured["messages"][0]["content"])
+
+    def test_custom_provider_connection_test_fallback(self):
+        calls = 0
+
+        async def fake_complete(_key, _messages, tools, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if tools:
+                return {"content": "no tool call"}
+            return {"content": "OK"}
+
+        payload = {
+            "message": "",
+            "history": [],
+            "activity": {},
+            "test": True,
+            "model": "qwen-plus",
+            "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "providerName": "通义千问",
+        }
+        with patch("main.complete", side_effect=fake_complete):
+            res = self.client.post("/v7/run", json=payload)
+        self.assertEqual(200, res.status_code)
+        self.assertEqual(2, calls)
+        self.assertIn("通义千问", res.json()["message"])
+        self.assertIn("基础对话可用", res.json()["message"])

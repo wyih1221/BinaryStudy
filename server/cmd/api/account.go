@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -24,10 +22,11 @@ type accountSettings struct {
 	StatsPublic   bool   `json:"statsPublic"`
 	RankOptIn     bool   `json:"rankOptIn"`
 	HasAIKey      bool   `json:"hasAIKey"`
+	ActiveAIModel string `json:"activeAIModel"`
 }
 
 func defaultSettings() accountSettings {
-	return accountSettings{Theme: "system", WrongbookAuto: true, StatsPublic: true, RankOptIn: true}
+	return accountSettings{Theme: "system", WrongbookAuto: true, StatsPublic: true, RankOptIn: true, ActiveAIModel: defaultAIModelID}
 }
 
 func readAccount(ctx context.Context, db *sql.DB, id, version int64) (registeredUser, error) {
@@ -35,9 +34,9 @@ func readAccount(ctx context.Context, db *sql.DB, id, version int64) (registered
 	s := defaultSettings()
 	err := db.QueryRowContext(ctx, "SELECT u.id,u.username,u.email,u.created_at,"+
 		"COALESCE(s.theme,'system'),COALESCE(s.assistant_name,''),COALESCE(s.wrongbook_auto,1),"+
-		"COALESCE(s.stats_public,1),COALESCE(s.rank_opt_in,1),s.ai_key_enc IS NOT NULL FROM "+userTable+
+		"COALESCE(s.stats_public,1),COALESCE(s.rank_opt_in,1),s.ai_key_enc IS NOT NULL,COALESCE(s.active_ai_model,'deepseek-flash') FROM "+userTable+
 		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", id, version).
-		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.HasAIKey)
+		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.HasAIKey, &s.ActiveAIModel)
 	user.CreatedAt = user.CreatedAt.UTC()
 	user.Settings = s
 	return user, err
@@ -138,6 +137,7 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 			WrongbookAuto *bool
 			StatsPublic   *bool
 			RankOptIn     *bool
+			ActiveAIModel *string
 		}
 		if !bindAccountInput(c, &input) {
 			return nil
@@ -153,13 +153,28 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 				return nil
 			}
 		}
-		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in) "+
-			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1) FROM "+userTable+
+		if input.ActiveAIModel != nil {
+			trimmed := strings.TrimSpace(*input.ActiveAIModel)
+			if trimmed == "" {
+				trimmed = defaultAIModelID
+			}
+			valid, err := isValidActiveAIModel(ctx, db, id, trimmed)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				badAccountInput(c, "所选模型不存在或已禁用")
+				return nil
+			}
+			*input.ActiveAIModel = trimmed
+		}
+		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in,active_ai_model) "+
+			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,'deepseek-flash') FROM "+userTable+
 			" WHERE id=? AND session_version=? AND deleted_at IS NULL ON DUPLICATE KEY UPDATE "+
 			"theme=COALESCE(?,user_setting.theme),assistant_name=COALESCE(?,assistant_name),wrongbook_auto=COALESCE(?,wrongbook_auto),"+
-			"stats_public=COALESCE(?,stats_public),rank_opt_in=COALESCE(?,rank_opt_in)",
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, id, version,
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn)
+			"stats_public=COALESCE(?,stats_public),rank_opt_in=COALESCE(?,rank_opt_in),active_ai_model=COALESCE(?,active_ai_model)",
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, id, version,
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel)
 		return err
 	}))
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
@@ -178,15 +193,11 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 				c.JSON(http.StatusServiceUnavailable, response{Code: 50302, Message: "服务端尚未配置 AI Key 加密密钥"})
 				return nil
 			}
-			block, err := aes.NewCipher(key)
+			var err error
+			encrypted, err = encryptAIKey(key, value)
 			if err != nil {
 				return err
 			}
-			aead, err := cipher.NewGCMWithRandomNonce(block)
-			if err != nil {
-				return err
-			}
-			encrypted = aead.Seal(nil, nil, []byte(value), nil)
 		}
 		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,ai_key_enc) SELECT id,? FROM "+userTable+
 			" WHERE id=? AND session_version=? AND deleted_at IS NULL ON DUPLICATE KEY UPDATE ai_key_enc=?", encrypted, id, version, encrypted)
@@ -253,6 +264,9 @@ func credentialChange(db *sql.DB, slots chan struct{}, destroy bool) accountActi
 			return sql.ErrNoRows
 		}
 		if destroy {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM user_ai_model WHERE user_id=?", id); err != nil {
+				return err
+			}
 			if _, err = tx.ExecContext(ctx, "DELETE FROM user_setting WHERE user_id=?", id); err != nil {
 				return err
 			}
