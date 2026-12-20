@@ -12,8 +12,8 @@
   display: block;
   flex-shrink: 0;
   border-radius: 10px;
-  background-image: url('/brand-logo.png');
-  background-size: 95% auto;
+  background-image: url('/brand-logo-white-circle.png');
+  background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
 }
