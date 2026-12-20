@@ -3,7 +3,7 @@ import { AssistantFiles } from './AssistantFiles'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { SettingsCard as Card } from './SettingsCard'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
@@ -23,36 +23,6 @@ const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: str
   { mode: 'dark', label: '深色', desc: '深靛夜色', preview: 'linear-gradient(135deg, #262646, #161629)' },
   { mode: 'system', label: '跟随系统', desc: '随系统切换', preview: 'linear-gradient(135deg, #fff 50%, #262646 50%)' },
 ]
-
-function Card({
-  title,
-  desc,
-  children,
-}: {
-  title: string
-  desc?: string
-  children: ReactNode
-}) {
-  return (
-    <section
-      className="mb-5 rounded-2xl p-5"
-      style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
-    >
-      <h2
-        className="text-[15px] font-extrabold"
-        style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-      >
-        {title}
-      </h2>
-      {desc ? (
-        <p className="mt-1 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-          {desc}
-        </p>
-      ) : null}
-      <div className="mt-4">{children}</div>
-    </section>
-  )
-}
 
 export function SettingsPage() {
   const contentRef = useReveal()
@@ -152,8 +122,7 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <Card title="AI 服务" desc={USE_MOCK ? "演示模式 · 配置仅保存在本机浏览器" : undefined}>
-          <AIModelsCard />
+        <AIModelsCard>
           <form style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }} onSubmit={(event) => {
             event.preventDefault()
             const value = assistantDraft.trim()
@@ -184,7 +153,7 @@ export function SettingsPage() {
             </div>
             <p className="bh-hint">留空并保存可恢复默认名称。</p>
           </form>
-        </Card>
+        </AIModelsCard>
 
         {owner != null && (
           <Card title="助手指令与记忆" desc="保存后从下一条消息开始生效，所有对话共用。">

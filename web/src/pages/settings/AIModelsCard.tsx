@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createAIModel,
@@ -13,6 +13,7 @@ import { USE_MOCK } from '../../lib/token'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { useAssistantModel, useSetAssistantModel } from '../../stores/assistant'
+import { SettingsCard } from './SettingsCard'
 import styles from './AIModelsCard.module.css'
 
 type ModelDraft = {
@@ -68,7 +69,7 @@ function draftFromConfig(m: AIModelConfig): ModelDraft {
   }
 }
 
-export function AIModelsCard() {
+export function AIModelsCard({ children }: { children: ReactNode }) {
   const owner = useAuth((s) => s.user?.id)
   const queryClient = useQueryClient()
   const activeModel = useAssistantModel()
@@ -244,13 +245,16 @@ export function AIModelsCard() {
   }
 
   return (
-    <div id="ai-models" className={styles.root}>
-      <div className={styles.headerRow}>
+    <SettingsCard
+      id="ai-models"
+      title="AI 服务"
+      desc={USE_MOCK ? "演示模式 · 配置仅保存在本机浏览器" : undefined}
+      action={
         <button type="button" onClick={openCreateDialog} className={`${styles.addBtn} v41-btn-grape`}>
           + 新增模型
         </button>
-      </div>
-
+      }
+    >
       <div className={styles.list}>
         {modelsQuery.isPending && <p className={styles.headerHint}>正在加载模型配置…</p>}
         {modelsQuery.isError && <p className={styles.headerHint} role="alert">加载模型配置失败，请刷新后重试。</p>}
@@ -258,7 +262,6 @@ export function AIModelsCard() {
           <p className={styles.headerHint}>还没有模型。点击「新增模型」填写接口地址、模型标识和 API Key。</p>
         )}
         {models.map((model) => {
-          const isActive = model.id === currentActiveId
           const isTesting = testingId === model.id
           const isBusy = busyId === model.id
           const metaText = [
@@ -274,14 +277,12 @@ export function AIModelsCard() {
               key={model.id}
               className={[
                 styles.item,
-                isActive ? styles.itemActive : '',
                 !model.enabled ? styles.itemDisabled : '',
               ].filter(Boolean).join(' ')}
             >
               <div className={styles.info}>
                 <div className={styles.titleRow}>
                   <span className={styles.name}>{model.name}</span>
-                  {isActive && <span className={`${styles.badge} ${styles.badgeActive}`}>当前使用</span>}
                   {!model.enabled && <span className={styles.badge}>已停用</span>}
                 </div>
                 <p className={styles.meta}>{metaText}</p>
@@ -486,6 +487,7 @@ export function AIModelsCard() {
           确定删除「{deleteTarget?.name}」吗？删除当前模型后，将使用列表中首个已启用的模型。
         </p>
       </Modal>
-    </div>
+      {children}
+    </SettingsCard>
   )
 }
