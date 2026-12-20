@@ -28,6 +28,11 @@ export interface ChatReference {
   content?: string
 }
 
+export interface ChatImage {
+  name?: string
+  dataUrl: string
+}
+
 export interface ChatMessage {
   id: number
   role: 'user' | 'assistant'
@@ -42,6 +47,7 @@ export interface ChatMessage {
   toolSteps?: PersistedToolStep[]
   suggestions?: string[]
   references?: ChatReference[]
+  images?: ChatImage[]
 }
 
 export interface TitleRenamePlan {
@@ -258,6 +264,7 @@ export async function streamConversationMessage(
     model?: string
     deepThinking?: boolean
     references?: ChatReference[]
+    images?: ChatImage[]
   },
   callbacks: StreamCallbacks,
   signal: AbortSignal,
@@ -320,6 +327,7 @@ export async function streamConversationMessage(
       role: 'user',
       content: payload.message,
       references: payload.references?.map(({ kind, id, title }) => ({ kind, id, title })),
+      images: payload.images,
     }
     const assistantMsg: ChatMessage = {
       id: mockNextMsgId++,

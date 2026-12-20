@@ -42,12 +42,18 @@ type assistantReference struct {
 	Content string `json:"content,omitempty"`
 }
 
+type assistantImage struct {
+	Name    string `json:"name,omitempty"`
+	DataURL string `json:"dataUrl"`
+}
+
 type assistantMessageMeta struct {
 	Reasoning   string               `json:"reasoning,omitempty"`
 	ReasoningMs int64                `json:"reasoningMs,omitempty"`
 	ToolSteps   []assistantToolStep  `json:"toolSteps,omitempty"`
 	Suggestions []string             `json:"suggestions,omitempty"`
 	References  []assistantReference `json:"references,omitempty"`
+	Images      []assistantImage     `json:"images,omitempty"`
 }
 
 type assistantMessage struct {
@@ -64,6 +70,7 @@ type assistantMessage struct {
 	ToolSteps       []assistantToolStep       `json:"toolSteps,omitempty"`
 	Suggestions     []string                  `json:"suggestions,omitempty"`
 	References      []assistantReference      `json:"references,omitempty"`
+	Images          []assistantImage          `json:"images,omitempty"`
 }
 
 type assistantContextMessage struct {
@@ -150,6 +157,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				message.ToolSteps = meta.ToolSteps
 				message.Suggestions = meta.Suggestions
 				message.References = meta.References
+				message.Images = meta.Images
 			}
 			if len(editJSON) != 0 && message.NoteID == nil {
 				var header struct{ Kind string }
@@ -490,7 +498,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
-	messages := []assistantMessage{{Role: "user", Content: content, References: prep.references}, answer}
+	messages := []assistantMessage{{Role: "user", Content: content, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {
 		message := &messages[i]
 		var editJSON *string
@@ -511,13 +519,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			editJSON = &raw
 		}
 		var metaJSON *string
-		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 {
+		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
 			encoded, err := json.Marshal(assistantMessageMeta{
 				Reasoning:   message.Reasoning,
 				ReasoningMs: message.ReasoningMs,
 				ToolSteps:   message.ToolSteps,
 				Suggestions: message.Suggestions,
 				References:  message.References,
+				Images:      message.Images,
 			})
 			if err != nil {
 				return nil, err

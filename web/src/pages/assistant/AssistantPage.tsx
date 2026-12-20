@@ -34,6 +34,7 @@ import {
   type TitleRenameAction,
   type ScheduleChangeAction,
   type ChatReference,
+  type ChatImage,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
@@ -46,8 +47,10 @@ import { useFocusTimer } from '../focus/FocusTimerProvider'
 import { MarkdownReply, NoteEditCard, NoteLinkCard, TitleRenameCard } from './NoteCards'
 import {
   AssistantAvatarHeader,
+  compressImageFile,
   ErrorReplyCard,
   FollowUpSuggestions,
+  ImageAttachments,
   ReasoningCard,
   ReferenceChips,
   ThinkingIndicator,
@@ -244,6 +247,10 @@ export function AssistantPage() {
   const [expandedStepsByMsg, setExpandedStepsByMsg] = useState<Record<number, boolean>>({})
   const [references, setReferences] = useState<ChatReference[]>([])
   const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
+  const [images, setImages] = useState<ChatImage[]>([])
+  const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
+  const [previewImage, setPreviewImage] = useState<ChatImage | null>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const [mentionState, setMentionState] = useState<{ open: boolean; query: string; triggerStart: number | null }>({
     open: false,
     query: '',
@@ -440,7 +447,9 @@ export function AssistantPage() {
       attachedDraft?: Draft
     },
   ) {
-    const raw = (overrideText ?? message).trim()
+    const activeImages = overrideText === undefined ? images : []
+    const typedText = (overrideText ?? message).trim()
+    const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : '')
     if (pending || !raw) return
 
     const draft = options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
@@ -534,6 +543,7 @@ export function AssistantPage() {
     setPending('send')
     setPendingUserText(raw)
     setPendingReferences(activeReferences)
+    setPendingImages(activeImages)
     setStreamStatus('正在连接助手…')
     setStreamReply('')
     setStreamReasoning('')
@@ -547,6 +557,7 @@ export function AssistantPage() {
     if (overrideText === undefined) {
       setMessage('')
       setReferences([])
+      setImages([])
     }
     setEditingMessageId(null)
     setError('')
@@ -566,6 +577,7 @@ export function AssistantPage() {
           model,
           deepThinking,
           references: activeReferences.length > 0 ? activeReferences : undefined,
+          images: activeImages.length > 0 ? activeImages : undefined,
           draft: draft
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
             : draftPayload },
@@ -694,6 +706,7 @@ export function AssistantPage() {
       setPending(undefined)
       setPendingUserText('')
       setPendingReferences([])
+      setPendingImages([])
       setStreamStatus('')
       setStreamReply('')
       setStreamReasoning('')
@@ -923,6 +936,26 @@ export function AssistantPage() {
     requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
+  async function addImageFiles(fileList: FileList | File[]) {
+    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'))
+    if (incoming.length === 0) return
+    const remaining = 4 - images.length
+    if (remaining <= 0) {
+      toast('单轮最多上传 4 张图片', 'error')
+      return
+    }
+    const batch = incoming.slice(0, remaining)
+    try {
+      const compressed = await Promise.all(batch.map((file) => compressImageFile(file)))
+      setImages((prev) => [...prev, ...compressed].slice(0, 4))
+      if (incoming.length > remaining) {
+        toast('已截取前 4 张图片', 'ok')
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '图片处理失败', 'error')
+    }
+  }
+
   const composerDisabled = (!!pending && !isStreaming) || (currentId != null && !transcript.data && !USE_MOCK)
   const historyCount = history.data?.length ?? 0
   const allFilteredSelected =
@@ -958,6 +991,22 @@ export function AssistantPage() {
         items={references}
         onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
       />
+      <ImageAttachments
+        images={images}
+        onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+        onPreview={(img) => setPreviewImage(img)}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files) void addImageFiles(e.target.files)
+          e.target.value = ''
+        }}
+      />
       <textarea
         ref={textareaRef}
         className={styles.composerInput}
@@ -965,10 +1014,17 @@ export function AssistantPage() {
         aria-label="消息"
         aria-describedby="assistant-status"
         maxLength={10000}
-        placeholder={`向 ${name} 提问，输入 @ 可引用笔记、错题或思维导图…`}
+        placeholder={`向 ${name} 提问，输入 @ 可引用资料，支持粘贴或上传图片…`}
         value={message}
         disabled={composerDisabled}
         onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
+        onPaste={(e) => {
+          const files = e.clipboardData?.files
+          if (files && Array.from(files).some((f) => f.type.startsWith('image/'))) {
+            e.preventDefault()
+            void addImageFiles(files)
+          }
+        }}
         onKeyDown={(event) => {
           if (mentionState.open && event.key === 'Escape') {
             event.preventDefault()
@@ -983,6 +1039,20 @@ export function AssistantPage() {
       />
       <div className={styles.composerFooter}>
         <div className={styles.composerMeta}>
+          <button
+            type="button"
+            className={styles.composerToolBtn}
+            disabled={composerDisabled || isStreaming}
+            title="上传图片或截图提问（最多 4 张）"
+            onClick={() => imageInputRef.current?.click()}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+              <circle cx="9" cy="9" r="2" />
+              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+            </svg>
+            <span>图片</span>
+          </button>
           <button
             type="button"
             className={styles.composerToolBtn}
@@ -1029,7 +1099,7 @@ export function AssistantPage() {
             className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
             aria-label={isStreaming ? '停止生成' : '发送消息'}
             title={isStreaming ? '停止' : '发送'}
-            disabled={!isStreaming && (composerDisabled || !message.trim())}
+            disabled={!isStreaming && (composerDisabled || (!message.trim() && images.length === 0))}
             onClick={() => (isStreaming ? cancelStreaming() : void send())}
           >
             {isStreaming ? (
@@ -1330,6 +1400,9 @@ export function AssistantPage() {
                           ) : (
                             <>
                               {item.references && item.references.length > 0 && <ReferenceChips items={item.references} />}
+                              {item.images && item.images.length > 0 && (
+                                <ImageAttachments images={item.images} onPreview={(img) => setPreviewImage(img)} />
+                              )}
                               <div className={styles.userBubble}>{item.content}</div>
                             </>
                           )
@@ -1444,6 +1517,9 @@ export function AssistantPage() {
                       <>
                         <div className={styles.messageRow} data-role="user">
                           {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
+                          {pendingImages.length > 0 && (
+                            <ImageAttachments images={pendingImages} onPreview={(img) => setPreviewImage(img)} />
+                          )}
                           <div className={styles.userBubble}>{pendingUserText}</div>
                         </div>
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
@@ -1707,6 +1783,23 @@ export function AssistantPage() {
           }}>{deleting ? '删除中…' : '确认删除'}</button>
         </>}>
         <p className="bh-modal-text break-words">{deletion?.content}</p>
+      </Modal>
+      <Modal
+        open={previewImage !== null}
+        wide
+        title={previewImage?.name || '图片预览'}
+        onClose={() => setPreviewImage(null)}
+        footer={
+          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPreviewImage(null)}>
+            关闭
+          </button>
+        }
+      >
+        {previewImage && (
+          <div className={styles.imageLightbox}>
+            <img src={previewImage.dataUrl} alt={previewImage.name || '预览图片'} />
+          </div>
+        )}
       </Modal>
     </main>
   )

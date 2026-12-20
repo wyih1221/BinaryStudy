@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from '../../lib/toast'
 import { renderDiary } from '../diary/diaryMarkdown'
@@ -19,11 +19,29 @@ function noteValue(field: keyof typeof noteFields, value: string) {
   return field === 'paper' ? paperNames[value] ?? value : value
 }
 
+let mermaidInitialized = false
+let mermaidCounter = 0
+
 function enhanceCodeBlocks(html: string): string {
   return html.replace(
     /<pre\b([^>]*\bdata-language="([^"]*)"[^>]*)>([\s\S]*?)<\/pre>/g,
     (_full, attrs: string, lang: string, inner: string) => {
       const label = lang || '纯文本'
+      const isMermaid = label.toLowerCase() === 'mermaid'
+      if (isMermaid) {
+        return (
+          `<div class="${styles.codeCard}" data-mermaid-block="true" data-view="diagram" data-wrap="false">` +
+          `<div class="${styles.codeHeader}">` +
+          `<span class="${styles.codeLang}">Mermaid 图表</span>` +
+          `<div class="${styles.codeActions}">` +
+          `<button type="button" class="${styles.codeActionBtn}" data-code-action="toggle-diagram">查看源码</button>` +
+          `<button type="button" class="${styles.codeActionBtn}" data-code-action="copy">复制代码</button>` +
+          `</div></div>` +
+          `<div class="${styles.mermaidCanvas}">正在渲染图表…</div>` +
+          `<pre${attrs}>${inner}</pre>` +
+          `</div>`
+        )
+      }
       return (
         `<div class="${styles.codeCard}" data-wrap="false">` +
         `<div class="${styles.codeHeader}">` +
@@ -40,7 +58,54 @@ function enhanceCodeBlocks(html: string): string {
 }
 
 export function MarkdownReply({ content, streaming }: { content: string; streaming?: boolean }) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const html = useMemo(() => enhanceCodeBlocks(renderDiary(content)), [content])
+
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root || streaming) return
+    const blocks = Array.from(root.querySelectorAll<HTMLElement>('[data-mermaid-block="true"]'))
+    if (blocks.length === 0) return
+
+    let cancelled = false
+    void (async () => {
+      try {
+        const { default: mermaid } = await import('mermaid')
+        if (cancelled) return
+        if (!mermaidInitialized) {
+          mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'default' })
+          mermaidInitialized = true
+        }
+        for (const block of blocks) {
+          if (cancelled) return
+          const canvas = block.querySelector<HTMLElement>(`.${styles.mermaidCanvas}`)
+          const code = block.querySelector('pre code')?.textContent?.trim() ?? ''
+          if (!canvas || !code) continue
+          try {
+            const id = `bh-mermaid-${++mermaidCounter}`
+            const { svg } = await mermaid.render(id, code)
+            if (cancelled) return
+            canvas.innerHTML = svg
+            block.dataset.view = 'diagram'
+          } catch {
+            if (cancelled) return
+            block.dataset.view = 'source'
+            const toggleBtn = block.querySelector<HTMLButtonElement>('button[data-code-action="toggle-diagram"]')
+            if (toggleBtn) toggleBtn.textContent = '查看图表'
+            canvas.textContent = '图表语法解析失败，已切换为源码视图。'
+          }
+        }
+      } catch {
+        for (const block of blocks) {
+          block.dataset.view = 'source'
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [html, streaming])
 
   async function handleCodeAction(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement | null
@@ -49,6 +114,12 @@ export function MarkdownReply({ content, streaming }: { content: string; streami
     const card = button.closest<HTMLElement>(`.${styles.codeCard}`)
     if (!card) return
     const action = button.dataset.codeAction
+    if (action === 'toggle-diagram') {
+      const nextView = card.dataset.view === 'source' ? 'diagram' : 'source'
+      card.dataset.view = nextView
+      button.textContent = nextView === 'source' ? '查看图表' : '查看源码'
+      return
+    }
     if (action === 'wrap') {
       const nextWrap = card.dataset.wrap !== 'true'
       card.dataset.wrap = nextWrap ? 'true' : 'false'
@@ -74,6 +145,7 @@ export function MarkdownReply({ content, streaming }: { content: string; streami
 
   return (
     <div
+      ref={rootRef}
       className={`${diaryStyles.md} ${styles.markdown}`}
       data-streaming={streaming ? 'true' : undefined}
       onClick={(e) => void handleCodeAction(e)}

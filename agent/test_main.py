@@ -835,3 +835,30 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(1, len(done["toolSteps"]))
         self.assertEqual("today_activity", done["toolSteps"][0]["tool"])
         self.assertTrue(any("数据结构笔记" in m.get("content", "") for m in captured_messages if m.get("role") == "user"))
+
+    def test_multimodal_images_build_vision_message(self):
+        captured: dict = {}
+
+        async def step1(_key, messages, *_args, **kwargs):
+            captured["messages"] = messages
+            captured["has_images"] = kwargs.get("has_images")
+            yield ("delta", "这是题图解析。")
+            yield ("message", {"role": "assistant", "content": "这是题图解析。"})
+
+        tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        payload = {
+            **self.input,
+            "message": "帮我解析这道题",
+            "images": [{"name": "question.png", "dataUrl": tiny_png}],
+        }
+        with patch("main.complete_stream", side_effect=step1):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("这是题图解析。", done["message"])
+        self.assertTrue(captured.get("has_images"))
+        last_user = captured["messages"][-1]
+        self.assertEqual("user", last_user["role"])
+        self.assertIsInstance(last_user["content"], list)
+        self.assertEqual("text", last_user["content"][0]["type"])
+        self.assertEqual("image_url", last_user["content"][1]["type"])
+        self.assertEqual(tiny_png, last_user["content"][1]["image_url"]["url"])

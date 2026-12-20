@@ -70,6 +70,7 @@ type assistantPreparedRun struct {
 	localRename          *assistantRenameInput
 	localScheduleChanges []assistantScheduleRequest
 	references           []assistantReference
+	images               []assistantImage
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
@@ -100,6 +101,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		Model                string               `json:"model"`
 		DeepThinking         bool                 `json:"deepThinking"`
 		References           []assistantReference `json:"references"`
+		Images               []assistantImage     `json:"images"`
 		ReplaceFromMessageID int64                `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
@@ -112,13 +114,32 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	history := []assistantContextMessage{}
 	var references []assistantReference
 	var referenceSummary []assistantReference
+	var images []assistantImage
 	if !test {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
 		if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
-			badAccountInput(c, "提问或草稿内容过长")
+			badAccountInput(c, "提问、图片或草稿内容过长")
 			return nil, false
 		}
+		if len(input.Images) > 4 {
+			badAccountInput(c, "单轮最多上传 4 张图片")
+			return nil, false
+		}
+		for _, img := range input.Images {
+			if !strings.HasPrefix(img.DataURL, "data:image/") || len(img.DataURL) > 2<<20 {
+				badAccountInput(c, "图片格式无效或单张超过 2MB")
+				return nil, false
+			}
+			nameRunes := []rune(strings.TrimSpace(img.Name))
+			if len(nameRunes) > 120 {
+				nameRunes = nameRunes[:120]
+			}
+			images = append(images, assistantImage{Name: string(nameRunes), DataURL: img.DataURL})
+		}
 		input.Message = strings.TrimSpace(input.Message)
+		if input.Message == "" && len(images) > 0 {
+			input.Message = "请帮我解析这张图片的内容。"
+		}
 		if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
 			badAccountInput(c, "请输入 1 至 10000 个字符")
 			return nil, false
@@ -233,6 +254,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		if len(references) > 0 {
 			run["references"] = references
 		}
+		if len(images) > 0 {
+			run["images"] = images
+		}
 		run["draft"] = input.Draft
 		run["agents"] = files.Agents
 		run["memory"] = files.Memory
@@ -267,6 +291,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		grant:                grant,
 		revoke:               revoke,
 		references:           referenceSummary,
+		images:               images,
 	}, true
 }
 

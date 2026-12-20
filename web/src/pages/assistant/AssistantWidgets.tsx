@@ -1,4 +1,4 @@
-import type { ChatReference } from './assistantApi'
+import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
 export interface ToolStep {
@@ -267,6 +267,80 @@ export function FollowUpSuggestions({
             <path d="m12 5 7 7-7 7" />
           </svg>
         </button>
+      ))}
+    </div>
+  )
+}
+
+export async function compressImageFile(file: File): Promise<ChatImage> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('仅支持上传图片文件')
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('单张图片不能超过 12MB')
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('读取图片失败'))
+    }
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('图片格式无法解析'))
+    img.src = dataUrl
+  })
+  const maxSide = 1600
+  const scale = Math.min(1, maxSide / Math.max(image.naturalWidth || 1, image.naturalHeight || 1))
+  const width = Math.max(1, Math.round((image.naturalWidth || 1) * scale))
+  const height = Math.max(1, Math.round((image.naturalHeight || 1) * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { name: file.name, dataUrl }
+  ctx.drawImage(image, 0, 0, width, height)
+  const compressed = canvas.toDataURL('image/jpeg', 0.85)
+  return { name: file.name, dataUrl: compressed.length < dataUrl.length ? compressed : dataUrl }
+}
+
+export function ImageAttachments({
+  images,
+  onRemove,
+  onPreview,
+}: {
+  images: ChatImage[]
+  onRemove?: (index: number) => void
+  onPreview?: (image: ChatImage) => void
+}) {
+  if (images.length === 0) return null
+  return (
+    <div className={styles.imageStrip} aria-label="附带图片">
+      {images.map((img, idx) => (
+        <div key={`${img.name ?? 'img'}-${idx}`} className={styles.imageThumb}>
+          <button
+            type="button"
+            className={styles.imageThumbBtn}
+            title={img.name || '查看大图'}
+            onClick={() => onPreview?.(img)}
+          >
+            <img src={img.dataUrl} alt={img.name || `图片 ${idx + 1}`} />
+          </button>
+          {onRemove && (
+            <button
+              type="button"
+              className={styles.imageThumbRemove}
+              aria-label={`移除图片 ${img.name || idx + 1}`}
+              onClick={() => onRemove(idx)}
+            >
+              ×
+            </button>
+          )}
+        </div>
       ))}
     </div>
   )
