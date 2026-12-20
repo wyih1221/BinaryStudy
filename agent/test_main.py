@@ -692,7 +692,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("休", lunar["holiday"]["status"])
         self.assertIn("yi", lunar["almanac"])
 
-    def test_mindmap_query_mutate_and_plan(self):
+    def test_mindmap_query_creation_preview_and_plan(self):
         self.input["message"] = "新建一张《操作系统复盘》导图并加一个进程管理分支"
         calls = [
             tool_call("query_mindmap", operation="list", scope="mine"),
@@ -703,21 +703,21 @@ class StreamTest(unittest.TestCase):
                 subject="操作系统",
                 branches=[{"topic": "进程管理", "children": [{"topic": "调度算法"}]}],
             ),
-            {"content": "已创建思维导图《操作系统复盘》。"},
         ]
 
         async def fake_gateway(access, path, payload):
             self.assertEqual(path, "/mindmaps")
-            if payload["operation"] == "list":
-                return {"items": []}
-            return {"id": 15, "title": "操作系统复盘", "nodeCount": 3, "url": "/mind-map/15", "mutated": True}
+            self.assertEqual(payload["operation"], "list")
+            return {"items": []}
 
         with patch("main.complete", side_effect=calls), patch("main.gateway_data", side_effect=fake_gateway):
             response = self.client.post("/v7/run", json=self.input)
         self.assertEqual(200, response.status_code, response.text)
         data = response.json()
-        self.assertTrue(data["mindMapMutated"])
-        self.assertIn("操作系统复盘", data["message"])
+        self.assertNotIn("mindMapMutated", data)
+        proposed = data["learningCreation"]["mind_maps"][0]
+        self.assertEqual(proposed["title"], "操作系统复盘")
+        self.assertEqual(proposed["branches"][0]["children"][0]["topic"], "调度算法")
 
         for args in [
             {"action": "delete_map", "id": 15},

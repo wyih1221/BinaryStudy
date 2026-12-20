@@ -1245,6 +1245,26 @@
   min-width: 0;
 }
 
+.autoExecuteToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.autoExecuteToggle input {
+  margin: 0;
+  accent-color: var(--grape);
+}
+
+.autoExecuteToggle:has(input:checked) {
+  color: var(--grape);
+}
+
 .menuAnchor {
   position: relative;
   flex-shrink: 0;

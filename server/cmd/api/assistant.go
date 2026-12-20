@@ -62,6 +62,7 @@ type assistantPreparedRun struct {
 	apiKey               []byte
 	providerName         string
 	message              string
+	autoExecute          bool
 	replaceFromMessageID int64
 	replaceIsFirst       bool
 	activity             assistantActivity
@@ -97,6 +98,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		Model                string                `json:"model"`
 		ThinkingEffort       string                `json:"thinkingEffort"`
 		DeepThinking         bool                  `json:"deepThinking"`
+		AutoExecute          bool                  `json:"autoExecute"`
 		References           []assistantReference  `json:"references"`
 		Images               []assistantImageInput `json:"images"`
 		ReplaceFromMessageID int64                 `json:"replaceFromMessageId"`
@@ -296,6 +298,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		files: files, through: through, resetSummary: reset,
 		owner:                owner,
 		version:              version,
+		autoExecute:          input.AutoExecute,
 		conversation:         conversation,
 		revision:             revision,
 		apiKey:               resolved.apiKey,

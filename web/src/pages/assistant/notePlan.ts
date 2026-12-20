@@ -332,6 +332,7 @@ export async function executePlan(item: Target, plan: NotePlan, files: File[], i
   checkDraft()
   if (!draft) {
     const latest = await diaryApi.detail(item.id)
+    checkDraft()
     if (latest.updatedAt !== item.updatedAt || latest.deletedAt !== item.deletedAt) throw new Error('笔记已变更，请重新发起')
     if (plan.action === 'delete') { await diaryApi.remove(item.id); return }
     if (plan.action === 'restore') { await diaryApi.restore(item.id); return '/notes/' + item.id }

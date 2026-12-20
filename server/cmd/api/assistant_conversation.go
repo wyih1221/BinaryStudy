@@ -468,12 +468,20 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		CreatedAt:    nowISO,
 		Suggestions:  reply.Suggestions,
 	}
-	if reply.LearningCreation != nil {
-		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, reply.LearningCreation, prep.activity.Date)
+	creation := reply.LearningCreation
+	if creation == nil && reply.Note != nil && !prep.autoExecute {
+		creation = &assistantLearningCreation{Notes: []assistantLearningNote{{diaryInput: *reply.Note}}}
+	}
+	if creation != nil {
+		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
 		if err != nil {
 			return nil, err
 		}
 		answer.Content = "这是批量创建预览。请核对笔记、思维导图和课程内容，确认后才会保存。"
+		if reply.Note != nil {
+			answer.ScheduleChanges.SingleNote = true
+			answer.Content = "请查看笔记创建预览，确认后才会保存。"
+		}
 		if noteMessage := deferredLearningNoteMessage(answer.ScheduleChanges); noteMessage != "" {
 			answer.Content = noteMessage
 		}
@@ -513,6 +521,16 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		default:
 			answer.NoteID, answer.NoteTitle = &openNoteID, &title
+		}
+	}
+
+	if prep.autoExecute && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
+		changed, err := advanceScheduleChanges(ctx, tx, owner, "confirm", &answer)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			answer.ScheduleChanges.Revision++
 		}
 	}
 
@@ -559,7 +577,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			metaJSON = &raw
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit,meta)
-			VALUES (?,?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil, editJSON, metaJSON)
+			VALUES (?,?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil && message.NoteID != nil, editJSON, metaJSON)
 		if err != nil {
 			return nil, err
 		}

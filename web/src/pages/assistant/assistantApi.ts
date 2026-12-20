@@ -279,6 +279,7 @@ export async function streamConversationMessage(
     model: string
     thinkingEffort?: 'low' | 'medium' | 'high'
     deepThinking?: boolean
+    autoExecute?: boolean
     references?: ChatReference[]
     images?: (ChatImage | { source: ChatImageSource })[]
   },

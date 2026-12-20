@@ -45,15 +45,33 @@ type assistantScheduleItem struct {
 }
 
 type assistantScheduleChanges struct {
-	Kind     string                  `json:"kind"`
-	Status   string                  `json:"status"`
-	Revision int                     `json:"revision"`
-	Items    []assistantScheduleItem `json:"items"`
-	Retry    []assistantScheduleItem `json:"retry,omitempty"`
-	Creation bool                    `json:"creation,omitempty"`
+	Kind       string                  `json:"kind"`
+	Status     string                  `json:"status"`
+	Revision   int                     `json:"revision"`
+	Items      []assistantScheduleItem `json:"items"`
+	Retry      []assistantScheduleItem `json:"retry,omitempty"`
+	Creation   bool                    `json:"creation,omitempty"`
+	SingleNote bool                    `json:"singleNote,omitempty"`
 }
 
 const scheduleChangesKind = "schedule"
+
+func (plan *assistantScheduleChanges) canAutoExecute() bool {
+	if len(plan.Items) == 0 {
+		return false
+	}
+	for _, item := range plan.Items {
+		if item.Note != nil || item.NewMap != nil || (plan.Creation && item.Request.Operation == "" && item.Status == "failed") {
+			continue
+		}
+		switch item.Request.Operation {
+		case "create_table", "add_course", "delete_table", "delete_course":
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 func scheduleValueEqual(a, b json.RawMessage) bool {
 	if bytes.Equal(a, b) {
@@ -538,7 +556,19 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 				if err != nil {
 					return err
 				}
-				if _, err = tx.ExecContext(ctx, "UPDATE assistant_message SET content=?,note_edit=? WHERE id=?", message.Content, string(encoded), messageID); err != nil {
+				var edit any = string(encoded)
+				if plan.SingleNote && plan.Status == "applied" && len(plan.Items) == 1 && plan.Items[0].Status == "succeeded" {
+					item := plan.Items[0]
+					id, parseErr := strconv.ParseInt(strings.TrimPrefix(item.URL, "/notes/"), 10, 64)
+					if parseErr != nil || id <= 0 || item.Note == nil {
+						return errors.New("invalid saved note result")
+					}
+					message.NoteID, message.NoteTitle = &id, &item.Note.Title
+					message.Content = "已保存学习笔记。"
+					edit = nil
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE assistant_message SET content=?,note_edit=?,note_id=?,note_title=?,created_note=? WHERE id=?",
+					message.Content, edit, message.NoteID, message.NoteTitle, message.NoteID != nil, messageID); err != nil {
 					return err
 				}
 				if _, err = tx.ExecContext(ctx, "UPDATE assistant_conversation SET revision=revision+1,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=?", conversationID, owner); err != nil {

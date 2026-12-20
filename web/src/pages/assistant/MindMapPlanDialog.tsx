@@ -57,6 +57,44 @@ function pruneNodes(node: MindNode, removeIds: Set<string>): MindNode {
   return { ...node, children: kept.length ? kept : undefined }
 }
 
+export async function loadMindMapTarget(plan: MindMapPlan) {
+  let targetId = plan.id
+  if (!targetId && plan.title?.trim()) {
+    const keyword = plan.title.trim()
+    const list = await mindMapApi.list({ scope: plan.action === 'export' ? 'all' : 'mine', keyword })
+    const exact = list.items.filter((item) => item.title.trim().toLowerCase() === keyword.toLowerCase())
+    const matched = exact.length ? exact : list.items
+    if (matched.length === 1) targetId = matched[0].id
+    else if (matched.length > 1) throw new Error('找到多张同名导图，请在对话中指定导图 ID')
+    else throw new Error('未找到匹配的思维导图')
+  }
+  if (!targetId) throw new Error('未指定导图 ID')
+  return (await mindMapApi.detail(targetId)).item
+}
+
+export async function removeMindMapNodes(detail: MindMapDetail, ids: string[]) {
+  const parsed = JSON.parse(detail.data) as MindDoc
+  const nextDoc: MindDoc = { ...parsed, nodeData: pruneNodes(parsed.nodeData, new Set(ids)) }
+  await mindMapApi.update(detail.id, {
+    title: detail.title, subject: detail.subject, chapter: detail.chapter, tags: detail.tags,
+    data: JSON.stringify(nextDoc),
+  })
+}
+
+export function automaticMindMapNodeIds(detail: MindMapDetail, plan: MindMapPlan) {
+  const nodes: FlatNode[] = []
+  collectRemovableNodes((JSON.parse(detail.data) as MindDoc).nodeData, [], nodes)
+  if (plan.node_ids?.length) {
+    const ids = [...new Set(plan.node_ids)]
+    if (ids.every(id => nodes.some(node => node.id === id))) return ids
+  } else if (plan.query?.trim()) {
+    const query = plan.query.trim().toLowerCase()
+    const matches = nodes.filter(node => node.topic.trim().toLowerCase() === query)
+    if (matches.length === 1) return [matches[0].id]
+  }
+  throw new Error('未能唯一确定节点，请指定有效的节点 ID')
+}
+
 function mindMapToMarkdown(title: string, root: MindNode): string {
   const lines = [`# ${title}`, '']
   const walk = (node: MindNode, depth: number) => {
@@ -94,21 +132,7 @@ export function MindMapPlanDialog({
     async function load() {
       setError('')
       setDetail(undefined)
-      let targetId = plan.id
-      if (!targetId && plan.title?.trim()) {
-        const keyword = plan.title.trim()
-        const list = await mindMapApi.list({
-          scope: plan.action === 'export' ? 'all' : 'mine',
-          keyword,
-        })
-        const exact = list.items.filter((item) => item.title.trim().toLowerCase() === keyword.toLowerCase())
-        const matched = exact.length ? exact : list.items
-        if (matched.length === 1) targetId = matched[0].id
-        else if (matched.length > 1) throw new Error('找到多张同名导图，请在对话中指定导图 ID')
-        else throw new Error('未找到匹配的思维导图')
-      }
-      if (!targetId) throw new Error('未指定导图 ID')
-      const { item } = await mindMapApi.detail(targetId)
+      const item = await loadMindMapTarget(plan)
       if (!active) return
       setDetail(item)
       const parsed = JSON.parse(item.data) as MindDoc
@@ -164,15 +188,7 @@ export function MindMapPlanDialog({
         return
       }
 
-      const parsed = JSON.parse(detail.data) as MindDoc
-      const nextDoc: MindDoc = { ...parsed, nodeData: pruneNodes(parsed.nodeData, new Set(selectedIds)) }
-      await mindMapApi.update(detail.id, {
-        title: detail.title,
-        subject: detail.subject,
-        chapter: detail.chapter,
-        tags: detail.tags,
-        data: JSON.stringify(nextDoc),
-      })
+      await removeMindMapNodes(detail, selectedIds)
       void client.invalidateQueries({ queryKey: ['mind-maps', owner] })
       void client.invalidateQueries({ queryKey: ['mind-map', owner, detail.id] })
       toast('已删除选中的导图节点', 'ok')

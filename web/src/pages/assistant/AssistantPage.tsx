@@ -38,8 +38,9 @@ import {
   type ChatImage,
   type ChatImageSource,
 } from './assistantApi'
-import { readDrafts, type Draft } from '../diary/diaryStore'
+import { clearDraft, readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
+import { automaticNoteAction, runAutomaticActions } from './automaticActions'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { ScheduleChangeCard } from './ScheduleChangeCard'
@@ -211,6 +212,9 @@ export function AssistantPage() {
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
+  const [automaticOwner, setAutomaticOwner] = useState<number>()
+  const [automaticResults, setAutomaticResults] = useState<Record<number, string>>({})
+  const autoExecute = owner != null && automaticOwner === owner
   const modelsQuery = useQuery({
     queryKey: ['ai-models', owner ?? 'guest'],
     queryFn: listAIModels,
@@ -604,6 +608,10 @@ export function AssistantPage() {
         setError('')
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
+        } else if (autoExecute && /^(?:请)?(?:帮我)?(?:清空|删除所有|删除全部)(?:本机)?草稿[。！!]?$/u.test(raw)) {
+          const drafts = readDrafts()
+          const removed = drafts.filter(item => clearDraft(item.id)).length
+          setLocalDraftNotice({ text: `自动删除草稿：成功 ${removed} 篇，失败 ${drafts.length - removed} 篇。`, count: drafts.length - removed })
         } else {
           setLocalDraftNotice(null)
           setPlan({ scope: 'draft', action: 'delete', ids: [], query: '' })
@@ -687,6 +695,7 @@ export function AssistantPage() {
       }
       const key = [...historyKey, id]
       let streamError = ''
+      let automaticWork: Promise<void> | undefined
 
       await streamConversationMessage(
         id,
@@ -694,6 +703,7 @@ export function AssistantPage() {
           model: currentModelConfig.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
+          autoExecute,
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0
             ? activeImages.map(({ source, name, dataUrl }) => source ? { source } : { name, dataUrl })
@@ -791,6 +801,7 @@ export function AssistantPage() {
             const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
             const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
+            const automatic = autoExecute && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
@@ -799,19 +810,27 @@ export function AssistantPage() {
                 setMessageProcessEntries((prev) => ({ ...prev, [lastMsg.id]: finalEntries }))
               }
             }
-            if (turn.notePlan) {
-              setPlan({
-                ...turn.notePlan,
-                attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
-              })
+            const notePlan = turn.notePlan && {
+              ...turn.notePlan,
+              attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
+            }
+            const autoNote = automatic && automaticNoteAction(notePlan)
+            const autoMap = automatic && (turn.mindMapPlan?.action === 'delete_map' || turn.mindMapPlan?.action === 'delete_nodes')
+            const autoUtility = automatic && (turn.utilityPlan?.action === 'delete_fortune' || turn.utilityPlan?.action === 'delete_focus')
+            if (notePlan && !autoNote) {
+              setPlan(notePlan)
             }
             if (turn.schedulePlan) {
               setSchedulePlan(turn.schedulePlan)
             }
-            if (turn.scheduleMutated) {
+            if (turn.scheduleMutated || lastMsg?.scheduleChanges?.status === 'applied') {
               void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
             }
-            if (turn.mindMapPlan) {
+            if (lastMsg?.scheduleChanges?.creation && lastMsg.scheduleChanges.status === 'applied') {
+              void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+              void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+            }
+            if (turn.mindMapPlan && !autoMap) {
               setMindMapPlan(turn.mindMapPlan)
             }
             if (turn.mindMapMutated) {
@@ -832,7 +851,7 @@ export function AssistantPage() {
                 pauseTimer()
               } else if (up.action === 'resume_timer') {
                 resumeTimer()
-              } else {
+              } else if (!autoUtility) {
                 setUtilityPlan(up)
               }
             }
@@ -849,6 +868,14 @@ export function AssistantPage() {
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
+            if (automatic && (autoNote || autoMap || autoUtility) && !automaticWork) {
+              setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
+              automaticWork = runAutomaticActions({ ...turn, notePlan }, owner, queryClient, controller.signal).then(result => {
+                if (result && useAuth.getState().user?.id === owner) {
+                  setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: result }))
+                }
+              })
+            }
           },
           onError(msg) {
             streamError = msg
@@ -856,6 +883,7 @@ export function AssistantPage() {
         },
         controller.signal,
       )
+      await automaticWork
 
       if (streamError) {
         setFailedTurn({ userText: raw, error: streamError, options: retryOptions })
@@ -1415,6 +1443,11 @@ export function AssistantPage() {
             </div>
           </div>
           <div className={styles.composerToolsRight}>
+            <label className={styles.autoExecuteToggle} title="自动执行当前账号有权限的创建和删除操作">
+              <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
+                onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
+              自动执行
+            </label>
             <AssistantModelMenu
               containerRef={modelMenuRef}
               models={availableModels}
@@ -1790,7 +1823,9 @@ export function AssistantPage() {
                                 onToggle={() => setExpandedProcessByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
                               />
                             )}
-                            <MarkdownReply content={item.content} />
+                            {automaticResults[item.id]
+                              ? <p role="status">{automaticResults[item.id]}</p>
+                              : <MarkdownReply content={item.content} />}
                             {item.noteEdit && (
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
