@@ -32,11 +32,12 @@ export function hydrateMermaidBlocks(
       container.contentEditable = 'false'
     }
     pre.before(container)
-    return { pre, container, code }
+    return { pre, container, code, rendered: false }
   })
 
   void (async () => {
-    for (const { pre, container, code } of placeholders) {
+    for (const item of placeholders) {
+      const { pre, container, code } = item
       if (cancelled) return
       if (!code) {
         container.remove()
@@ -46,6 +47,7 @@ export function hydrateMermaidBlocks(
         const svg = await renderMermaidSvg(code)
         if (cancelled) return
         container.innerHTML = svg
+        item.rendered = true
         if (options.editable) {
           pre.remove()
         } else {
@@ -61,5 +63,11 @@ export function hydrateMermaidBlocks(
 
   return () => {
     cancelled = true
+    for (const item of placeholders) {
+      if (!item.rendered || !options.editable) {
+        item.container.remove()
+        item.pre.hidden = false
+      }
+    }
   }
 }
