@@ -79,7 +79,7 @@ export interface Transcript {
 }
 
 export interface StreamCallbacks {
-  onStatus?: (text: string) => void
+  onStatus?: (text: string, tool?: string) => void
   onDelta?: (chunk: string) => void
   onDone: (turn: Transcript) => void
   onError: (message: string) => void
@@ -232,7 +232,7 @@ export function updateScheduleChanges(conversationId: string, messageId: number,
 
 export async function streamConversationMessage(
   conversationId: string,
-  payload: { message: string; replaceFromMessageId?: number; draft?: string },
+  payload: { message: string; replaceFromMessageId?: number; draft?: string; model?: string },
   callbacks: StreamCallbacks,
   signal: AbortSignal,
 ): Promise<void> {
@@ -243,12 +243,29 @@ export async function streamConversationMessage(
       callbacks.onError('会话不存在')
       return
     }
-    callbacks.onStatus?.('正在思考并检索学习记录…')
-    await abortableWait(320, signal)
-    const replyText = `收到你的问题：**${payload.message}**\n\n这是流式响应演示：\n1. 支持随时点击停止取消提问，未完成的轮次不会写入历史。\n2. 支持对任意一条用户消息编辑重发，或对助手回复重新生成。`
+    callbacks.onStatus?.('正在读取今日学习记录…', 'today_activity')
+    await abortableWait(360, signal)
+    callbacks.onStatus?.('正在检索个人笔记…', 'search_notes')
+    await abortableWait(360, signal)
+    const modelLabel = payload.model || 'deepseek-flash'
+    const replyText = [
+      `收到你的问题：**${payload.message}**（当前模型：\`${modelLabel}\`）`,
+      '',
+      '这是一个包含工具步骤与代码块的流式响应演示：',
+      '1. 等待首字期间显示思考状态与实时计时，工具调用过程支持展开/收起查看。',
+      '2. 回复开始后工具步骤自动收起，并支持智能贴底与手动停止保留半截内容。',
+      '',
+      '```typescript',
+      'export function quickSort(arr: number[]): number[] {',
+      '  if (arr.length <= 1) return arr',
+      '  const pivot = arr[Math.floor(arr.length / 2)]',
+      '  return [...quickSort(arr.filter((x) => x < pivot)), ...arr.filter((x) => x === pivot), ...quickSort(arr.filter((x) => x > pivot))]',
+      '}',
+      '```',
+    ].join('\n')
     const chunks = replyText.match(/.{1,12}/gs) ?? [replyText]
     for (const chunk of chunks) {
-      await abortableWait(45, signal)
+      await abortableWait(40, signal)
       callbacks.onDelta?.(chunk)
     }
     const replaceId = payload.replaceFromMessageId
@@ -327,7 +344,7 @@ export async function streamConversationMessage(
         continue
       }
       if (eventName === 'status' && typeof parsed.text === 'string') {
-        callbacks.onStatus?.(parsed.text)
+        callbacks.onStatus?.(parsed.text, typeof parsed.tool === 'string' ? parsed.tool : undefined)
       } else if (eventName === 'delta' && typeof parsed.content === 'string') {
         callbacks.onDelta?.(parsed.content)
       } else if (eventName === 'error') {

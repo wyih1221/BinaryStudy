@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { toast } from '../../lib/toast'
 import { renderDiary } from '../diary/diaryMarkdown'
 import diaryStyles from '../diary/DiaryPage.module.css'
 import type { NoteEdit, TitleRenameAction, TitleRenamePlan } from './assistantApi'
@@ -18,9 +19,67 @@ function noteValue(field: keyof typeof noteFields, value: string) {
   return field === 'paper' ? paperNames[value] ?? value : value
 }
 
-export function MarkdownReply({ content }: { content: string }) {
-  const html = useMemo(() => renderDiary(content), [content])
-  return <div className={`${diaryStyles.md} ${styles.markdown}`} dangerouslySetInnerHTML={{ __html: html }} />
+function enhanceCodeBlocks(html: string): string {
+  return html.replace(
+    /<pre\b([^>]*\bdata-language="([^"]*)"[^>]*)>([\s\S]*?)<\/pre>/g,
+    (_full, attrs: string, lang: string, inner: string) => {
+      const label = lang || '纯文本'
+      return (
+        `<div class="${styles.codeCard}" data-wrap="false">` +
+        `<div class="${styles.codeHeader}">` +
+        `<span class="${styles.codeLang}">${label}</span>` +
+        `<div class="${styles.codeActions}">` +
+        `<button type="button" class="${styles.codeActionBtn}" data-code-action="wrap" aria-pressed="false">自动换行</button>` +
+        `<button type="button" class="${styles.codeActionBtn}" data-code-action="copy">复制代码</button>` +
+        `</div></div>` +
+        `<pre${attrs}>${inner}</pre>` +
+        `</div>`
+      )
+    },
+  )
+}
+
+export function MarkdownReply({ content, streaming }: { content: string; streaming?: boolean }) {
+  const html = useMemo(() => enhanceCodeBlocks(renderDiary(content)), [content])
+
+  async function handleCodeAction(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement | null
+    const button = target?.closest<HTMLButtonElement>('button[data-code-action]')
+    if (!button) return
+    const card = button.closest<HTMLElement>(`.${styles.codeCard}`)
+    if (!card) return
+    const action = button.dataset.codeAction
+    if (action === 'wrap') {
+      const nextWrap = card.dataset.wrap !== 'true'
+      card.dataset.wrap = nextWrap ? 'true' : 'false'
+      button.setAttribute('aria-pressed', nextWrap ? 'true' : 'false')
+      button.textContent = nextWrap ? '取消换行' : '自动换行'
+      return
+    }
+    if (action === 'copy') {
+      const codeEl = card.querySelector('pre code')
+      const text = codeEl?.textContent?.replace(/\n$/, '') ?? ''
+      try {
+        await navigator.clipboard.writeText(text)
+        button.textContent = '已复制'
+        window.setTimeout(() => {
+          button.textContent = '复制代码'
+        }, 1800)
+        toast('已复制代码', 'ok')
+      } catch {
+        toast('复制失败，请手动选中复制', 'error')
+      }
+    }
+  }
+
+  return (
+    <div
+      className={`${diaryStyles.md} ${styles.markdown}`}
+      data-streaming={streaming ? 'true' : undefined}
+      onClick={(e) => void handleCodeAction(e)}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  )
 }
 
 export function NoteEditCard({

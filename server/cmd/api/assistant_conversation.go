@@ -15,7 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const assistantMessageLimit = 2000
+const assistantMessageLimit = 10000
 
 var (
 	errAssistantConversationMissing = errors.New("assistant conversation missing")

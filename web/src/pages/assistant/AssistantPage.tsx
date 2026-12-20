@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
-import { useAssistantName } from '../../stores/assistant'
+import { useAssistantName, useAssistantModel, useSetAssistantModel, ASSISTANT_MODELS, type AssistantModelId } from '../../stores/assistant'
 import { useAuth } from '../../stores/auth'
 import {
   batchDeleteConversations,
@@ -35,6 +35,7 @@ import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
 import { useFocusTimer } from '../focus/FocusTimerProvider'
 import { MarkdownReply, NoteEditCard, NoteLinkCard, TitleRenameCard } from './NoteCards'
+import { AssistantAvatarHeader, ErrorReplyCard, ThinkingIndicator, ToolStepsBar, type ToolStep } from './AssistantWidgets'
 import styles from './AssistantPage.module.css'
 
 const starterPrompts = [
@@ -153,12 +154,23 @@ function groupConversations(list: Conversation[]) {
   ].filter((group) => group.items.length > 0)
 }
 
+function finalizeToolSteps(steps: ToolStep[]): ToolStep[] {
+  const now = Date.now()
+  return steps.map((step) =>
+    step.status === 'running'
+      ? { ...step, status: 'done' as const, durationMs: Math.max(100, now - step.startedAt) }
+      : step,
+  )
+}
+
 export function AssistantPage() {
   const [deletion, setDeletion] = useState<{ title: string; content: string; onOk: () => Promise<void> } | null>(null)
   const [deleting, setDeleting] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const contentRef = useReveal()
   const name = useAssistantName()
+  const model = useAssistantModel()
+  const setModel = useSetAssistantModel()
   const owner = useAuth((state) => state.user?.id)
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
@@ -199,6 +211,23 @@ export function AssistantPage() {
   const [pendingUserText, setPendingUserText] = useState('')
   const [streamStatus, setStreamStatus] = useState('')
   const [streamReply, setStreamReply] = useState('')
+  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null)
+  const [elapsedMs, setElapsedMs] = useState(0)
+  const [streamToolSteps, setStreamToolSteps] = useState<ToolStep[]>([])
+  const [streamToolsExpanded, setStreamToolsExpanded] = useState(true)
+  const [messageToolSteps, setMessageToolSteps] = useState<Record<number, ToolStep[]>>({})
+  const [expandedStepsByMsg, setExpandedStepsByMsg] = useState<Record<number, boolean>>({})
+  const [stoppedTurn, setStoppedTurn] = useState<{
+    userText: string
+    reply: string
+    toolSteps: ToolStep[]
+    retryOptions?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft }
+  } | null>(null)
+  const [failedTurn, setFailedTurn] = useState<{
+    userText: string
+    error: string
+    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft }
+  } | null>(null)
   const [error, setError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -217,6 +246,11 @@ export function AssistantPage() {
   const [editingMessageText, setEditingMessageText] = useState('')
 
   const messageListRef = useRef<HTMLDivElement>(null)
+  const autoScrollRef = useRef(true)
+  const streamReplyRef = useRef('')
+  const streamToolStepsRef = useRef<ToolStep[]>([])
+  const streamUserTextRef = useRef('')
+  const streamSendOptionsRef = useRef<{ replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft } | undefined>(undefined)
   const copyTimerRef = useRef<number>()
   const abortRef = useRef<AbortController | null>(null)
   const sendIntentRef = useRef<{ restoreInputOnAbort: boolean; rawText: string }>({
@@ -249,15 +283,36 @@ export function AssistantPage() {
     setPendingDraftScope(null)
   }, [owner])
 
-  const hasMessages = !!(messages?.length || pendingUserText)
+  const hasMessages = !!(messages?.length || pendingUserText || stoppedTurn || failedTurn)
   const isStreaming = pending === 'send'
+
+  useEffect(() => {
+    if (!isStreaming || streamReply || streamStartedAt == null) return
+    const timer = window.setInterval(() => {
+      setElapsedMs(Date.now() - streamStartedAt)
+    }, 100)
+    return () => window.clearInterval(timer)
+  }, [isStreaming, streamReply, streamStartedAt])
+
+  useEffect(() => {
+    autoScrollRef.current = true
+    setStoppedTurn(null)
+    setFailedTurn(null)
+  }, [currentId])
 
   useLayoutEffect(() => {
     const list = messageListRef.current
     if (!list) return
-    list.scrollTop = hasMessages ? list.scrollHeight : 0
-    setShowScrollBottom(false)
-  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply])
+    if (!hasMessages) {
+      list.scrollTop = 0
+      setShowScrollBottom(false)
+      return
+    }
+    if (autoScrollRef.current) {
+      list.scrollTop = list.scrollHeight
+      setShowScrollBottom(false)
+    }
+  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply, streamToolSteps.length, stoppedTurn, failedTurn])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -317,9 +372,24 @@ export function AssistantPage() {
 
   function cancelStreaming() {
     if (!abortRef.current) return
+    const partialReply = streamReplyRef.current
+    const partialSteps = finalizeToolSteps(streamToolStepsRef.current)
+    const userText = streamUserTextRef.current
+    const retryOptions = streamSendOptionsRef.current
+    if (partialReply.trim() || partialSteps.length > 0) {
+      sendIntentRef.current.restoreInputOnAbort = false
+      setStoppedTurn({
+        userText,
+        reply: partialReply,
+        toolSteps: partialSteps,
+        retryOptions,
+      })
+      toast('已停止生成', 'ok')
+    } else {
+      toast('已取消提问', 'ok')
+    }
     abortRef.current.abort()
     abortRef.current = null
-    toast('已取消提问', 'ok')
   }
 
   async function send(
@@ -406,8 +476,15 @@ export function AssistantPage() {
     }
 
     setLocalDraftNotice(null)
+    setStoppedTurn(null)
+    setFailedTurn(null)
+    autoScrollRef.current = true
     const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
     sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
+    streamUserTextRef.current = raw
+    streamSendOptionsRef.current = options
+    streamReplyRef.current = ''
+    streamToolStepsRef.current = []
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -416,6 +493,10 @@ export function AssistantPage() {
     setPendingUserText(raw)
     setStreamStatus('正在连接助手…')
     setStreamReply('')
+    setStreamStartedAt(Date.now())
+    setElapsedMs(0)
+    setStreamToolSteps([])
+    setStreamToolsExpanded(true)
     if (overrideText === undefined) setMessage('')
     setEditingMessageId(null)
     setError('')
@@ -432,17 +513,46 @@ export function AssistantPage() {
       await streamConversationMessage(
         id,
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
+          model,
           draft: draft
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
             : draftPayload },
         {
-          onStatus(text) {
+          onStatus(text, tool) {
             setStreamStatus(text)
+            if (tool) {
+              const now = Date.now()
+              const nextSteps: ToolStep[] = [
+                ...finalizeToolSteps(streamToolStepsRef.current),
+                {
+                  id: `${tool}-${now}-${streamToolStepsRef.current.length}`,
+                  tool,
+                  label: text,
+                  status: 'running',
+                  startedAt: now,
+                },
+              ]
+              streamToolStepsRef.current = nextSteps
+              setStreamToolSteps(nextSteps)
+              setStreamToolsExpanded(true)
+            }
           },
           onDelta(chunk) {
+            if (!streamReplyRef.current && streamToolStepsRef.current.length > 0) {
+              const doneSteps = finalizeToolSteps(streamToolStepsRef.current)
+              streamToolStepsRef.current = doneSteps
+              setStreamToolSteps(doneSteps)
+              setStreamToolsExpanded(false)
+            }
+            streamReplyRef.current += chunk
             setStreamReply((prev) => prev + chunk)
           },
           onDone(turn) {
+            const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
+            const lastMsg = turn.messages.at(-1)
+            if (finalSteps.length > 0 && lastMsg?.role === 'assistant') {
+              setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
+            }
             if (turn.notePlan) {
               setPlan({
                 ...turn.notePlan,
@@ -498,8 +608,7 @@ export function AssistantPage() {
       )
 
       if (streamError) {
-        if (restoreOnAbort) setMessage(raw)
-        setError(streamError)
+        setFailedTurn({ userText: raw, error: streamError, options })
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
@@ -507,8 +616,8 @@ export function AssistantPage() {
           setMessage(sendIntentRef.current.rawText)
         }
       } else {
-        if (restoreOnAbort) setMessage(raw)
-        setError(failure instanceof Error ? failure.message : '发送失败，请重试')
+        const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
+        setFailedTurn({ userText: raw, error: errMsg, options })
       }
     } finally {
       if (abortRef.current === controller) {
@@ -518,6 +627,9 @@ export function AssistantPage() {
       setPendingUserText('')
       setStreamStatus('')
       setStreamReply('')
+      setStreamStartedAt(null)
+      setElapsedMs(0)
+      setStreamToolSteps([])
     }
   }
 
@@ -675,12 +787,21 @@ export function AssistantPage() {
   function handleFeedScroll() {
     const el = messageListRef.current
     if (!el) return
-    setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 120)
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (distance > 80) {
+      autoScrollRef.current = false
+      setShowScrollBottom(true)
+    } else if (distance <= 40) {
+      autoScrollRef.current = true
+      setShowScrollBottom(false)
+    }
   }
 
   function scrollToBottom() {
+    autoScrollRef.current = true
+    setShowScrollBottom(false)
     const el = messageListRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    if (el) el.scrollTop = el.scrollHeight
   }
 
   function toggleHistoryPane() {
@@ -727,7 +848,7 @@ export function AssistantPage() {
         rows={1}
         aria-label="消息"
         aria-describedby="assistant-status"
-        maxLength={2000}
+        maxLength={10000}
         placeholder={`向 ${name} 提问，例如总结今日学习、检索笔记或答疑…`}
         value={message}
         disabled={composerDisabled}
@@ -751,7 +872,7 @@ export function AssistantPage() {
           </p>
         </div>
         <div className={styles.composerActions}>
-          {message.length > 0 && <span className={styles.charCount}>{message.length}/2000</span>}
+          {message.length > 0 && <span className={styles.charCount}>{message.length}/10000</span>}
           <button
             type="button"
             className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
@@ -778,7 +899,7 @@ export function AssistantPage() {
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div ref={contentRef} className="app-page-content">
+      <div ref={contentRef} className={`app-page-content ${styles.pageContent}`}>
         <div
           className={`v3-card ${styles.workspace}`}
           data-sidebar-open={sidebarOpen ? 'true' : 'false'}
@@ -977,6 +1098,22 @@ export function AssistantPage() {
                 </button>
               )}
             </div>
+            <label className={styles.modelPicker} title="切换当前对话模型">
+              <span className={styles.modelDot} aria-hidden="true" />
+              <select
+                className={styles.modelSelect}
+                aria-label="选择模型"
+                disabled={!!pending}
+                value={model}
+                onChange={(e) => setModel(e.target.value as AssistantModelId)}
+              >
+                {ASSISTANT_MODELS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </header>
 
           {currentId != null && transcript.isError ? (
@@ -1001,8 +1138,11 @@ export function AssistantPage() {
               >
                 <div className={styles.feedInner}>
                   <div className={styles.messageList}>
-                    {messages?.map((item, idx) => (
-                      <div key={item.id} className={styles.messageRow} data-role={item.role}>
+                    {messages?.map((item, idx) => {
+                      const isLatest = idx === messages.length - 1 && !pendingUserText && !stoppedTurn && !failedTurn
+                      const msgSteps = messageToolSteps[item.id]
+                      return (
+                      <div key={item.id} className={styles.messageRow} data-role={item.role} data-latest={isLatest ? 'true' : undefined}>
                         {item.role === 'user' ? (
                           editingMessageId === item.id ? (
                             <div className={styles.editUserBox}>
@@ -1011,7 +1151,7 @@ export function AssistantPage() {
                                 style={{ height: 'auto' }}
                                 rows={4}
                                 aria-label="编辑消息"
-                                maxLength={2000}
+                                maxLength={10000}
                                 value={editingMessageText}
                                 onChange={(e) => setEditingMessageText(e.target.value)}
                               />
@@ -1032,6 +1172,14 @@ export function AssistantPage() {
                           )
                         ) : (
                           <div className={styles.bubbleContent}>
+                            <AssistantAvatarHeader name={name} />
+                            {msgSteps && msgSteps.length > 0 && (
+                              <ToolStepsBar
+                                steps={msgSteps}
+                                expanded={!!expandedStepsByMsg[item.id]}
+                                onToggle={() => setExpandedStepsByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                              />
+                            )}
                             <MarkdownReply content={item.content} />
                             {item.noteEdit && (
                               <NoteEditCard
@@ -1059,34 +1207,146 @@ export function AssistantPage() {
                         )}
                         {editingMessageId !== item.id && (
                           <div className={styles.turnActions}>
-                            <button type="button" className={styles.textAction} onClick={() => void copyContent(item.id, item.content)}>
-                              {copiedId === item.id ? '已复制' : '复制'}
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              aria-label={copiedId === item.id ? '已复制' : '复制消息'}
+                              title={copiedId === item.id ? '已复制' : '复制'}
+                              data-copied={copiedId === item.id ? 'true' : undefined}
+                              onClick={() => void copyContent(item.id, item.content)}
+                            >
+                              {copiedId === item.id ? (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              ) : (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                                </svg>
+                              )}
                             </button>
                             {item.role === 'user' ? (
                               <button
                                 type="button"
-                                className={styles.textAction}
+                                className={styles.iconActionBtn}
+                                aria-label="编辑并重发"
+                                title="编辑并重发"
                                 disabled={!!pending}
                                 onClick={() => {
                                   setEditingMessageId(item.id)
                                   setEditingMessageText(item.content)
                                 }}
                               >
-                                编辑并重发
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                                </svg>
                               </button>
                             ) : (
-                              <button type="button" className={styles.textAction} disabled={!!pending} onClick={() => handleRegenerate(idx)}>
-                                重新生成
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                aria-label="重新生成"
+                                title="重新生成"
+                                disabled={!!pending}
+                                onClick={() => handleRegenerate(idx)}
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                                  <path d="M3 3v5h5" />
+                                </svg>
                               </button>
                             )}
                           </div>
                         )}
                       </div>
-                    ))}
+                    )})}
                     {pendingUserText && (
                       <>
                         <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{pendingUserText}</div></div>
-                        {streamReply ? <MarkdownReply content={streamReply} /> : <div className={styles.statusPill} role="status">{streamStatus}</div>}
+                        <div className={styles.messageRow} data-role="assistant" data-latest="true">
+                          <div className={styles.bubbleContent}>
+                            <AssistantAvatarHeader name={name} />
+                            <ToolStepsBar
+                              steps={streamToolSteps}
+                              expanded={streamToolsExpanded}
+                              onToggle={() => setStreamToolsExpanded((open) => !open)}
+                            />
+                            {streamReply ? (
+                              <MarkdownReply content={streamReply} streaming />
+                            ) : (
+                              <ThinkingIndicator status={streamStatus} elapsedMs={elapsedMs} />
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    {!pendingUserText && stoppedTurn && (
+                      <>
+                        <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{stoppedTurn.userText}</div></div>
+                        <div className={styles.messageRow} data-role="assistant" data-latest="true">
+                          <div className={styles.bubbleContent}>
+                            <AssistantAvatarHeader name={name} badge="已停止生成" />
+                            {stoppedTurn.toolSteps.length > 0 && (
+                              <ToolStepsBar
+                                steps={stoppedTurn.toolSteps}
+                                expanded={streamToolsExpanded}
+                                onToggle={() => setStreamToolsExpanded((open) => !open)}
+                              />
+                            )}
+                            {stoppedTurn.reply ? (
+                              <MarkdownReply content={stoppedTurn.reply} />
+                            ) : (
+                              <p className={styles.stoppedEmpty}>未输出正文前已停止。</p>
+                            )}
+                          </div>
+                          <div className={styles.turnActions}>
+                            {stoppedTurn.reply && (
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                aria-label="复制已生成内容"
+                                title="复制"
+                                onClick={() => void copyContent(-1, stoppedTurn.reply)}
+                              >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                                </svg>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              aria-label="重新生成"
+                              title="重新生成"
+                              disabled={!!pending}
+                              onClick={() => void send(stoppedTurn.userText, { ...stoppedTurn.retryOptions, restoreInputOnAbort: false })}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                                <path d="M3 3v5h5" />
+                              </svg>
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    {!pendingUserText && failedTurn && (
+                      <>
+                        <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{failedTurn.userText}</div></div>
+                        <div className={styles.messageRow} data-role="assistant" data-latest="true">
+                          <div className={styles.bubbleContent}>
+                            <AssistantAvatarHeader name={name} />
+                            <ErrorReplyCard
+                              message={failedTurn.error}
+                              disabled={!!pending}
+                              onRetry={() => void send(failedTurn.userText, { ...failedTurn.options, restoreInputOnAbort: false })}
+                              onDismiss={() => setFailedTurn(null)}
+                            />
+                          </div>
+                        </div>
                       </>
                     )}
                   </div>
@@ -1094,7 +1354,12 @@ export function AssistantPage() {
 
                 {showScrollBottom && (
                   <div className={styles.scrollBottomWrap}>
-                    <button type="button" className="bh-btn bh-btn-ghost pointer-events-auto" onClick={scrollToBottom}>
+                    <button
+                      type="button"
+                      className={`bh-btn bh-btn-ghost ${styles.scrollBottomBtn}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={scrollToBottom}
+                    >
                       <span>回到底部</span>
                     </button>
                   </div>

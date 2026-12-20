@@ -92,6 +92,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var input struct {
 		Message              string
 		Draft                string `json:"draft"`
+		Model                string `json:"model"`
 		ReplaceFromMessageID int64  `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
@@ -110,7 +111,14 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		}
 		input.Message = strings.TrimSpace(input.Message)
 		if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
-			badAccountInput(c, "请输入 1 至 2000 个字符")
+			badAccountInput(c, "请输入 1 至 10000 个字符")
+			return nil, false
+		}
+		input.Model = strings.TrimSpace(input.Model)
+		switch input.Model {
+		case "", "deepseek-flash", "deepseek-chat", "deepseek-reasoner":
+		default:
+			badAccountInput(c, "不支持的模型选项")
 			return nil, false
 		}
 		if input.ReplaceFromMessageID > 0 {
@@ -172,6 +180,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var grant *assistantNoteGrant
 	revoke := func() {}
 	if !test {
+		if input.Model != "" {
+			run["model"] = input.Model
+		}
 		run["draft"] = input.Draft
 		run["agents"] = files.Agents
 		run["memory"] = files.Memory

@@ -754,3 +754,31 @@ class StreamTest(unittest.TestCase):
         data = res.json()
         self.assertEqual("二叉树遍历总结", data["title"])
         self.assertEqual("前序、中序、后序。", data["message"])
+
+    def test_message_length_limit_is_10000(self):
+        async def step1(*_args, **_kwargs):
+            yield ("delta", "收到")
+            yield ("message", {"role": "assistant", "content": "收到"})
+
+        payload_ok = {**self.input, "message": "字" * 3000}
+        with patch("main.complete_stream", side_effect=step1):
+            res_ok = self.client.post("/v7/stream", json=payload_ok)
+        self.assertEqual(200, res_ok.status_code)
+
+        payload_too_long = {**self.input, "message": "字" * 10001}
+        res_bad = self.client.post("/v7/stream", json=payload_too_long)
+        self.assertEqual(422, res_bad.status_code)
+
+    def test_model_passthrough_in_stream(self):
+        captured: dict = {}
+
+        async def step1(*_args, **kwargs):
+            captured["model"] = kwargs.get("model")
+            yield ("delta", "ok")
+            yield ("message", {"role": "assistant", "content": "ok"})
+
+        payload = {**self.input, "model": "deepseek-chat"}
+        with patch("main.complete_stream", side_effect=step1):
+            res = self.client.post("/v7/stream", json=payload)
+        self.assertEqual(200, res.status_code)
+        self.assertEqual("deepseek-chat", captured.get("model"))

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 app = FastAPI()
 MODEL = "deepseek-flash"
+ALLOWED_MODELS = ("deepseek-flash", "deepseek-chat", "deepseek-reasoner")
 MODEL_URL = "https://api.deepseek.com/chat/completions"
 PROTOCOL_VERSION = 7
 SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答。
@@ -226,7 +227,7 @@ class NoteAccess(BaseModel):
 
 
 class RunInput(BaseModel):
-    message: str = Field(max_length=2000)
+    message: str = Field(max_length=10000)
     activity: dict
     history: list[HistoryMessage] = Field(default_factory=list)
     draft: str = ""
@@ -237,6 +238,7 @@ class RunInput(BaseModel):
     saved_notes: list[SavedNote] = Field(default_factory=list, max_length=4, alias="savedNotes")
     note_access: NoteAccess | None = Field(default=None, alias="noteAccess")
     need_title: bool = Field(default=False, alias="needTitle")
+    model: str | None = None
     test: bool = False
 
 
@@ -587,16 +589,25 @@ class RunState(TypedDict, total=False):
     focus_mutated: bool
     steps: int
     api_key: str
+    model: str
     result: dict
 
 
-async def complete(api_key, messages, tools, force=None):
+def resolve_model(requested: str | None) -> str:
+    if requested in ALLOWED_MODELS:
+        return requested
+    return MODEL
+
+
+async def complete(api_key, messages, tools, force=None, model=None):
+    active_model = resolve_model(model)
     payload = {
-        "model": MODEL,
-        "thinking": {"type": "disabled"},
+        "model": active_model,
         "messages": messages,
         "max_tokens": 8192 if not tools or any(tool["function"]["name"] == "read_note" for tool in tools) else 1800,
     }
+    if active_model != "deepseek-reasoner":
+        payload["thinking"] = {"type": "disabled"}
     if tools:
         payload["tools"] = tools
     if force:
@@ -644,15 +655,17 @@ def sse_event(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-async def complete_stream(api_key, messages, tools, force=None):
+async def complete_stream(api_key, messages, tools, force=None, model=None):
+    active_model = resolve_model(model)
     payload = {
-        "model": MODEL,
-        "thinking": {"type": "disabled"},
+        "model": active_model,
         "messages": messages,
         "tools": tools,
         "stream": True,
         "max_tokens": 8192 if any(tool["function"]["name"] == "read_note" for tool in tools) else 1800,
     }
+    if active_model != "deepseek-reasoner":
+        payload["thinking"] = {"type": "disabled"}
     if force:
         payload["tool_choice"] = {"type": "function", "function": {"name": force}}
     timeout = httpx.Timeout(connect=10.0, read=45.0, write=10.0, pool=10.0)
@@ -816,7 +829,7 @@ async def act(state: RunState):
         return {"result": {"message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"}}
     tools, force = _build_tools_and_force(state)
     access = state.get("note_access")
-    message = await complete(state["api_key"], state["messages"], tools, force=force)
+    message = await complete(state["api_key"], state["messages"], tools, force=force, model=state.get("model"))
     calls = message.get("tool_calls") or []
     if not calls:
         content = message.get("content")
@@ -1069,6 +1082,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     state = await agent.ainvoke({
         "messages": messages,
         "api_key": api_key,
+        "model": resolve_model(body.model),
         "activity": body.activity,
         "saved_note_ids": set() if access else {note.id for note in body.saved_notes},
         "has_activity": False,
@@ -1432,6 +1446,7 @@ async def run_stream(body: RunInput, authorization: Annotated[str, Header()]):
             state: RunState = {
                 "messages": messages,
                 "api_key": api_key,
+                "model": resolve_model(body.model),
                 "activity": body.activity,
                 "saved_note_ids": set(),
                 "has_activity": False,
@@ -1448,7 +1463,7 @@ async def run_stream(body: RunInput, authorization: Annotated[str, Header()]):
                     return
                 tools, force = _build_tools_and_force(state)
                 message = None
-                async for kind, payload in complete_stream(state["api_key"], state["messages"], tools, force=force):
+                async for kind, payload in complete_stream(state["api_key"], state["messages"], tools, force=force, model=state.get("model")):
                     if kind == "delta":
                         out = title_parser.feed(payload)
                         if out:
