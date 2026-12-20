@@ -2,7 +2,7 @@ package main
 
 import "testing"
 
-func TestSchedulePlanAutoExecuteOnlyCreatesAndDeletes(t *testing.T) {
+func TestSchedulePlanAutoExecuteAllowsAllNonEmptyPlans(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		plan assistantScheduleChanges
@@ -23,7 +23,7 @@ func TestSchedulePlanAutoExecuteOnlyCreatesAndDeletes(t *testing.T) {
 		{name: "mixed edit and deletion", plan: assistantScheduleChanges{Items: []assistantScheduleItem{
 			{Request: assistantScheduleRequest{Operation: "delete_table"}},
 			{Request: assistantScheduleRequest{Operation: "update_course"}},
-		}}},
+		}}, want: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.plan.canAutoExecute(); got != tt.want {

@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -52,28 +51,9 @@ export function AssistantAvatarHeader({
   name: string
   badge?: string
 }) {
-  const gradId = `bh-avatar-sparkle-${useId().replace(/:/g, '')}`
   return (
     <div className={styles.assistantHeader}>
-      <span className={styles.assistantAvatar} aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 36 36" fill="none">
-          <defs>
-            <linearGradient id={gradId} x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-              <stop stopColor="var(--grape)" />
-              <stop offset="1" stopColor="var(--sky)" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M15.5 4.5c.35 4.55 3.45 7.65 8 8-4.55.35-7.65 3.45-8 8-.35-4.55-3.45-7.65-8-8 4.55-.35 7.65-3.45 8-8Z"
-            fill={`url(#${gradId})`}
-          />
-          <path
-            d="M27.5 18.5c.22 2.65 1.85 4.28 4.5 4.5-2.65.22-4.28 1.85-4.5 4.5-.22-2.65-1.85-4.28-4.5-4.5 2.65-.22 4.28-1.85 4.5-4.5Z"
-            fill={`url(#${gradId})`}
-            opacity="0.82"
-          />
-        </svg>
-      </span>
+      <img className={styles.assistantAvatar} src="/brand-logo.png" width="24" height="24" alt="" />
       <span className={styles.assistantIdentity}>{name}</span>
       {badge && <span className={styles.stoppedBadge}>{badge}</span>}
     </div>

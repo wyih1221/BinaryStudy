@@ -111,6 +111,16 @@ function mindMapToMarkdown(title: string, root: MindNode): string {
   return lines.join('\n')
 }
 
+export function exportMindMapFile(detail: MindMapDetail, format?: MindMapPlan['format']) {
+  const safeFileName = (detail.title || '思维导图').replace(/[\\/:*?"<>|]/g, '_').trim() || '思维导图'
+  const parsed = JSON.parse(detail.data) as MindDoc
+  if (format === 'json') {
+    download(`${safeFileName}.json`, JSON.stringify(parsed, null, 2), 'application/json;charset=utf-8')
+  } else {
+    download(`${safeFileName}.md`, mindMapToMarkdown(detail.title, parsed.nodeData), 'text/markdown;charset=utf-8')
+  }
+}
+
 export function MindMapPlanDialog({
   plan,
   owner,
@@ -160,7 +170,6 @@ export function MindMapPlanDialog({
   }, [plan])
 
   const officialBlocked = Boolean(detail?.isOfficial && plan.action !== 'export')
-  const safeFileName = (detail?.title || '思维导图').replace(/[\\/:*?"<>|]/g, '_').trim() || '思维导图'
 
   async function confirm() {
     if (!detail || busy || officialBlocked) return
@@ -168,12 +177,7 @@ export function MindMapPlanDialog({
     setError('')
     try {
       if (plan.action === 'export') {
-        const parsed = JSON.parse(detail.data) as MindDoc
-        if (plan.format === 'json') {
-          download(`${safeFileName}.json`, JSON.stringify(parsed, null, 2), 'application/json;charset=utf-8')
-        } else {
-          download(`${safeFileName}.md`, mindMapToMarkdown(detail.title, parsed.nodeData), 'text/markdown;charset=utf-8')
-        }
+        exportMindMapFile(detail, plan.format)
         toast('已开始下载导图文件', 'ok')
         close()
         return

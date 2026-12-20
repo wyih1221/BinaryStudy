@@ -41,7 +41,13 @@ import {
 } from './assistantApi'
 import { clearDraft, readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
-import { automaticNoteAction, runAutomaticActions } from './automaticActions'
+import {
+  automaticMindMapAction,
+  automaticNoteAction,
+  automaticScheduleAction,
+  automaticUtilityAction,
+  runAutomaticActions,
+} from './automaticActions'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { ScheduleChangeCard } from './ScheduleChangeCard'
@@ -235,7 +241,7 @@ export function AssistantPage() {
     ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)
     ?? availableModels[0]
   const queryClient = useQueryClient()
-  const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
+  const { startSession, pauseTimer, resumeTimer, endTimer } = useFocusTimer()
   const [params, setParams] = useSearchParams()
   const currentId = params.get('conversation')
   const historyKey = ['assistant-conversations', owner]
@@ -626,7 +632,7 @@ export function AssistantPage() {
         setError('')
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
-        } else if (autoExecute && /^(?:请)?(?:帮我)?(?:清空|删除所有|删除全部)(?:本机)?草稿[。！!]?$/u.test(raw)) {
+        } else if (autoExecute) {
           const drafts = readDrafts()
           const removed = drafts.filter(item => clearDraft(item.id)).length
           setLocalDraftNotice({ text: `自动删除草稿：成功 ${removed} 篇，失败 ${drafts.length - removed} 篇。`, count: drafts.length - removed })
@@ -834,12 +840,16 @@ export function AssistantPage() {
               attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
             }
             const autoNote = automatic && automaticNoteAction(notePlan)
-            const autoMap = automatic && (turn.mindMapPlan?.action === 'delete_map' || turn.mindMapPlan?.action === 'delete_nodes')
-            const autoUtility = automatic && (turn.utilityPlan?.action === 'delete_fortune' || turn.utilityPlan?.action === 'delete_focus')
+            const autoSchedule = automatic && automaticScheduleAction(turn.schedulePlan)
+            const autoMap = automatic && automaticMindMapAction(turn.mindMapPlan)
+            const autoUtility = automatic && automaticUtilityAction(turn.utilityPlan)
+            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' ? lastMsg.scheduleChanges : undefined
+            const pendingNoteEdit = automatic && lastMsg?.noteEdit?.status === 'pending'
+            const pendingRename = automatic && lastMsg?.renamePlan?.status === 'pending' ? lastMsg.renamePlan : undefined
             if (notePlan && !autoNote) {
               setPlan(notePlan)
             }
-            if (turn.schedulePlan) {
+            if (turn.schedulePlan && !autoSchedule) {
               setSchedulePlan(turn.schedulePlan)
             }
             if (turn.scheduleMutated || lastMsg?.scheduleChanges?.status === 'applied') {
@@ -848,6 +858,13 @@ export function AssistantPage() {
             if (lastMsg?.scheduleChanges?.creation && lastMsg.scheduleChanges.status === 'applied') {
               void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
               void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+            }
+            if (lastMsg?.noteEdit?.status === 'applied' || lastMsg?.renamePlan?.status === 'applied') {
+              void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+            }
+            if (lastMsg?.renamePlan?.status === 'applied') {
+              void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+              void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
             }
             if (turn.mindMapPlan && !autoMap) {
               setMindMapPlan(turn.mindMapPlan)
@@ -887,13 +904,59 @@ export function AssistantPage() {
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
-            if (automatic && (autoNote || autoMap || autoUtility) && !automaticWork) {
+            if (automatic && (autoNote || autoSchedule || autoMap || autoUtility || pendingSchedule || pendingNoteEdit || pendingRename) && !automaticWork) {
               setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
-              automaticWork = runAutomaticActions({ ...turn, notePlan }, owner, queryClient, controller.signal).then(result => {
-                if (result && useAuth.getState().user?.id === owner) {
-                  setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: result }))
+              automaticWork = (async () => {
+                const messages: string[] = []
+                if (autoNote || autoSchedule || autoMap || autoUtility) {
+                  const result = await runAutomaticActions({ ...turn, notePlan }, owner, queryClient, controller.signal, { endTimer })
+                  if (result) messages.push(result)
                 }
-              })
+                const applyServerUpdate = (updated: Transcript['messages'][number]) => {
+                  queryClient.setQueryData<Transcript>(key, (previous) =>
+                    previous ? { ...previous, messages: previous.messages.map((item) => (item.id === updated.id ? updated : item)) } : previous,
+                  )
+                }
+                if (pendingSchedule && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
+                  try {
+                    const updated = await updateScheduleChanges(String(turn.conversation.id), lastMsg.id, 'confirm', pendingSchedule.revision)
+                    applyServerUpdate(updated)
+                    void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+                    if (updated.scheduleChanges?.creation) {
+                      void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+                      void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+                    }
+                    messages.push(updated.content || '已自动执行课表/批量操作。')
+                  } catch (failure) {
+                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
+                  }
+                }
+                if (pendingNoteEdit && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
+                  try {
+                    const updated = await updateNoteEdit(String(turn.conversation.id), lastMsg.id, 'confirm')
+                    applyServerUpdate(updated)
+                    void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+                    messages.push(updated.content || '已自动更新笔记。')
+                  } catch (failure) {
+                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
+                  }
+                }
+                if (pendingRename && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
+                  try {
+                    const updated = await updateTitleRename(String(turn.conversation.id), lastMsg.id, 'confirm', pendingRename.revision)
+                    applyServerUpdate(updated)
+                    void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+                    void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
+                    void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
+                    messages.push(updated.content || '已自动执行改名。')
+                  } catch (failure) {
+                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
+                  }
+                }
+                if (messages.length && useAuth.getState().user?.id === owner) {
+                  setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: messages.join(' ') }))
+                }
+              })()
             }
           },
           onError(msg) {
@@ -1474,8 +1537,8 @@ export function AssistantPage() {
               {permissionMenuOpen && (
                 <div id="assistant-permissions" className={`${styles.composerMenu} ${styles.permissionMenu}`}>
                   <p>{autoExecute
-                    ? 'Agent 会直接执行当前账号有权进行的创建和删除，并在对话中报告结果。'
-                    : '创建和删除等需要确认的操作，会先请你确认。'}</p>
+                    ? 'Agent 会直接执行当前账号有权进行的全部操作（需选择本地文件的导入/上传图片除外），并在对话中报告结果。'
+                    : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行
                     <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
@@ -2069,25 +2132,7 @@ export function AssistantPage() {
           ) : (
             <div className={styles.welcomeCenter}>
               <div className={styles.welcomeHeading}>
-                <span className={styles.welcomeIcon} aria-hidden="true">
-                  <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-                    <defs>
-                      <linearGradient id="bh-welcome-sparkle" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                        <stop stopColor="var(--grape)" />
-                        <stop offset="1" stopColor="var(--sky)" />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d="M15.5 4.5c.35 4.55 3.45 7.65 8 8-4.55.35-7.65 3.45-8 8-.35-4.55-3.45-7.65-8-8 4.55-.35 7.65-3.45 8-8Z"
-                      fill="url(#bh-welcome-sparkle)"
-                    />
-                    <path
-                      d="M27.5 18.5c.22 2.65 1.85 4.28 4.5 4.5-2.65.22-4.28 1.85-4.5 4.5-.22-2.65-1.85-4.28-4.5-4.5 2.65-.22 4.28-1.85 4.5-4.5Z"
-                      fill="url(#bh-welcome-sparkle)"
-                      opacity="0.82"
-                    />
-                  </svg>
-                </span>
+                <img className={styles.welcomeIcon} src="/brand-logo.png" width="56" height="56" alt="" />
                 <h1 className={styles.welcomeTitle}>{welcomeGreeting}</h1>
               </div>
             </div>

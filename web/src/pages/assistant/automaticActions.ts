@@ -3,12 +3,26 @@ import { focusApi } from '../../api/focus'
 import { fortuneApi } from '../../api/fortune'
 import { mindMapApi } from '../../api/mindmap'
 import { useAuth } from '../../stores/auth'
+import { scheduleApi, scheduleSchema } from '../schedule/schedule'
 import type { Transcript } from './assistantApi'
-import { automaticMindMapNodeIds, loadMindMapTarget, removeMindMapNodes } from './MindMapPlanDialog'
+import { automaticMindMapNodeIds, exportMindMapFile, loadMindMapTarget, removeMindMapNodes } from './MindMapPlanDialog'
 import { executePlan, targets, type Target } from './notePlan'
+import { exportScheduleFile, filterCourses, resolveTable } from './SchedulePlanDialog'
 
 export function automaticNoteAction(plan: Transcript['notePlan']) {
-  return Boolean(plan && !plan.photo && ['create', 'delete', 'purge'].includes(plan.action))
+  return Boolean(plan && plan.action !== 'list' && plan.photo !== 'add' && plan.photo !== 'replace')
+}
+
+export function automaticScheduleAction(plan: Transcript['schedulePlan']) {
+  return Boolean(plan && plan.action !== 'import')
+}
+
+export function automaticMindMapAction(plan: Transcript['mindMapPlan']) {
+  return Boolean(plan)
+}
+
+export function automaticUtilityAction(plan: Transcript['utilityPlan']) {
+  return Boolean(plan && (plan.action === 'end_timer' || plan.action === 'delete_fortune' || plan.action === 'delete_focus'))
 }
 
 export function summarizeAutomaticResults(results: PromiseSettledResult<unknown>[]) {
@@ -18,7 +32,13 @@ export function summarizeAutomaticResults(results: PromiseSettledResult<unknown>
   return reasons.length ? `${summary}${reasons.join('；')}` : summary
 }
 
-export async function runAutomaticActions(turn: Transcript, owner: number, client: QueryClient, signal: AbortSignal) {
+export async function runAutomaticActions(
+  turn: Transcript,
+  owner: number,
+  client: QueryClient,
+  signal: AbortSignal,
+  actions?: { endTimer?: () => Promise<void> },
+) {
   const requireOwner = () => {
     if (signal.aborted || useAuth.getState().user?.id !== owner) throw new Error('会话已中止或登录状态已变化')
   }
@@ -41,12 +61,59 @@ export async function runAutomaticActions(turn: Transcript, owner: number, clien
     })().finally(() => { void client.invalidateQueries({ queryKey: ['diary', owner] }) }))
   }
 
+  const schedulePlan = turn.schedulePlan
+  if (schedulePlan && automaticScheduleAction(schedulePlan)) {
+    jobs.push(Promise.allSettled([(async () => {
+      requireOwner()
+      const schedule = await scheduleApi.load()
+      requireOwner()
+      const table = resolveTable(schedule.document, schedulePlan)
+      if (!table) throw new Error('未找到目标课表')
+      if (schedulePlan.action === 'export') {
+        await exportScheduleFile(schedule, table, schedulePlan.format)
+        return
+      }
+      let nextDoc = schedule.document
+      if (schedulePlan.action === 'delete_course') {
+        const candidates = filterCourses(table, schedulePlan)
+        if (!schedulePlan.course_ids?.length && candidates.length !== 1) {
+          throw new Error('请指定唯一要删除的课程')
+        }
+        const removeSet = new Set(candidates.map(c => c.id))
+        const nextTables = schedule.document.tables.map(t => (
+          t.id === table.id ? { ...t, courses: t.courses.filter(c => !removeSet.has(c.id)) } : t
+        ))
+        nextDoc = { ...schedule.document, tables: nextTables }
+      } else if (schedulePlan.action === 'delete_table') {
+        const nextTables = schedule.document.tables.filter(t => t.id !== table.id)
+        const nextActive = schedule.document.active === table.id ? (nextTables[0]?.id ?? '') : schedule.document.active
+        const nextPrimary = schedule.document.primary === table.id ? nextTables[0]?.id : schedule.document.primary
+        nextDoc = { active: nextActive, primary: nextPrimary, tables: nextTables }
+      } else if (schedulePlan.action === 'edit_periods') {
+        if (!schedulePlan.periods?.length) throw new Error('缺少节次时间')
+        const nextTables = schedule.document.tables.map(t => (
+          t.id === table.id ? { ...t, periods: schedulePlan.periods! } : t
+        ))
+        nextDoc = { ...schedule.document, tables: nextTables }
+      }
+      const check = scheduleSchema.safeParse(nextDoc)
+      if (!check.success) throw new Error('修改后的课表不符合规范（例如现有课程引用了超出范围的节次）')
+      requireOwner()
+      await scheduleApi.save({ revision: schedule.revision, document: check.data })
+      void client.invalidateQueries({ queryKey: ['schedule', owner] })
+    })()]))
+  }
+
   const map = turn.mindMapPlan
-  if (map?.action === 'delete_map' || map?.action === 'delete_nodes') {
+  if (map && automaticMindMapAction(map)) {
     jobs.push(Promise.allSettled([(async () => {
       requireOwner()
       const detail = await loadMindMapTarget(map)
       requireOwner()
+      if (map.action === 'export') {
+        exportMindMapFile(detail, map.format)
+        return
+      }
       if (detail.isOfficial) throw new Error('官方导图不可删除')
       if (!map.id && detail.title.trim().toLowerCase() !== map.title?.trim().toLowerCase()) {
         throw new Error('请指定完整的导图标题或导图 ID')
@@ -59,9 +126,13 @@ export async function runAutomaticActions(turn: Transcript, owner: number, clien
   }
 
   const utility = turn.utilityPlan
-  if (utility?.action === 'delete_fortune' || utility?.action === 'delete_focus') {
+  if (utility && automaticUtilityAction(utility)) {
     jobs.push(Promise.allSettled([(async () => {
       requireOwner()
+      if (utility.action === 'end_timer') {
+        await actions?.endTimer?.()
+        return
+      }
       const fortune = utility.action === 'delete_fortune'
       let id = utility.id
       if (!id) {
@@ -88,10 +159,11 @@ export async function runAutomaticActions(turn: Transcript, owner: number, clien
 
 async function runNotes(items: Target[], plan: NonNullable<Transcript['notePlan']>, requireOwner: () => void) {
   const results: PromiseSettledResult<unknown>[] = []
+  const photoIndex = Math.max(0, (plan.photo_index ?? 1) - 1)
   for (const item of items) {
     try {
       requireOwner()
-      results.push({ status: 'fulfilled', value: await executePlan(item, plan, [], 0) })
+      results.push({ status: 'fulfilled', value: await executePlan(item, plan, [], photoIndex) })
     } catch (reason) {
       results.push({ status: 'rejected', reason })
     }

@@ -533,6 +533,34 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			answer.ScheduleChanges.Revision++
 		}
 	}
+	if prep.autoExecute && answer.RenamePlan != nil {
+		summary, err := answer.RenamePlan.confirm(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		answer.Content = summary
+		answer.RenamePlan.Revision++
+	}
+	if prep.autoExecute && answer.NoteID != nil && len(answer.NoteEdit) != 0 {
+		var edit assistantNoteEdit
+		if err := json.Unmarshal(answer.NoteEdit, &edit); err != nil {
+			return nil, err
+		}
+		if edit.Status == "pending" {
+			title, err := applyAssistantNoteEdit(ctx, tx, owner, *answer.NoteID, edit.Changes)
+			if err != nil && !errors.Is(err, errAssistantNoteEditStale) && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if err == nil {
+				answer.NoteTitle = &title
+				answer.Content, edit.Status = "已更新这篇笔记。", "applied"
+				answer.NoteEdit, err = json.Marshal(edit)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 
 	messages := []assistantMessage{{Role: "user", Content: content, CreatedAt: nowISO, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {

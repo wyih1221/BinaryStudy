@@ -339,11 +339,6 @@
 }
 
 .welcomeIcon {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--grape);
   flex-shrink: 0;
 }
 
@@ -537,11 +532,9 @@
 }
 
 .assistantAvatar {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+  display: block;
   flex-shrink: 0;
+  transform: translateY(1px);
 }
 
 .assistantIdentity {

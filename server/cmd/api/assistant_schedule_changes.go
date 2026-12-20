@@ -57,20 +57,7 @@ type assistantScheduleChanges struct {
 const scheduleChangesKind = "schedule"
 
 func (plan *assistantScheduleChanges) canAutoExecute() bool {
-	if len(plan.Items) == 0 {
-		return false
-	}
-	for _, item := range plan.Items {
-		if item.Note != nil || item.NewMap != nil || (plan.Creation && item.Request.Operation == "" && item.Status == "failed") {
-			continue
-		}
-		switch item.Request.Operation {
-		case "create_table", "add_course", "delete_table", "delete_course":
-		default:
-			return false
-		}
-	}
-	return true
+	return len(plan.Items) > 0
 }
 
 func scheduleValueEqual(a, b json.RawMessage) bool {

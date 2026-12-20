@@ -43,7 +43,7 @@ const FORMAT_LABELS: Record<NonNullable<SchedulePlan['format']>, string> = {
   json: 'JSON 备份（.json）',
 }
 
-function resolveTable(doc: ScheduleDocument, plan: SchedulePlan): Table | undefined {
+export function resolveTable(doc: ScheduleDocument, plan: SchedulePlan): Table | undefined {
   if (plan.table_id) return doc.tables.find((t) => t.id === plan.table_id)
   if (plan.table_name?.trim()) {
     const target = plan.table_name.trim().toLowerCase()
@@ -53,7 +53,7 @@ function resolveTable(doc: ScheduleDocument, plan: SchedulePlan): Table | undefi
   return doc.tables.find((t) => t.id === doc.active) ?? doc.tables[0]
 }
 
-function filterCourses(table: Table, plan: SchedulePlan): Course[] {
+export function filterCourses(table: Table, plan: SchedulePlan): Course[] {
   if (plan.course_ids?.length) {
     const idSet = new Set(plan.course_ids)
     return table.courses.filter((c) => idSet.has(c.id))
@@ -63,6 +63,16 @@ function filterCourses(table: Table, plan: SchedulePlan): Course[] {
   return table.courses.filter(
     (c) => c.name.toLowerCase().includes(q) || c.teacher.toLowerCase().includes(q),
   )
+}
+
+export async function exportScheduleFile(schedule: Schedule, table: Table, format?: SchedulePlan['format']) {
+  const fmt = format ?? 'ics'
+  if (fmt === 'ics') exportCalendar(table)
+  else if (fmt === 'json') {
+    download(`${table.name || '课程表'}.json`, JSON.stringify(schedule.document, null, 2), 'application/json;charset=utf-8')
+  } else {
+    await exportSchedule(table, fmt)
+  }
 }
 
 export function SchedulePlanDialog({
@@ -147,13 +157,7 @@ export function SchedulePlanDialog({
       }
       setBusy(true)
       try {
-        const fmt = plan.format ?? 'ics'
-        if (fmt === 'ics') exportCalendar(table)
-        else if (fmt === 'json') {
-          download(`${table.name || '课程表'}.json`, JSON.stringify(schedule.document, null, 2), 'application/json;charset=utf-8')
-        } else {
-          await exportSchedule(table, fmt)
-        }
+        await exportScheduleFile(schedule, table, plan.format)
         toast('已开始下载课表文件', 'ok')
         close()
       } catch (failure) {
