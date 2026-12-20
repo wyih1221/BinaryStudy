@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网站图标候选 · 二进制书房</title>
+<style>
+  :root{
+    --grape:#4f46e5; --grape-deep:#4338ca; --sky:#3b82f6;
+    --ink:#1e1b4b; --mint:#10b981; --line:#e5e7eb;
+    --bg:#f3f4f6; --paper:#fff; --muted:#6b7280;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:'PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;
+    padding:40px 24px 64px;
+  }
+  .wrap{max-width:1240px; margin:0 auto}
+  header{margin-bottom:32px}
+  h1{font-size:26px; margin:0 0 8px; letter-spacing:-.02em}
+  .sub{color:var(--muted); font-size:14px; line-height:1.6}
+  .grid{display:grid; grid-template-columns:repeat(2,1fr); gap:24px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{
+    background:var(--paper); border:1px solid var(--line); border-radius:24px;
+    padding:24px; box-shadow:0 8px 28px -12px rgba(79,70,229,.18);
+    display:flex; flex-direction:column; gap:18px;
+  }
+  .card-head{display:flex; align-items:center; justify-content:space-between; gap:12px}
+  .tag{
+    font-size:13px; font-weight:700; color:var(--grape);
+    background:#eef2ff; padding:6px 12px; border-radius:999px;
+  }
+  .pick{font-size:12px; color:var(--muted)}
+  .rec{
+    font-size:12px; font-weight:700; color:#059669;
+    background:#d1fae5; padding:6px 12px; border-radius:999px;
+  }
+  .hero{
+    width:100%; aspect-ratio:1; border-radius:16px; overflow:hidden;
+    background:#fafafa; border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .hero img{width:100%; height:100%; object-fit:contain; display:block}
+  .favicon-title{font-size:12px; font-weight:700; color:var(--muted); letter-spacing:.04em}
+  .tabs{
+    border:1px solid var(--line); border-radius:12px; overflow:hidden;
+    background:#fafafa;
+  }
+  .tabbar{
+    display:flex; gap:8px; align-items:center; padding:10px 14px;
+    background:#e5e7eb; border-bottom:1px solid var(--line);
+  }
+  .dot{width:10px; height:10px; border-radius:50%; background:#d1d5db}
+  .tab{
+    background:#fff; border:1px solid var(--line); border-bottom:none;
+    border-radius:8px 8px 0 0; padding:6px 12px; display:flex; align-items:center; gap:8px;
+    font-size:12px; color:var(--ink); margin-bottom:-1px; background:#fff;
+  }
+  .tab img{display:block; image-rendering:auto}
+  .sizes{display:flex; align-items:flex-end; gap:24px; padding:18px 16px; flex-wrap:wrap}
+  .size{display:flex; flex-direction:column; align-items:center; gap:8px}
+  .size span{font-size:11px; color:var(--muted)}
+  .size img{border-radius:4px; background:#fff; border:1px solid var(--line)}
+  .note{font-size:13px; color:var(--muted); line-height:1.6; margin:0}
+  footer{
+    margin-top:36px; padding:20px 24px; background:#eef2ff;
+    border:1px solid #c7d2fe; border-radius:18px; font-size:14px; line-height:1.7;
+  }
+  footer b{color:var(--grape-deep)}
+  code{background:#fff; padding:1px 6px; border-radius:6px; font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>网站图标候选 · 二进制书房</h1>
+    <p class="sub">4 版风格，均保留「B + 书」核心识别。重点看下方的 favicon 实际尺寸——浏览器标签里只有 16px，细节会糊掉，主体必须一眼认出是 B。</p>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-head"><span class="tag">01 · 柔和 3D 渐变</span><span class="pick">贴近现有风格</span></div>
+      <div class="hero"><img src="./icon-c1.png" alt="候选1"></div>
+      <div class="favicon-title">FAVICON 实际尺寸</div>
+      <div class="tabs">
+        <div class="tabbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="tab"><img src="./icon-c1.png" width="16" height="16">二进制书房</span></div>
+        <div class="sizes">
+          <div class="size"><img src="./icon-c1.png" width="16" height="16"><span>16px</span></div>
+          <div class="size"><img src="./icon-c1.png" width="32" height="32"><span>32px</span></div>
+          <div class="size"><img src="./icon-c1.png" width="48" height="48"><span>48px</span></div>
+          <div class="size"><img src="./icon-c1.png" width="180" height="180"><span>180px · 主屏</span></div>
+        </div>
+      </div>
+      <p class="note">和现有图标同一路线，最稳妥。立体感强，缩到 16px 仍能看出书页轮廓，但绿点等小细节会丢失。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="tag">02 · 扁平几何</span><span class="rec">推荐</span></div>
+      <div class="hero"><img src="./icon-c2.png" alt="候选2"></div>
+      <div class="favicon-title">FAVICON 实际尺寸</div>
+      <div class="tabs">
+        <div class="tabbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="tab"><img src="./icon-c2.png" width="16" height="16">二进制书房</span></div>
+        <div class="sizes">
+          <div class="size"><img src="./icon-c2.png" width="16" height="16"><span>16px</span></div>
+          <div class="size"><img src="./icon-c2.png" width="32" height="32"><span>32px</span></div>
+          <div class="size"><img src="./icon-c2.png" width="48" height="48"><span>48px</span></div>
+          <div class="size"><img src="./icon-c2.png" width="180" height="180"><span>180px · 主屏</span></div>
+        </div>
+      </div>
+      <p class="note">粗线条、无渐变无投影，小尺寸下最清晰。和站点 1px 描边 + 扁平令牌最搭，做 favicon 风险最低。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="tag">03 · 圆角 App 底板</span><span class="pick">完整图标感</span></div>
+      <div class="hero"><img src="./icon-c3.png" alt="候选3"></div>
+      <div class="favicon-title">FAVICON 实际尺寸</div>
+      <div class="tabs">
+        <div class="tabbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="tab"><img src="./icon-c3.png" width="16" height="16">二进制书房</span></div>
+        <div class="sizes">
+          <div class="size"><img src="./icon-c3.png" width="16" height="16"><span>16px</span></div>
+          <div class="size"><img src="./icon-c3.png" width="32" height="32"><span>32px</span></div>
+          <div class="size"><img src="./icon-c3.png" width="48" height="48"><span>48px</span></div>
+          <div class="size"><img src="./icon-c3.png" width="180" height="180"><span>180px · 主屏</span></div>
+        </div>
+      </div>
+      <p class="note">白 B 压在蓝底上，对比最强、最有「App 图标」的完整感。但星星/波浪装饰在 16px 下会变成噪点。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="tag">04 · 深色霓虹线稿</span><span class="pick">适合深色版</span></div>
+      <div class="hero"><img src="./icon-c4.png" alt="候选4"></div>
+      <div class="favicon-title">FAVICON 实际尺寸</div>
+      <div class="tabs">
+        <div class="tabbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="tab"><img src="./icon-c4.png" width="16" height="16">二进制书房</span></div>
+        <div class="sizes">
+          <div class="size"><img src="./icon-c4.png" width="16" height="16"><span>16px</span></div>
+          <div class="size"><img src="./icon-c4.png" width="32" height="32"><span>32px</span></div>
+          <div class="size"><img src="./icon-c4.png" width="48" height="48"><span>48px</span></div>
+          <div class="size"><img src="./icon-c4.png" width="180" height="180"><span>180px · 主屏</span></div>
+        </div>
+      </div>
+      <p class="note">发光 B 配深靛底，正好补上现在「深色模式用同一张浅色图标」的坑。虚线圈和星点在 16px 下会糊，做深色版需精简。</p>
+    </div>
+  </div>
+
+  <footer>
+    <b>我的建议：</b>浅色版用 <b>02 扁平几何</b>（favicon 小尺寸最清晰，和站点扁平令牌一致），深色版可另做一版 04 的精简款。当前 <code>web/public/icon.png</code> 与 <code>icon-dark.png</code> 其实是同一张图，深色模式并没有真正换图标。<br>
+    挑定哪一版（或哪两版组合）告诉我，我再裁切落地到 <code>web/public/</code> 并接上深色 favicon 切换。现在还<b>没有改动任何线上文件</b>。
+  </footer>
+</div>
+</body>
+</html>

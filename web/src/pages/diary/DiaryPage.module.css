@@ -430,10 +430,8 @@
 }
 
 .stageCard[data-view='read'] {
-  height: max(740px, calc(100dvh - 170px));
+  min-height: max(740px, calc(100dvh - 170px));
   overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .outlineCard {
@@ -957,8 +955,7 @@
 .md :global(.katex-display) { overflow-x: auto; overflow-y: hidden; margin: .85em 0; padding: .35em 0; }
 .md.readingSurface {
   max-width: none;
-  max-height: min(62vh, 680px);
-  overflow: auto;
+  overflow-x: auto;
   padding: clamp(14px, 3vw, 24px);
   border-radius: 14px;
   background: var(--paper-bg);
@@ -1116,7 +1113,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
-  height: clamp(440px, 68vh, 860px);
+  height: clamp(560px, 80vh, 1080px);
   border: 1px solid var(--j-line);
   border-radius: 14px;
   overflow: hidden;

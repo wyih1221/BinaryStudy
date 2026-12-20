@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { toast } from '../../lib/toast'
 import { renderDiary } from '../diary/diaryMarkdown'
 import diaryStyles from '../diary/DiaryPage.module.css'
+import { fixResidualCjkBold, preprocessAssistantMarkdown } from './assistantMarkdown'
 import type { NoteEdit, TitleRenameAction, TitleRenamePlan } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -59,7 +60,11 @@ function enhanceCodeBlocks(html: string): string {
 
 export function MarkdownReply({ content, streaming }: { content: string; streaming?: boolean }) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const html = useMemo(() => enhanceCodeBlocks(renderDiary(content)), [content])
+  const html = useMemo(() => {
+    const prepared = preprocessAssistantMarkdown(content, streaming)
+    const rendered = fixResidualCjkBold(renderDiary(prepared))
+    return enhanceCodeBlocks(rendered)
+  }, [content, streaming])
 
   useEffect(() => {
     const root = rootRef.current

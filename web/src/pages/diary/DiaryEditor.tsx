@@ -534,8 +534,6 @@ function DiaryEditorForm() {
                   <path d="M16 3v4M8 3v4M3 11h18" />
                 </svg>
               </label>
-              <input type="time" aria-label="笔记时刻" className="bg-transparent text-[13px]"
-                value={form.time ?? ''} onChange={event => set('time', event.target.value)} />
             </div>
 
             <input

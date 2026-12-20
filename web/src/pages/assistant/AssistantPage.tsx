@@ -2081,12 +2081,11 @@ export function AssistantPage() {
                       {turnAnchors[hoveredTurn.idx].reply}
                     </div>
                   )}
-                  <div className={styles.turnPreviewMeta}>
-                    <span>第 {hoveredTurn.idx + 1} 轮（共 {turnAnchors.length} 轮）</span>
-                    {formatMessageTime(turnAnchors[hoveredTurn.idx].createdAt) && (
+                  {formatMessageTime(turnAnchors[hoveredTurn.idx].createdAt) && (
+                    <div className={styles.turnPreviewMeta}>
                       <span>{formatMessageTime(turnAnchors[hoveredTurn.idx].createdAt)}</span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
             </>
