@@ -5498,21 +5498,16 @@ html.sprint {
   }
 }
 
-/* 品牌图标：B+书，日夜两版配色（图形不变） */
 .v41-brand-logo {
   display: block;
   flex-shrink: 0;
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background-image: url(/images/icon.png);
-  background-size: cover;
+  background-image: url(/favicon.png);
+  background-size: 145% auto;
   background-position: center;
   background-repeat: no-repeat;
-}
-
-html.dark .v41-brand-logo {
-  background-image: url(/images/icon-dark.png)
 }
 
 /* 选中项：去掉黑色描边与硬投影，只保留色块 */
