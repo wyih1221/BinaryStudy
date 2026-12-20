@@ -1461,7 +1461,7 @@ export function AssistantPage() {
               models={availableModels}
               model={currentModelConfig?.id}
               orchestration={orchestrationAvailable ? {
-                active: Boolean(activeWriter), plannerName: planner.name, writerName: writer.name, select: () => setUseOrchestration(true),
+                active: Boolean(activeWriter), plannerName: planner.name, select: () => setUseOrchestration(true),
               } : undefined}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}

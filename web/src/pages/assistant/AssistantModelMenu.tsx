@@ -20,7 +20,7 @@ interface AssistantModelMenuProps {
   containerRef: RefObject<HTMLDivElement>
   models: AIModelConfig[]
   model: AssistantModelId | undefined
-  orchestration?: { active: boolean; plannerName: string; writerName: string; select: () => void }
+  orchestration?: { active: boolean; plannerName: string; select: () => void }
   thinkingEffort: AssistantThinkingEffort
   open: boolean
   disabled: boolean
@@ -260,9 +260,8 @@ export function AssistantModelMenu({
                       onClick={() => { orchestration.select(); setView('card') }}>
                       <span className={styles.orchestrationOptionText}>
                         <span className={styles.composerMenuTitle}>编排模式</span>
-                        <span className={styles.orchestrationModelName} title={`${orchestration.plannerName} → ${orchestration.writerName}`}>
-                          {orchestration.plannerName === orchestration.writerName
-                            ? orchestration.plannerName : `${orchestration.plannerName} → ${orchestration.writerName}`}
+                        <span className={styles.orchestrationModelName} title={orchestration.plannerName}>
+                          {orchestration.plannerName}
                         </span>
                       </span>
                       {orchestration.active && (
