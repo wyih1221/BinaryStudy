@@ -89,7 +89,9 @@ export function AIModelsCard() {
   })
 
   const models = modelsQuery.data?.models ?? []
-  const currentActiveId = modelsQuery.data?.activeModelId ?? activeModel
+  const currentActiveId = models.some((model) => model.id === activeModel && model.enabled)
+    ? activeModel
+    : modelsQuery.data?.activeModelId
 
   async function refreshModels() {
     await queryClient.invalidateQueries({ queryKey: ['ai-models'] })
@@ -223,15 +225,6 @@ export function AIModelsCard() {
     }
   }
 
-  async function handleSetActive(model: AIModelConfig) {
-    if (!model.enabled || model.id === currentActiveId) return
-    setActiveModel(model.id)
-    queryClient.setQueryData(['ai-models', owner ?? 'guest'], (prev: { activeModelId: string; models: AIModelConfig[] } | undefined) =>
-      prev ? { ...prev, activeModelId: model.id } : prev,
-    )
-    toast(`已切换当前模型为 ${model.name}`, 'ok')
-  }
-
   async function handleDeleteConfirmed() {
     if (!deleteTarget || saving) return
     setSaving(true)
@@ -253,7 +246,6 @@ export function AIModelsCard() {
   return (
     <div id="ai-models" className={styles.root}>
       <div className={styles.headerRow}>
-        <p className={styles.headerHint}>密钥在服务端加密保存，不会回显明文。</p>
         <button type="button" onClick={openCreateDialog} className={`${styles.addBtn} v41-btn-grape`}>
           + 新增模型
         </button>
@@ -296,15 +288,6 @@ export function AIModelsCard() {
               </div>
 
               <div className={styles.actions}>
-                {!isActive && model.enabled && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSetActive(model)}
-                    className={`${styles.actionBtn} v41-btn-clay-ghost`}
-                  >
-                    设为当前
-                  </button>
-                )}
                 <button
                   type="button"
                   disabled={(!model.hasApiKey && !USE_MOCK) || isTesting}

@@ -1195,13 +1195,7 @@ export function AssistantPage() {
   const allFilteredSelected =
     filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
 
-  const statusText =
-    error ||
-    (isStreaming
-      ? '助手正在生成，点击右侧停止按钮可随时取消…'
-      : USE_MOCK
-        ? '本地演示模式'
-        : '')
+  const statusText = error || (USE_MOCK && !isStreaming ? '本地演示模式' : '')
   const showComposerBelow = Boolean(statusText)
 
   const composerNode = (

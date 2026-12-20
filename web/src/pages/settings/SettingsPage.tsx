@@ -152,7 +152,7 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <Card title="AI 服务" desc={USE_MOCK ? "演示模式 · 配置仅保存在本机浏览器" : "自行接入 OpenAI 兼容服务商提供的模型"}>
+        <Card title="AI 服务" desc={USE_MOCK ? "演示模式 · 配置仅保存在本机浏览器" : undefined}>
           <AIModelsCard />
           <form style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }} onSubmit={(event) => {
             event.preventDefault()
