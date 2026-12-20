@@ -20,6 +20,7 @@ interface AssistantModelMenuProps {
   containerRef: RefObject<HTMLDivElement>
   models: AIModelConfig[]
   model: AssistantModelId | undefined
+  orchestration?: { active: boolean; plannerName: string; select: () => void }
   thinkingEffort: AssistantThinkingEffort
   open: boolean
   disabled: boolean
@@ -38,6 +39,7 @@ export function AssistantModelMenu({
   containerRef,
   models,
   model,
+  orchestration,
   thinkingEffort,
   open,
   disabled,
@@ -60,6 +62,7 @@ export function AssistantModelMenu({
 
   const currentModelMeta = models.find((item) => item.id === model)
   const supportsThinking = Boolean(currentModelMeta?.supportsThinking)
+  const modelLabel = orchestration?.active ? '编排模式' : currentModelMeta?.name
   const rawEffortIndex = ASSISTANT_THINKING_EFFORTS.findIndex((e) => e.id === thinkingEffort)
   const effortIndex = rawEffortIndex >= 0 ? rawEffortIndex : 1
   const currentEffortMeta = ASSISTANT_THINKING_EFFORTS[effortIndex]
@@ -152,19 +155,19 @@ export function AssistantModelMenu({
         aria-haspopup="dialog"
         aria-label={
           supportsThinking
-            ? `选择模型与思考强度，当前 ${currentModelMeta.name}，思考强度${currentEffortMeta.label}`
-            : `选择模型，当前 ${currentModelMeta.name}`
+            ? `选择模型与思考强度，当前 ${modelLabel}，思考强度${currentEffortMeta.label}`
+            : `选择模型，当前 ${modelLabel}`
         }
         title={
           supportsThinking
-            ? `${currentModelMeta.name} · 思考强度：${currentEffortMeta.label}`
-            : `${currentModelMeta.name} · 不支持思考强度调节`
+            ? `${modelLabel} · 思考强度：${currentEffortMeta.label}`
+            : `${modelLabel} · 不支持思考强度调节`
         }
         disabled={disabled}
         onClick={onToggle}
       >
         <span className={styles.modelDot} aria-hidden="true" />
-        <span className={styles.modelTriggerLabel}>{currentModelMeta.name}</span>
+        <span className={styles.modelTriggerLabel}>{modelLabel}</span>
         {supportsThinking && <span className={styles.modelTriggerTier}>{currentEffortMeta.label}</span>}
         <svg className={styles.modelChevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
@@ -188,9 +191,9 @@ export function AssistantModelMenu({
                   type="button"
                   className={styles.modelSwitchBtn}
                   onClick={() => setView('models')}
-                  aria-label={`切换模型，当前 ${currentModelMeta.name}`}
+                  aria-label={`切换模型，当前 ${modelLabel}`}
                 >
-                  <span className={styles.modelSwitchLabel}>{currentModelMeta.name}</span>
+                  <span className={styles.modelSwitchLabel}>{modelLabel}</span>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="m9 18 6-6-6-6" />
                   </svg>
@@ -251,8 +254,16 @@ export function AssistantModelMenu({
                 </button>
               </div>
               <div className={styles.modelListItems}>
+                  {orchestration && (
+                    <button type="button" aria-pressed={orchestration.active}
+                      className={styles.modelMenuItem} data-selected={orchestration.active ? 'true' : undefined}
+                      onClick={() => { orchestration.select(); setView('card') }}>
+                      <span className={styles.composerMenuTitle}>编排模式</span>
+                      <span className={styles.modelSwitchLabel}>{orchestration.plannerName}</span>
+                    </button>
+                  )}
                 {models.map((item) => {
-                  const selected = item.id === currentModelMeta.id
+                    const selected = !orchestration?.active && item.id === currentModelMeta.id
                   return (
                     <button
                       key={item.id}

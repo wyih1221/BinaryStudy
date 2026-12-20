@@ -15,6 +15,7 @@ import {
   useAssistantModel,
   useSetAssistantModel,
   useAssistantThinkingEffort,
+  useAssistantOrchestration,
   useSetAssistantThinkingEffort,
 } from '../../stores/assistant'
 import { AssistantModelMenu } from './AssistantModelMenu'
@@ -209,6 +210,8 @@ export function AssistantPage() {
   const name = useAssistantName()
   const model = useAssistantModel()
   const setModel = useSetAssistantModel()
+  const { config: orchestrationConfig } = useAssistantOrchestration()
+  const [useOrchestration, setUseOrchestration] = useState(false)
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
@@ -224,7 +227,12 @@ export function AssistantPage() {
     () => (modelsQuery.data?.models ?? []).filter((item) => item.enabled),
     [modelsQuery.data],
   )
-  const currentModelConfig = availableModels.find((item) => item.id === model)
+  const planner = availableModels.find(item => item.id === orchestrationConfig?.planner)
+  const writer = availableModels.find(item => item.id === orchestrationConfig?.writer)
+  const orchestrationAvailable = planner && writer && planner.id !== writer.id
+  const activeWriter = useOrchestration && orchestrationAvailable ? writer : undefined
+  const currentModelConfig = (activeWriter ? planner : undefined)
+    ?? availableModels.find((item) => item.id === model)
     ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)
     ?? availableModels[0]
   const queryClient = useQueryClient()
@@ -701,6 +709,7 @@ export function AssistantPage() {
         id,
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
           model: currentModelConfig.id,
+          outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
           autoExecute,
@@ -1452,6 +1461,9 @@ export function AssistantPage() {
               containerRef={modelMenuRef}
               models={availableModels}
               model={currentModelConfig?.id}
+              orchestration={orchestrationAvailable ? {
+                active: Boolean(activeWriter), plannerName: planner.name, select: () => setUseOrchestration(true),
+              } : undefined}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}
               disabled={!!pending}
@@ -1459,7 +1471,7 @@ export function AssistantPage() {
                 setAttachMenuOpen(false)
                 setModelMenuOpen((open) => !open)
               }}
-              onSelectModel={setModel}
+              onSelectModel={id => { setUseOrchestration(false); setModel(id) }}
               onSelectThinkingEffort={setThinkingEffort}
             />
             <button
@@ -1656,7 +1668,7 @@ export function AssistantPage() {
             ) : null}
           </div>
           <div className={styles.sidebarFooter}>
-            <Link to="/settings#ai-models" className="bh-btn bh-btn-ghost">
+            <Link to="/settings#ai-models" className={styles.settingsLink}>
               <NavigationIcon icon={settingsIcon} />
               设置
             </Link>

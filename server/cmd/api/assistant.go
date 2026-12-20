@@ -60,6 +60,7 @@ type assistantPreparedRun struct {
 	conversation         assistantConversation
 	revision             int64
 	apiKey               []byte
+	outputAPIKey         []byte
 	providerName         string
 	message              string
 	autoExecute          bool
@@ -96,6 +97,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		Message              string
 		Draft                string                `json:"draft"`
 		Model                string                `json:"model"`
+		OutputModel          string                `json:"outputModel"`
 		ThinkingEffort       string                `json:"thinkingEffort"`
 		DeepThinking         bool                  `json:"deepThinking"`
 		AutoExecute          bool                  `json:"autoExecute"`
@@ -211,6 +213,17 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	if !ok {
 		return nil, false
 	}
+	var outputModel *resolvedAIModel
+	if requested := strings.TrimSpace(input.OutputModel); requested != "" {
+		outputModel, ok = resolveUserAIModel(c, ctx, db, key, owner, requested, enabled)
+		if !ok {
+			return nil, false
+		}
+		if outputModel.ID == resolved.ID {
+			badAccountInput(c, "编排模型和输出模型须使用不同的模型配置")
+			return nil, false
+		}
+	}
 	files, err = readAssistantFiles(ctx, db, owner)
 	if err != nil {
 		accountFailure(c, err)
@@ -262,6 +275,14 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	run["contextWindow"] = resolved.ContextWindow
 	run["maxOutputTokens"] = resolved.MaxOutputTokens
 	run["baseUrl"] = resolved.BaseURL
+	var outputAPIKey []byte
+	if outputModel != nil {
+		run["outputModel"] = gin.H{
+			"model": outputModel.ModelID, "baseUrl": outputModel.BaseURL,
+			"contextWindow": outputModel.ContextWindow, "maxOutputTokens": outputModel.MaxOutputTokens,
+		}
+		outputAPIKey = outputModel.apiKey
+	}
 	if resolved.SupportsThinking {
 		if input.ThinkingEffort != "" {
 			run["thinkingEffort"] = input.ThinkingEffort
@@ -302,6 +323,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		conversation:         conversation,
 		revision:             revision,
 		apiKey:               resolved.apiKey,
+		outputAPIKey:         outputAPIKey,
 		providerName:         resolved.Name,
 		message:              input.Message,
 		replaceFromMessageID: input.ReplaceFromMessageID,
@@ -442,6 +464,9 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
+		if len(prep.outputAPIKey) > 0 {
+			req.Header.Set("X-Output-Model-Key", string(prep.outputAPIKey))
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
@@ -505,6 +530,9 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+string(prep.apiKey))
+		if len(prep.outputAPIKey) > 0 {
+			req.Header.Set("X-Output-Model-Key", string(prep.outputAPIKey))
+		}
 		res, err := streamClient.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {

@@ -12,7 +12,7 @@ import { Modal } from '../../components/Modal'
 import { USE_MOCK } from '../../lib/token'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
-import { useAssistantModel, useSetAssistantModel } from '../../stores/assistant'
+import { useAssistantModel, useAssistantOrchestration, useSetAssistantModel } from '../../stores/assistant'
 import { SettingsCard } from './SettingsCard'
 import styles from './AIModelsCard.module.css'
 
@@ -74,6 +74,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const activeModel = useAssistantModel()
   const setActiveModel = useSetAssistantModel()
+  const orchestration = useAssistantOrchestration()
 
   const [modelDialogOpen, setModelDialogOpen] = useState(false)
   const [draft, setDraft] = useState<ModelDraft>(emptyDraft)
@@ -487,6 +488,32 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
           确定删除「{deleteTarget?.name}」吗？删除当前模型后，将使用列表中首个已启用的模型。
         </p>
       </Modal>
+      <section className={styles.orchestration} aria-labelledby="orchestration-title">
+        <h3 id="orchestration-title">编排模式</h3>
+        <p className={styles.meta}>配置后可在助手的模型菜单中选择编排模式。适合整理较长的学习资料。</p>
+        {([
+          ['planner', '编排模型', '理解任务、调用工具并拟定答案。'],
+          ['writer', '输出模型', '接收编排模型拟好的文本，整理成最终回复。'],
+        ] as const).map(([role, label, description]) => (
+          <label className={styles.item} key={role}>
+            <span className={styles.info}><span className={styles.name}>{label}</span><span className={styles.meta}>{description}</span></span>
+            <select className={`bh-input ${styles.orchestrationSelect}`}
+              aria-label={label}
+              value={orchestration.config?.[role] ?? ''}
+              onChange={event => orchestration.setModel(role, event.target.value)}>
+              <option value="">请选择模型</option>
+              {orchestration.config?.[role] && !models.some(model => model.id === orchestration.config?.[role] && model.enabled) && (
+                <option value={orchestration.config[role]} disabled>所选模型已停用或删除</option>
+              )}
+              {models.filter(model => model.enabled).map(model => (
+                <option key={model.id} value={model.id} disabled={model.id === orchestration.config?.[role === 'planner' ? 'writer' : 'planner']}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </section>
       {children}
     </SettingsCard>
   )

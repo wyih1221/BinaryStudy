@@ -277,6 +277,7 @@ export async function streamConversationMessage(
     replaceFromMessageId?: number
     draft?: string
     model: string
+    outputModel?: string
     thinkingEffort?: 'low' | 'medium' | 'high'
     deepThinking?: boolean
     autoExecute?: boolean

@@ -179,6 +179,35 @@ class StreamTest(unittest.TestCase):
             "noteAccess": {"port": 12345, "token": "a" * 64},
         }
 
+    def test_orchestration_only_sends_the_draft_to_the_output_model(self):
+        draft = "这是一段用于核对编排模式的说明。" * 40
+        self.input["outputModel"] = {
+            "model": "output-model", "baseUrl": "https://output.example/v1",
+            "contextWindow": 8192, "maxOutputTokens": 4096,
+        }
+
+        async def planner(*args, **kwargs):
+            yield ("reasoning", "内部推理")
+            yield ("delta", draft)
+            yield ("message", {"content": draft})
+
+        headers = {"X-Output-Model-Key": "output-test-key"}
+        with patch("main.complete_stream", side_effect=planner), \
+                patch("main.complete", new_callable=AsyncMock, return_value={"content": "整理完成"}) as writer:
+            events = parse_sse(self.client.post("/v7/stream", json=self.input, headers=headers).text)
+        self.assertEqual(events[-1][1]["message"], "整理完成")
+        self.assertEqual([item["content"] for kind, item in events if kind == "delta"], ["整理完成"])
+        self.assertEqual(writer.call_args.args[0], "output-test-key")
+        self.assertEqual(writer.call_args.args[1][-1]["content"], draft)
+        self.assertEqual(writer.call_args.args[2], [])
+        self.assertEqual(writer.call_args.kwargs["model"], "output-model")
+
+        with patch("main.complete_stream", side_effect=planner), \
+                patch("main.complete", new_callable=AsyncMock, return_value={"tool_calls": [{}]}) as writer:
+            events = parse_sse(self.client.post("/v7/stream", json=self.input, headers=headers).text)
+        self.assertEqual(events[-1][1]["message"], draft)
+        writer.assert_awaited_once()
+
     def test_profile_and_untruncated_history(self):
         self.input.update(agents="先给提示", memory="复习树", summary="之前学过栈",
                           history=[{"role": "user", "content": "字" * 1500}] * 25)
