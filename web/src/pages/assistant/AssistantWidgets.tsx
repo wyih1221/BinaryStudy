@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -11,7 +12,26 @@ export interface ToolStep {
 }
 
 export function formatElapsed(ms: number) {
-  return `${Math.max(0.1, ms / 1000).toFixed(1)}s`
+  if (ms < 1000) {
+    return `${Math.max(0.1, Math.floor(ms / 100) / 10).toFixed(1)}s`
+  }
+  const totalSec = Math.floor(ms / 1000)
+  if (totalSec < 60) {
+    return `${totalSec}s`
+  }
+  if (totalSec < 3600) {
+    const m = Math.floor(totalSec / 60)
+    const s = totalSec % 60
+    return s > 0 ? `${m}m ${s}s` : `${m}m`
+  }
+  if (totalSec < 86400) {
+    const h = Math.floor(totalSec / 3600)
+    const m = Math.floor((totalSec % 3600) / 60)
+    return m > 0 ? `${h}h ${m}m` : `${h}h`
+  }
+  const d = Math.floor(totalSec / 86400)
+  const h = Math.floor((totalSec % 86400) / 3600)
+  return h > 0 ? `${d}d ${h}h` : `${d}d`
 }
 
 export function AssistantAvatarHeader({
@@ -21,9 +41,28 @@ export function AssistantAvatarHeader({
   name: string
   badge?: string
 }) {
+  const gradId = `bh-avatar-sparkle-${useId().replace(/:/g, '')}`
   return (
     <div className={styles.assistantHeader}>
-      <span className={styles.assistantAvatar} aria-hidden="true">✦</span>
+      <span className={styles.assistantAvatar} aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 36 36" fill="none">
+          <defs>
+            <linearGradient id={gradId} x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stopColor="var(--grape)" />
+              <stop offset="1" stopColor="var(--sky)" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M15.5 4.5c.35 4.55 3.45 7.65 8 8-4.55.35-7.65 3.45-8 8-.35-4.55-3.45-7.65-8-8 4.55-.35 7.65-3.45 8-8Z"
+            fill={`url(#${gradId})`}
+          />
+          <path
+            d="M27.5 18.5c.22 2.65 1.85 4.28 4.5 4.5-2.65.22-4.28 1.85-4.5 4.5-.22-2.65-1.85-4.28-4.5-4.5 2.65-.22 4.28-1.85 4.5-4.5Z"
+            fill={`url(#${gradId})`}
+            opacity="0.82"
+          />
+        </svg>
+      </span>
       <span className={styles.assistantIdentity}>{name}</span>
       {badge && <span className={styles.stoppedBadge}>{badge}</span>}
     </div>
@@ -39,13 +78,8 @@ export function ThinkingIndicator({
 }) {
   return (
     <div className={styles.thinkingBar} role="status" aria-live="polite">
-      <span className={styles.thinkingDots} aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
       <span className={styles.thinkingText}>{status || '正在思考…'}</span>
-      <span className={styles.thinkingTimer}>{formatElapsed(elapsedMs)}</span>
+      <span className={styles.thinkingTimer}>· {formatElapsed(elapsedMs)}</span>
     </div>
   )
 }
@@ -164,8 +198,12 @@ export function ReasoningCard({
   onToggle: () => void
 }) {
   if (!content) return null
-  const timerText = elapsedMs && elapsedMs > 0 ? ` · ${formatElapsed(elapsedMs)}` : ''
-  const title = streaming ? `深度思考中${timerText}` : `已深度思考${timerText}`
+  const timerText = elapsedMs && elapsedMs > 0 ? formatElapsed(elapsedMs) : ''
+  const title = streaming
+    ? `正在思考${timerText ? ` · ${timerText}` : ''}`
+    : timerText
+      ? `已思考 ${timerText}`
+      : '已思考'
 
   return (
     <div className={styles.reasoningCard} data-streaming={streaming ? 'true' : undefined}>
@@ -175,18 +213,12 @@ export function ReasoningCard({
         aria-expanded={expanded}
         onClick={onToggle}
       >
-        <span className={styles.reasoningBadge} aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
-            <path d="M9 21h6" />
-          </svg>
-        </span>
         <span className={styles.reasoningTitle}>{title}</span>
         <svg
-          className={styles.toolStepsChevron}
+          className={styles.reasoningChevron}
           data-expanded={expanded ? 'true' : 'false'}
-          width="14"
-          height="14"
+          width="13"
+          height="13"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -195,7 +227,7 @@ export function ReasoningCard({
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <polyline points="6 9 12 15 18 9" />
+          <polyline points="9 6 15 12 9 18" />
         </svg>
       </button>
       {expanded && (
