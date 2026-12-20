@@ -6,6 +6,7 @@ import { DeleteIconButton } from '../../components/DeleteIconButton'
 import cardIconStyles from '../../components/CardIconButton.module.css'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
+import { hydrateMermaidBlocks } from '../../lib/mermaid'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -195,6 +196,12 @@ export function DiaryPage() {
     })
     setOutline(items)
     setActiveHeadingId(items[0]?.id ?? '')
+  }, [html, viewMode, current?.at])
+
+  useEffect(() => {
+    const node = readingRef.current
+    if (viewMode !== 'read' || !node || !html) return
+    return hydrateMermaidBlocks(node, { diagramClass: styles.mermaidDiagram })
   }, [html, viewMode, current?.at])
 
   useLayoutEffect(() => {

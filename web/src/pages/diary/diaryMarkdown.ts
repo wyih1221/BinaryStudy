@@ -86,9 +86,16 @@ export function photoInsertion(text: string, before: string, after: string) {
   const tail = next ? (next.type === 'paragraph' ? ' ' : '\n\n') : ''
   return lead + text + tail
 }
+function normalizeMermaidFences(body: string): string {
+  return body.replace(
+    /^[ \t]*'''(mermaid[^\r\n]*)\r?\n([\s\S]*?)^[ \t]*'''[ \t]*$/gim,
+    (_full, info: string, content: string) => `\`\`\`${info}\n${content}\`\`\``,
+  )
+}
+
 export function renderDiary(body: string, photos: Photo[] = []): string {
   if (!body.trim()) return ''
-  const html = marked.parse(body, { async: false }) as string
+  const html = marked.parse(normalizeMermaidFences(body), { async: false }) as string
   return resolvePhotos(html, photos)
 }
 
@@ -112,7 +119,8 @@ function resolvePhotos(html: string, photos: Photo[]): string {
 }
 
 export function renderDiaryBlocks(body: string, photos: Photo[]) {
-  const tokens = marked.lexer(body)
+  const normalized = normalizeMermaidFences(body)
+  const tokens = marked.lexer(normalized)
   // If the lexer normalized the source, editing the entire source is safer than
   // trying to apply a token's offsets to the original text.
   if (tokens.map((token) => token.raw).join('') !== body) {

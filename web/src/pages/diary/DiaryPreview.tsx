@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
 import { renderDiaryBlocks } from './diaryMarkdown'
+import { hydrateMermaidBlocks } from '../../lib/mermaid'
 import type { Photo } from './diaryStore'
 import styles from './DiaryPage.module.css'
 
@@ -39,6 +40,13 @@ turndown.addRule('diaryMath', {
     const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent
     if (tex == null) return node.textContent ?? ''
     return node.classList.contains('katex-display') ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`
+  },
+})
+turndown.addRule('diaryMermaid', {
+  filter: (node) => node.hasAttribute('data-mermaid-source'),
+  replacement: (_, node) => {
+    const source = node.getAttribute('data-mermaid-source') ?? ''
+    return `\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\n`
   },
 })
 
@@ -103,6 +111,7 @@ function EditableBlock({ html, index, end, active, onFocus, onBlur, onChange, on
       img.tabIndex = 0
       img.title = '调整图片'
     })
+    return hydrateMermaidBlocks(element, { diagramClass: styles.mermaidDiagram, editable: true })
   }, [html, active])
 
   return (

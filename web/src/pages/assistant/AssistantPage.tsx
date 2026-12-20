@@ -844,12 +844,17 @@ export function AssistantPage() {
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = textareaRef.current
     if (!el) return
+    const wasAtBottom = autoScrollRef.current
     el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
-  }, [message, sidebarOpen])
+    el.style.height = Math.min(el.scrollHeight, 144) + 'px'
+    if (wasAtBottom && messageListRef.current) {
+      messageListRef.current.scrollTop = messageListRef.current.scrollHeight
+      setShowScrollBottom(false)
+    }
+  }, [message, sidebarOpen, images.length, references.length, attached])
 
   function handleComposerChange(nextValue: string, selectionStart: number | null) {
     setMessage(nextValue)
@@ -915,6 +920,15 @@ export function AssistantPage() {
         ? '均衡'
         : '快速'
 
+  const statusText =
+    error ||
+    (isStreaming
+      ? '助手正在生成，点击右侧停止按钮可随时取消…'
+      : USE_MOCK
+        ? '本地演示模式'
+        : '')
+  const showComposerBelow = Boolean(statusText)
+
   const composerNode = (
     <>
       <div className={styles.composerBox}>
@@ -965,9 +979,9 @@ export function AssistantPage() {
         <textarea
           ref={textareaRef}
           className={styles.composerInput}
-          rows={2}
+          rows={1}
           aria-label="消息"
-          aria-describedby="assistant-status"
+          aria-describedby={statusText ? 'assistant-status' : undefined}
           maxLength={10000}
           placeholder={`向 ${name} 提问，输入 @ 引用资料，或粘贴图片…`}
           value={message}
@@ -1121,9 +1135,6 @@ export function AssistantPage() {
                       </button>
                     )
                   })}
-                  <p className={styles.modelMenuHint}>
-                    {deepThinking ? '当前已开启深度思考' : '可配合左侧「深度思考」展示推理过程'}
-                  </p>
                 </div>
               )}
             </div>
@@ -1149,17 +1160,13 @@ export function AssistantPage() {
           </div>
         </div>
       </div>
-      <div className={styles.composerBelow}>
-        <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
-          {error ||
-            (isStreaming
-              ? '助手正在生成，点击右侧停止按钮可随时取消…'
-              : USE_MOCK
-                ? '本地演示模式'
-                : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
-        </p>
-        {message.length > 0 && <span className={styles.charCount}>{message.length}/10000</span>}
-      </div>
+      {showComposerBelow && (
+        <div className={styles.composerBelow}>
+          <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
+            {statusText}
+          </p>
+        </div>
+      )}
     </>
   )
 
