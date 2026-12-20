@@ -185,28 +185,45 @@ class StreamTest(unittest.TestCase):
             "model": "output-model", "baseUrl": "https://output.example/v1",
             "contextWindow": 8192, "maxOutputTokens": 4096,
         }
+        writer_calls = []
 
-        async def planner(*args, **kwargs):
+        async def fake_stream(*args, **kwargs):
+            if kwargs.get("model") == "output-model":
+                writer_calls.append((args, kwargs))
+                yield ("delta", "整理")
+                yield ("delta", "完成")
+                yield ("message", {"content": "整理完成"})
+                return
+            yield ("reasoning", "内部推理")
+            yield ("delta", draft)
+            yield ("message", {"content": draft})
+
+        async def fake_stream_tool_call(*args, **kwargs):
+            if kwargs.get("model") == "output-model":
+                writer_calls.append((args, kwargs))
+                yield ("message", {"tool_calls": [{}]})
+                return
             yield ("reasoning", "内部推理")
             yield ("delta", draft)
             yield ("message", {"content": draft})
 
         headers = {"X-Output-Model-Key": "output-test-key"}
-        with patch("main.complete_stream", side_effect=planner), \
-                patch("main.complete", new_callable=AsyncMock, return_value={"content": "整理完成"}) as writer:
+        with patch("main.complete_stream", side_effect=fake_stream):
             events = parse_sse(self.client.post("/v7/stream", json=self.input, headers=headers).text)
         self.assertEqual(events[-1][1]["message"], "整理完成")
-        self.assertEqual([item["content"] for kind, item in events if kind == "delta"], ["整理完成"])
-        self.assertEqual(writer.call_args.args[0], "output-test-key")
-        self.assertEqual(writer.call_args.args[1][-1]["content"], draft)
-        self.assertEqual(writer.call_args.args[2], [])
-        self.assertEqual(writer.call_args.kwargs["model"], "output-model")
+        self.assertEqual([item["content"] for kind, item in events if kind == "delta"], ["整理", "完成"])
+        self.assertEqual(len(writer_calls), 1)
+        w_args, w_kwargs = writer_calls[0]
+        self.assertEqual(w_args[0], "output-test-key")
+        self.assertEqual(w_args[1][-1]["content"], draft)
+        self.assertEqual(w_args[2], [])
+        self.assertEqual(w_kwargs["model"], "output-model")
 
-        with patch("main.complete_stream", side_effect=planner), \
-                patch("main.complete", new_callable=AsyncMock, return_value={"tool_calls": [{}]}) as writer:
+        writer_calls.clear()
+        with patch("main.complete_stream", side_effect=fake_stream_tool_call):
             events = parse_sse(self.client.post("/v7/stream", json=self.input, headers=headers).text)
         self.assertEqual(events[-1][1]["message"], draft)
-        writer.assert_awaited_once()
+        self.assertEqual(len(writer_calls), 1)
 
     def test_profile_and_untruncated_history(self):
         self.input.update(agents="先给提示", memory="复习树", summary="之前学过栈",

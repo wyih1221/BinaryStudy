@@ -310,6 +310,7 @@ export function AssistantPage() {
     retry: false,
   })
   const [pending, setPending] = useState<'send' | 'edit'>()
+  const [streamingConvId, setStreamingConvId] = useState<string | null>(null)
   const inflight = readInflight()
   const inflightActive = Boolean(
     !pending &&
@@ -509,11 +510,12 @@ export function AssistantPage() {
     setPendingDraftScope(null)
   }, [owner])
 
-  const hasMessages = !!(messages?.length || pendingUserText || stoppedTurn || failedTurn)
-  const isStreaming = pending === 'send'
+  const hasMessages = !!(messages?.length || (pendingUserText && streamingConvId === currentId) || stoppedTurn || failedTurn)
+  const isStreaming = pending === 'send' && streamingConvId === currentId
+  const isPendingCurrent = pending === 'edit' || isStreaming
 
   useEffect(() => {
-    if (!isStreaming || streamReply || streamStartedAt == null) return
+    if (pending !== 'send' || streamReply || streamStartedAt == null) return
     const timer = window.setInterval(() => {
       const now = Date.now()
       setElapsedMs(now - streamStartedAt)
@@ -522,7 +524,7 @@ export function AssistantPage() {
       }
     }, 100)
     return () => window.clearInterval(timer)
-  }, [isStreaming, streamReply, streamStartedAt])
+  }, [pending, streamReply, streamStartedAt])
 
   useEffect(() => {
     autoScrollRef.current = true
@@ -605,7 +607,6 @@ export function AssistantPage() {
   }
 
   function selectConversation(id: number) {
-    abortActiveStream(true)
     setAttached(undefined)
     setParams({ conversation: String(id) })
     setError('')
@@ -621,7 +622,6 @@ export function AssistantPage() {
   }
 
   function startConversation() {
-    abortActiveStream(true)
     setAttached(undefined)
     setReferences([])
     setImages([])
@@ -685,7 +685,12 @@ export function AssistantPage() {
     const typedText = (overrideText ?? message).trim()
     const hasFileRef = (overrideText === undefined ? references : []).some((r) => r.kind === 'file')
     const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : hasFileRef ? '请帮我解析这个文件的内容。' : '')
-    if (pending || !raw) return
+    if (!raw) return
+    if (pending === 'send' && streamingConvId !== currentId) {
+      toast('另一条对话正在回复中，请稍候')
+      return
+    }
+    if (pending) return
 
     const draft = options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
     if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
@@ -809,6 +814,7 @@ export function AssistantPage() {
         id = String((await ensureNewConversation()).id)
         setParams({ conversation: id }, { replace: true })
       }
+      setStreamingConvId(id)
       const key = [...historyKey, id]
       const prevCount = id === currentId ? (transcript.data?.messages.length ?? 0) : 0
       writeInflight({ convId: id, prevCount, startedAt: Date.now() })
@@ -1081,6 +1087,7 @@ export function AssistantPage() {
         abortRef.current = null
       }
       setPending(undefined)
+      setStreamingConvId(null)
       setPendingUserText('')
       setPendingReferences([])
       setPendingImages([])
@@ -1615,7 +1622,7 @@ export function AssistantPage() {
             <div ref={permissionMenuRef} className={styles.menuAnchor}>
               <button type="button" className={`${styles.composerToolBtn} ${styles.permissionButton}`}
                 aria-expanded={permissionMenuOpen} aria-controls="assistant-permissions"
-                data-automatic={autoExecute} disabled={!!pending || owner == null}
+                data-automatic={autoExecute} disabled={isPendingCurrent || owner == null}
                 onClick={() => {
                   setAttachMenuOpen(false)
                   setModelMenuOpen(false)
@@ -1637,7 +1644,7 @@ export function AssistantPage() {
                     : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行
-                    <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
+                    <input type="checkbox" role="switch" checked={autoExecute} disabled={isPendingCurrent || owner == null}
                       onChange={event => setAutoExecute(event.target.checked)} />
                     <span className={styles.autoExecuteTrack} aria-hidden="true" />
                   </label>
@@ -1655,7 +1662,7 @@ export function AssistantPage() {
               } : undefined}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}
-              disabled={!!pending}
+              disabled={isPendingCurrent}
               onToggle={() => {
                 setAttachMenuOpen(false)
                 setPermissionMenuOpen(false)
@@ -1716,7 +1723,6 @@ export function AssistantPage() {
             <button
               type="button"
               className={`bh-btn bh-btn-grape ${styles.newChatBtn}`}
-              disabled={!!pending}
               onClick={startConversation}
             >
               <span aria-hidden="true">＋</span>
@@ -1828,7 +1834,6 @@ export function AssistantPage() {
                             <button
                               type="button"
                               className={styles.historyItemBtn}
-                              disabled={!!pending}
                               aria-current={isActive ? 'true' : undefined}
                               onClick={() => selectConversation(item.id)}
                             >
@@ -2031,21 +2036,21 @@ export function AssistantPage() {
                             {item.noteEdit && (
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
-                                disabled={!!pending}
+                                disabled={isPendingCurrent}
                                 onAction={(action) => void handleEditAction({ kind: 'note', id: item.id, action })}
                               />
                             )}
                             {item.renamePlan && (
                               <TitleRenameCard
                                 plan={item.renamePlan}
-                                disabled={!!pending}
+                                disabled={isPendingCurrent}
                                 onAction={(action, revision) => void handleEditAction({ kind: 'rename', id: item.id, action, revision })}
                               />
                             )}
                             {item.scheduleChanges && (
                               <ScheduleChangeCard
                                 plan={item.scheduleChanges}
-                                disabled={!!pending}
+                                disabled={isPendingCurrent}
                                 onAction={(action, revision) => void handleEditAction({ kind: 'schedule', id: item.id, action, revision })}
                               />
                             )}
@@ -2053,7 +2058,7 @@ export function AssistantPage() {
                             {isLatest && item.suggestions && item.suggestions.length > 0 && (
                               <FollowUpSuggestions
                                 items={item.suggestions}
-                                disabled={!!pending}
+                                disabled={isPendingCurrent}
                                 onPick={(prompt) => void send(prompt, { restoreInputOnAbort: false })}
                               />
                             )}
@@ -2126,7 +2131,7 @@ export function AssistantPage() {
                         )}
                       </div>
                     )})}
-                    {pendingUserText && (
+                    {pendingUserText && streamingConvId === currentId && (
                       <>
                         <div className={styles.messageRow} data-role="user" data-turn-anchor="pending">
                           {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
@@ -2154,7 +2159,7 @@ export function AssistantPage() {
                         </div>
                       </>
                     )}
-                    {!pendingUserText && stoppedTurn && (
+                    {!(pendingUserText && streamingConvId === currentId) && stoppedTurn && (
                       <>
                         <div className={styles.messageRow} data-role="user" data-turn-anchor="stopped"><div className={styles.userBubble}>{stoppedTurn.userText}</div></div>
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
