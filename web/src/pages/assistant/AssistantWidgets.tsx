@@ -1,3 +1,4 @@
+import type { ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
 export interface ToolStep {
@@ -145,6 +146,128 @@ export function ErrorReplyCard({
           关闭
         </button>
       </div>
+    </div>
+  )
+}
+
+export function ReasoningCard({
+  content,
+  streaming,
+  elapsedMs,
+  expanded,
+  onToggle,
+}: {
+  content: string
+  streaming?: boolean
+  elapsedMs?: number
+  expanded: boolean
+  onToggle: () => void
+}) {
+  if (!content) return null
+  const timerText = elapsedMs && elapsedMs > 0 ? ` · ${formatElapsed(elapsedMs)}` : ''
+  const title = streaming ? `深度思考中${timerText}` : `已深度思考${timerText}`
+
+  return (
+    <div className={styles.reasoningCard} data-streaming={streaming ? 'true' : undefined}>
+      <button
+        type="button"
+        className={styles.reasoningToggle}
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        <span className={styles.reasoningBadge} aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
+            <path d="M9 21h6" />
+          </svg>
+        </span>
+        <span className={styles.reasoningTitle}>{title}</span>
+        <svg
+          className={styles.toolStepsChevron}
+          data-expanded={expanded ? 'true' : 'false'}
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+      {expanded && (
+        <div className={styles.reasoningBody}>{content}</div>
+      )}
+    </div>
+  )
+}
+
+const referenceKindLabel: Record<ChatReference['kind'], string> = {
+  note: '笔记',
+  mistake: '错题',
+  mindmap: '导图',
+}
+
+export function ReferenceChips({
+  items,
+  onRemove,
+}: {
+  items: ChatReference[]
+  onRemove?: (kind: ChatReference['kind'], id: string) => void
+}) {
+  if (items.length === 0) return null
+  return (
+    <div className={styles.refChipsRow} aria-label="已引用资料">
+      {items.map((item) => (
+        <span key={`${item.kind}-${item.id}`} className={styles.refChip}>
+          <span className={styles.refChipKind}>{referenceKindLabel[item.kind]}</span>
+          <span className={styles.refChipTitle} title={item.title}>{item.title}</span>
+          {onRemove && (
+            <button
+              type="button"
+              className={styles.refChipRemove}
+              aria-label={`移除引用 ${item.title}`}
+              onClick={() => onRemove(item.kind, item.id)}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export function FollowUpSuggestions({
+  items,
+  disabled,
+  onPick,
+}: {
+  items: string[]
+  disabled?: boolean
+  onPick: (prompt: string) => void
+}) {
+  if (items.length === 0) return null
+  return (
+    <div className={styles.followUpWrap} aria-label="追问建议">
+      {items.map((item) => (
+        <button
+          key={item}
+          type="button"
+          className={styles.followUpChip}
+          disabled={disabled}
+          onClick={() => onPick(item)}
+        >
+          <span>{item}</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </button>
+      ))}
     </div>
   )
 }

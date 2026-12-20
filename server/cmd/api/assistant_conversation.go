@@ -29,6 +29,27 @@ type assistantConversation struct {
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
+type assistantToolStep struct {
+	Tool       string `json:"tool,omitempty"`
+	Label      string `json:"label"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
+type assistantReference struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content,omitempty"`
+}
+
+type assistantMessageMeta struct {
+	Reasoning   string               `json:"reasoning,omitempty"`
+	ReasoningMs int64                `json:"reasoningMs,omitempty"`
+	ToolSteps   []assistantToolStep  `json:"toolSteps,omitempty"`
+	Suggestions []string             `json:"suggestions,omitempty"`
+	References  []assistantReference `json:"references,omitempty"`
+}
+
 type assistantMessage struct {
 	ID              int64                     `json:"id"`
 	Role            string                    `json:"role"`
@@ -38,6 +59,11 @@ type assistantMessage struct {
 	NoteEdit        json.RawMessage           `json:"noteEdit,omitempty"`
 	RenamePlan      *assistantRenamePlan      `json:"renamePlan,omitempty"`
 	ScheduleChanges *assistantScheduleChanges `json:"scheduleChanges,omitempty"`
+	Reasoning       string                    `json:"reasoning,omitempty"`
+	ReasoningMs     int64                     `json:"reasoningMs,omitempty"`
+	ToolSteps       []assistantToolStep       `json:"toolSteps,omitempty"`
+	Suggestions     []string                  `json:"suggestions,omitempty"`
+	References      []assistantReference      `json:"references,omitempty"`
 }
 
 type assistantContextMessage struct {
@@ -99,7 +125,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		if err != nil {
 			return err
 		}
-		rows, err := db.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit
+		rows, err := db.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit,m.meta
 			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
 			WHERE s.id=? AND s.owner_id=? ORDER BY m.id`, id, owner)
 		if err != nil {
@@ -110,8 +136,20 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		for rows.Next() {
 			var message assistantMessage
 			var editJSON []byte
-			if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.NoteID, &message.NoteTitle, &editJSON); err != nil {
+			var metaJSON []byte
+			if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.NoteID, &message.NoteTitle, &editJSON, &metaJSON); err != nil {
 				return err
+			}
+			if len(metaJSON) != 0 {
+				var meta assistantMessageMeta
+				if err := json.Unmarshal(metaJSON, &meta); err != nil {
+					return err
+				}
+				message.Reasoning = meta.Reasoning
+				message.ReasoningMs = meta.ReasoningMs
+				message.ToolSteps = meta.ToolSteps
+				message.Suggestions = meta.Suggestions
+				message.References = meta.References
 			}
 			if len(editJSON) != 0 && message.NoteID == nil {
 				var header struct{ Kind string }
@@ -396,7 +434,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 		}
 	}
-	answer := assistantMessage{Role: "assistant", Content: reply.Message}
+	answer := assistantMessage{
+		Role:        "assistant",
+		Content:     reply.Message,
+		Reasoning:   reply.Reasoning,
+		ReasoningMs: reply.ReasoningMs,
+		ToolSteps:   reply.ToolSteps,
+		Suggestions: reply.Suggestions,
+	}
 	if reply.LearningCreation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, reply.LearningCreation, prep.activity.Date)
 		if err != nil {
@@ -445,7 +490,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
-	messages := []assistantMessage{{Role: "user", Content: content}, answer}
+	messages := []assistantMessage{{Role: "user", Content: content, References: prep.references}, answer}
 	for i := range messages {
 		message := &messages[i]
 		var editJSON *string
@@ -465,8 +510,23 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			raw := string(encoded)
 			editJSON = &raw
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit)
-			VALUES (?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil, editJSON)
+		var metaJSON *string
+		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.Suggestions) > 0 || len(message.References) > 0 {
+			encoded, err := json.Marshal(assistantMessageMeta{
+				Reasoning:   message.Reasoning,
+				ReasoningMs: message.ReasoningMs,
+				ToolSteps:   message.ToolSteps,
+				Suggestions: message.Suggestions,
+				References:  message.References,
+			})
+			if err != nil {
+				return nil, err
+			}
+			raw := string(encoded)
+			metaJSON = &raw
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit,meta)
+			VALUES (?,?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil, editJSON, metaJSON)
 		if err != nil {
 			return nil, err
 		}

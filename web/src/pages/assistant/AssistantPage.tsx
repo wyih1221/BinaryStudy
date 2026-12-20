@@ -8,7 +8,15 @@ import { useSearchParams } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
-import { useAssistantName, useAssistantModel, useSetAssistantModel, ASSISTANT_MODELS, type AssistantModelId } from '../../stores/assistant'
+import {
+  useAssistantName,
+  useAssistantModel,
+  useSetAssistantModel,
+  useAssistantDeepThinking,
+  useSetAssistantDeepThinking,
+  ASSISTANT_MODELS,
+  type AssistantModelId,
+} from '../../stores/assistant'
 import { useAuth } from '../../stores/auth'
 import {
   batchDeleteConversations,
@@ -25,6 +33,7 @@ import {
   type Transcript,
   type TitleRenameAction,
   type ScheduleChangeAction,
+  type ChatReference,
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
@@ -35,7 +44,17 @@ import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
 import { useFocusTimer } from '../focus/FocusTimerProvider'
 import { MarkdownReply, NoteEditCard, NoteLinkCard, TitleRenameCard } from './NoteCards'
-import { AssistantAvatarHeader, ErrorReplyCard, ThinkingIndicator, ToolStepsBar, type ToolStep } from './AssistantWidgets'
+import {
+  AssistantAvatarHeader,
+  ErrorReplyCard,
+  FollowUpSuggestions,
+  ReasoningCard,
+  ReferenceChips,
+  ThinkingIndicator,
+  ToolStepsBar,
+  type ToolStep,
+} from './AssistantWidgets'
+import { MentionPopover } from './MentionPopover'
 import styles from './AssistantPage.module.css'
 
 const starterPrompts = [
@@ -171,6 +190,8 @@ export function AssistantPage() {
   const name = useAssistantName()
   const model = useAssistantModel()
   const setModel = useSetAssistantModel()
+  const deepThinking = useAssistantDeepThinking()
+  const setDeepThinking = useSetAssistantDeepThinking()
   const owner = useAuth((state) => state.user?.id)
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer } = useFocusTimer()
@@ -213,10 +234,21 @@ export function AssistantPage() {
   const [streamReply, setStreamReply] = useState('')
   const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null)
   const [elapsedMs, setElapsedMs] = useState(0)
+  const [streamReasoning, setStreamReasoning] = useState('')
+  const [streamReasoningExpanded, setStreamReasoningExpanded] = useState(true)
+  const [reasoningElapsedMs, setReasoningElapsedMs] = useState(0)
+  const [expandedReasoningByMsg, setExpandedReasoningByMsg] = useState<Record<number, boolean>>({})
   const [streamToolSteps, setStreamToolSteps] = useState<ToolStep[]>([])
   const [streamToolsExpanded, setStreamToolsExpanded] = useState(true)
   const [messageToolSteps, setMessageToolSteps] = useState<Record<number, ToolStep[]>>({})
   const [expandedStepsByMsg, setExpandedStepsByMsg] = useState<Record<number, boolean>>({})
+  const [references, setReferences] = useState<ChatReference[]>([])
+  const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
+  const [mentionState, setMentionState] = useState<{ open: boolean; query: string; triggerStart: number | null }>({
+    open: false,
+    query: '',
+    triggerStart: null,
+  })
   const [stoppedTurn, setStoppedTurn] = useState<{
     userText: string
     reply: string
@@ -248,6 +280,8 @@ export function AssistantPage() {
   const messageListRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
   const streamReplyRef = useRef('')
+  const streamReasoningRef = useRef('')
+  const reasoningStartedAtRef = useRef<number | null>(null)
   const streamToolStepsRef = useRef<ToolStep[]>([])
   const streamUserTextRef = useRef('')
   const streamSendOptionsRef = useRef<{ replaceFromMessageId?: number; restoreInputOnAbort?: boolean; draftPayload?: string; attachedDraft?: Draft } | undefined>(undefined)
@@ -289,7 +323,11 @@ export function AssistantPage() {
   useEffect(() => {
     if (!isStreaming || streamReply || streamStartedAt == null) return
     const timer = window.setInterval(() => {
-      setElapsedMs(Date.now() - streamStartedAt)
+      const now = Date.now()
+      setElapsedMs(now - streamStartedAt)
+      if (reasoningStartedAtRef.current != null) {
+        setReasoningElapsedMs(now - reasoningStartedAtRef.current)
+      }
     }, 100)
     return () => window.clearInterval(timer)
   }, [isStreaming, streamReply, streamStartedAt])
@@ -298,6 +336,7 @@ export function AssistantPage() {
     autoScrollRef.current = true
     setStoppedTurn(null)
     setFailedTurn(null)
+    setMentionState({ open: false, query: '', triggerStart: null })
   }, [currentId])
 
   useLayoutEffect(() => {
@@ -312,7 +351,7 @@ export function AssistantPage() {
       list.scrollTop = list.scrollHeight
       setShowScrollBottom(false)
     }
-  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply, streamToolSteps.length, stoppedTurn, failedTurn])
+  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply, streamReasoning, streamToolSteps.length, stoppedTurn, failedTurn])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -484,20 +523,31 @@ export function AssistantPage() {
     streamUserTextRef.current = raw
     streamSendOptionsRef.current = options
     streamReplyRef.current = ''
+    streamReasoningRef.current = ''
+    reasoningStartedAtRef.current = null
     streamToolStepsRef.current = []
+    const activeReferences = overrideText === undefined ? references : []
 
     const controller = new AbortController()
     abortRef.current = controller
 
     setPending('send')
     setPendingUserText(raw)
+    setPendingReferences(activeReferences)
     setStreamStatus('正在连接助手…')
     setStreamReply('')
+    setStreamReasoning('')
+    setStreamReasoningExpanded(true)
+    setReasoningElapsedMs(0)
     setStreamStartedAt(Date.now())
     setElapsedMs(0)
     setStreamToolSteps([])
     setStreamToolsExpanded(true)
-    if (overrideText === undefined) setMessage('')
+    setMentionState({ open: false, query: '', triggerStart: null })
+    if (overrideText === undefined) {
+      setMessage('')
+      setReferences([])
+    }
     setEditingMessageId(null)
     setError('')
 
@@ -514,6 +564,8 @@ export function AssistantPage() {
         id,
         { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
           model,
+          deepThinking,
+          references: activeReferences.length > 0 ? activeReferences : undefined,
           draft: draft
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
             : draftPayload },
@@ -537,12 +589,28 @@ export function AssistantPage() {
               setStreamToolsExpanded(true)
             }
           },
+          onReasoning(chunk) {
+            if (reasoningStartedAtRef.current == null) {
+              const now = Date.now()
+              reasoningStartedAtRef.current = now
+            }
+            streamReasoningRef.current += chunk
+            setStreamReasoning((prev) => prev + chunk)
+          },
           onDelta(chunk) {
-            if (!streamReplyRef.current && streamToolStepsRef.current.length > 0) {
-              const doneSteps = finalizeToolSteps(streamToolStepsRef.current)
-              streamToolStepsRef.current = doneSteps
-              setStreamToolSteps(doneSteps)
-              setStreamToolsExpanded(false)
+            if (!streamReplyRef.current) {
+              if (streamToolStepsRef.current.length > 0) {
+                const doneSteps = finalizeToolSteps(streamToolStepsRef.current)
+                streamToolStepsRef.current = doneSteps
+                setStreamToolSteps(doneSteps)
+                setStreamToolsExpanded(false)
+              }
+              if (streamReasoningRef.current) {
+                setStreamReasoningExpanded(false)
+                if (reasoningStartedAtRef.current != null) {
+                  setReasoningElapsedMs(Math.max(100, Date.now() - reasoningStartedAtRef.current))
+                }
+              }
             }
             streamReplyRef.current += chunk
             setStreamReply((prev) => prev + chunk)
@@ -625,8 +693,12 @@ export function AssistantPage() {
       }
       setPending(undefined)
       setPendingUserText('')
+      setPendingReferences([])
       setStreamStatus('')
       setStreamReply('')
+      setStreamReasoning('')
+      setReasoningElapsedMs(0)
+      reasoningStartedAtRef.current = null
       setStreamStartedAt(null)
       setElapsedMs(0)
       setStreamToolSteps([])
@@ -819,6 +891,38 @@ export function AssistantPage() {
     el.style.height = Math.min(el.scrollHeight, 160) + 'px'
   }, [message, sidebarOpen])
 
+  function handleComposerChange(nextValue: string, selectionStart: number | null) {
+    setMessage(nextValue)
+    if (selectionStart == null) return
+    const beforeCaret = nextValue.slice(0, selectionStart)
+    const match = /(?:^|\s)@([^\s@]{0,24})$/.exec(beforeCaret)
+    if (match) {
+      const triggerStart = beforeCaret.length - match[1].length - 1
+      setMentionState({ open: true, query: match[1], triggerStart })
+    } else if (mentionState.open && mentionState.triggerStart != null) {
+      setMentionState({ open: false, query: '', triggerStart: null })
+    }
+  }
+
+  function handleSelectReference(ref: ChatReference) {
+    if (references.length >= 5) {
+      toast('单轮最多引用 5 项资料', 'error')
+      setMentionState({ open: false, query: '', triggerStart: null })
+      return
+    }
+    if (!references.some((item) => item.kind === ref.kind && item.id === ref.id)) {
+      setReferences((prev) => [...prev, ref])
+    }
+    if (mentionState.triggerStart != null) {
+      const before = message.slice(0, mentionState.triggerStart)
+      const after = message.slice(mentionState.triggerStart + 1 + mentionState.query.length)
+      const next = `${before}@${ref.title} ${after.replace(/^\s+/, '')}`
+      setMessage(next)
+    }
+    setMentionState({ open: false, query: '', triggerStart: null })
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }
+
   const composerDisabled = (!!pending && !isStreaming) || (currentId != null && !transcript.data && !USE_MOCK)
   const historyCount = history.data?.length ?? 0
   const allFilteredSelected =
@@ -826,6 +930,14 @@ export function AssistantPage() {
 
   const composerNode = (
     <div className={styles.composerBox}>
+      <MentionPopover
+        open={mentionState.open}
+        owner={owner}
+        query={mentionState.query}
+        selected={references}
+        onSelect={handleSelectReference}
+        onClose={() => setMentionState({ open: false, query: '', triggerStart: null })}
+      />
       {localDraftNotice && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" role="status">
           <span className="min-w-0 break-words">{localDraftNotice.text}</span>
@@ -842,6 +954,10 @@ export function AssistantPage() {
           <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
         </button>
       )}
+      <ReferenceChips
+        items={references}
+        onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
+      />
       <textarea
         ref={textareaRef}
         className={styles.composerInput}
@@ -849,12 +965,17 @@ export function AssistantPage() {
         aria-label="消息"
         aria-describedby="assistant-status"
         maxLength={10000}
-        placeholder={`向 ${name} 提问，例如总结今日学习、检索笔记或答疑…`}
+        placeholder={`向 ${name} 提问，输入 @ 可引用笔记、错题或思维导图…`}
         value={message}
         disabled={composerDisabled}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending) {
+          if (mentionState.open && event.key === 'Escape') {
+            event.preventDefault()
+            setMentionState({ open: false, query: '', triggerStart: null })
+            return
+          }
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !pending && !mentionState.open) {
             event.preventDefault()
             void send()
           }
@@ -862,13 +983,43 @@ export function AssistantPage() {
       />
       <div className={styles.composerFooter}>
         <div className={styles.composerMeta}>
+          <button
+            type="button"
+            className={styles.composerToolBtn}
+            data-active={mentionState.open ? 'true' : undefined}
+            disabled={composerDisabled || isStreaming}
+            title="引用个人笔记、错题或思维导图"
+            onClick={() =>
+              setMentionState((prev) =>
+                prev.open ? { open: false, query: '', triggerStart: null } : { open: true, query: '', triggerStart: null },
+              )
+            }
+          >
+            <span>@</span>
+            <span>引用</span>
+          </button>
+          <button
+            type="button"
+            className={styles.composerToolBtn}
+            aria-pressed={deepThinking}
+            data-active={deepThinking ? 'true' : undefined}
+            disabled={composerDisabled || isStreaming}
+            title="开启后展示深度思考过程并持久保存"
+            onClick={() => setDeepThinking(!deepThinking)}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z" />
+              <path d="M9 21h6" />
+            </svg>
+            <span>深度思考</span>
+          </button>
           <p id="assistant-status" className={styles.composerStatus} role={error ? 'alert' : 'status'}>
             {error ||
               (isStreaming
                 ? '助手正在生成，点击右侧停止按钮可随时取消…'
                 : USE_MOCK
                   ? '本地演示模式'
-                  : <span className={styles.shortcutHint}>Enter 发送 · Shift+Enter 换行</span>)}
+                  : <span className={styles.shortcutHint}>Enter 发送</span>)}
           </p>
         </div>
         <div className={styles.composerActions}>
@@ -1140,7 +1291,16 @@ export function AssistantPage() {
                   <div className={styles.messageList}>
                     {messages?.map((item, idx) => {
                       const isLatest = idx === messages.length - 1 && !pendingUserText && !stoppedTurn && !failedTurn
-                      const msgSteps = messageToolSteps[item.id]
+                      const msgSteps: ToolStep[] | undefined =
+                        messageToolSteps[item.id] ??
+                        item.toolSteps?.map((step, sIdx) => ({
+                          id: `persisted-${item.id}-${sIdx}`,
+                          tool: step.tool,
+                          label: step.label,
+                          status: 'done' as const,
+                          startedAt: 0,
+                          durationMs: step.durationMs,
+                        }))
                       return (
                       <div key={item.id} className={styles.messageRow} data-role={item.role} data-latest={isLatest ? 'true' : undefined}>
                         {item.role === 'user' ? (
@@ -1168,11 +1328,22 @@ export function AssistantPage() {
                               </div>
                             </div>
                           ) : (
-                            <div className={styles.userBubble}>{item.content}</div>
+                            <>
+                              {item.references && item.references.length > 0 && <ReferenceChips items={item.references} />}
+                              <div className={styles.userBubble}>{item.content}</div>
+                            </>
                           )
                         ) : (
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
+                            {item.reasoning && (
+                              <ReasoningCard
+                                content={item.reasoning}
+                                elapsedMs={item.reasoningMs}
+                                expanded={!!expandedReasoningByMsg[item.id]}
+                                onToggle={() => setExpandedReasoningByMsg((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                              />
+                            )}
                             {msgSteps && msgSteps.length > 0 && (
                               <ToolStepsBar
                                 steps={msgSteps}
@@ -1203,6 +1374,13 @@ export function AssistantPage() {
                               />
                             )}
                             {item.noteId && <NoteLinkCard noteId={item.noteId} noteTitle={item.noteTitle} />}
+                            {isLatest && item.suggestions && item.suggestions.length > 0 && (
+                              <FollowUpSuggestions
+                                items={item.suggestions}
+                                disabled={!!pending}
+                                onPick={(prompt) => void send(prompt, { restoreInputOnAbort: false })}
+                              />
+                            )}
                           </div>
                         )}
                         {editingMessageId !== item.id && (
@@ -1264,10 +1442,22 @@ export function AssistantPage() {
                     )})}
                     {pendingUserText && (
                       <>
-                        <div className={styles.messageRow} data-role="user"><div className={styles.userBubble}>{pendingUserText}</div></div>
+                        <div className={styles.messageRow} data-role="user">
+                          {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
+                          <div className={styles.userBubble}>{pendingUserText}</div>
+                        </div>
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
+                            {streamReasoning && (
+                              <ReasoningCard
+                                content={streamReasoning}
+                                streaming={!streamReply}
+                                elapsedMs={reasoningElapsedMs}
+                                expanded={streamReasoningExpanded}
+                                onToggle={() => setStreamReasoningExpanded((open) => !open)}
+                              />
+                            )}
                             <ToolStepsBar
                               steps={streamToolSteps}
                               expanded={streamToolsExpanded}
@@ -1275,9 +1465,9 @@ export function AssistantPage() {
                             />
                             {streamReply ? (
                               <MarkdownReply content={streamReply} streaming />
-                            ) : (
+                            ) : !streamReasoning ? (
                               <ThinkingIndicator status={streamStatus} elapsedMs={elapsedMs} />
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       </>

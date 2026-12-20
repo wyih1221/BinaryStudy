@@ -782,3 +782,56 @@ class StreamTest(unittest.TestCase):
             res = self.client.post("/v7/stream", json=payload)
         self.assertEqual(200, res.status_code)
         self.assertEqual("deepseek-chat", captured.get("model"))
+
+    def test_deep_thinking_emits_reasoning_and_persists_in_done(self):
+        captured: dict = {}
+
+        async def step1(*_args, **kwargs):
+            captured["deep_thinking"] = kwargs.get("deep_thinking")
+            yield ("reasoning", "先分析栈和队列")
+            yield ("reasoning", "的定义。")
+            yield ("delta", "栈是后进先出。")
+            yield ("message", {"role": "assistant", "content": "栈是后进先出。"})
+
+        payload = {**self.input, "deepThinking": True}
+        with patch("main.complete_stream", side_effect=step1):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        self.assertTrue(captured.get("deep_thinking"))
+        reasoning = "".join(data["content"] for name, data in events if name == "reasoning")
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("先分析栈和队列的定义。", reasoning)
+        self.assertEqual("先分析栈和队列的定义。", done["reasoning"])
+        self.assertGreaterEqual(done["reasoningMs"], 100)
+
+    def test_v7_tool_steps_and_suggestions_and_references(self):
+        captured_messages: list = []
+        calls = 0
+
+        async def fake_stream(_key, messages, *_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                captured_messages.extend(messages)
+                yield ("message", tool_call("today_activity"))
+            else:
+                for chunk in ["今天做了 3 题。\n", "[[SUGGESTIONS: 查看今日", "错题 | 生成复习笔记 | 对比昨日进度]]"]:
+                    yield ("delta", chunk)
+                yield ("message", {
+                    "role": "assistant",
+                    "content": "今天做了 3 题。\n[[SUGGESTIONS: 查看今日错题 | 生成复习笔记 | 对比昨日进度]]",
+                })
+
+        payload = {
+            **self.input,
+            "references": [{"kind": "note", "id": "12", "title": "数据结构笔记", "content": "栈与队列要点"}],
+        }
+        with patch("main.complete_stream", side_effect=fake_stream):
+            events = parse_sse(self.client.post("/v7/stream", json=payload).text)
+        deltas = "".join(data["content"] for name, data in events if name == "delta")
+        done = [data for name, data in events if name == "done"][-1]
+        self.assertEqual("今天做了 3 题。", deltas.strip())
+        self.assertEqual("今天做了 3 题。", done["message"])
+        self.assertEqual(["查看今日错题", "生成复习笔记", "对比昨日进度"], done["suggestions"])
+        self.assertEqual(1, len(done["toolSteps"]))
+        self.assertEqual("today_activity", done["toolSteps"][0]["tool"])
+        self.assertTrue(any("数据结构笔记" in m.get("content", "") for m in captured_messages if m.get("role") == "user"))

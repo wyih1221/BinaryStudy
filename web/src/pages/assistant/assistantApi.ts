@@ -15,6 +15,19 @@ export interface NoteEdit {
   )[]
 }
 
+export interface PersistedToolStep {
+  tool?: string
+  label: string
+  durationMs?: number
+}
+
+export interface ChatReference {
+  kind: 'note' | 'mistake' | 'mindmap'
+  id: string
+  title: string
+  content?: string
+}
+
 export interface ChatMessage {
   id: number
   role: 'user' | 'assistant'
@@ -24,6 +37,11 @@ export interface ChatMessage {
   noteEdit?: NoteEdit
   renamePlan?: TitleRenamePlan
   scheduleChanges?: ScheduleChangePlan
+  reasoning?: string
+  reasoningMs?: number
+  toolSteps?: PersistedToolStep[]
+  suggestions?: string[]
+  references?: ChatReference[]
 }
 
 export interface TitleRenamePlan {
@@ -80,6 +98,7 @@ export interface Transcript {
 
 export interface StreamCallbacks {
   onStatus?: (text: string, tool?: string) => void
+  onReasoning?: (chunk: string) => void
   onDelta?: (chunk: string) => void
   onDone: (turn: Transcript) => void
   onError: (message: string) => void
@@ -232,7 +251,14 @@ export function updateScheduleChanges(conversationId: string, messageId: number,
 
 export async function streamConversationMessage(
   conversationId: string,
-  payload: { message: string; replaceFromMessageId?: number; draft?: string; model?: string },
+  payload: {
+    message: string
+    replaceFromMessageId?: number
+    draft?: string
+    model?: string
+    deepThinking?: boolean
+    references?: ChatReference[]
+  },
   callbacks: StreamCallbacks,
   signal: AbortSignal,
 ): Promise<void> {
@@ -243,17 +269,29 @@ export async function streamConversationMessage(
       callbacks.onError('会话不存在')
       return
     }
+    const useDeepThinking = Boolean(payload.deepThinking) || payload.model === 'deepseek-reasoner'
+    let mockReasoning = ''
+    if (useDeepThinking) {
+      mockReasoning = '正在梳理问题结构、结合引用资料与学习记录推导解答步骤…'
+      for (const rChunk of mockReasoning.match(/.{1,8}/gs) ?? [mockReasoning]) {
+        await abortableWait(55, signal)
+        callbacks.onReasoning?.(rChunk)
+      }
+    }
     callbacks.onStatus?.('正在读取今日学习记录…', 'today_activity')
     await abortableWait(360, signal)
     callbacks.onStatus?.('正在检索个人笔记…', 'search_notes')
     await abortableWait(360, signal)
     const modelLabel = payload.model || 'deepseek-flash'
+    const refSummary = payload.references?.length
+      ? `（已参考 ${payload.references.map((r) => r.title).join('、')}）`
+      : ''
     const replyText = [
-      `收到你的问题：**${payload.message}**（当前模型：\`${modelLabel}\`）`,
+      `收到你的问题：**${payload.message}**${refSummary}（当前模型：\`${modelLabel}\`）`,
       '',
-      '这是一个包含工具步骤与代码块的流式响应演示：',
+      '这是一个包含深度思考、工具步骤与代码块的流式响应演示：',
       '1. 等待首字期间显示思考状态与实时计时，工具调用过程支持展开/收起查看。',
-      '2. 回复开始后工具步骤自动收起，并支持智能贴底与手动停止保留半截内容。',
+      '2. 回复开始后思考卡片与工具步骤自动收起，并支持刷新后回看。',
       '',
       '```typescript',
       'export function quickSort(arr: number[]): number[] {',
@@ -277,8 +315,24 @@ export async function streamConversationMessage(
     if (replaceId != null) {
       entry.messages = entry.messages.filter((item) => item.id < replaceId)
     }
-    const userMsg: ChatMessage = { id: mockNextMsgId++, role: 'user', content: payload.message }
-    const assistantMsg: ChatMessage = { id: mockNextMsgId++, role: 'assistant', content: replyText }
+    const userMsg: ChatMessage = {
+      id: mockNextMsgId++,
+      role: 'user',
+      content: payload.message,
+      references: payload.references?.map(({ kind, id, title }) => ({ kind, id, title })),
+    }
+    const assistantMsg: ChatMessage = {
+      id: mockNextMsgId++,
+      role: 'assistant',
+      content: replyText,
+      reasoning: mockReasoning || undefined,
+      reasoningMs: mockReasoning ? 450 : undefined,
+      toolSteps: [
+        { tool: 'today_activity', label: '正在读取今日学习记录…', durationMs: 360 },
+        { tool: 'search_notes', label: '正在检索个人笔记…', durationMs: 360 },
+      ],
+      suggestions: ['用更通俗的例子解释', '结合我的错题再出两道练习', '整理成一篇浅蓝色笔记'],
+    }
     entry.messages.push(userMsg, assistantMsg)
     callbacks.onDone({ conversation: { ...entry.conversation }, messages: [userMsg, assistantMsg] })
     return
@@ -345,6 +399,8 @@ export async function streamConversationMessage(
       }
       if (eventName === 'status' && typeof parsed.text === 'string') {
         callbacks.onStatus?.(parsed.text, typeof parsed.tool === 'string' ? parsed.tool : undefined)
+      } else if (eventName === 'reasoning' && typeof parsed.content === 'string') {
+        callbacks.onReasoning?.(parsed.content)
       } else if (eventName === 'delta' && typeof parsed.content === 'string') {
         callbacks.onDelta?.(parsed.content)
       } else if (eventName === 'error') {

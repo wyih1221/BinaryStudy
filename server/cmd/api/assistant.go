@@ -36,6 +36,10 @@ type assistantReply struct {
 	UtilityPlan      json.RawMessage            `json:"utilityPlan,omitempty"`
 	FortuneMutated   bool                       `json:"fortuneMutated,omitempty"`
 	FocusMutated     bool                       `json:"focusMutated,omitempty"`
+	Reasoning        string                     `json:"reasoning,omitempty"`
+	ReasoningMs      int64                      `json:"reasoningMs,omitempty"`
+	ToolSteps        []assistantToolStep        `json:"toolSteps,omitempty"`
+	Suggestions      []string                   `json:"suggestions,omitempty"`
 	Summary          string                     `json:"summary"`
 	Title            string                     `json:"title,omitempty"`
 	Message          string                     `json:"message"`
@@ -65,6 +69,7 @@ type assistantPreparedRun struct {
 	revoke               func()
 	localRename          *assistantRenameInput
 	localScheduleChanges []assistantScheduleRequest
+	references           []assistantReference
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools, test bool) (*assistantPreparedRun, bool) {
@@ -91,9 +96,11 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	var input struct {
 		Message              string
-		Draft                string `json:"draft"`
-		Model                string `json:"model"`
-		ReplaceFromMessageID int64  `json:"replaceFromMessageId"`
+		Draft                string               `json:"draft"`
+		Model                string               `json:"model"`
+		DeepThinking         bool                 `json:"deepThinking"`
+		References           []assistantReference `json:"references"`
+		ReplaceFromMessageID int64                `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
 	var replaceIsFirst bool
@@ -103,6 +110,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var reset bool
 	var compact []assistantContextMessage
 	history := []assistantContextMessage{}
+	var references []assistantReference
+	var referenceSummary []assistantReference
 	if !test {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
@@ -120,6 +129,41 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		default:
 			badAccountInput(c, "不支持的模型选项")
 			return nil, false
+		}
+		if len(input.References) > 6 {
+			badAccountInput(c, "单轮最多引用 6 项内容")
+			return nil, false
+		}
+		for _, ref := range input.References {
+			switch ref.Kind {
+			case "note", "mistake", "mindmap":
+			default:
+				badAccountInput(c, "不支持的引用类型")
+				return nil, false
+			}
+			titleRunes := []rune(strings.TrimSpace(ref.Title))
+			if len(titleRunes) > 120 {
+				titleRunes = titleRunes[:120]
+			}
+			contentRunes := []rune(strings.TrimSpace(ref.Content))
+			if len(contentRunes) > 4000 {
+				contentRunes = contentRunes[:4000]
+			}
+			title := string(titleRunes)
+			if title == "" {
+				continue
+			}
+			references = append(references, assistantReference{
+				Kind:    ref.Kind,
+				ID:      strings.TrimSpace(ref.ID),
+				Title:   title,
+				Content: string(contentRunes),
+			})
+			referenceSummary = append(referenceSummary, assistantReference{
+				Kind:  ref.Kind,
+				ID:    strings.TrimSpace(ref.ID),
+				Title: title,
+			})
 		}
 		if input.ReplaceFromMessageID > 0 {
 			replaceIsFirst, err = validateAssistantReplaceMessage(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
@@ -183,6 +227,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		if input.Model != "" {
 			run["model"] = input.Model
 		}
+		if input.DeepThinking {
+			run["deepThinking"] = true
+		}
+		if len(references) > 0 {
+			run["references"] = references
+		}
 		run["draft"] = input.Draft
 		run["agents"] = files.Agents
 		run["memory"] = files.Memory
@@ -216,6 +266,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		payload:              payload,
 		grant:                grant,
 		revoke:               revoke,
+		references:           referenceSummary,
 	}, true
 }
 
@@ -498,7 +549,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				continue
 			}
 			switch eventName {
-			case "status", "delta":
+			case "status", "delta", "reasoning":
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {
