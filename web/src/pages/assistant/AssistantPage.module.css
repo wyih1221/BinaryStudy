@@ -1274,7 +1274,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 35;
-  width: 220px;
+  width: 242px;
   max-width: calc(100vw - 88px);
   padding: 14px 16px 16px;
   border: 1px solid var(--line-strong);
@@ -1337,7 +1337,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 28px;
+  height: 32px;
   margin-top: 12px;
   cursor: pointer;
   touch-action: none;
@@ -1348,7 +1348,7 @@
 .effortTrack {
   position: relative;
   width: 100%;
-  height: 22px;
+  height: 26px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--cream);
@@ -1364,12 +1364,103 @@
   top: -1px;
   bottom: -1px;
   left: -1px;
-  width: calc(22px + (100% - 20px) * var(--effort-progress, 0.5));
+  width: calc(26px + (100% - 24px) * var(--effort-progress, 0.5));
   max-width: calc(100% + 2px);
+  overflow: hidden;
   border-radius: 999px;
-  background: var(--grape);
+  background: linear-gradient(90deg, #5b45d6 0%, #7c5cff 24%, #6b4ce6 48%, #4b32b8 72%, #7c5cff 88%, #5b45d6 100%);
+  background-size: 200% 100%;
   pointer-events: none;
   transition: width 0.14s ease;
+}
+
+.effortFill::before,
+.effortFill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat-x;
+  background-position: 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.effortFill::before {
+  background-image:
+    radial-gradient(circle 1.3px at 8px 7px, rgba(255, 255, 255, 0.95) 0%, transparent 100%),
+    radial-gradient(circle 1px at 20px 18px, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+    radial-gradient(circle 1.4px at 34px 9px, rgba(255, 255, 255, 0.95) 0%, transparent 100%),
+    radial-gradient(circle 0.9px at 49px 17px, rgba(255, 255, 255, 0.78) 0%, transparent 100%),
+    radial-gradient(circle 1.2px at 64px 6px, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+    radial-gradient(circle 1.3px at 78px 19px, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+    radial-gradient(circle 1px at 90px 12px, rgba(255, 255, 255, 0.85) 0%, transparent 100%);
+  background-size: 96px 26px;
+}
+
+.effortFill::after {
+  background-image:
+    radial-gradient(circle 1px at 12px 14px, rgba(255, 255, 255, 0.82) 0%, transparent 100%),
+    radial-gradient(circle 1.2px at 28px 7px, rgba(255, 255, 255, 0.92) 0%, transparent 100%),
+    radial-gradient(circle 0.9px at 43px 19px, rgba(255, 255, 255, 0.75) 0%, transparent 100%),
+    radial-gradient(circle 1.1px at 58px 11px, rgba(255, 255, 255, 0.88) 0%, transparent 100%),
+    radial-gradient(circle 1px at 70px 17px, rgba(255, 255, 255, 0.8) 0%, transparent 100%);
+  background-size: 76px 26px;
+}
+
+@keyframes effortGradientFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes effortSparkleFlowA {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 96px 0;
+  }
+}
+
+@keyframes effortSparkleFlowB {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 76px 0;
+  }
+}
+
+.effortSlider[data-effort='medium'] .effortFill {
+  animation: effortGradientFlow 7.5s linear infinite;
+}
+
+.effortSlider[data-effort='medium'] .effortFill::before {
+  opacity: 0.72;
+  animation: effortSparkleFlowA 8.5s linear infinite;
+}
+
+.effortSlider[data-effort='medium'] .effortFill::after {
+  opacity: 0.58;
+  animation: effortSparkleFlowB 11.5s linear infinite;
+}
+
+.effortSlider[data-effort='high'] .effortFill {
+  animation: effortGradientFlow 3.2s linear infinite;
+}
+
+.effortSlider[data-effort='high'] .effortFill::before {
+  opacity: 0.95;
+  animation: effortSparkleFlowA 3.8s linear infinite;
+}
+
+.effortSlider[data-effort='high'] .effortFill::after {
+  opacity: 0.82;
+  animation: effortSparkleFlowB 5.2s linear infinite;
 }
 
 .effortSlider[data-dragging='true'] .effortFill {
@@ -1395,9 +1486,9 @@
 .effortThumb {
   position: absolute;
   top: 50%;
-  left: calc(11px + (100% - 22px) * var(--effort-progress, 0.5));
-  width: 18px;
-  height: 18px;
+  left: calc(13px + (100% - 26px) * var(--effort-progress, 0.5));
+  width: 22px;
+  height: 22px;
   border: 2px solid var(--grape);
   border-radius: 999px;
   background: #ffffff;
@@ -1457,14 +1548,6 @@
   color: var(--ink-faint);
   font-size: 12px;
   line-height: 1.4;
-  text-align: center;
-}
-
-.modelBudgetMeta {
-  margin-top: 8px;
-  color: var(--ink-faint);
-  font-size: 11px;
-  line-height: 1.3;
   text-align: center;
 }
 
@@ -2051,7 +2134,7 @@
 
   .modelMenu {
     right: -40px;
-    width: min(240px, calc(100vw - 32px));
+    width: min(264px, calc(100vw - 32px));
     max-width: calc(100vw - 32px);
   }
 
@@ -2088,7 +2171,10 @@
 
   .thinkingDots i,
   .toolStepsState[data-running='true'] svg,
-  .markdown[data-streaming='true']::after {
+  .markdown[data-streaming='true']::after,
+  .effortFill,
+  .effortFill::before,
+  .effortFill::after {
     animation: none;
   }
 }

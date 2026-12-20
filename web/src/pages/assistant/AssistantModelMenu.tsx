@@ -29,16 +29,10 @@ interface AssistantModelMenuProps {
   onSelectThinkingEffort: (effort: AssistantThinkingEffort) => void
 }
 
-const DOT_POSITIONS = ['11px', '50%', 'calc(100% - 11px)'] as const
+const DOT_POSITIONS = ['13px', '50%', 'calc(100% - 13px)'] as const
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
-}
-
-function formatBudget(value: number) {
-  if (value >= 1000 && value % 1000 === 0) return `${value / 1000}K`
-  if (value >= 1024 && value % 1024 === 0) return `${value / 1024}K`
-  return String(value)
 }
 
 export function AssistantModelMenu({
@@ -73,17 +67,25 @@ export function AssistantModelMenu({
   const effortIndex = rawEffortIndex >= 0 ? rawEffortIndex : 1
   const currentEffortMeta = ASSISTANT_THINKING_EFFORTS[effortIndex]
   const displayProgress = dragProgress ?? effortIndex / 2
+  const reachedEffort: AssistantThinkingEffort =
+    dragProgress === null
+      ? currentEffortMeta.id
+      : dragProgress >= 0.94
+        ? 'high'
+        : dragProgress >= 0.48
+          ? 'medium'
+          : 'low'
+
+  function getRatioFromClientX(clientX: number) {
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect) return null
+    return clamp((clientX - rect.left - 13) / Math.max(1, rect.width - 26), 0, 1)
+  }
 
   function updateFromClientX(clientX: number) {
-    const rect = trackRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const ratio = clamp((clientX - rect.left - 11) / Math.max(1, rect.width - 22), 0, 1)
+    const ratio = getRatioFromClientX(clientX)
+    if (ratio === null) return
     setDragProgress(ratio)
-    const nextIndex = Math.round(ratio * 2)
-    const nextEffort = ASSISTANT_THINKING_EFFORTS[nextIndex].id
-    if (nextEffort !== thinkingEffort) {
-      onSelectThinkingEffort(nextEffort)
-    }
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -102,6 +104,13 @@ export function AssistantModelMenu({
   function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    const finalRatio = dragProgress ?? getRatioFromClientX(event.clientX)
+    if (finalRatio !== null) {
+      const nextEffort = ASSISTANT_THINKING_EFFORTS[Math.round(finalRatio * 2)].id
+      if (nextEffort !== thinkingEffort) {
+        onSelectThinkingEffort(nextEffort)
+      }
     }
     setDragProgress(null)
   }
@@ -191,6 +200,7 @@ export function AssistantModelMenu({
                   aria-valuemax={2}
                   aria-valuenow={effortIndex}
                   aria-valuetext={currentEffortMeta.label}
+                  data-effort={reachedEffort}
                   data-dragging={dragProgress !== null ? 'true' : undefined}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
@@ -218,10 +228,6 @@ export function AssistantModelMenu({
                   当前模型不支持思考强度调节
                 </div>
               )}
-              <div className={styles.modelBudgetMeta}>
-                上下文 {formatBudget(currentModelMeta.contextWindow)} · 输出 {formatBudget(currentModelMeta.maxOutputTokens)}
-                {!currentModelMeta.supportsVision ? ' · 仅纯文本' : ''}
-              </div>
             </>
           ) : (
             <>
