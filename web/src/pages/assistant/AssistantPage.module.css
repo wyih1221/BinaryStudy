@@ -1265,11 +1265,13 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 5px;
   flex-shrink: 0;
   min-height: 28px;
-  color: var(--ink-faint);
+  color: var(--ink);
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1305,7 +1307,7 @@
 }
 
 .autoExecuteToggle input:checked + .autoExecuteTrack {
-  background: var(--grape);
+  background: var(--sky);
 }
 
 .autoExecuteToggle input:checked + .autoExecuteTrack::before {
@@ -1313,17 +1315,13 @@
 }
 
 .autoExecuteToggle input:focus-visible + .autoExecuteTrack {
-  outline: 2px solid var(--grape);
+  outline: 2px solid var(--sky);
   outline-offset: 2px;
 }
 
 .autoExecuteToggle:has(input:disabled) {
   opacity: 0.55;
   cursor: default;
-}
-
-.autoExecuteToggle:has(input:checked) {
-  color: var(--grape);
 }
 
 .menuAnchor {
@@ -1377,6 +1375,33 @@
   box-shadow: var(--shadow-float);
   display: grid;
   gap: 2px;
+}
+
+.permissionMenu {
+  width: 210px;
+  padding: 10px 12px 6px;
+  gap: 8px;
+}
+
+.permissionMenu p {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.permissionMenu .autoExecuteToggle {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  min-height: 34px;
+}
+
+.permissionChevron {
+  flex-shrink: 0;
+}
+
+.permissionButton[aria-expanded='true'] .permissionChevron {
+  transform: rotate(180deg);
 }
 
 .composerMenuItem {
@@ -2033,6 +2058,13 @@
 .composerToolBtn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.permissionButton[data-automatic='true'],
+.permissionButton[data-automatic='true']:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sky) 35%, var(--line));
+  background: var(--sky-soft);
+  color: color-mix(in srgb, var(--sky) 72%, var(--ink));
 }
 
 .mentionPopover {

@@ -292,8 +292,10 @@ export function AssistantPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const attachMenuRef = useRef<HTMLDivElement>(null)
   const modelMenuRef = useRef<HTMLDivElement>(null)
+  const permissionMenuRef = useRef<HTMLDivElement>(null)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false)
   const [mentionState, setMentionState] = useState<{ open: boolean; query: string; triggerStart: number | null }>({
     open: false,
     query: '',
@@ -429,10 +431,11 @@ export function AssistantPage() {
     setMentionState({ open: false, query: '', triggerStart: null })
     setAttachMenuOpen(false)
     setModelMenuOpen(false)
+    setPermissionMenuOpen(false)
   }, [currentId])
 
   useEffect(() => {
-    if (!attachMenuOpen && !modelMenuOpen) return
+    if (!attachMenuOpen && !modelMenuOpen && !permissionMenuOpen) return
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node
       if (attachMenuOpen && !attachMenuRef.current?.contains(target)) {
@@ -441,11 +444,18 @@ export function AssistantPage() {
       if (modelMenuOpen && !modelMenuRef.current?.contains(target)) {
         setModelMenuOpen(false)
       }
+      if (permissionMenuOpen && !permissionMenuRef.current?.contains(target)) {
+        setPermissionMenuOpen(false)
+      }
     }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         setAttachMenuOpen(false)
         setModelMenuOpen(false)
+        setPermissionMenuOpen(false)
+        if (permissionMenuRef.current?.contains(document.activeElement)) {
+          permissionMenuRef.current.querySelector('button')?.focus()
+        }
       }
     }
     document.addEventListener('pointerdown', onPointerDown)
@@ -454,7 +464,7 @@ export function AssistantPage() {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [attachMenuOpen, modelMenuOpen])
+  }, [attachMenuOpen, modelMenuOpen, permissionMenuOpen])
 
   useLayoutEffect(() => {
     const list = messageListRef.current
@@ -527,6 +537,7 @@ export function AssistantPage() {
     setMentionState({ open: false, query: '', triggerStart: null })
     setAttachMenuOpen(false)
     setModelMenuOpen(false)
+    setPermissionMenuOpen(false)
     setDrawerOpen(false)
     setParams((prev) => {
       if (!prev.has('conversation')) return prev
@@ -1375,6 +1386,7 @@ export function AssistantPage() {
                 disabled={composerDisabled || isStreaming}
                 onClick={() => {
                   setModelMenuOpen(false)
+                  setPermissionMenuOpen(false)
                   setAttachMenuOpen((open) => !open)
                 }}
               >
@@ -1449,12 +1461,38 @@ export function AssistantPage() {
                 </div>
               )}
             </div>
-            <label className={styles.autoExecuteToggle} title="自动执行当前账号有权限的创建和删除操作">
-              <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
-                onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
-              <span className={styles.autoExecuteTrack} aria-hidden="true" />
-              自动执行
-            </label>
+            <div ref={permissionMenuRef} className={styles.menuAnchor}>
+              <button type="button" className={`${styles.composerToolBtn} ${styles.permissionButton}`}
+                aria-expanded={permissionMenuOpen} aria-controls="assistant-permissions"
+                data-automatic={autoExecute} disabled={!!pending || owner == null}
+                onClick={() => {
+                  setAttachMenuOpen(false)
+                  setModelMenuOpen(false)
+                  setPermissionMenuOpen(open => !open)
+                }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3l7 3v5c0 4.5-2.6 7.5-7 10-4.4-2.5-7-5.5-7-10V6z" />
+                  {autoExecute ? <path d="M12 8v4m0 4h.01" /> : <path d="m9 12 2 2 4-4" />}
+                </svg>
+                {autoExecute ? '自动执行' : '默认权限'}
+                <svg className={styles.permissionChevron} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {permissionMenuOpen && (
+                <div id="assistant-permissions" className={`${styles.composerMenu} ${styles.permissionMenu}`}>
+                  <p>{autoExecute
+                    ? 'Agent 会直接执行当前账号有权进行的创建和删除，并在对话中报告结果。'
+                    : '创建和删除等需要确认的操作，会先请你确认。'}</p>
+                  <label className={styles.autoExecuteToggle}>
+                    自动执行
+                    <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
+                      onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
+                    <span className={styles.autoExecuteTrack} aria-hidden="true" />
+                  </label>
+                </div>
+              )}
+            </div>
           </div>
           <div className={styles.composerToolsRight}>
             <AssistantModelMenu
@@ -1469,6 +1507,7 @@ export function AssistantPage() {
               disabled={!!pending}
               onToggle={() => {
                 setAttachMenuOpen(false)
+                setPermissionMenuOpen(false)
                 setModelMenuOpen((open) => !open)
               }}
               onSelectModel={id => { setUseOrchestration(false); setModel(id) }}
