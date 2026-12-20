@@ -210,8 +210,7 @@ export function AssistantPage() {
   const name = useAssistantName()
   const model = useAssistantModel()
   const setModel = useSetAssistantModel()
-  const { config: orchestrationConfig } = useAssistantOrchestration()
-  const [useOrchestration, setUseOrchestration] = useState(false)
+  const { config: orchestrationConfig, setActive: setUseOrchestration } = useAssistantOrchestration()
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
@@ -230,7 +229,7 @@ export function AssistantPage() {
   const planner = availableModels.find(item => item.id === orchestrationConfig?.planner)
   const writer = availableModels.find(item => item.id === orchestrationConfig?.writer)
   const orchestrationAvailable = planner !== undefined && writer !== undefined
-  const activeWriter = useOrchestration && orchestrationAvailable ? writer : undefined
+  const activeWriter = orchestrationConfig?.active && orchestrationAvailable ? writer : undefined
   const currentModelConfig = (activeWriter ? planner : undefined)
     ?? availableModels.find((item) => item.id === model)
     ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)

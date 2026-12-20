@@ -19,8 +19,9 @@ export type AssistantThinkingEffort = (typeof ASSISTANT_THINKING_EFFORTS)[number
 export const DEFAULT_ASSISTANT_THINKING_EFFORT: AssistantThinkingEffort = 'medium'
 
 interface AssistantPreferences {
-  orchestration: Record<string, { planner: string; writer: string }>
+  orchestration: Record<string, { planner: string; writer: string; active?: boolean }>
   setOrchestration: (userId: string, role: 'planner' | 'writer', model: string) => void
+  setOrchestrationActive: (userId: string, active: boolean) => void
   names: Record<string, string>
   models: Record<string, AssistantModelId>
   deepThinking: Record<string, boolean>
@@ -37,6 +38,11 @@ const useAssistantPreferences = create<AssistantPreferences>()(persist(
     setOrchestration: (userId, role, model) => set((state) => ({
       orchestration: { ...state.orchestration, [userId]: { ...(state.orchestration[userId] ?? { planner: '', writer: '' }), [role]: model } },
     })),
+    setOrchestrationActive: (userId, active) => set((state) => {
+      const config = state.orchestration[userId]
+      if (!config) return state
+      return { orchestration: { ...state.orchestration, [userId]: { ...config, active } } }
+    }),
     names: {},
     models: {},
     deepThinking: {},
@@ -53,7 +59,12 @@ export function useAssistantOrchestration() {
   const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
   const config = useAssistantPreferences((state) => state.orchestration[userId])
   const set = useAssistantPreferences((state) => state.setOrchestration)
-  return { config, setModel: (role: 'planner' | 'writer', model: string) => set(userId, role, model) }
+  const setActive = useAssistantPreferences((state) => state.setOrchestrationActive)
+  return {
+    config,
+    setModel: (role: 'planner' | 'writer', model: string) => set(userId, role, model),
+    setActive: (active: boolean) => setActive(userId, active),
+  }
 }
 
 export function useAssistantName() {
