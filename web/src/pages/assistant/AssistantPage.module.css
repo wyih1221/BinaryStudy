@@ -1262,10 +1262,12 @@
 }
 
 .autoExecuteToggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
+  min-height: 28px;
   color: var(--ink-faint);
   font-size: 12px;
   white-space: nowrap;
@@ -1273,8 +1275,51 @@
 }
 
 .autoExecuteToggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  accent-color: var(--grape);
+  opacity: 0;
+}
+
+.autoExecuteTrack {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background-color 0.16s ease;
+}
+
+.autoExecuteTrack::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.16s ease;
+}
+
+.autoExecuteToggle input:checked + .autoExecuteTrack {
+  background: var(--grape);
+}
+
+.autoExecuteToggle input:checked + .autoExecuteTrack::before {
+  transform: translateX(12px);
+}
+
+.autoExecuteToggle input:focus-visible + .autoExecuteTrack {
+  outline: 2px solid var(--grape);
+  outline-offset: 2px;
+}
+
+.autoExecuteToggle:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .autoExecuteToggle:has(input:checked) {
@@ -2304,6 +2349,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .autoExecuteTrack,
+  .autoExecuteTrack::before,
   .workspace,
   .sidebar,
   .drawerBackdrop,

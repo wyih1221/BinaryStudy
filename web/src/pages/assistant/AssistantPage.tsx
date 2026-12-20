@@ -1454,6 +1454,7 @@ export function AssistantPage() {
             <label className={styles.autoExecuteToggle} title="自动执行当前账号有权限的创建和删除操作">
               <input type="checkbox" role="switch" checked={autoExecute} disabled={!!pending || owner == null}
                 onChange={event => setAutomaticOwner(event.target.checked ? owner : undefined)} />
+              <span className={styles.autoExecuteTrack} aria-hidden="true" />
               自动执行
             </label>
             <AssistantModelMenu
