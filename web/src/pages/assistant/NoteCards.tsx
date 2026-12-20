@@ -44,11 +44,10 @@ function enhanceCodeBlocks(html: string): string {
         )
       }
       return (
-        `<div class="${styles.codeCard}" data-wrap="false">` +
+        `<div class="${styles.codeCard}">` +
         `<div class="${styles.codeHeader}">` +
         `<span class="${styles.codeLang}">${label}</span>` +
         `<div class="${styles.codeActions}">` +
-        `<button type="button" class="${styles.codeActionBtn}" data-code-action="wrap" aria-pressed="false">自动换行</button>` +
         `<button type="button" class="${styles.codeActionBtn}" data-code-action="copy">复制代码</button>` +
         `</div></div>` +
         `<pre${attrs}>${inner}</pre>` +
@@ -123,13 +122,6 @@ export function MarkdownReply({ content, streaming }: { content: string; streami
       const nextView = card.dataset.view === 'source' ? 'diagram' : 'source'
       card.dataset.view = nextView
       button.textContent = nextView === 'source' ? '查看图表' : '查看源码'
-      return
-    }
-    if (action === 'wrap') {
-      const nextWrap = card.dataset.wrap !== 'true'
-      card.dataset.wrap = nextWrap ? 'true' : 'false'
-      button.setAttribute('aria-pressed', nextWrap ? 'true' : 'false')
-      button.textContent = nextWrap ? '取消换行' : '自动换行'
       return
     }
     if (action === 'copy') {

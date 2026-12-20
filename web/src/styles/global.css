@@ -12,6 +12,12 @@ body,
   min-height: 100%;
 }
 
+input,
+textarea,
+[contenteditable='true'] {
+  caret-color: var(--sky);
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

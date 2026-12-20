@@ -894,7 +894,7 @@
   min-width: max-content;
   padding: 10px 14px 10px var(--diary-code-gutter);
   background: none;
-  caret-color: currentColor;
+  caret-color: var(--sky);
   overflow-wrap: normal;
 }
 
@@ -1166,7 +1166,7 @@
 }
 .sourceEditor :global(.cm-editor) { height: 100%; }
 .sourceEditor :global(.cm-scroller) { font-family: inherit; }
-.sourceEditor :global(.cm-content) { padding: 12px 10px; caret-color: var(--j-ink); }
+.sourceEditor :global(.cm-content) { padding: 12px 10px; caret-color: var(--sky); }
 .sourceEditor :global(.cm-cursor) { border-left-color: var(--j-ink); }
 .sourceEditor :global(.cm-placeholder) { color: var(--j-muted); }
 .sourceEditor :global(.cm-editor.cm-focused) { outline: none; }
@@ -1176,7 +1176,7 @@
 }
 
 .previewBlocks { display: grid; gap: 4px; padding: 9px; }
-.blockMarkup { min-width: 0; margin: 0; padding: 5px; overflow-x: auto; border-radius: 8px; font-size: var(--j-text-body); cursor: text; caret-color: currentColor; }
+.blockMarkup { min-width: 0; margin: 0; padding: 5px; overflow-x: auto; border-radius: 8px; font-size: var(--j-text-body); cursor: text; caret-color: var(--sky); }
 .previewSurface .blockMarkup:focus { outline: none; }
 .blockMarkup > :last-child { margin-bottom: 0; }
 .blockMarkup:not(:first-child):has(> :is(h1, h2)) { margin-top: .7em; }

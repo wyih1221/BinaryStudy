@@ -2128,49 +2128,72 @@
 }
 
 /* ---------- @ 引用浮层、引用标签与追问建议 ---------- */
-.refChipsRow {
+.attachmentStrip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
-.refChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--grape-soft2);
-  border-radius: 999px;
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.refChipKind {
-  font-weight: 700;
+.refCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 84px;
+  height: 84px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper-2);
+  overflow: hidden;
   flex-shrink: 0;
 }
 
-.refChipTitle {
+.refCardPreview {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  color: var(--ink-faint);
+}
+
+.refCardFoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.refCardDot {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--sky);
+}
+
+.refCardDot[data-kind='sheet'] {
+  color: var(--mint-deep);
+}
+
+.refCardDot[data-kind='mindmap'] {
+  color: var(--grape);
+}
+
+.refCardDot[data-kind='mistake'] {
+  color: var(--peach-deep);
+}
+
+.refCardTitle {
   min-width: 0;
-  max-width: 180px;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.refChipRemove {
-  border: 0;
-  padding: 0 2px;
-  background: transparent;
-  color: inherit;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
 }
 
 .composerToolBtn {
@@ -2422,8 +2445,8 @@
 
 .imageThumb {
   position: relative;
-  width: 68px;
-  height: 68px;
+  width: 84px;
+  height: 84px;
   border-radius: 12px;
   border: 1px solid var(--line-strong);
   background: var(--paper-2);

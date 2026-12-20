@@ -201,6 +201,43 @@ const referenceKindLabel: Record<ChatReference['kind'], string> = {
   file: '文件',
 }
 
+function ReferenceKindIcon({ kind, title, size }: { kind: ChatReference['kind']; title: string; size: number }) {
+  const isSheet = kind === 'file' && /\.(xlsx|xls|csv)$/i.test(title)
+  if (isSheet) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M3 15h18M9 3v18" />
+      </svg>
+    )
+  }
+  if (kind === 'mindmap') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="6" height="6" rx="1" />
+        <rect x="15" y="4" width="6" height="5" rx="1" />
+        <rect x="15" y="15" width="6" height="5" rx="1" />
+        <path d="M9 6h6M9 6c3 0 3 11.5 6 11.5" />
+      </svg>
+    )
+  }
+  if (kind === 'mistake') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v4m0 4h.01" />
+      </svg>
+    )
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h8M8 17h5" />
+    </svg>
+  )
+}
+
 export function ReferenceChips({
   items,
   onRemove,
@@ -210,24 +247,39 @@ export function ReferenceChips({
 }) {
   if (items.length === 0) return null
   return (
-    <div className={styles.refChipsRow} aria-label="已引用资料">
-      {items.map((item) => (
-        <span key={`${item.kind}-${item.id}`} className={styles.refChip}>
-          <span className={styles.refChipKind}>{referenceKindLabel[item.kind]}</span>
-          <span className={styles.refChipTitle} title={item.title}>{item.title}</span>
-          {onRemove && (
-            <button
-              type="button"
-              className={styles.refChipRemove}
-              aria-label={`移除引用 ${item.title}`}
-              onClick={() => onRemove(item.kind, item.id)}
-            >
-              ×
-            </button>
-          )}
-        </span>
-      ))}
-    </div>
+    <>
+      {items.map((item) => {
+        const isSheet = item.kind === 'file' && /\.(xlsx|xls|csv)$/i.test(item.title)
+        const accent = isSheet ? 'sheet' : item.kind
+        return (
+          <div
+            key={`${item.kind}-${item.id}`}
+            className={styles.refCard}
+            title={`${referenceKindLabel[item.kind]} · ${item.title}`}
+          >
+            <div className={styles.refCardPreview} aria-hidden="true">
+              <ReferenceKindIcon kind={item.kind} title={item.title} size={22} />
+            </div>
+            <div className={styles.refCardFoot}>
+              <span className={styles.refCardDot} data-kind={accent} aria-hidden="true">
+                <ReferenceKindIcon kind={item.kind} title={item.title} size={12} />
+              </span>
+              <span className={styles.refCardTitle}>{item.title}</span>
+            </div>
+            {onRemove && (
+              <button
+                type="button"
+                className={styles.imageThumbRemove}
+                aria-label={`移除引用 ${item.title}`}
+                onClick={() => onRemove(item.kind, item.id)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )
+      })}
+    </>
   )
 }
 
@@ -302,53 +354,36 @@ export function ImageAttachments({
   images,
   onRemove,
   onPreview,
-  onReference,
-  referenceDisabled,
 }: {
   images: ChatImage[]
   onRemove?: (index: number) => void
   onPreview?: (image: ChatImage) => void
-  onReference?: (image: ChatImage, index: number) => void
-  referenceDisabled?: boolean
 }) {
   if (images.length === 0) return null
   return (
-    <div className={styles.imageStrip} aria-label="附带图片">
+    <>
       {images.map((img, idx) => (
-        <div key={`${img.name ?? 'img'}-${idx}`} className={onReference ? styles.imageWithReference : undefined}>
-          <div className={styles.imageThumb}>
+        <div key={`${img.name ?? 'img'}-${idx}`} className={styles.imageThumb}>
+          <button
+            type="button"
+            className={styles.imageThumbBtn}
+            title={img.name || '查看大图'}
+            onClick={() => onPreview?.(img)}
+          >
+            <img src={img.dataUrl} alt={img.name || `图片 ${idx + 1}`} />
+          </button>
+          {onRemove && (
             <button
               type="button"
-              className={styles.imageThumbBtn}
-              title={img.name || '查看大图'}
-              onClick={() => onPreview?.(img)}
+              className={styles.imageThumbRemove}
+              aria-label={`移除图片 ${img.name || idx + 1}`}
+              onClick={() => onRemove(idx)}
             >
-              <img src={img.dataUrl} alt={img.name || `图片 ${idx + 1}`} />
-            </button>
-            {onRemove && (
-              <button
-                type="button"
-                className={styles.imageThumbRemove}
-                aria-label={`移除图片 ${img.name || idx + 1}`}
-                onClick={() => onRemove(idx)}
-              >
-                ×
-              </button>
-            )}
-          </div>
-          {onReference && (
-            <button
-              type="button"
-              className={styles.textAction}
-              aria-label={`引用图片 ${img.name || idx + 1}`}
-              disabled={referenceDisabled}
-              onClick={() => onReference(img, idx)}
-            >
-              引用
+              ×
             </button>
           )}
         </div>
       ))}
-    </div>
+    </>
   )
 }

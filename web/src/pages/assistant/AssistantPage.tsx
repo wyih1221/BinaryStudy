@@ -23,7 +23,6 @@ import {
 import { AssistantModelMenu } from './AssistantModelMenu'
 import { useAuth } from '../../stores/auth'
 import {
-  batchDeleteConversations,
   createConversation,
   deleteConversation,
   getConversation,
@@ -422,8 +421,6 @@ export function AssistantPage() {
   const [copiedId, setCopiedId] = useState<number | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [manageMode, setManageMode] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
 
   const [renameTarget, setRenameTarget] = useState<Conversation | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -1201,33 +1198,8 @@ export function AssistantPage() {
             abortActiveStream(true)
             setParams({}, { replace: true })
           }
-          setSelectedIds((prev) => prev.filter((id) => id !== conv.id))
           void queryClient.invalidateQueries({ queryKey: historyKey })
           toast('已删除对话', 'ok')
-        } catch (failure) {
-          toast(failure instanceof Error ? failure.message : '删除失败，请重试', 'error')
-        }
-      },
-    })
-  }
-
-  function confirmBatchDelete(all: boolean) {
-    const count = all ? history.data?.length ?? 0 : selectedIds.length
-    if (count === 0) return
-    setDeletion({
-      title: all ? '清空全部对话' : `删除选中的 ${count} 条对话`,
-      content: all ? '确定清空所有历史对话吗？此操作不可恢复。' : `确定删除选中的 ${count} 条对话吗？此操作不可恢复。`,
-      onOk: async () => {
-        try {
-          await batchDeleteConversations(all ? { all: true } : { ids: selectedIds })
-          if (all || (currentId != null && selectedIds.includes(Number(currentId)))) {
-            abortActiveStream(true)
-            setParams({}, { replace: true })
-          }
-          setSelectedIds([])
-          setManageMode(false)
-          void queryClient.invalidateQueries({ queryKey: historyKey })
-          toast(all ? '已清空全部对话' : `已删除 ${count} 条对话`, 'ok')
         } catch (failure) {
           toast(failure instanceof Error ? failure.message : '删除失败，请重试', 'error')
         }
@@ -1248,22 +1220,6 @@ export function AssistantPage() {
         return
       }
     }
-  }
-
-  function handleReferenceImage(messageId: number, image: ChatImage, index: number) {
-    if (pending) return
-    if (!currentModelConfig?.supportsVision) {
-      toast('请先切换到支持图片视觉理解的模型', 'error')
-      return
-    }
-    if (images.length >= MAX_IMAGES && !images.some((item) => item.dataUrl === image.dataUrl)) {
-      toast(`单轮最多添加 ${MAX_IMAGES} 张图片`, 'error')
-      return
-    }
-    setImages((previous) => previous.some((item) => item.dataUrl === image.dataUrl) || previous.length >= MAX_IMAGES
-      ? previous
-      : [...previous, referenceMessageImage(image, messageId, index)])
-    textareaRef.current?.focus()
   }
 
   function syncActiveTurn() {
@@ -1437,9 +1393,6 @@ export function AssistantPage() {
   }
 
   const composerDisabled = (!!pending && !isStreaming) || (currentId != null && !transcript.data && !USE_MOCK)
-  const historyCount = history.data?.length ?? 0
-  const allFilteredSelected =
-    filteredHistory.length > 0 && filteredHistory.every((item) => selectedIds.includes(item.id))
 
   const statusText = error || (USE_MOCK && !isStreaming ? '本地演示模式' : '')
   const showComposerBelow = Boolean(statusText)
@@ -1473,15 +1426,19 @@ export function AssistantPage() {
             <span className="truncate">本轮将发送草稿《{attached.title || '无标题'}》给模型 · 移除 ×</span>
           </button>
         )}
-        <ReferenceChips
-          items={references}
-          onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
-        />
-        <ImageAttachments
-          images={images}
-          onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
-          onPreview={(img) => setPreviewImage(img)}
-        />
+        {(references.length > 0 || images.length > 0) && (
+          <div className={styles.attachmentStrip} aria-label="已添加的附件与引用">
+            <ReferenceChips
+              items={references}
+              onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
+            />
+            <ImageAttachments
+              images={images}
+              onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
+              onPreview={(img) => setPreviewImage(img)}
+            />
+          </div>
+        )}
         {images.length > 0 && currentModelConfig && !currentModelConfig.supportsVision && (
           <div className={styles.visionDowngradeBanner} role="status">
             当前模型「{currentModelConfig.name}」不支持视觉识别，发送时将忽略图片并仅提交文字。
@@ -1740,30 +1697,6 @@ export function AssistantPage() {
             </div>
           </div>
 
-          {manageMode && historyCount > 0 && (
-            <div className={styles.manageBar}>
-              <label className="flex items-center gap-1.5 text-[12px]">
-                <input
-                  type="checkbox"
-                  checked={allFilteredSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = !allFilteredSelected && filteredHistory.some((item) => selectedIds.includes(item.id))
-                  }}
-                  onChange={(e) => setSelectedIds(e.target.checked ? filteredHistory.map((item) => item.id) : [])}
-                />
-                全选
-              </label>
-              <div className={styles.manageActions}>
-                <button type="button" className={styles.textAction} disabled={!selectedIds.length} onClick={() => confirmBatchDelete(false)}>
-                  删除（{selectedIds.length}）
-                </button>
-                <button type="button" className={styles.textAction} style={{ color: 'var(--err)' }} onClick={() => confirmBatchDelete(true)}>
-                  清空
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className={styles.historyListWrap}>
             {history.isError && (
               <p className={styles.historyError} role="alert">
@@ -1771,93 +1704,42 @@ export function AssistantPage() {
               </p>
             )}
             {filteredHistory.length > 0 ? (
-              manageMode ? (
-                <>
+              groupedHistory.map((group) => (
+                <div key={group.label} className={styles.sidebarGroup}>
                   <div className={styles.sidebarGroupHead}>
-                    <span>近期对话 ({historyCount})</span>
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      onClick={() => {
-                        setManageMode(false)
-                        setSelectedIds([])
-                      }}
-                    >
-                      完成
-                    </button>
+                    <span>{group.label}</span>
                   </div>
                   <ul className={styles.manageList}>
-                    {filteredHistory.map((item) => {
-                      const checked = selectedIds.includes(item.id)
+                    {group.items.map((item) => {
+                      const isActive = String(item.id) === currentId
                       return (
-                        <li key={item.id}>
-                          <label className={styles.manageItem}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setSelectedIds((prev) =>
-                                  e.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id),
-                                )
-                              }
-                            />
+                        <li key={item.id} className={styles.historyRow} data-active={isActive ? 'true' : 'false'}>
+                          <button
+                            type="button"
+                            className={styles.historyItemBtn}
+                            aria-current={isActive ? 'true' : undefined}
+                            onClick={() => selectConversation(item.id)}
+                          >
                             <span className={styles.manageItemTitle} title={item.title}>{item.title}</span>
-                          </label>
+                          </button>
+                          <div className={styles.historyRowActions}>
+                            <button
+                              type="button"
+                              className={iconStyles.button}
+                              aria-label={`重命名「${item.title}」`}
+                              title="重命名"
+                              onClick={() => openRenameModal(item)}
+                            >
+                              <EditIcon />
+                            </button>
+                            <DeleteIconButton aria-label={`删除「${item.title}」`} title="删除对话" onClick={() => confirmDeleteSingle(item)} />
+                          </div>
                         </li>
                       )
                     })}
                   </ul>
-                </>
-              ) : (
-                groupedHistory.map((group, groupIdx) => (
-                  <div key={group.label} className={styles.sidebarGroup}>
-                    <div className={styles.sidebarGroupHead}>
-                      <span>{group.label}</span>
-                      {groupIdx === 0 && historyCount > 0 && (
-                        <button
-                          type="button"
-                          className={styles.textAction}
-                          onClick={() => {
-                            setManageMode(true)
-                            setSelectedIds([])
-                          }}
-                        >
-                          管理
-                        </button>
-                      )}
-                    </div>
-                    <ul className={styles.manageList}>
-                      {group.items.map((item) => {
-                        const isActive = String(item.id) === currentId
-                        return (
-                          <li key={item.id} className={styles.historyRow} data-active={isActive ? 'true' : 'false'}>
-                            <button
-                              type="button"
-                              className={styles.historyItemBtn}
-                              aria-current={isActive ? 'true' : undefined}
-                              onClick={() => selectConversation(item.id)}
-                            >
-                              <span className={styles.manageItemTitle} title={item.title}>{item.title}</span>
-                            </button>
-                            <div className={styles.historyRowActions}>
-                              <button
-                                type="button"
-                                className={iconStyles.button}
-                                aria-label={`重命名「${item.title}」`}
-                                title="重命名"
-                                onClick={() => openRenameModal(item)}
-                              >
-                                <EditIcon />
-                              </button>
-                              <DeleteIconButton aria-label={`删除「${item.title}」`} title="删除对话" onClick={() => confirmDeleteSingle(item)} />
-                            </div>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </div>
-                ))
-              )
+                </div>
+              ))
             ) : !history.isLoading && !history.isError ? (
               <p className={styles.historyEmpty}>{searchQuery.trim() ? '无匹配对话' : '暂无历史对话'}</p>
             ) : null}
@@ -2007,14 +1889,16 @@ export function AssistantPage() {
                             </div>
                           ) : (
                             <>
-                              {item.references && item.references.length > 0 && <ReferenceChips items={item.references} />}
-                              {item.images && item.images.length > 0 && (
-                                <ImageAttachments
-                                  images={item.images}
-                                  onPreview={setPreviewImage}
-                                  onReference={(image, index) => handleReferenceImage(item.id, image, index)}
-                                  referenceDisabled={!!pending}
-                                />
+                              {((item.references && item.references.length > 0) || (item.images && item.images.length > 0)) && (
+                                <div className={styles.attachmentStrip} aria-label="消息附件与引用">
+                                  {item.references && item.references.length > 0 && <ReferenceChips items={item.references} />}
+                                  {item.images && item.images.length > 0 && (
+                                    <ImageAttachments
+                                      images={item.images}
+                                      onPreview={setPreviewImage}
+                                    />
+                                  )}
+                                </div>
                               )}
                               <div className={styles.userBubble}>{item.content}</div>
                             </>
@@ -2134,9 +2018,13 @@ export function AssistantPage() {
                     {pendingUserText && streamingConvId === currentId && (
                       <>
                         <div className={styles.messageRow} data-role="user" data-turn-anchor="pending">
-                          {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
-                          {pendingImages.length > 0 && (
-                            <ImageAttachments images={pendingImages} onPreview={(img) => setPreviewImage(img)} />
+                          {(pendingReferences.length > 0 || pendingImages.length > 0) && (
+                            <div className={styles.attachmentStrip} aria-label="消息附件与引用">
+                              {pendingReferences.length > 0 && <ReferenceChips items={pendingReferences} />}
+                              {pendingImages.length > 0 && (
+                                <ImageAttachments images={pendingImages} onPreview={(img) => setPreviewImage(img)} />
+                              )}
+                            </div>
                           )}
                           <div className={styles.userBubble}>{pendingUserText}</div>
                         </div>
@@ -2434,11 +2322,6 @@ export function AssistantPage() {
         wide
         title={previewImage?.name || '图片预览'}
         onClose={() => setPreviewImage(null)}
-        footer={
-          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setPreviewImage(null)}>
-            关闭
-          </button>
-        }
       >
         {previewImage && (
           <div className={styles.imageLightbox}>
