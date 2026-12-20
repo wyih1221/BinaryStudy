@@ -28,7 +28,7 @@ interface AssistantModelMenuProps {
   onSelectThinkingEffort: (effort: AssistantThinkingEffort) => void
 }
 
-const DOT_POSITIONS = ['13px', '50%', 'calc(100% - 13px)'] as const
+const DRAG_THRESHOLD = 4
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
@@ -48,9 +48,11 @@ export function AssistantModelMenu({
   const [view, setView] = useState<'card' | 'models'>('card')
   const [dragProgress, setDragProgress] = useState<number | null>(null)
   const trackRef = useRef<HTMLDivElement>(null)
+  const pointerStart = useRef<{ id: number; x: number } | null>(null)
 
   useEffect(() => {
     if (!open) {
+      pointerStart.current = null
       setView('card')
       setDragProgress(null)
     }
@@ -74,39 +76,40 @@ export function AssistantModelMenu({
   function getRatioFromClientX(clientX: number) {
     const rect = trackRef.current?.getBoundingClientRect()
     if (!rect) return null
-    return clamp((clientX - rect.left - 13) / Math.max(1, rect.width - 26), 0, 1)
-  }
-
-  function updateFromClientX(clientX: number) {
-    const ratio = getRatioFromClientX(clientX)
-    if (ratio === null) return
-    setDragProgress(ratio)
+    return clamp((clientX - rect.left - rect.height / 2) / Math.max(1, rect.width - rect.height), 0, 1)
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pointerStart.current) return
     if (event.button !== 0 && event.pointerType === 'mouse') return
     event.preventDefault()
     event.currentTarget.focus()
     event.currentTarget.setPointerCapture(event.pointerId)
-    updateFromClientX(event.clientX)
+    pointerStart.current = { id: event.pointerId, x: event.clientX }
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (dragProgress === null) return
-    updateFromClientX(event.clientX)
+    const start = pointerStart.current
+    if (!start || start.id !== event.pointerId) return
+    if (dragProgress === null && Math.abs(event.clientX - start.x) < DRAG_THRESHOLD) return
+    setDragProgress(getRatioFromClientX(event.clientX))
   }
 
-  function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    const finalRatio = dragProgress ?? getRatioFromClientX(event.clientX)
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pointerStart.current?.id !== event.pointerId) return
+    const finalRatio = getRatioFromClientX(event.clientX)
+    clearPointer(event)
     if (finalRatio !== null) {
       const nextEffort = ASSISTANT_THINKING_EFFORTS[Math.round(finalRatio * 2)].id
       if (nextEffort !== thinkingEffort) {
         onSelectThinkingEffort(nextEffort)
       }
     }
+  }
+
+  function clearPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pointerStart.current?.id !== event.pointerId) return
+    pointerStart.current = null
     setDragProgress(null)
   }
 
@@ -207,8 +210,9 @@ export function AssistantModelMenu({
                   data-dragging={dragProgress !== null ? 'true' : undefined}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerEnd}
-                  onPointerCancel={handlePointerEnd}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={clearPointer}
+                  onLostPointerCapture={clearPointer}
                   onKeyDown={handleKeyDown}
                 >
                   <div ref={trackRef} className={styles.effortTrack} style={trackStyle}>
@@ -217,7 +221,7 @@ export function AssistantModelMenu({
                       <span
                         key={item.id}
                         className={styles.effortDot}
-                        style={{ left: DOT_POSITIONS[index] }}
+                        style={{ '--effort-point': index / 2 } as CSSProperties}
                         data-passed={index < effortIndex ? 'true' : undefined}
                         data-active={index === effortIndex ? 'true' : undefined}
                         aria-hidden="true"
