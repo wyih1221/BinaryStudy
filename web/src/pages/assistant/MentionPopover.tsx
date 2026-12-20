@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { diaryListQuery } from '../../api/diary'
 import { mindMapApi, mindMapListQuery } from '../../api/mindmap'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
+import { SearchInput } from '../../components/SearchInput'
 import tagStyles from '../../components/TagChip.module.css'
 import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import type { ChatReference } from './assistantApi'
@@ -294,12 +295,12 @@ export function MentionPopover({
       </div>
       {!triggerMode && (
         <div className={styles.mentionSearchWrap}>
-          <input
+          <SearchInput
             ref={searchInputRef}
             type="search"
-            className="bh-input"
             placeholder="搜索标题、正文、标签或科目…"
             value={filter}
+            onClear={() => setFilter('')}
             onChange={(e) => setFilter(e.target.value)}
             aria-label="筛选引用项"
           />

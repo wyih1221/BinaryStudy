@@ -360,6 +360,16 @@ export function AssistantPage() {
   const draftKey = composerDraftKey(owner, currentId)
   const [message, setMessage] = useState(() => readComposerDraft(draftKey))
   const loadedDraftKeyRef = useRef<string | null>(draftKey)
+  const attachSeqRef = useRef(0)
+  const attachOrderRef = useRef(new WeakMap<object, number>())
+  function attachOrder(obj: object) {
+    let order = attachOrderRef.current.get(obj)
+    if (order === undefined) {
+      order = ++attachSeqRef.current
+      attachOrderRef.current.set(obj, order)
+    }
+    return order
+  }
 
   useEffect(() => {
     loadedDraftKeyRef.current = draftKey
@@ -1428,15 +1438,27 @@ export function AssistantPage() {
         )}
         {(references.length > 0 || images.length > 0) && (
           <div className={styles.attachmentStrip} aria-label="已添加的附件与引用">
-            <ReferenceChips
-              items={references}
-              onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
-            />
-            <ImageAttachments
-              images={images}
-              onRemove={(idx) => setImages((prev) => prev.filter((_, i) => i !== idx))}
-              onPreview={(img) => setPreviewImage(img)}
-            />
+            {[
+              ...references.map((item) => ({ kind: 'ref' as const, item, order: attachOrder(item) })),
+              ...images.map((item, idx) => ({ kind: 'img' as const, item, idx, order: attachOrder(item) })),
+            ]
+              .sort((a, b) => a.order - b.order)
+              .map((entry) =>
+                entry.kind === 'ref' ? (
+                  <ReferenceChips
+                    key={`ref-${entry.item.kind}-${entry.item.id}`}
+                    items={[entry.item]}
+                    onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
+                  />
+                ) : (
+                  <ImageAttachments
+                    key={`img-${entry.idx}`}
+                    images={[entry.item]}
+                    onRemove={() => setImages((prev) => prev.filter((_, i) => i !== entry.idx))}
+                    onPreview={(img) => setPreviewImage(img)}
+                  />
+                ),
+              )}
           </div>
         )}
         {images.length > 0 && currentModelConfig && !currentModelConfig.supportsVision && (
