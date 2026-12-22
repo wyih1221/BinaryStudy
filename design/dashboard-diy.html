@@ -301,6 +301,17 @@
       background: linear-gradient(140deg, #4b68ea 0%, #3d5bd8 100%);
       box-shadow: 0 6px 16px -6px rgba(61, 91, 216, 0.45);
     }
+    .bh-btn-ghost { color: #4338ca; }
+    .bh-btn-ghost::before {
+      background: linear-gradient(140deg, #ffffff 0%, #f5f7fc 100%);
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 8px rgba(30, 27, 75, 0.05);
+    }
+    html.dark .bh-btn-ghost { color: #c7cbff; }
+    html.dark .bh-btn-ghost::before {
+      background: linear-gradient(140deg, #2b2b4c 0%, #232340 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
     .bh-btn-white { color: #362891; }
     .bh-btn-white::before {
       background: linear-gradient(140deg, #ffffff 0%, #eef2ff 100%);
@@ -363,6 +374,28 @@
 
     /* ---------- 近 14 天刷题趋势 ---------- */
     .chart-svg { width: 100%; height: auto; display: block; }
+    .trend-hit { fill: transparent; cursor: pointer; }
+    .trend-hit:hover { fill: rgba(79, 70, 229, 0.14); }
+
+    /* ---------- 悬浮节点提示 ---------- */
+    .chart-tip {
+      position: fixed;
+      z-index: 60;
+      pointer-events: none;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      line-height: 1.35;
+      white-space: nowrap;
+      box-shadow: 0 8px 22px -8px rgba(16, 24, 40, 0.35);
+      transform: translate(-50%, calc(-100% - 10px));
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    .chart-tip.is-show { opacity: 1; }
 
     /* ---------- 打卡热力图（1 年：52 周） ---------- */
     .heatmap-grid {
@@ -381,6 +414,11 @@
       aspect-ratio: 1;
       border-radius: 3px;
       background: var(--cream-deep);
+      cursor: pointer;
+    }
+    .hm-cell:hover {
+      outline: 2px solid var(--grape);
+      outline-offset: 1px;
     }
     .hm-l1 { background: #c7d2fe; }
     .hm-l2 { background: #818cf8; }
@@ -393,7 +431,7 @@
     .hm-legend {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-end;
       font-size: var(--fs-xs);
       color: var(--ink-faint);
     }
@@ -406,6 +444,17 @@
       width: 10px;
       height: 10px;
       border-radius: 3px;
+    }
+    .year-select {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
     }
 
     /* 两列内容行 */
@@ -438,27 +487,6 @@
       border-color: var(--grape);
       box-shadow: 0 0 0 3px var(--grape-soft2);
     }
-    .prio-pills {
-      display: inline-flex;
-      gap: 3px;
-      padding: 3px;
-      border-radius: var(--r-pill);
-      background: var(--paper-2);
-      border: 1px solid var(--line);
-    }
-    .prio-pills button {
-      border: 0;
-      border-radius: var(--r-pill);
-      padding: 3px 9px;
-      font-size: var(--fs-xs);
-      font-weight: 700;
-      background: transparent;
-      color: var(--ink-faint);
-      cursor: pointer;
-    }
-    .prio-pills button[aria-pressed='true'][data-p='高'] { background: var(--err-soft); color: var(--err); }
-    .prio-pills button[aria-pressed='true'][data-p='中'] { background: var(--mango-soft); color: var(--mango-deep); }
-    .prio-pills button[aria-pressed='true'][data-p='低'] { background: var(--mint-soft); color: var(--mint-deep); }
 
     .task-list { display: grid; gap: 8px; max-height: 204px; overflow-y: auto; }
     .task-row {
@@ -568,38 +596,6 @@
     .lb-track { height: 9px; border-radius: var(--r-pill); background: var(--cream); overflow: hidden; }
     .lb-fill { height: 100%; border-radius: var(--r-pill); }
     .lb-val { font-size: var(--fs-md); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-    /* ---------- 最近练习 ---------- */
-    .recent-list { display: grid; }
-    .recent-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 12px 0;
-      min-width: 0;
-    }
-    .recent-row + .recent-row { border-top: 1px solid var(--line); }
-    .recent-status-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: var(--r-pill);
-      flex: none;
-    }
-    .recent-stem {
-      flex: 1;
-      min-width: 0;
-      font-size: var(--fs-md);
-      font-weight: 600;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .recent-time {
-      flex: none;
-      font-size: var(--fs-xs);
-      color: var(--ink-faint);
-      white-space: nowrap;
-    }
   </style>
 </head>
 <body>
@@ -610,17 +606,7 @@
         <div style="display:grid;gap:20px">
           <div>
             <span style="font-size:var(--fs-xs);font-weight:700;color:rgba(255,255,255,.72)">12 月 22 日 · 周二</span>
-            <h1 style="font-size:var(--fs-xl);font-weight:800;margin-top:4px">晚上好，弥彦</h1>
-          </div>
-
-          <div>
-            <div style="display:flex;align-items:baseline;justify-content:space-between">
-              <span style="font-size:var(--fs-display);font-weight:800;line-height:1" class="tabular">14<span style="font-size:var(--fs-lg);font-weight:600;opacity:.75"> / 20</span></span>
-              <span style="font-size:var(--fs-xs);font-weight:700;color:#4ae0c6">70% 已完成</span>
-            </div>
-            <div style="height:8px;border-radius:9999px;background:rgba(255,255,255,.18);margin-top:10px;overflow:hidden">
-              <div style="height:100%;width:70%;border-radius:9999px;background:#4ae0c6"></div>
-            </div>
+            <h1 style="font-size:var(--fs-display);font-weight:800;line-height:1.25;margin-top:6px">晚上好，弥彦 👋</h1>
           </div>
 
           <div class="rail-stats">
@@ -653,54 +639,36 @@
 
       <!-- ==================== 右侧：主画布 ==================== -->
       <div class="main-col">
-        <!-- 区域 1：近 14 天刷题趋势 + 拉长版打卡热力图 -->
+        <!-- 区域 1：刷题趋势（滚轮缩放天数） + 打卡热力图（可切年份） -->
         <section class="v3-card" id="trend">
           <div class="c-head">
-            <div>
-              <h2 class="c-title"><span class="c-title-ic" data-ico="trend"></span>近 14 天刷题趋势</h2>
-              <p class="muted" style="margin-top:2px">累计完成 200 题 · 日均 14.3 题</p>
-            </div>
-            <span class="pill-badge pill-ok">较上周 +18%</span>
+            <h2 class="c-title">刷题趋势</h2>
           </div>
-          <div id="trend-chart"></div>
+          <div id="trend-chart" style="cursor:ns-resize" title="鼠标滚轮缩放查看天数（7–60 天）"></div>
         </section>
 
         <section class="v3-card" id="heatmap">
           <div class="c-head">
-            <h2 class="c-title"><span class="c-title-ic" data-ico="calendar"></span>打卡热力图</h2>
-            <span class="muted">近 1 年（52 周）</span>
+            <h2 class="c-title">打卡热力图</h2>
+            <select class="year-select" id="heatmap-years" aria-label="选择年份"></select>
           </div>
           <div id="heatmap-grid"></div>
           <div class="hm-legend">
-            <span>累计活跃 264 天</span>
             <span class="hm-legend-scale">少 <i class="hm-cell"></i><i class="hm-cell hm-l1"></i><i class="hm-cell hm-l2"></i><i class="hm-cell hm-l3"></i><i class="hm-cell hm-l4"></i> 多</span>
           </div>
         </section>
 
-        <!-- 区域 2：今日待办 + 作业提醒 -->
+        <!-- 区域 2：今日待办 + 通知 -->
         <div class="row-2">
           <section class="v3-card" id="tasks"></section>
 
-          <section class="v3-card" id="homeworks">
-            <div class="c-head">
-              <h2 class="c-title"><span class="c-title-ic" data-ico="file"></span>作业提醒</h2>
-              <span class="pill-badge pill-err">1 待完成</span>
-            </div>
-            <div id="homework-list"></div>
-          </section>
+          <section class="v3-card" id="notices"></section>
         </div>
 
-        <!-- 区域 3：排行榜 + 最近练习 -->
+        <!-- 区域 3：排行榜（打卡） + 排行榜（题量） -->
         <div class="row-2">
-          <section class="v3-card" id="leaderboard"></section>
-
-          <section class="v3-card" id="recents">
-            <div class="c-head">
-              <h2 class="c-title"><span class="c-title-ic" data-ico="clock"></span>最近练习</h2>
-              <a href="javascript:void(0)" class="c-link">全部</a>
-            </div>
-            <div id="recent-list"></div>
-          </section>
+          <section class="v3-card" id="leaderboard-checkin"></section>
+          <section class="v3-card" id="leaderboard-count"></section>
         </div>
       </div>
     </div>
@@ -709,7 +677,7 @@
   <script>
     const ICONS = {
       'arrow-r': '<svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
-      'clock': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+      'bell': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
       'trend': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg>',
       'calendar': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
       'check-sq': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m9 12 2 2 4-4"/></svg>',
@@ -720,25 +688,28 @@
       'x': '<svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     };
 
-    const TREND_14D = [8, 12, 10, 15, 11, 18, 14, 16, 13, 21, 17, 19, 15, 14];
+    const TREND_60D = Array.from({ length: 60 }, (_, i) => {
+      const wave = Math.round(6 + 10 * (0.5 + 0.5 * Math.sin(i * 0.55)) + ((i * 7 + 3) % 9));
+      return Math.min(24, Math.max(4, wave));
+    });
 
-    const HEATMAP_52W = Array.from({ length: 52 }, (_, w) =>
-      Array.from({ length: 7 }, (_, d) => {
-        const seed = (w * 37 + d * 17 + (w % 5) * 13) % 19;
-        return seed < 4 ? 0 : seed < 8 ? 1 : seed < 13 ? 2 : seed < 17 ? 3 : 4;
-      })
-    );
+    // 假设账号注册年份为 2024，从注册年至今可切换
+    const REGISTERED_YEAR = 2024;
+    const CURRENT_YEAR = 2026;
+    const HEATMAP_YEARS = Array.from({ length: CURRENT_YEAR - REGISTERED_YEAR + 1 }, (_, i) => REGISTERED_YEAR + i);
 
-    const HOMEWORKS = [
-      { type: '作业', title: '第 4 章 树与二叉树 · 课后练习', meta: '截止 今天 23:59 · 12 题', status: '待完成', cls: 'pill-err' },
-      { type: '考试', title: '2010 年真题 · 数据结构', meta: '截止 11/22 · 20 题', status: '已提交', cls: '' },
-      { type: '作业', title: '操作系统进程调度小测', meta: '已批改 · 10 题', status: '88 分', cls: 'pill-ok' },
-    ];
+    function heatmapForYear(year) {
+      return Array.from({ length: 52 }, (_, w) =>
+        Array.from({ length: 7 }, (_, d) => {
+          const seed = (year * 13 + w * 37 + d * 17 + (w % 5) * 11) % 19;
+          return seed < 4 ? 0 : seed < 8 ? 1 : seed < 13 ? 2 : seed < 17 ? 3 : 4;
+        })
+      );
+    }
 
-    const RECENTS = [
-      { stem: '下列关于平衡二叉树 (AVL) 旋转操作的叙述中，正确的是…', ok: true, time: '12 分钟前' },
-      { stem: '若某计算机按字节编址，Cache 行大小为 64B，则主存地址…', ok: false, time: '38 分钟前' },
-      { stem: '在 TCP 拥塞控制中，慢开始门限 ssthresh 的变化规则为…', ok: true, time: '2 小时前' },
+    const CLASS_NOTICES = [
+      { type: '班级', title: '第 4 章 树与二叉树 · 作业截止', meta: '计算机 2401 班 · 今天 23:59', status: '待完成', cls: 'pill-err' },
+      { type: '班级', title: '本周五晚 19:00 数据结构答疑', meta: '计算机 2401 班 · 线上会议', status: '新通知', cls: '' },
     ];
 
     const RANK_COLORS = ['#f59e0b', '#6366f1', '#10b981', '#3b82f6', '#a855f7'];
@@ -778,25 +749,61 @@
     };
 
     let tasks = [
-      { id: 1, text: '复习计组 Cache 错题 4 道', prio: '高', done: false },
-      { id: 2, text: '完成数据结构第 5 章选择', prio: '中', done: false },
-      { id: 3, text: '整理 TCP 三次握手笔记', prio: '低', done: true },
+      { id: 1, text: '复习计组 Cache 错题 4 道', done: false },
+      { id: 2, text: '完成数据结构第 5 章选择', done: false },
+      { id: 3, text: '整理 TCP 三次握手笔记', done: true },
     ];
-    let draftPrio = '中';
     let nextTaskId = 4;
-    let lbScope = 'all';
-    let lbMetric = 'checkin';
+    let trendDays = 14;
+    let heatmapYear = CURRENT_YEAR;
+    let lbCheckinScope = 'all';
+    let lbCountScope = 'all';
 
     function esc(s) {
       return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
+    function formatDayOffset(daysAgo) {
+      const d = new Date(2026, 11, 22);
+      d.setDate(d.getDate() - daysAgo);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function heatmapDayLabel(year, w, d) {
+      const dt = new Date(year, 0, 1 + w * 7 + d);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    }
+
+    function heatmapCount(lvl, w, d) {
+      if (lvl === 0) return 0;
+      const base = [0, 2, 7, 13, 20][lvl];
+      return base + ((w * 3 + d) % 5);
+    }
+
+    const tipEl = document.createElement('div');
+    tipEl.className = 'chart-tip';
+    document.body.appendChild(tipEl);
+
+    function showTip(text, x, y) {
+      tipEl.textContent = text;
+      tipEl.style.left = `${x}px`;
+      tipEl.style.top = `${y}px`;
+      tipEl.classList.add('is-show');
+    }
+
+    function hideTip() {
+      tipEl.classList.remove('is-show');
+    }
+
     function renderTrend() {
+      const series = TREND_60D.slice(-trendDays);
       const w = 680, h = 132, pl = 32, pr = 14, pt = 12, pb = 24;
       const cw = w - pl - pr, ch = h - pt - pb, maxV = 24;
-      const pts = TREND_14D.map((v, i) => ({
-        x: pl + (cw / (TREND_14D.length - 1)) * i,
+      const pts = series.map((v, i) => ({
+        x: pl + (cw / Math.max(1, series.length - 1)) * i,
         y: pt + ch * (1 - v / maxV),
+        v,
+        date: formatDayOffset(series.length - 1 - i),
       }));
       let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
       for (let i = 1; i < pts.length; i++) {
@@ -809,15 +816,23 @@
         return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="var(--line)" stroke-dasharray="${t === 0 ? '' : '4 4'}" />
           <text x="${pl - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-faint)" font-size="12">${t}</text>`;
       }).join('');
-      const labels = [0, 4, 9, 13].map((idx) => {
-        const label = idx === 13 ? '今天' : `${14 - idx}天前`;
-        return `<text x="${pts[idx].x.toFixed(1)}" y="${h - 6}" text-anchor="${idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}" fill="var(--ink-faint)" font-size="12">${label}</text>`;
+      const lastIdx = series.length - 1;
+      const tickIdx = [0, Math.round(lastIdx / 3), Math.round((lastIdx * 2) / 3), lastIdx]
+        .filter((v, i, a) => a.indexOf(v) === i);
+      const labels = tickIdx.map((idx) => {
+        const label = idx === lastIdx ? '今天' : `${series.length - idx}天前`;
+        return `<text x="${pts[idx].x.toFixed(1)}" y="${h - 6}" text-anchor="${idx === 0 ? 'start' : idx === lastIdx ? 'end' : 'middle'}" fill="var(--ink-faint)" font-size="12">${label}</text>`;
       }).join('');
-      const dots = pts.map((p, i) => i === pts.length - 1
+      const dots = pts.map((p, i) => i === lastIdx
         ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="var(--paper)" stroke="var(--grape)" stroke-width="3" />`
-        : `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--grape)" opacity="0.65" />`
+        : series.length <= 28
+          ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--grape)" opacity="0.65" />`
+          : ''
       ).join('');
-      document.getElementById('trend-chart').innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="近 14 天刷题趋势图">
+      const hits = pts.map((p) =>
+        `<circle class="trend-hit" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10" data-tip="${p.date} · ${p.v} 题" />`
+      ).join('');
+      document.getElementById('trend-chart').innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="近 ${trendDays} 天刷题趋势图">
         <defs>
           <linearGradient id="trend-grad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28" />
@@ -828,44 +843,75 @@
         <path d="${areaD}" fill="url(#trend-grad)" />
         <path d="${lineD}" fill="none" stroke="var(--grape)" stroke-width="2.8" stroke-linecap="round" />
         ${dots}
+        ${hits}
         ${labels}
       </svg>`;
     }
 
     function renderHeatmap() {
-      document.getElementById('heatmap-grid').innerHTML = `<div class="heatmap-grid" aria-label="近 1 年打卡热力图">${HEATMAP_52W.map((col) => `
-        <div class="hm-col">${col.map((lvl) => `<div class="hm-cell ${lvl ? 'hm-l' + lvl : ''}"></div>`).join('')}</div>
+      const select = document.getElementById('heatmap-years');
+      if (!select.options.length) {
+        select.innerHTML = HEATMAP_YEARS.map((y) =>
+          `<option value="${y}"${y === heatmapYear ? ' selected' : ''}>${y} 年</option>`
+        ).join('');
+      }
+      select.value = String(heatmapYear);
+      const data = heatmapForYear(heatmapYear);
+      document.getElementById('heatmap-grid').innerHTML = `<div class="heatmap-grid" aria-label="${heatmapYear} 年打卡热力图">${data.map((col, w) => `
+        <div class="hm-col">${col.map((lvl, d) => {
+          const count = heatmapCount(lvl, w, d);
+          const date = heatmapDayLabel(heatmapYear, w, d);
+          const tip = count ? `${date} · ${count} 题` : `${date} · 未打卡`;
+          return `<div class="hm-cell ${lvl ? 'hm-l' + lvl : ''}" data-tip="${tip}"></div>`;
+        }).join('')}</div>
       `).join('')}</div>`;
     }
 
-    function renderHomeworks() {
-      document.getElementById('homework-list').innerHTML = `<div class="soft-list">${HOMEWORKS.map((h) => `
-        <div class="soft-row">
-          <span class="pill-badge ${h.type === '考试' ? 'pill-warn' : ''}">${h.type}</span>
-          <div class="soft-main"><strong>${h.title}</strong><span>${h.meta}</span></div>
-          <span class="pill-badge ${h.cls}">${h.status}</span>
-        </div>
-      `).join('')}</div>`;
-    }
+    document.addEventListener('pointerover', (e) => {
+      const t = e.target.closest('[data-tip]');
+      if (!t) return;
+      const r = t.getBoundingClientRect();
+      showTip(t.dataset.tip, r.left + r.width / 2, r.top);
+    });
+    document.addEventListener('pointerout', (e) => {
+      if (e.target.closest('[data-tip]')) hideTip();
+    });
+    window.addEventListener('scroll', hideTip, { passive: true });
 
-    function renderRecents() {
-      document.getElementById('recent-list').innerHTML = `<div class="recent-list">${RECENTS.map((r) => `
-        <div class="recent-row">
-          <span class="recent-status-dot" style="background:${r.ok ? 'var(--mint)' : 'var(--err)'}"></span>
-          <span class="recent-stem" title="${esc(r.stem)}">${esc(r.stem)}</span>
-          <span class="recent-time">${r.ok ? '答对' : '答错'} · ${r.time}</span>
+    function renderNotices() {
+      const pendingTodos = tasks.filter((t) => !t.done);
+      const todoNotice = pendingTodos.length
+        ? [{
+            type: '待办',
+            title: `今日还有 ${pendingTodos.length} 项待办未完成`,
+            meta: '22:00 截止提醒 · ' + pendingTodos.map((t) => t.text).slice(0, 2).join('、'),
+          }]
+        : [{
+            type: '待办',
+            title: '今日待办已全部完成',
+            meta: '22:00 不会触发未完成提醒',
+          }];
+      const items = [...todoNotice, ...CLASS_NOTICES];
+      document.getElementById('notices').innerHTML = `
+        <div class="c-head">
+          <h2 class="c-title">通知</h2>
         </div>
-      `).join('')}</div>`;
+        <div class="soft-list">${items.map((n) => `
+          <div class="soft-row">
+            <span class="pill-badge ${n.type === '待办' ? 'pill-warn' : ''}">${n.type}</span>
+            <div class="soft-main"><strong>${esc(n.title)}</strong><span>${esc(n.meta)}</span></div>
+            ${n.status ? `<span class="pill-badge ${n.cls}">${n.status}</span>` : ''}
+          </div>
+        `).join('')}</div>
+      `;
     }
 
     function renderTasks() {
-      const done = tasks.filter((t) => t.done).length;
       const listHtml = tasks.length
         ? `<ul class="task-list">${tasks.map((t) => `
             <li class="task-row ${t.done ? 'is-done' : ''}">
               <button type="button" class="task-chk" data-task-toggle="${t.id}" aria-label="完成">${t.done ? ICONS.check : ''}</button>
               <span class="task-txt" title="${esc(t.text)}">${esc(t.text)}</span>
-              <span class="pill-badge ${t.prio === '高' ? 'pill-err' : t.prio === '中' ? 'pill-warn' : 'pill-ok'}">${t.prio}</span>
               <button type="button" class="task-del" data-task-del="${t.id}" aria-label="删除">${ICONS.x}</button>
             </li>
           `).join('')}</ul>`
@@ -873,36 +919,27 @@
 
       document.getElementById('tasks').innerHTML = `
         <div class="c-head">
-          <h2 class="c-title"><span class="c-title-ic">${ICONS['check-sq']}</span>今日待办 <span class="pill-badge tabular">${done}/${tasks.length}</span></h2>
-          <button type="button" class="c-link" style="border:0;background:0;padding:0" data-task-ai>${ICONS.sparkle} 生成</button>
+          <h2 class="c-title">今日待办</h2>
         </div>
         <div class="task-composer">
           <input class="task-input" type="text" placeholder="添加今日待办，回车确认" data-task-input />
-          <div class="prio-pills" role="group" aria-label="优先级">
-            ${['高', '中', '低'].map((p) => `<button type="button" data-p="${p}" data-task-prio aria-pressed="${p === draftPrio}">${p}</button>`).join('')}
-          </div>
           <button type="button" class="bh-btn bh-btn-grape bh-btn-sm" data-task-add>添加</button>
+          <button type="button" class="bh-btn bh-btn-ghost bh-btn-sm" data-task-ai>AI生成</button>
         </div>
         ${listHtml}
       `;
     }
 
-    function renderLeaderboard() {
-      const unit = lbMetric === 'checkin' ? '天' : '题';
-      const rows = BOARDS[lbScope][lbMetric];
+    function renderBoardCard(id, title, metric, scope, attr) {
+      const unit = metric === 'checkin' ? '天' : '题';
+      const rows = BOARDS[scope][metric];
       const maxVal = Math.max(...rows.map((r) => r.value));
-      document.getElementById('leaderboard').innerHTML = `
+      document.getElementById(id).innerHTML = `
         <div class="c-head">
-          <h2 class="c-title"><span class="c-title-ic">${ICONS.trophy}</span>排行榜</h2>
-          <div class="lb-head-ctrls">
-            <div class="seg-track" role="group" aria-label="榜单范围">
-              <button type="button" data-lb-scope="all" aria-pressed="${lbScope === 'all'}">全站</button>
-              <button type="button" data-lb-scope="class" aria-pressed="${lbScope === 'class'}">班级</button>
-            </div>
-            <div class="seg-track" data-variant="gray" role="group" aria-label="榜单指标">
-              <button type="button" data-lb-metric="checkin" aria-pressed="${lbMetric === 'checkin'}">打卡</button>
-              <button type="button" data-lb-metric="count" aria-pressed="${lbMetric === 'count'}">题量</button>
-            </div>
+          <h2 class="c-title">${title}</h2>
+          <div class="seg-track" role="group" aria-label="${title}范围">
+            <button type="button" data-${attr}="all" aria-pressed="${scope === 'all'}">全站</button>
+            <button type="button" data-${attr}="class" aria-pressed="${scope === 'class'}">班级</button>
           </div>
         </div>
         <div class="lb-bar-list">${rows.map((r, i) => `
@@ -916,37 +953,50 @@
       `;
     }
 
+    function renderLeaderboards() {
+      renderBoardCard('leaderboard-checkin', '打卡榜', 'checkin', lbCheckinScope, 'lb-checkin-scope');
+      renderBoardCard('leaderboard-count', '刷题榜', 'count', lbCountScope, 'lb-count-scope');
+    }
+
     function init() {
       document.querySelectorAll('[data-ico]').forEach((el) => {
         el.innerHTML = ICONS[el.dataset.ico] || '';
       });
       renderTrend();
       renderHeatmap();
-      renderHomeworks();
-      renderRecents();
       renderTasks();
-      renderLeaderboard();
+      renderNotices();
+      renderLeaderboards();
     }
 
-    document.addEventListener('click', (e) => {
-      const scopeBtn = e.target.closest('[data-lb-scope]');
-      if (scopeBtn) { lbScope = scopeBtn.dataset.lbScope; renderLeaderboard(); return; }
-
-      const metricBtn = e.target.closest('[data-lb-metric]');
-      if (metricBtn) { lbMetric = metricBtn.dataset.lbMetric; renderLeaderboard(); return; }
-
-      const prioBtn = e.target.closest('[data-task-prio]');
-      if (prioBtn) {
-        draftPrio = prioBtn.dataset.p;
-        document.querySelectorAll('[data-task-prio]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === draftPrio)));
-        return;
+    document.getElementById('trend-chart').addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? 3 : -3;
+      const next = Math.min(60, Math.max(7, trendDays + delta));
+      if (next !== trendDays) {
+        trendDays = next;
+        renderTrend();
       }
+    }, { passive: false });
+
+    document.getElementById('heatmap-years').addEventListener('change', (e) => {
+      heatmapYear = Number(e.target.value);
+      renderHeatmap();
+    });
+
+    document.addEventListener('click', (e) => {
+      const csBtn = e.target.closest('[data-lb-checkin-scope]');
+      if (csBtn) { lbCheckinScope = csBtn.dataset.lbCheckinScope; renderLeaderboards(); return; }
+
+      const qBtn = e.target.closest('[data-lb-count-scope]');
+      if (qBtn) { lbCountScope = qBtn.dataset.lbCountScope; renderLeaderboards(); return; }
 
       const tog = e.target.closest('[data-task-toggle]');
       if (tog) {
         const id = Number(tog.dataset.taskToggle);
         tasks = tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
         renderTasks();
+        renderNotices();
         return;
       }
 
@@ -954,15 +1004,17 @@
       if (del) {
         tasks = tasks.filter((t) => t.id !== Number(del.dataset.taskDel));
         renderTasks();
+        renderNotices();
         return;
       }
 
       if (e.target.closest('[data-task-ai]')) {
         tasks.push(
-          { id: nextTaskId++, text: '复习错题本 10 道', prio: '高', done: false },
-          { id: nextTaskId++, text: '做完操作系统第 3 章练习', prio: '中', done: false }
+          { id: nextTaskId++, text: '复习错题本 10 道', done: false },
+          { id: nextTaskId++, text: '做完操作系统第 3 章练习', done: false }
         );
         renderTasks();
+        renderNotices();
         return;
       }
 
@@ -971,8 +1023,9 @@
         const input = add.closest('.task-composer').querySelector('[data-task-input]');
         const val = input.value.trim();
         if (!val) return;
-        tasks.push({ id: nextTaskId++, text: val, prio: draftPrio, done: false });
+        tasks.push({ id: nextTaskId++, text: val, done: false });
         renderTasks();
+        renderNotices();
       }
     });
 
@@ -980,8 +1033,9 @@
       if (e.key === 'Enter' && e.target.matches('[data-task-input]')) {
         const val = e.target.value.trim();
         if (!val) return;
-        tasks.push({ id: nextTaskId++, text: val, prio: draftPrio, done: false });
+        tasks.push({ id: nextTaskId++, text: val, done: false });
         renderTasks();
+        renderNotices();
       }
     });
 
