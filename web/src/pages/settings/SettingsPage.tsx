@@ -1,5 +1,6 @@
 import { AIModelsCard } from './AIModelsCard'
 import { AssistantFiles } from './AssistantFiles'
+import { ProfileCard } from './ProfileCard'
 import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useRef, useState } from 'react'
@@ -44,9 +45,13 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (hash === '#assistant-name') assistantInput.current?.focus()
-    if (hash === '#ai-models') {
+    if (hash === '#ai-models' || hash === '#profile') {
       const frame = requestAnimationFrame(() => {
-        document.getElementById('ai-models')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+        if (hash === '#profile') {
+          window.scrollTo({ top: 0, behavior: 'instant' })
+        } else {
+          document.getElementById('ai-models')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+        }
       })
       return () => cancelAnimationFrame(frame)
     }
@@ -126,6 +131,42 @@ export function SettingsPage() {
             <PageTitleIcon route="/settings" /><span>设置</span>
           </h1>
         </div>
+
+        <ProfileCard key={owner} />
+
+        <Card title="账号与安全">
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setPwd({ old: '', next: '' })
+                setDialog('password')
+              }}
+              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
+            >
+              修改密码
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialog('logout')}
+              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
+            >
+              退出登录
+            </button>
+            <button
+              type="button"
+              onClick={() => { setConfirmation(''); setDialog('destroy') }}
+              className="rounded-full px-4 py-2 text-[12px] font-bold"
+              style={{
+                color: 'var(--err)',
+                border: '2px solid var(--err)',
+                background: 'transparent',
+              }}
+            >
+              注销账号
+            </button>
+          </div>
+        </Card>
 
         <AIModelsCard>
           <form style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }} onSubmit={(event) => {
@@ -220,39 +261,6 @@ export function SettingsPage() {
             ))}
           </Card>
         )}
-        <Card title="账号与安全">
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setPwd({ old: '', next: '' })
-                setDialog('password')
-              }}
-              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              修改密码
-            </button>
-            <button
-              type="button"
-              onClick={() => setDialog('logout')}
-              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              退出登录
-            </button>
-            <button
-              type="button"
-              onClick={() => { setConfirmation(''); setDialog('destroy') }}
-              className="rounded-full px-4 py-2 text-[12px] font-bold"
-              style={{
-                color: 'var(--err)',
-                border: '2px solid var(--err)',
-                background: 'transparent',
-              }}
-            >
-              注销账号
-            </button>
-          </div>
-        </Card>
       </div>
 
       <Modal

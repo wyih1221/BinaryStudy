@@ -37,7 +37,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const { mode, setMode } = useTheme()
   const user = useAuth((s) => s.user)
   const assistantName = useAssistantName()
@@ -216,9 +216,9 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           >
             <Link
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 transition-all"
-              to="/profile"
-              aria-label="个人中心"
-              aria-current={isActive('/profile') ? 'page' : undefined}
+              to="/settings#profile"
+              aria-label="个人资料"
+              aria-current={isActive('/settings') && hash === '#profile' ? 'location' : undefined}
               style={{ border: 0 }}
               onClick={onCloseDrawer}
             >
@@ -270,13 +270,13 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
               <Link
                 to="/settings"
                 aria-label="设置"
-                aria-current={isActive('/settings') ? 'page' : undefined}
+                aria-current={isActive('/settings') && hash !== '#profile' ? 'page' : undefined}
                 title="设置"
                 onClick={onCloseDrawer}
                 className="flex size-8 shrink-0 items-center justify-center rounded-lg transition-all"
                 style={{ backgroundColor: 'var(--paper)', color: 'var(--ink-faint)' }}
               >
-                <NavigationIcon icon={settingsIcon} active={isActive('/settings')} />
+                <NavigationIcon icon={settingsIcon} active={isActive('/settings') && hash !== '#profile'} />
               </Link>
             </div>
           </div>

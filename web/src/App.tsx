@@ -53,7 +53,6 @@ const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQue
 const PracticePaperPage = lazyPage(() => import('./pages/practice/PracticePaperPage').then((module) => ({ default: module.PracticePaperPage })))
 const PracticePaperEditPage = lazyPage(() => import('./pages/practice/PracticePaperEditPage').then((module) => ({ default: module.PracticePaperEditPage })))
 const PracticeComprehensivePage = lazyPage(() => import('./pages/practice/PracticeComprehensivePage').then((module) => ({ default: module.PracticeComprehensivePage })))
-const ProfilePage = lazyPage(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
 const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
@@ -115,7 +114,6 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: '/schedule', Page: SchedulePage },
   { path: '/schedule/:tableId', Page: SchedulePage },
   { path: '/settings', Page: SettingsPage },
-  { path: '/profile', Page: ProfilePage },
   { path: '/demo', Page: DemoPage },
 ]
 
@@ -509,6 +507,7 @@ function AppRoutes() {
         <Route path="/landing" element={<RouteContent><IndexPage /></RouteContent>} />
 
         <Route element={<RequireAuth><AppShell><Outlet /></AppShell></RequireAuth>}>
+          <Route path="/profile" element={<Navigate to="/settings#profile" replace />} />
           <Route
             path="/library"
             element={

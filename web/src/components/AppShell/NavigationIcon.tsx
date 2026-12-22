@@ -34,10 +34,6 @@ const iconsByRoute = new Map([...learningNav, ...toolNav].map(({ href, icon }) =
 iconsByRoute.set('/settings', settingsIcon)
 
 export function PageTitleIcon({ route }: { route: string }) {
-  if (route === '/profile') {
-    return <img src={sidebarAvatar} width={24} height={24} className="size-6 shrink-0 rounded-full" style={{ objectFit: 'cover' }} alt="" />
-  }
-
   const icon = iconsByRoute.get(route)
   return icon ? <NavigationIcon icon={icon} title /> : null
 }
