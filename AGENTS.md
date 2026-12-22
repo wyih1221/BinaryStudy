@@ -9,6 +9,13 @@
 - **字号与层级**。全站界面最多使用 5 种字号。页面标题、区块标题、正文、辅助文字和控件文字按用途复用现有字号，同一层级、同一用途的内容使用相同字号。
 - **布局与对齐**。同类页面使用统一的内容宽度、页边距和区块间距，同类组件使用统一的内边距。同一断点下，标题、工具栏和主体内容按同一边界对齐，避免因内容长短或状态切换而偏移。
 - **同类页面参照**。新增或调整列表、详情、设置等页面时，先找一个现有的同类页面，沿用它的布局和组件。若同类页面已有多套做法，先确定哪一套作为基准。
+- **双子星按钮**。操作按钮统一复用 `web/src/styles/site-base.css` 的双子星样式。主要操作用 `.bh-btn.bh-btn-grape`，次要操作用 `.bh-btn.bh-btn-ghost`，参照练习页的「继续练习」和「交卷」。保留现有 `::before` 底板的悬停和按压动效。红色按钮样式待用户指定。
+- **搜索框**。以题库「搜索题号、题干或解析」为准，复用 `web/src/components/SearchInput.tsx` 的 `SearchInput`。外框是 `.v41-tb-search`，搜索图标是 `.v41-tb-ico`，输入区是 `.v41-tb-input`，清空按钮是 `.v41-tb-clear`，样式定义在 `web/src/styles/site-base.css`。题库用 `LibraryFilterPanel.module.css` 的 `.searchWrap` 和 `.searchInput` 控制外部布局与宽度。
+- **下拉选择器**。多选筛选以下拉展开的「题目难度范围」为准，复用 `web/src/pages/library/LibraryFilterPanel.module.css` 中的 `.popAnchor`（定位）、`.comboBtn`（触发器）、`.comboBtnOpen`（展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。
+- **分段切换控件**。参照题库「官方题库 / 我的题库」，复用 `web/src/components/SegmentedSlider.tsx` 的 `SegmentedSlider`，使用 `variant="gray"`。对应 `SegmentedSlider.css` 的 `.seg-track`（轨道）、`.seg-track > button`（选项）与 `.seg-pill`（滑动选中底板）。最多用于 5 个选项，超过 5 个时使用其他选择控件。
+- **标题下文案**。页面标题和区块标题下不加用于解释或介绍功能的小字。优先通过布局、控件标签和交互反馈让用户理解页面。
+- **卡片**。以首页「今日待办」外层卡片为准。基础类复用 `web/src/styles/site-base.css` 的 `.v3-card`，内边距、圆角与投影参照 `web/src/pages/dashboard/DashboardPage.module.css` 的 `.panelCard`，标题参照同文件的 `.panelHeader` 和 `.panelHeader h2`。
+- **滚动条**。统一复用 `web/src/styles/global.css` 的 `::-webkit-scrollbar`、`::-webkit-scrollbar-track`、`::-webkit-scrollbar-thumb` 与 `::-webkit-scrollbar-thumb:hover`。宽高 `8px`，轨道透明，滑块用 `var(--grape-soft2)` 和 `9999px` 圆角，悬停用 `var(--grape)`。保留同文件的 `scrollbar-width: thin` 和 `scrollbar-color` 兼容规则。
 
 ## PM
 
