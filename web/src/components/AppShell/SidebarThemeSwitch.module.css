@@ -29,14 +29,14 @@
 }
 
 .track {
-  --track-edge: color-mix(in srgb, var(--sky) 38%, var(--line));
+  --track-edge: color-mix(in srgb, var(--sky) 86%, var(--ink));
   display: block;
   position: relative;
   width: 5.625em;
   height: 2.5em;
   overflow: hidden;
   border-radius: var(--radius);
-  background-color: color-mix(in srgb, var(--sky) 42%, var(--sky-soft));
+  background-color: var(--sky);
   transition: background-color var(--transition);
 }
 
