@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>打卡榜 & 刷题榜 · PM 候选稿（6 版）</title>
+  <style>
+    :root {
+      --cream: #f4f5fb;
+      --cream-deep: #e8eaf3;
+      --paper: #ffffff;
+      --paper-2: #f8f9fd;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #64748b;
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --line: #e6e8f0;
+      --card-shadow: 0 10px 30px -12px rgba(16, 24, 40, 0.14), 0 2px 6px -2px rgba(16, 24, 40, 0.04);
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --r-sm: 12px;
+      --r-md: 18px;
+      --r-lg: 24px;
+      --r-pill: 9999px;
+
+      /* 全页严格 5 档字号：24 / 20 / 16 / 14 / 12 px */
+      --fs-xl: 24px;
+      --fs-lg: 20px;
+      --fs-md: 16px;
+      --fs-sm: 14px;
+      --fs-xs: 12px;
+    }
+
+    html.dark {
+      --cream: #131325;
+      --cream-deep: #1b1b33;
+      --paper: #20203a;
+      --paper-2: #262644;
+      --ink: #e5e7f2;
+      --ink-soft: #a5b4fc;
+      --ink-faint: #8e96b2;
+      --grape: #818cf8;
+      --grape-deep: #a5b4fc;
+      --grape-soft: #26254a;
+      --grape-soft2: rgba(129, 140, 248, 0.22);
+      --line: #313159;
+      --card-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.56);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font-family: inherit; color: inherit; }
+    ul, ol { margin: 0; padding: 0; list-style: none; }
+    h1, h2, h3, p { margin: 0; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .pm-board {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 20px 56px;
+      display: grid;
+      gap: 24px;
+    }
+
+    .pm-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .pm-head h1 { font-size: var(--fs-xl); font-weight: 800; }
+    .pm-head p { font-size: var(--fs-sm); color: var(--ink-faint); margin-top: 2px; }
+
+    .seg-track {
+      --seg-bg: #eef2ff;
+      --seg-ink: #4f46e5;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: var(--r-pill);
+      background: var(--seg-bg);
+    }
+    .seg-track[data-variant='gray'] { --seg-bg: #e8eaf3; --seg-ink: #64748b; }
+    html.dark .seg-track { --seg-bg: #28264d; --seg-ink: #b9bfff; }
+    html.dark .seg-track[data-variant='gray'] { --seg-bg: #2b2c48; --seg-ink: #b6bdd8; }
+    .seg-track > button {
+      border: 0;
+      border-radius: var(--r-pill);
+      padding: 5px 11px;
+      background: transparent;
+      color: var(--seg-ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .seg-track > button[aria-pressed='true'] {
+      background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(61, 91, 216, 0.30);
+    }
+
+    .group { display: grid; gap: 12px; }
+    .group-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+      padding: 0 4px;
+    }
+    .badge {
+      padding: 2px 10px;
+      border-radius: var(--r-pill);
+      background: linear-gradient(135deg, #546ef0 0%, #3d5bd8 100%);
+      color: #fff;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .group-meta h2 { font-size: var(--fs-md); font-weight: 800; }
+    .group-meta span { font-size: var(--fs-xs); color: var(--ink-faint); }
+
+    .pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    @media (max-width: 780px) { .pair { grid-template-columns: 1fr; } }
+
+    .v3-card {
+      background: var(--paper);
+      border-radius: var(--r-lg);
+      box-shadow: var(--card-shadow);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+    .c-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .c-title { font-size: var(--fs-md); font-weight: 800; }
+
+    /* ---------- A: 领奖台 Podium ---------- */
+    .podium {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      align-items: end;
+      padding-top: 6px;
+    }
+    .pod-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      text-align: center;
+    }
+    .pod-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--r-pill);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: var(--fs-sm);
+      font-weight: 800;
+    }
+    .pod-avatar.is-me { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--grape); }
+    .pod-name {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pod-step {
+      width: 100%;
+      border-radius: 14px 14px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      color: #fff;
+      font-weight: 800;
+    }
+    .pod-step strong { font-size: var(--fs-lg); line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .pod-step span { font-size: var(--fs-xs); opacity: 0.88; }
+    .pod-1 { height: 82px; background: linear-gradient(160deg, #f59e0b 0%, #d97706 100%); }
+    .pod-2 { height: 64px; background: linear-gradient(160deg, #6366f1 0%, #4338ca 100%); }
+    .pod-3 { height: 52px; background: linear-gradient(160deg, #10b981 0%, #059669 100%); }
+
+    .rest-rows { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .rest-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      border-radius: var(--r-sm);
+      background: var(--paper-2);
+      font-size: var(--fs-sm);
+    }
+    .rest-row.is-me { background: var(--grape-soft); color: var(--grape-deep); }
+    .rest-row strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+    .rest-rank { width: 20px; font-size: var(--fs-xs); font-weight: 800; color: var(--ink-faint); text-align: center; }
+
+    /* ---------- B: 棒棒糖散点榜 Lollipop ---------- */
+    .lolli-list { display: grid; gap: 14px; }
+    .lolli-row {
+      display: grid;
+      grid-template-columns: 20px 68px minmax(0, 1fr) 52px;
+      align-items: center;
+      gap: 10px;
+      font-size: var(--fs-sm);
+    }
+    .lolli-track {
+      position: relative;
+      height: 16px;
+      display: flex;
+      align-items: center;
+    }
+    .lolli-base {
+      position: absolute;
+      inset-inline: 0;
+      height: 2px;
+      background: var(--line);
+      border-radius: var(--r-pill);
+    }
+    .lolli-stem {
+      position: absolute;
+      left: 0;
+      height: 3px;
+      border-radius: var(--r-pill);
+    }
+    .lolli-dot {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: var(--r-pill);
+      transform: translateX(-50%);
+      border: 3px solid var(--paper);
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.22);
+    }
+
+    /* ---------- C: 同心圆环图 Radial Orbit ---------- */
+    .orbit-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 152px;
+      gap: 16px;
+      align-items: center;
+    }
+    @media (max-width: 460px) { .orbit-layout { grid-template-columns: 1fr; justify-items: center; } }
+    .orbit-list { display: grid; gap: 10px; width: 100%; }
+    .orbit-item {
+      display: grid;
+      grid-template-columns: 12px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-sm);
+    }
+    .orbit-dot { width: 10px; height: 10px; border-radius: var(--r-pill); }
+    .orbit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .orbit-item.is-me .orbit-name { color: var(--grape-deep); font-weight: 800; }
+    .orbit-val { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* ---------- D: 纵向柱状榜 Vertical Bars ---------- */
+    .vbar-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      align-items: end;
+      height: 186px;
+      padding-top: 8px;
+    }
+    .vbar-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      height: 100%;
+      min-width: 0;
+    }
+    .vbar-val { font-size: var(--fs-xs); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .vbar-bar {
+      width: 100%;
+      max-width: 42px;
+      border-radius: 12px 12px 6px 6px;
+      min-height: 18px;
+    }
+    .vbar-name {
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .vbar-name.is-me { color: var(--grape-deep); font-weight: 800; }
+
+    /* ---------- E: 半圆弧仪表榜 Semi-Arc Gauge ---------- */
+    .arc-wrap {
+      display: grid;
+      justify-items: center;
+      gap: 10px;
+    }
+    .arc-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      text-align: center;
+    }
+    .arc-chip {
+      display: grid;
+      gap: 2px;
+      padding: 6px 4px;
+      border-radius: var(--r-sm);
+      background: var(--paper-2);
+      font-size: var(--fs-xs);
+    }
+    .arc-chip.is-me { background: var(--grape-soft); color: var(--grape-deep); }
+    .arc-chip strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+    .arc-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ---------- F: 渐变头像行 Avatar Rows ---------- */
+    .av-list { display: grid; gap: 8px; }
+    .av-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: var(--r-md);
+      background: var(--paper-2);
+      min-width: 0;
+    }
+    .av-row.is-me {
+      background: var(--grape-soft);
+      box-shadow: 0 0 0 1px var(--grape-soft2) inset;
+    }
+    .av-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--r-pill);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: var(--fs-sm);
+      font-weight: 800;
+      flex: none;
+    }
+    .av-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+    .av-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .av-name { font-size: var(--fs-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .av-val { font-size: var(--fs-sm); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .av-line { height: 4px; border-radius: var(--r-pill); background: var(--cream-deep); overflow: hidden; }
+    .av-fill { height: 100%; border-radius: var(--r-pill); }
+  </style>
+</head>
+<body>
+  <main class="pm-board">
+    <header class="pm-head">
+      <div>
+        <h1>打卡榜 & 刷题榜 · 6 版候选样式</h1>
+        <p>均支持「全站 / 班级」切换与深浅色预览，选定一版后直接替换进 dashboard-diy.html。</p>
+      </div>
+      <div class="seg-track" data-variant="gray" role="group" aria-label="主题模式">
+        <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
+        <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+      </div>
+    </header>
+
+    <div id="mount" style="display:grid;gap:28px"></div>
+  </main>
+
+  <script>
+    const COLORS = ['#f59e0b', '#6366f1', '#10b981', '#3b82f6', '#a855f7'];
+    const BOARDS = {
+      all: {
+        checkin: [
+          { rank: 1, name: '林小北', value: 68 },
+          { rank: 2, name: '陈思远', value: 57 },
+          { rank: 3, name: '弥彦', value: 41, me: true },
+          { rank: 4, name: '周书瑶', value: 39 },
+          { rank: 5, name: '吴浩然', value: 33 },
+        ],
+        count: [
+          { rank: 1, name: '陈思远', value: 842 },
+          { rank: 2, name: '林小北', value: 790 },
+          { rank: 3, name: '周书瑶', value: 634 },
+          { rank: 4, name: '弥彦', value: 528, me: true },
+          { rank: 5, name: '吴浩然', value: 491 },
+        ],
+      },
+      class: {
+        checkin: [
+          { rank: 1, name: '弥彦', value: 41, me: true },
+          { rank: 2, name: '陆子昂', value: 36 },
+          { rank: 3, name: '许知夏', value: 29 },
+          { rank: 4, name: '赵一鸣', value: 24 },
+          { rank: 5, name: '沈佳宁', value: 18 },
+        ],
+        count: [
+          { rank: 1, name: '陆子昂', value: 560 },
+          { rank: 2, name: '弥彦', value: 528, me: true },
+          { rank: 3, name: '许知夏', value: 412 },
+          { rank: 4, name: '赵一鸣', value: 355 },
+          { rank: 5, name: '沈佳宁', value: 290 },
+        ],
+      },
+    };
+
+    const PLANS = [
+      { id: 'A', name: '领奖台 Podium', desc: '2-1-3 阶梯冠军台 + 下方 4-5 名精简行，仪式感最强' },
+      { id: 'B', name: '棒棒糖散点 Lollipop', desc: '细轨道 + 立体圆点，比粗进度条更轻盈高级' },
+      { id: 'C', name: '同心圆环图 Radial Orbit', desc: '左名次列表 + 右 5 层圆弧，视觉辨识度高' },
+      { id: 'D', name: '纵向阶梯柱 Vertical Bars', desc: '5 根渐变圆角竖柱，强弱差距一目了然' },
+      { id: 'E', name: '半圆彩虹弧 Semi-Arc Gauge', desc: '顶部半圆仪表弧 + 下方紧凑名次格，高度平衡' },
+      { id: 'F', name: '头像胶囊行 Avatar Rows', desc: '首字渐变头像 + 高亮「我」+ 底部细进度线，更有社交感' },
+    ];
+
+    const scopeState = {};
+    PLANS.forEach((p) => { scopeState[`${p.id}-checkin`] = 'all'; scopeState[`${p.id}-count`] = 'all'; });
+
+    function label(r) { return r.me ? `${r.name}(我)` : r.name; }
+    function ini(name) { return name.slice(0, 1); }
+
+    function renderBody(planId, rows, unit) {
+      const maxVal = Math.max(...rows.map((r) => r.value));
+
+      if (planId === 'A') {
+        const [r1, r2, r3, r4, r5] = rows;
+        const order = [{ r: r2, cls: 'pod-2', c: COLORS[1] }, { r: r1, cls: 'pod-1', c: COLORS[0] }, { r: r3, cls: 'pod-3', c: COLORS[2] }];
+        return `
+          <div class="podium">
+            ${order.map(({ r, cls, c }) => `
+              <div class="pod-col">
+                <span class="pod-avatar ${r.me ? 'is-me' : ''}" style="background:${c}">${ini(r.name)}</span>
+                <span class="pod-name">${label(r)}</span>
+                <div class="pod-step ${cls}"><strong>${r.value}</strong><span>${unit}</span></div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="rest-rows">
+            ${[r4, r5].map((r) => `
+              <div class="rest-row ${r.me ? 'is-me' : ''}">
+                <span class="rest-rank">${r.rank}</span>
+                <span>${label(r)}</span>
+                <strong>${r.value}${unit}</strong>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      if (planId === 'B') {
+        return `<div class="lolli-list">${rows.map((r, i) => {
+          const pct = Math.max(8, Math.round((r.value / maxVal) * 92));
+          return `
+            <div class="lolli-row">
+              <span style="font-size:var(--fs-xs);font-weight:800;color:${COLORS[i]};text-align:center">${r.rank}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${r.me ? 800 : 600};color:${r.me ? 'var(--grape-deep)' : 'inherit'}">${label(r)}</span>
+              <div class="lolli-track">
+                <span class="lolli-base"></span>
+                <span class="lolli-stem" style="width:${pct}%;background:${COLORS[i]}"></span>
+                <span class="lolli-dot" style="left:${pct}%;background:${COLORS[i]}"></span>
+              </div>
+              <strong class="tabular" style="text-align:right">${r.value}${unit}</strong>
+            </div>
+          `;
+        }).join('')}</div>`;
+      }
+
+      if (planId === 'C') {
+        const cap = Math.max(50, Math.ceil(maxVal / 50) * 50);
+        const rings = rows.map((r, i) => {
+          const rad = 66 - i * 11, c = 2 * Math.PI * rad, dash = c * (r.value / cap);
+          return `<circle cx="76" cy="76" r="${rad}" fill="none" stroke="var(--line)" stroke-width="7" opacity="0.55" />
+            <circle cx="76" cy="76" r="${rad}" fill="none" stroke="${COLORS[i]}" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 76 76)" />`;
+        }).join('');
+        return `
+          <div class="orbit-layout">
+            <ol class="orbit-list">${rows.map((r, i) => `
+              <li class="orbit-item ${r.me ? 'is-me' : ''}">
+                <span class="orbit-dot" style="background:${COLORS[i]}"></span>
+                <span class="orbit-name">${label(r)}</span>
+                <span class="orbit-val">${r.value}${unit}</span>
+              </li>
+            `).join('')}</ol>
+            <svg width="152" height="152" viewBox="0 0 152 152" aria-hidden="true">${rings}</svg>
+          </div>
+        `;
+      }
+
+      if (planId === 'D') {
+        return `<div class="vbar-grid">${rows.map((r, i) => {
+          const h = Math.max(18, Math.round((r.value / maxVal) * 124));
+          return `
+            <div class="vbar-col">
+              <span class="vbar-val">${r.value}${unit}</span>
+              <div class="vbar-bar" style="height:${h}px;background:linear-gradient(180deg, ${COLORS[i]} 0%, color-mix(in srgb, ${COLORS[i]} 65%, #312e81) 100%)"></div>
+              <span class="vbar-name ${r.me ? 'is-me' : ''}">${r.name}</span>
+            </div>
+          `;
+        }).join('')}</div>`;
+      }
+
+      if (planId === 'E') {
+        const cap = Math.max(50, Math.ceil(maxVal / 50) * 50);
+        const arcs = rows.map((r, i) => {
+          const rad = 98 - i * 15;
+          const semi = Math.PI * rad;
+          const dash = semi * (r.value / cap);
+          const d = `M ${116 - rad} 112 A ${rad} ${rad} 0 0 1 ${116 + rad} 112`;
+          return `<path d="${d}" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" opacity="0.55" />
+            <path d="${d}" fill="none" stroke="${COLORS[i]}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${semi.toFixed(1)}" />`;
+        }).join('');
+        return `
+          <div class="arc-wrap">
+            <svg width="232" height="122" viewBox="0 0 232 122" aria-hidden="true">${arcs}</svg>
+            <div class="arc-grid">${rows.map((r, i) => `
+              <div class="arc-chip ${r.me ? 'is-me' : ''}">
+                <strong style="color:${COLORS[i]}">#${r.rank}</strong>
+                <span>${r.name}</span>
+                <strong>${r.value}${unit}</strong>
+              </div>
+            `).join('')}</div>
+          </div>
+        `;
+      }
+
+      // F: 头像胶囊行
+      return `<div class="av-list">${rows.map((r, i) => {
+        const pct = Math.round((r.value / maxVal) * 100);
+        return `
+          <div class="av-row ${r.me ? 'is-me' : ''}">
+            <span class="av-circle" style="background:${COLORS[i]}">${ini(r.name)}</span>
+            <div class="av-body">
+              <div class="av-top">
+                <span class="av-name">${r.rank}. ${label(r)}</span>
+                <span class="av-val">${r.value}${unit}</span>
+              </div>
+              <div class="av-line"><div class="av-fill" style="width:${pct}%;background:${COLORS[i]}"></div></div>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
+
+    function renderAll() {
+      document.getElementById('mount').innerHTML = PLANS.map((p) => {
+        const cards = [
+          { metric: 'checkin', title: '打卡榜', unit: '天' },
+          { metric: 'count', title: '刷题榜', unit: '题' },
+        ].map(({ metric, title, unit }) => {
+          const key = `${p.id}-${metric}`;
+          const scope = scopeState[key];
+          return `
+            <section class="v3-card">
+              <div class="c-head">
+                <h3 class="c-title">${title}</h3>
+                <div class="seg-track" role="group" aria-label="${title}范围">
+                  <button type="button" data-lb-key="${key}" data-scope="all" aria-pressed="${scope === 'all'}">全站</button>
+                  <button type="button" data-lb-key="${key}" data-scope="class" aria-pressed="${scope === 'class'}">班级</button>
+                </div>
+              </div>
+              ${renderBody(p.id, BOARDS[scope][metric], unit)}
+            </section>
+          `;
+        }).join('');
+        return `
+          <section class="group">
+            <div class="group-meta">
+              <span class="badge">方案 ${p.id}</span>
+              <h2>${p.name}</h2>
+              <span>${p.desc}</span>
+            </div>
+            <div class="pair">${cards}</div>
+          </section>
+        `;
+      }).join('');
+    }
+
+    document.addEventListener('click', (e) => {
+      const themeBtn = e.target.closest('[data-theme-btn]');
+      if (themeBtn) {
+        document.documentElement.classList.toggle('dark', themeBtn.dataset.themeBtn === 'dark');
+        document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b === themeBtn)));
+        return;
+      }
+      const lbBtn = e.target.closest('[data-lb-key]');
+      if (lbBtn) {
+        scopeState[lbBtn.dataset.lbKey] = lbBtn.dataset.scope;
+        renderAll();
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
