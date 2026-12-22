@@ -111,7 +111,7 @@ export function LibraryPage() {
 
   function goPage(page: number) {
     pagination.setPage(page)
-    listTop.current?.scrollIntoView({ block: 'start' })
+    window.scrollTo({ top: 0 })
   }
 
   async function saveNewCustomQuestion(input: CustomQuestionInput) {

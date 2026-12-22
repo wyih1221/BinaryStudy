@@ -956,20 +956,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           onClick={togglePageQuestions}>{pageSelected ? '取消本页全选' : '全选本页'}</button>
                       </div>
                     </div>
-                    <div className={styles.pickerTopPager}>
-                      <Pagination
-                        variant="library"
-                        sticky={false}
-                        page={pickerPagination.page}
-                        pageCount={pickerPagination.pageCount}
-                        label="选题分页"
-                        onChange={(page) => {
-                          if (page === pickerPagination.page) return
-                          pickerPagination.setPage(page)
-                          pickerResultsRef.current?.scrollIntoView({ block: 'start' })
-                        }}
-                      />
-                    </div>
                     <div className="bh-lib-list">
                       {pickerPagination.items.map((q: Question) => {
                         const code = libraryQuestionCode(q)
@@ -1009,6 +995,18 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         )
                       })}
                     </div>
+                    <Pagination
+                      variant="library"
+                      sticky
+                      page={pickerPagination.page}
+                      pageCount={pickerPagination.pageCount}
+                      label="选题分页"
+                      onChange={(page) => {
+                        if (page === pickerPagination.page) return
+                        pickerPagination.setPage(page)
+                        window.scrollTo({ top: 0 })
+                      }}
+                    />
                   </div>
                 )}
               </Tabs.Panel>
