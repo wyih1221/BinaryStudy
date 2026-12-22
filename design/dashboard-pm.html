@@ -1,0 +1,1973 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学习总览 (/dashboard) · PM 重构候选稿（6 版）</title>
+  <style>
+    /* 沿用 web/src/styles/tokens.css 设计令牌（浅色 + 深色） */
+    :root {
+      --v3-bg: #eef2ff;
+      --cream: #f3f4f6;
+      --cream-deep: #e5e7eb;
+      --paper: #fff;
+      --paper-2: #fafafa;
+
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --peach: #f97316;
+      --peach-deep: #ea580c;
+      --peach-soft: #fed7aa;
+      --mango: #f59e0b;
+      --mango-deep: #d97706;
+      --mango-soft: #fef3c7;
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --sky: #3b82f6;
+      --sky-soft: #dbeafe;
+
+      --err: #ef4444;
+      --err-soft: #fee2e2;
+      --warn: #f59e0b;
+      --warn-soft: #fef3c7;
+
+      --line: #e5e7eb;
+      --line-strong: #d1d5db;
+
+      --shadow-sticker: 0 6px 0 0 rgba(30, 27, 75, 0.06), 0 12px 28px -8px rgba(79, 70, 229, 0.18);
+      --shadow-soft: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 8px 20px -10px rgba(79, 70, 229, 0.15);
+      --shadow-float: 0 10px 30px -12px rgba(79, 70, 229, 0.28);
+
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+      --r-sm: 12px;
+      --r-md: 18px;
+      --r-lg: 24px;
+      --r-xl: 32px;
+
+      /* 全页严格 5 档字号：24 / 20 / 16 / 13 / 12 px */
+      --fs-xl: 24px;
+      --fs-lg: 20px;
+      --fs-md: 16px;
+      --fs-sm: 13px;
+      --fs-xs: 12px;
+    }
+
+    html.dark {
+      --v3-bg: #161629;
+      --cream: #161629;
+      --cream-deep: #1e1e36;
+      --paper: #262646;
+      --paper-2: #2a2a4a;
+
+      --ink: #d1d5db;
+      --ink-soft: #9ca3af;
+      --ink-faint: #6b7280;
+
+      --grape: #818cf8;
+      --grape-deep: #a5b4fc;
+      --grape-soft: #1e1e36;
+      --grape-soft2: rgba(129, 140, 248, 0.18);
+      --peach: #fbbf24;
+      --peach-deep: #f59e0b;
+      --peach-soft: #422006;
+      --mango: #fbbf24;
+      --mango-deep: #fcd34d;
+      --mango-soft: rgba(251, 191, 36, 0.18);
+      --mint: #34d399;
+      --mint-deep: #6ee7b7;
+      --mint-soft: rgba(52, 211, 153, 0.18);
+      --sky: #60a5fa;
+      --sky-soft: rgba(96, 165, 250, 0.18);
+
+      --err: #f87171;
+      --err-soft: hsla(0, 91%, 71%, 0.18);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.18);
+
+      --line: #3f3f6f;
+      --line-strong: #4a4a7f;
+
+      --shadow-sticker: 0 6px 0 0 rgba(0, 0, 0, 0.3), 0 12px 28px -8px rgba(129, 140, 248, 0.22);
+      --shadow-soft: 0 2px 0 0 rgba(0, 0, 0, 0.2), 0 8px 20px -10px rgba(129, 140, 248, 0.18);
+      --shadow-float: 0 10px 30px -12px rgba(129, 140, 248, 0.32);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    button, input, select { font-family: inherit; color: inherit; }
+    a { color: inherit; text-decoration: none; }
+    ul, ol { margin: 0; padding: 0; list-style: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* ---------- PM 评审看板框架 ---------- */
+    .pm-board {
+      width: min(calc(100% - 32px), 1840px);
+      margin: 0 auto;
+      padding: 20px 0 64px;
+    }
+
+    .pm-header {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 18px 20px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-soft);
+    }
+
+    .pm-header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .pm-header h1 {
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: -0.3px;
+    }
+
+    .pm-header p {
+      color: var(--ink-faint);
+      font-size: var(--fs-sm);
+    }
+
+    .pm-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pm-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pm-nav a {
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .pm-nav a:hover {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+    }
+
+    .pm-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pm-seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      gap: 2px;
+    }
+
+    .pm-seg button {
+      height: 26px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .pm-seg button[aria-pressed='true'] {
+      background: var(--grape);
+      color: #fff;
+    }
+
+    .pm-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (min-width: 1280px) {
+      .pm-grid[data-layout='two'] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .candidate {
+      min-width: 0;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-soft);
+      overflow: hidden;
+    }
+
+    .cand-meta {
+      display: grid;
+      gap: 6px;
+      padding: 16px 20px;
+      background: var(--paper-2);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .cand-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .cand-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-md);
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .cand-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--grape);
+      color: #fff;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+
+    .cand-source {
+      font-size: var(--fs-xs);
+      color: var(--ink-soft);
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--grape-soft);
+      border: 1px solid var(--grape-soft2);
+    }
+
+    .cand-notes {
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+      line-height: 1.5;
+    }
+
+    .cand-stage {
+      padding: 20px;
+      background: var(--cream);
+      min-width: 0;
+    }
+
+    /* ---------- 通用复用组件 ---------- */
+    .d-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      padding: 16px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .d-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 28px;
+    }
+
+    .d-card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-md);
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .d-count {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      padding: 1px 8px;
+      border-radius: 999px;
+    }
+
+    .d-link {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--grape);
+      cursor: pointer;
+    }
+    .d-link:hover { text-decoration: underline; }
+
+    .d-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .d-btn:hover { background: var(--paper-2); border-color: var(--line-strong); }
+
+    .d-btn-primary {
+      background: var(--grape);
+      border-color: var(--grape);
+      color: #fff;
+    }
+    .d-btn-primary:hover { background: var(--grape-deep); border-color: var(--grape-deep); }
+
+    .d-btn-soft {
+      background: var(--grape-soft);
+      border-color: var(--grape-soft2);
+      color: var(--grape-deep);
+    }
+    .d-btn-soft:hover { background: var(--grape-soft2); }
+
+    .d-btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--ink-soft);
+      padding: 0 8px;
+    }
+    .d-btn-ghost:hover { background: var(--grape-soft); }
+
+    .d-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .d-seg button {
+      height: 24px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .d-seg button[aria-pressed='true'] {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .d-select {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+
+    .d-greeting {
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+      color: var(--ink);
+      letter-spacing: -0.3px;
+    }
+
+    .d-sub {
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+
+    /* 指标块 */
+    .kpi-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 680px) {
+      .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .kpi-tile {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+    }
+    .kpi-ic {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: var(--fs-xs);
+      flex: none;
+    }
+    .kpi-val {
+      font-size: var(--fs-lg);
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-val em {
+      font-style: normal;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+      margin-left: 3px;
+    }
+    .kpi-delta {
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      color: var(--ink-faint);
+    }
+    .kpi-delta.up { color: var(--mint-deep); }
+    .kpi-delta.warn { color: var(--peach-deep); }
+
+    /* 任务组件 */
+    .task-composer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .task-input {
+      flex: 1 1 130px;
+      min-width: 0;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      font-size: var(--fs-xs);
+      outline: none;
+    }
+    .task-input:focus { border-color: var(--grape); }
+
+    .task-list {
+      display: grid;
+      gap: 6px;
+      max-height: 164px;
+      overflow-y: auto;
+    }
+    .task-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      min-width: 0;
+    }
+    .task-row.is-done .task-txt {
+      text-decoration: line-through;
+      color: var(--ink-faint);
+    }
+    .task-chk {
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      border: 1.5px solid var(--line-strong);
+      background: var(--paper);
+      display: grid;
+      place-items: center;
+      font-size: var(--fs-xs);
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      flex: none;
+    }
+    .task-row.is-done .task-chk {
+      background: var(--mint);
+      border-color: var(--mint);
+    }
+    .task-txt {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+    .prio-tag {
+      flex: none;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .prio-高 { background: var(--err-soft); color: var(--err); }
+    .prio-中 { background: var(--mango-soft); color: var(--mango-deep); }
+    .prio-低 { background: var(--mint-soft); color: var(--mint-deep); }
+    .task-del {
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      font-size: var(--fs-sm);
+      cursor: pointer;
+      padding: 0 4px;
+      line-height: 1;
+    }
+    .task-del:hover { color: var(--err); }
+
+    /* 课程行 */
+    .course-list { display: grid; gap: 6px; }
+    .course-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      font-size: var(--fs-xs);
+      min-width: 0;
+    }
+    .course-time {
+      flex: none;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .course-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 700;
+    }
+    .course-room {
+      flex: none;
+      color: var(--ink-faint);
+    }
+
+    /* 作业行 */
+    .hw-list { display: grid; gap: 6px; }
+    .hw-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      min-width: 0;
+    }
+    .hw-badge {
+      flex: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .hw-body { flex: 1; min-width: 0; }
+    .hw-title {
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hw-meta { font-size: var(--fs-xs); color: var(--ink-faint); }
+    .hw-status { flex: none; font-size: var(--fs-xs); font-weight: 700; }
+
+    /* 最近练习 */
+    .recent-list { display: grid; }
+    .recent-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 0;
+      font-size: var(--fs-xs);
+      min-width: 0;
+    }
+    .recent-row + .recent-row { border-top: 1px solid var(--line); }
+    .recent-stem {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .recent-meta { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-faint); }
+    .dot-ok { width: 7px; height: 7px; border-radius: 999px; background: var(--mint); display: inline-block; }
+    .dot-err { width: 7px; height: 7px; border-radius: 999px; background: var(--err); display: inline-block; }
+
+    /* 排行榜 */
+    .lb-wrap { display: grid; gap: 10px; }
+    .lb-orbit {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 128px;
+      gap: 12px;
+      align-items: center;
+    }
+    @media (max-width: 520px) {
+      .lb-orbit { grid-template-columns: 1fr; justify-items: center; }
+    }
+    .lb-list { display: grid; gap: 7px; width: 100%; }
+    .lb-item {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-xs);
+    }
+    .lb-rank { font-weight: 800; text-align: center; }
+    .lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .lb-item.is-me .lb-name { color: var(--grape-deep); font-weight: 800; }
+    .lb-val { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .lb-bar-row {
+      display: grid;
+      grid-template-columns: 20px 68px minmax(0, 1fr) 48px;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-xs);
+    }
+    .lb-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--cream);
+      overflow: hidden;
+    }
+    .lb-fill { height: 100%; border-radius: 999px; }
+
+    /* SVG 柱状图与进度条 */
+    .chart-svg { width: 100%; height: auto; display: block; }
+    .bar-list { display: grid; gap: 10px; }
+    .bar-item { display: grid; gap: 4px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: var(--fs-xs); }
+    .bar-head strong { font-weight: 700; }
+    .bar-head span { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+    .bar-track { height: 10px; border-radius: 999px; background: var(--cream); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+
+    /* ---------- 方案专属布局 ---------- */
+    .scheme { display: grid; gap: 14px; min-width: 0; }
+
+    /* 方案 A: shadcn Classic Analytics */
+    .a-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .a-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .a-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 760px) { .a-main { grid-template-columns: 1fr; } }
+    .a-col { display: grid; gap: 12px; min-width: 0; }
+    .a-lb-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 680px) { .a-lb-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .a-lb-pill {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      display: grid;
+      gap: 2px;
+      font-size: var(--fs-xs);
+    }
+    .a-lb-pill.is-me { border-color: var(--grape); background: var(--grape-soft); }
+
+    /* 方案 B: Bento Grid */
+    .b-row1 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+      gap: 12px;
+    }
+    .b-hero {
+      border-radius: var(--r-md);
+      padding: 16px;
+      color: #fff;
+      background: linear-gradient(135deg, #5648d8 0%, #3a2a92 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .b-hero h3 { font-size: var(--fs-lg); font-weight: 800; line-height: 1.25; }
+    .b-hero p { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.86); }
+    .b-hero-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      align-self: flex-start;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 10px;
+      background: #fff;
+      color: #3a2a92;
+      font-size: var(--fs-xs);
+      font-weight: 800;
+    }
+    .b-row2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 12px;
+    }
+    .b-row3 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.85fr);
+      gap: 12px;
+    }
+    @media (max-width: 860px) {
+      .b-row1, .b-row2, .b-row3 { grid-template-columns: 1fr; }
+    }
+
+    /* 方案 C: Split Study Workspace */
+    .c-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .c-grid { grid-template-columns: 1fr; } }
+    .c-col { display: grid; gap: 12px; min-width: 0; }
+    .c-alert {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--peach-soft);
+      color: var(--peach-deep);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    html.dark .c-alert { color: var(--peach); }
+    .c-quick {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 520px) { .c-quick { grid-template-columns: 1fr; } }
+    .c-qtile {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .c-qtile:hover { border-color: var(--grape); color: var(--grape-deep); }
+
+    /* 方案 D: Command Hub */
+    .d-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .d-kpis-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+    }
+    .d-kpi-sep {
+      padding-right: 18px;
+      border-right: 1px solid var(--line);
+    }
+    .d-kpi-sep:last-child { border-right: 0; padding-right: 0; }
+    .d-kpi-lbl { font-size: var(--fs-xs); color: var(--ink-faint); font-weight: 600; }
+    .d-kpi-num { font-size: var(--fs-lg); font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .d-kpi-num em { font-style: normal; font-size: var(--fs-xs); color: var(--ink-faint); margin-left: 2px; }
+    .d-pods {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 780px) { .d-pods { grid-template-columns: 1fr; } }
+    .d-divider { height: 1px; background: var(--line); margin: 2px 0; }
+    .d-sec-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--fs-xs);
+      font-weight: 800;
+      color: var(--ink-faint);
+    }
+    .d-recent-bar {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--line);
+      background: var(--paper);
+    }
+    @media (max-width: 680px) { .d-recent-bar { grid-template-columns: 1fr; } }
+    .d-recent-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+    .d-rchip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      font-size: var(--fs-xs);
+      max-width: 240px;
+    }
+    .d-rchip span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* 方案 E: Today-First */
+    .e-row1 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: 12px;
+    }
+    .e-goal-card {
+      flex-direction: row;
+      align-items: center;
+      gap: 16px;
+    }
+    @media (max-width: 520px) { .e-goal-card { flex-direction: column; align-items: flex-start; } }
+    .e-goal-copy { display: grid; gap: 6px; min-width: 0; flex: 1; }
+    .e-row2, .e-row3 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .e-row1, .e-row2, .e-row3 { grid-template-columns: 1fr; }
+    }
+
+    /* 方案 F: Clean Card Deck */
+    .f-hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-radius: var(--r-md);
+      color: #fff;
+      background: linear-gradient(135deg, #5648d8 0%, #3a2a92 100%);
+      box-shadow: var(--shadow-float);
+    }
+    .f-hero h3 { font-size: var(--fs-lg); font-weight: 800; }
+    .f-hero p { font-size: var(--fs-xs); color: rgba(255, 255, 255, 0.86); }
+    .f-entry-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 680px) { .f-entry-strip { grid-template-columns: 1fr; } }
+    .f-entry {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--line);
+      background: var(--paper);
+      box-shadow: var(--shadow-soft);
+      font-size: var(--fs-xs);
+    }
+    .f-entry strong { display: block; font-size: var(--fs-sm); font-weight: 800; }
+    .f-entry span { color: var(--ink-faint); }
+    .f-entry-ic {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex: none;
+      font-size: var(--fs-md);
+    }
+    .f-deck {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: stretch;
+    }
+    @media (max-width: 780px) { .f-deck { grid-template-columns: 1fr; } }
+
+    .f-card {
+      box-shadow: var(--shadow-soft);
+    }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-header">
+      <div class="pm-header-top">
+        <div>
+          <h1>学习总览 (/dashboard) · PM 重构候选稿（6 版）</h1>
+          <p>复用 tokens.css 浅/深色令牌与 5 档字号（24 / 20 / 16 / 13 / 12 px）。所有候选稿含完整业务模块（指标、四科正确率、今日课程、今日待办、作业提醒、排行榜、快捷入口、最近练习），可直接交互试用。</p>
+        </div>
+        <div class="pm-controls">
+          <div class="pm-seg" role="group" aria-label="布局模式">
+            <button type="button" data-layout-btn="two" aria-pressed="true">并排 2 列</button>
+            <button type="button" data-layout-btn="one" aria-pressed="false">单列全宽</button>
+          </div>
+          <div class="pm-seg" role="group" aria-label="主题模式">
+            <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
+            <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
+      </div>
+      <div class="pm-toolbar">
+        <nav class="pm-nav" aria-label="快速跳转">
+          <a href="#plan-a">A · shadcn Classic</a>
+          <a href="#plan-b">B · Bento 便当盒</a>
+          <a href="#plan-c">C · Split 工作台</a>
+          <a href="#plan-d">D · Command Hub</a>
+          <a href="#plan-e">E · Today-First</a>
+          <a href="#plan-f">F · Clean Card Deck</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="pm-grid" id="pm-grid" data-layout="two">
+      <!-- ==================== 方案 A ==================== -->
+      <article class="candidate" id="plan-a">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 A</span>shadcn/ui Classic Analytics</div>
+            <span class="cand-source">参考：ui.shadcn.com/examples/dashboard</span>
+          </div>
+          <div class="cand-notes">去掉大面积紫色 Hero，用极简顶栏 + 4 张等宽 KPI 卡开篇；主体 7:5 分栏，右侧将课程与作业收进切换 Tab，底部横条排行榜收尾。适合追求理性、清爽分析感。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="scheme">
+            <div class="a-top">
+              <div>
+                <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+                <p class="d-sub">今天已完成 14 道题，距目标还差 6 道 · 计组正确率最低（64%）</p>
+              </div>
+              <div class="a-actions">
+                <a href="javascript:void(0)" class="d-btn d-btn-primary">做官方真题 →</a>
+                <a href="javascript:void(0)" class="d-btn">错题本 (9)</a>
+                <a href="javascript:void(0)" class="d-btn">班级</a>
+              </div>
+            </div>
+
+            <div class="kpi-grid-4">
+              <div class="kpi-tile">
+                <div class="kpi-top"><span>今日题量</span><span class="kpi-ic" style="background:var(--grape-soft);color:var(--grape)">📝</span></div>
+                <div class="kpi-val">14<em>题</em></div>
+                <div class="kpi-delta up">目标 20 题 · 70%</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-top"><span>连续打卡</span><span class="kpi-ic" style="background:var(--mint-soft);color:var(--mint-deep)">🔥</span></div>
+                <div class="kpi-val">41<em>天</em></div>
+                <div class="kpi-delta up">本周全勤</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-top"><span>总正确率</span><span class="kpi-ic" style="background:var(--sky-soft);color:var(--sky)">🎯</span></div>
+                <div class="kpi-val">82<em>%</em></div>
+                <div class="kpi-delta up">较上周 +3%</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-top"><span>待复习错题</span><span class="kpi-ic" style="background:var(--mango-soft);color:var(--mango-deep)">❗</span></div>
+                <div class="kpi-val">9<em>道</em></div>
+                <div class="kpi-delta warn">计组占 4 道</div>
+              </div>
+            </div>
+
+            <div class="a-main">
+              <div class="a-col">
+                <section class="d-card">
+                  <div class="d-card-head">
+                    <h3 class="d-card-title">📊 四科正确率</h3>
+                    <span class="d-sub">共作答 200 题</span>
+                  </div>
+                  <div data-mastery-chart="bar"></div>
+                </section>
+                <section class="d-card">
+                  <div class="d-card-head">
+                    <h3 class="d-card-title">📝 最近练习</h3>
+                    <a href="javascript:void(0)" class="d-link">查看全部 ›</a>
+                  </div>
+                  <div data-recent-list></div>
+                </section>
+              </div>
+
+              <div class="a-col">
+                <section class="d-card" data-task-widget="a"></section>
+                <section class="d-card" data-tabs-widget>
+                  <div class="d-card-head">
+                    <div class="d-seg" role="tablist">
+                      <button type="button" data-tab-btn="courses" aria-pressed="true">今日课程 (2)</button>
+                      <button type="button" data-tab-btn="hw" aria-pressed="false">作业提醒 (3)</button>
+                    </div>
+                    <a href="javascript:void(0)" class="d-link">课表 ›</a>
+                  </div>
+                  <div data-tab-panel="courses"></div>
+                  <div data-tab-panel="hw" hidden></div>
+                </section>
+              </div>
+            </div>
+
+            <section class="d-card" data-lb-widget="strip"></section>
+          </div>
+        </div>
+      </article>
+
+      <!-- ==================== 方案 B ==================== -->
+      <article class="candidate" id="plan-b">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 B</span>Bento Grid 便当盒总览</div>
+            <span class="cand-source">参考：shadcnblocks.com / 21st.dev Bento</span>
+          </div>
+          <div class="cand-notes">首行用紧凑行动 Hero（1fr）与 2×2 KPI 格（1.6fr）并排，显著压缩首屏高度；次行双图表对称；末行待办、日程作业、最近练习+班级三列收口。信息密度与视觉节奏最平衡。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="scheme">
+            <div class="a-top">
+              <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+              <span class="d-sub">12 月 22 日 · 第 14 周</span>
+            </div>
+
+            <div class="b-row1">
+              <div class="b-hero">
+                <div>
+                  <h3>攻克错题，今天再上一星</h3>
+                  <p style="margin-top:6px">今日已完成 14 题，待复习错题 9 道，建议先攻克计算机组成原理。</p>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                  <a href="javascript:void(0)" class="b-hero-cta">做官方真题 →</a>
+                  <a href="javascript:void(0)" class="d-btn" style="background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28);color:#fff">错题本</a>
+                </div>
+              </div>
+
+              <div class="kpi-grid-2">
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>今日题量</span><span class="kpi-ic" style="background:var(--grape-soft);color:var(--grape)">📝</span></div>
+                  <div class="kpi-val">14<em>题</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>连续打卡</span><span class="kpi-ic" style="background:var(--mint-soft);color:var(--mint-deep)">🔥</span></div>
+                  <div class="kpi-val">41<em>天</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>总正确率</span><span class="kpi-ic" style="background:var(--sky-soft);color:var(--sky)">🎯</span></div>
+                  <div class="kpi-val">82<em>%</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>待复习错题</span><span class="kpi-ic" style="background:var(--mango-soft);color:var(--mango-deep)">❗</span></div>
+                  <div class="kpi-val">9<em>道</em></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="b-row2">
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📊 四科正确率</h3>
+                  <span class="d-sub">数据结构 / 计组 / 操作系统 / 计网</span>
+                </div>
+                <div data-mastery-chart="bar"></div>
+              </section>
+              <section class="d-card" data-lb-widget="orbit"></section>
+            </div>
+
+            <div class="b-row3">
+              <section class="d-card" data-task-widget="b"></section>
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📅 今日课程 & 作业</h3>
+                  <a href="javascript:void(0)" class="d-link">课表 ›</a>
+                </div>
+                <div data-course-list></div>
+                <div class="d-divider"></div>
+                <div data-hw-list></div>
+              </section>
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📝 最近练习</h3>
+                  <a href="javascript:void(0)" class="d-link">全部 ›</a>
+                </div>
+                <div data-recent-list></div>
+                <div class="d-divider"></div>
+                <a href="javascript:void(0)" class="d-btn d-btn-soft" style="width:100%">前往班级 · 邀请码加入 ›</a>
+              </section>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ==================== 方案 C ==================== -->
+      <article class="candidate" id="plan-c">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 C</span>Split Study Workspace 双栏工作台</div>
+            <span class="cand-source">参考：Base UI / Linear Workspace</span>
+          </div>
+          <div class="cand-notes">左主学习分析流（60%）聚焦刷题与薄弱点提示，右执行边栏（40%）纵向串联今日课程、待办、作业与精简排行。职责分区清晰，适合桌面宽屏高频使用。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="c-grid">
+            <div class="c-col">
+              <div class="a-top">
+                <div>
+                  <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+                  <p class="d-sub">继续保持 41 天连续打卡记录</p>
+                </div>
+                <a href="javascript:void(0)" class="d-btn d-btn-primary">开始刷题 →</a>
+              </div>
+
+              <div class="kpi-grid-4">
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>今日</span></div>
+                  <div class="kpi-val">14<em>题</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>打卡</span></div>
+                  <div class="kpi-val">41<em>天</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>正确率</span></div>
+                  <div class="kpi-val">82<em>%</em></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-top"><span>错题</span></div>
+                  <div class="kpi-val">9<em>道</em></div>
+                </div>
+              </div>
+
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📊 四科正确率分析</h3>
+                  <span class="d-sub">总计 160 / 200 对</span>
+                </div>
+                <div class="c-alert">
+                  <span>薄弱提示：计算机组成原理正确率 64%，建议优先复习</span>
+                  <a href="javascript:void(0)" class="d-link">去专项练 ›</a>
+                </div>
+                <div data-mastery-chart="bar"></div>
+              </section>
+
+              <div class="c-quick">
+                <a href="javascript:void(0)" class="c-qtile"><span>🎯</span><span>做官方真题</span></a>
+                <a href="javascript:void(0)" class="c-qtile"><span>❗</span><span>复习错题本</span></a>
+                <a href="javascript:void(0)" class="c-qtile"><span>👥</span><span>我的班级</span></a>
+              </div>
+
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📝 最近练习</h3>
+                  <a href="javascript:void(0)" class="d-link">查看全部 ›</a>
+                </div>
+                <div data-recent-list></div>
+              </section>
+            </div>
+
+            <div class="c-col">
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📅 今日课程</h3>
+                  <a href="javascript:void(0)" class="d-link">课表 ›</a>
+                </div>
+                <div data-course-list></div>
+              </section>
+
+              <section class="d-card" data-task-widget="c"></section>
+
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📌 作业提醒</h3>
+                </div>
+                <div data-hw-list></div>
+              </section>
+
+              <section class="d-card" data-lb-widget="bars"></section>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ==================== 方案 D ==================== -->
+      <article class="candidate" id="plan-d">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 D</span>Command Hub 聚合指标条 + 最少卡片</div>
+            <span class="cand-source">参考：Vercel / Tremor Analytics</span>
+          </div>
+          <div class="cand-notes">将全站 13+ 张碎卡片大幅压缩为「1 条聚合指标条 + 2 个主舱 + 1 条最近练习条」。左舱 Tab 切换正确率/排行榜，右舱收口待办+作业+课程。视觉噪音最少。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="scheme">
+            <div class="a-top">
+              <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+              <span class="d-sub">精简工作台视图 · 4 个主模块</span>
+            </div>
+
+            <div class="d-strip">
+              <div class="d-kpis-inline">
+                <div class="d-kpi-sep">
+                  <div class="d-kpi-lbl">今日题量</div>
+                  <div class="d-kpi-num">14<em>题</em></div>
+                </div>
+                <div class="d-kpi-sep">
+                  <div class="d-kpi-lbl">连续打卡</div>
+                  <div class="d-kpi-num">41<em>天</em></div>
+                </div>
+                <div class="d-kpi-sep">
+                  <div class="d-kpi-lbl">总正确率</div>
+                  <div class="d-kpi-num">82<em>%</em></div>
+                </div>
+                <div class="d-kpi-sep">
+                  <div class="d-kpi-lbl">待复习错题</div>
+                  <div class="d-kpi-num">9<em>道</em></div>
+                </div>
+              </div>
+              <div class="a-actions">
+                <a href="javascript:void(0)" class="d-btn d-btn-primary">官方真题</a>
+                <a href="javascript:void(0)" class="d-btn">错题本</a>
+                <a href="javascript:void(0)" class="d-btn">班级</a>
+              </div>
+            </div>
+
+            <div class="d-pods">
+              <section class="d-card" data-tabs-widget>
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📈 学习数据舱</h3>
+                  <div class="d-seg" role="tablist">
+                    <button type="button" data-tab-btn="mastery" aria-pressed="true">四科正确率</button>
+                    <button type="button" data-tab-btn="board" aria-pressed="false">排行榜</button>
+                  </div>
+                </div>
+                <div data-tab-panel="mastery">
+                  <div data-mastery-chart="bar"></div>
+                  <p class="d-sub" style="margin-top:8px">数据结构 86% · 计组 64% · 操作系统 78% · 计网 92%</p>
+                </div>
+                <div data-tab-panel="board" hidden>
+                  <div data-lb-widget="orbit-inner"></div>
+                </div>
+              </section>
+
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">⚡ 行动中心</h3>
+                  <a href="javascript:void(0)" class="d-link">前往课表 ›</a>
+                </div>
+                <div data-task-inline="d"></div>
+                <div class="d-divider"></div>
+                <div class="d-sec-label"><span>今日课程</span><span>2 节</span></div>
+                <div data-course-list></div>
+                <div class="d-divider"></div>
+                <div class="d-sec-label"><span>作业提醒</span><span>3 项</span></div>
+                <div data-hw-list></div>
+              </section>
+            </div>
+
+            <div class="d-recent-bar">
+              <strong style="font-size:var(--fs-xs);white-space:nowrap">📝 最近练习</strong>
+              <div class="d-recent-chips" data-recent-chips></div>
+              <a href="javascript:void(0)" class="d-link" style="white-space:nowrap">查看全部 ›</a>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ==================== 方案 E ==================== -->
+      <article class="candidate" id="plan-e">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 E</span>Today-First 行动优先看板</div>
+            <span class="cand-source">参考：Rare UI / BeUI 效率仪表盘</span>
+          </div>
+          <div class="cand-notes">把“现在该做什么”放第一屏：左上环形今日目标卡（14/20 题）+ 薄弱科提醒，右上今日课程与作业；中行待办与水平四科进度条；底行榜单与最近练习。目标驱动感最强。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="scheme">
+            <div class="a-top">
+              <div>
+                <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+                <p class="d-sub">连续打卡 41 天 · 总正确率 82% · 待复习错题 9 道</p>
+              </div>
+              <div class="a-actions">
+                <a href="javascript:void(0)" class="d-btn">错题本</a>
+                <a href="javascript:void(0)" class="d-btn">班级</a>
+              </div>
+            </div>
+
+            <div class="e-row1">
+              <section class="d-card e-goal-card">
+                <div data-ring-chart></div>
+                <div class="e-goal-copy">
+                  <h3 class="d-card-title">今日目标：完成 20 题</h3>
+                  <p class="d-sub">已完成 14 题（70%），建议先刷 6 道计算机组成原理错题冲刺收尾。</p>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
+                    <a href="javascript:void(0)" class="d-btn d-btn-primary">做官方真题 →</a>
+                    <a href="javascript:void(0)" class="d-btn d-btn-soft">复习 9 道错题</a>
+                  </div>
+                </div>
+              </section>
+
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📅 今日课程 & 紧急作业</h3>
+                  <a href="javascript:void(0)" class="d-link">课表 ›</a>
+                </div>
+                <div data-course-list></div>
+                <div data-hw-list></div>
+              </section>
+            </div>
+
+            <div class="e-row2">
+              <section class="d-card" data-task-widget="e"></section>
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📊 四科正确率</h3>
+                  <span class="d-sub">水平进度视图</span>
+                </div>
+                <div data-mastery-chart="bars"></div>
+              </section>
+            </div>
+
+            <div class="e-row3">
+              <section class="d-card" data-lb-widget="bars"></section>
+              <section class="d-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📝 最近练习</h3>
+                  <a href="javascript:void(0)" class="d-link">查看全部 ›</a>
+                </div>
+                <div data-recent-list></div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ==================== 方案 F ==================== -->
+      <article class="candidate" id="plan-f">
+        <div class="cand-meta">
+          <div class="cand-meta-row">
+            <div class="cand-title"><span class="cand-badge">方案 F</span>Clean Card Deck 轻贴纸升级版</div>
+            <span class="cand-source">参考：现有 .v3-card + shadcn 克制留白</span>
+          </div>
+          <div class="cand-notes">最低迁移成本方案：保留现有品牌紫 Hero 与轻贴纸阴影，精简为 1 条紧凑 Hero + 4 指标 + 3 列统一入口条（合并原快捷功能与班级横幅）+ 严格 2×2 等高面板 + 最近练习。</div>
+        </div>
+        <div class="cand-stage">
+          <div class="scheme">
+            <h2 class="d-greeting">晚上好，弥彦 👋</h2>
+
+            <div class="f-hero">
+              <div>
+                <h3>攻克错题，今天再上一星</h3>
+                <p style="margin-top:4px">今天已完成 14 道题，再做 6 题达成每日目标</p>
+              </div>
+              <a href="javascript:void(0)" class="b-hero-cta">做官方真题 →</a>
+            </div>
+
+            <div class="kpi-grid-4">
+              <div class="kpi-tile f-card">
+                <div class="kpi-top"><span>今日题量</span><span class="kpi-ic" style="background:var(--grape-soft);color:var(--grape)">📝</span></div>
+                <div class="kpi-val">14<em>题</em></div>
+              </div>
+              <div class="kpi-tile f-card">
+                <div class="kpi-top"><span>连续打卡</span><span class="kpi-ic" style="background:var(--mint-soft);color:var(--mint-deep)">🔥</span></div>
+                <div class="kpi-val">41<em>天</em></div>
+              </div>
+              <div class="kpi-tile f-card">
+                <div class="kpi-top"><span>总正确率</span><span class="kpi-ic" style="background:var(--peach-soft);color:var(--peach-deep)">🎯</span></div>
+                <div class="kpi-val">82<em>%</em></div>
+              </div>
+              <div class="kpi-tile f-card">
+                <div class="kpi-top"><span>待复习错题</span><span class="kpi-ic" style="background:var(--mango-soft);color:var(--mango-deep)">❗</span></div>
+                <div class="kpi-val">9<em>道</em></div>
+              </div>
+            </div>
+
+            <div class="f-entry-strip">
+              <a href="javascript:void(0)" class="f-entry">
+                <span class="f-entry-ic" style="background:var(--grape-soft);color:var(--grape)">🎯</span>
+                <div><strong>做官方真题</strong><span>官方真题练手</span></div>
+              </a>
+              <a href="javascript:void(0)" class="f-entry">
+                <span class="f-entry-ic" style="background:var(--peach-soft);color:var(--peach-deep)">❗</span>
+                <div><strong>错题本</strong><span>9 道待复习薄弱点</span></div>
+              </a>
+              <a href="javascript:void(0)" class="f-entry">
+                <span class="f-entry-ic" style="background:var(--mint-soft);color:var(--mint-deep)">👥</span>
+                <div><strong>班级</strong><span>创建或通过邀请码加入</span></div>
+              </a>
+            </div>
+
+            <div class="f-deck">
+              <section class="d-card f-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📊 四科正确率</h3>
+                </div>
+                <div data-mastery-chart="bar"></div>
+              </section>
+              <section class="d-card f-card" data-task-widget="f"></section>
+              <section class="d-card f-card">
+                <div class="d-card-head">
+                  <h3 class="d-card-title">📅 今日课程 & 作业提醒</h3>
+                  <a href="javascript:void(0)" class="d-link">查看课表 ›</a>
+                </div>
+                <div data-course-list></div>
+                <div class="d-divider"></div>
+                <div data-hw-list></div>
+              </section>
+              <section class="d-card f-card" data-lb-widget="orbit"></section>
+            </div>
+
+            <section class="d-card f-card">
+              <div class="d-card-head">
+                <h3 class="d-card-title">📝 最近练习</h3>
+                <a href="javascript:void(0)" class="d-link">查看全部 ›</a>
+              </div>
+              <div data-recent-list></div>
+            </section>
+          </div>
+        </div>
+      </article>
+    </main>
+  </div>
+
+  <script>
+    const MASTERY = [
+      { subject: '数据结构', short: '数据结构', rate: 86, done: 43, total: 50, color: '#9e91ff' },
+      { subject: '计算机组成原理', short: '计组原理', rate: 64, done: 32, total: 50, color: '#5fa6ff' },
+      { subject: '操作系统', short: '操作系统', rate: 78, done: 39, total: 50, color: '#4ae0c6' },
+      { subject: '计算机网络', short: '计算机网络', rate: 92, done: 46, total: 50, color: '#f2ab76' },
+    ];
+
+    const COURSES = [
+      { time: '08:30–10:05', name: '数据结构与算法', room: '教三 204' },
+      { time: '14:00–15:35', name: '操作系统原理', room: '实验楼 302' },
+    ];
+
+    const HOMEWORKS = [
+      { type: '作业', title: '第 4 章 树与二叉树 · 课后练习', meta: '截止 今天 23:59 · 12 题 / 40 分', status: '待完成', tone: 'err' },
+      { type: '考试', title: '2010 年真题 · 数据结构', meta: '截止 11/22 20:00 · 20 题 / 60 分', status: '已提交', tone: 'soft' },
+      { type: '作业', title: '操作系统进程调度小测', meta: '已批改 · 10 题 / 100 分', status: '88 分', tone: 'ok' },
+    ];
+
+    const RECENTS = [
+      { stem: '下列关于平衡二叉树 (AVL) 旋转操作的叙述中，正确的是…', ok: true, time: '12 分钟前' },
+      { stem: '若某计算机按字节编址，Cache 行大小为 64B，则主存地址…', ok: false, time: '38 分钟前' },
+      { stem: '在 TCP 拥塞控制中，慢开始门限 ssthresh 的变化规则为…', ok: true, time: '2 小时前' },
+    ];
+
+    const ORBIT_COLORS = ['#c88e28', '#8b71e9', '#249e87', '#538be0', '#af65cb'];
+
+    const BOARDS = {
+      all: {
+        checkin: [
+          { rank: 1, name: '林小北', value: 68 },
+          { rank: 2, name: '陈思远', value: 57 },
+          { rank: 3, name: '弥彦', value: 41, me: true },
+          { rank: 4, name: '周书瑶', value: 39 },
+          { rank: 5, name: '吴浩然', value: 33 },
+        ],
+        count: [
+          { rank: 1, name: '陈思远', value: 842 },
+          { rank: 2, name: '林小北', value: 790 },
+          { rank: 3, name: '周书瑶', value: 634 },
+          { rank: 4, name: '弥彦', value: 528, me: true },
+          { rank: 5, name: '吴浩然', value: 491 },
+        ],
+      },
+      class: {
+        checkin: [
+          { rank: 1, name: '弥彦', value: 41, me: true },
+          { rank: 2, name: '陆子昂', value: 36 },
+          { rank: 3, name: '许知夏', value: 29 },
+          { rank: 4, name: '赵一鸣', value: 24 },
+          { rank: 5, name: '沈佳宁', value: 18 },
+        ],
+        count: [
+          { rank: 1, name: '陆子昂', value: 560 },
+          { rank: 2, name: '弥彦', value: 528, me: true },
+          { rank: 3, name: '许知夏', value: 412 },
+          { rank: 4, name: '赵一鸣', value: 355 },
+          { rank: 5, name: '沈佳宁', value: 290 },
+        ],
+      },
+    };
+
+    let tasks = [
+      { id: 1, text: '复习计算机组成原理 Cache 错题 4 道', prio: '高', done: false },
+      { id: 2, text: '完成数据结构第 5 章课后选择题', prio: '中', done: false },
+      { id: 3, text: '整理 TCP 三次握手与四次挥手笔记', prio: '低', done: true },
+    ];
+    let nextTaskId = 4;
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function masteryBarSvg() {
+      const w = 420, h = 166, padL = 34, padR = 12, padT = 22, padB = 30;
+      const chartW = w - padL - padR;
+      const chartH = h - padT - padB;
+      const ticks = [0, 25, 50, 75, 100];
+      const grid = ticks.map((t) => {
+        const y = padT + chartH * (1 - t / 100);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--line)" stroke-dasharray="${t === 0 ? '' : '3 3'}" />
+          <text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="var(--ink-faint)" font-size="12">${t}%</text>
+        `;
+      }).join('');
+      const step = chartW / MASTERY.length;
+      const barW = Math.min(44, step * 0.56);
+      const bars = MASTERY.map((m, i) => {
+        const cx = padL + step * i + step / 2;
+        const bh = chartH * (m.rate / 100);
+        const y = padT + chartH - bh;
+        return `
+          <rect x="${cx - barW / 2}" y="${y}" width="${barW}" height="${bh}" rx="6" fill="url(#mg-${i})" />
+          <text x="${cx}" y="${y - 6}" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="700">${m.rate}%</text>
+          <text x="${cx}" y="${h - 10}" text-anchor="middle" fill="var(--ink)" font-size="12">${m.short}</text>
+        `;
+      }).join('');
+      const grads = MASTERY.map((m, i) => `
+        <linearGradient id="mg-${i}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${m.color}" />
+          <stop offset="100%" stop-color="#343d8e" />
+        </linearGradient>
+      `).join('');
+      return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="四科正确率柱状图"><defs>${grads}</defs>${grid}${bars}</svg>`;
+    }
+
+    function masteryBarsHtml() {
+      return `<div class="bar-list">${MASTERY.map((m) => `
+        <div class="bar-item">
+          <div class="bar-head">
+            <strong>${m.subject}</strong>
+            <span>${m.rate}% · ${m.done}/${m.total}</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${m.rate}%;background:${m.color}"></div></div>
+        </div>
+      `).join('')}</div>`;
+    }
+
+    function ringGoalSvg() {
+      const r = 42, c = 2 * Math.PI * r, pct = 0.7;
+      return `
+        <svg width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="今日目标进度 14 题 / 20 题" style="flex:none">
+          <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--cream)" stroke-width="10" />
+          <circle cx="54" cy="54" r="${r}" fill="none" stroke="var(--grape)" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 54 54)" />
+          <text x="54" y="51" text-anchor="middle" fill="var(--ink)" font-size="20" font-weight="800">14/20</text>
+          <text x="54" y="69" text-anchor="middle" fill="var(--ink-faint)" font-size="12">70%</text>
+        </svg>
+      `;
+    }
+
+    function orbitSvg(rows) {
+      const maxVal = Math.max(50, Math.ceil(Math.max(...rows.map((r) => r.value)) / 50) * 50);
+      const circles = rows.map((row, idx) => {
+        const r = 56 - idx * 9;
+        const c = 2 * Math.PI * r;
+        const dash = c * (row.value / maxVal);
+        return `
+          <circle cx="64" cy="64" r="${r}" fill="none" stroke="var(--line)" stroke-width="6" opacity="0.65" />
+          <circle cx="64" cy="64" r="${r}" fill="none" stroke="${ORBIT_COLORS[idx]}" stroke-width="6" stroke-linecap="round"
+            stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 64 64)" />
+        `;
+      }).join('');
+      return `<svg width="128" height="128" viewBox="0 0 128 128" aria-hidden="true">${circles}</svg>`;
+    }
+
+    function coursesHtml() {
+      return `<ul class="course-list">${COURSES.map((c) => `
+        <li class="course-row">
+          <span class="course-time">${c.time}</span>
+          <span class="course-name">${c.name}</span>
+          <span class="course-room">${c.room}</span>
+        </li>
+      `).join('')}</ul>`;
+    }
+
+    function homeworksHtml() {
+      return `<div class="hw-list">${HOMEWORKS.map((h) => {
+        const badgeStyle = h.type === '考试'
+          ? 'background:var(--peach-soft);color:var(--peach-deep)'
+          : 'background:var(--grape-soft);color:var(--grape-deep)';
+        const statusColor = h.tone === 'err' ? 'var(--err)' : h.tone === 'ok' ? 'var(--mint-deep)' : 'var(--ink-soft)';
+        return `
+          <div class="hw-row">
+            <span class="hw-badge" style="${badgeStyle}">${h.type}</span>
+            <div class="hw-body">
+              <div class="hw-title">${h.title}</div>
+              <div class="hw-meta">${h.meta}</div>
+            </div>
+            <span class="hw-status" style="color:${statusColor}">${h.status}</span>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
+
+    function recentListHtml() {
+      return `<div class="recent-list">${RECENTS.map((r) => `
+        <div class="recent-row">
+          <span class="recent-stem" title="${esc(r.stem)}">${esc(r.stem)}</span>
+          <span class="recent-meta"><i class="${r.ok ? 'dot-ok' : 'dot-err'}"></i>${r.ok ? '答对' : '答错'} · ${r.time}</span>
+        </div>
+      `).join('')}</div>`;
+    }
+
+    function recentChipsHtml() {
+      return RECENTS.map((r) => `
+        <span class="d-rchip" title="${esc(r.stem)}">
+          <i class="${r.ok ? 'dot-ok' : 'dot-err'}"></i>
+          <span>${esc(r.stem)}</span>
+          <span style="color:var(--ink-faint)">${r.time}</span>
+        </span>
+      `).join('');
+    }
+
+    function renderTasks() {
+      const done = tasks.filter((t) => t.done).length;
+      const listHtml = tasks.length
+        ? `<ul class="task-list">${tasks.map((t) => `
+            <li class="task-row ${t.done ? 'is-done' : ''}">
+              <button type="button" class="task-chk" data-task-toggle="${t.id}" aria-label="完成">${t.done ? '✓' : ''}</button>
+              <span class="task-txt" title="${esc(t.text)}">${esc(t.text)}</span>
+              <span class="prio-tag prio-${t.prio}">${t.prio}</span>
+              <button type="button" class="task-del" data-task-del="${t.id}" aria-label="删除">×</button>
+            </li>
+          `).join('')}</ul>`
+        : `<p class="d-sub" style="text-align:center;padding:14px;border:1px dashed var(--line);border-radius:10px">还没有待办，先加一条今日计划</p>`;
+
+      document.querySelectorAll('[data-task-widget]').forEach((el) => {
+        el.innerHTML = `
+          <div class="d-card-head">
+            <h3 class="d-card-title">✅ 今日待办 <span class="d-count tabular">${done} / ${tasks.length}</span></h3>
+            <button type="button" class="d-btn d-btn-ghost" data-task-ai>✨ AI 生成</button>
+          </div>
+          <div class="task-composer">
+            <input class="task-input" type="text" placeholder="添加待办内容，回车确认" data-task-input />
+            <select class="d-select" aria-label="优先级" data-task-prio>
+              <option value="高">高</option>
+              <option value="中" selected>中</option>
+              <option value="低">低</option>
+            </select>
+            <button type="button" class="d-btn d-btn-primary" data-task-add>+ 添加</button>
+          </div>
+          ${listHtml}
+        `;
+      });
+
+      document.querySelectorAll('[data-task-inline]').forEach((el) => {
+        el.innerHTML = `
+          <div class="d-sec-label" style="margin-bottom:6px">
+            <span>今日待办（${done}/${tasks.length}）</span>
+            <button type="button" class="d-link" style="border:0;background:0;padding:0" data-task-ai>✨ AI 生成</button>
+          </div>
+          <div class="task-composer" style="margin-bottom:8px">
+            <input class="task-input" type="text" placeholder="快速添加今日待办" data-task-input />
+            <select class="d-select" aria-label="优先级" data-task-prio>
+              <option value="高">高</option>
+              <option value="中" selected>中</option>
+              <option value="低">低</option>
+            </select>
+            <button type="button" class="d-btn d-btn-primary" data-task-add>+</button>
+          </div>
+          ${listHtml}
+        `;
+      });
+    }
+
+    function renderLeaderboard(el) {
+      const mode = el.dataset.lbWidget;
+      const scope = el.dataset.scope || 'all';
+      const metric = el.dataset.metric || 'checkin';
+      const unit = metric === 'checkin' ? '天' : '题';
+      const rows = BOARDS[scope][metric];
+      const maxVal = Math.max(...rows.map((r) => r.value));
+
+      const controlsHtml = `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+          <div class="d-seg" role="group" aria-label="榜单范围">
+            <button type="button" data-lb-scope="all" aria-pressed="${scope === 'all'}">全站</button>
+            <button type="button" data-lb-scope="class" aria-pressed="${scope === 'class'}">班级</button>
+          </div>
+          <select class="d-select" data-lb-metric aria-label="榜单指标">
+            <option value="checkin" ${metric === 'checkin' ? 'selected' : ''}>打卡天数</option>
+            <option value="count" ${metric === 'count' ? 'selected' : ''}>答题量</option>
+          </select>
+        </div>
+      `;
+
+      let body = '';
+      if (mode === 'strip') {
+        body = `<div class="a-lb-strip">${rows.map((r, i) => `
+          <div class="a-lb-pill ${r.me ? 'is-me' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong style="color:${ORBIT_COLORS[i]}">#${r.rank}</strong>
+              <strong class="tabular">${r.value} ${unit}</strong>
+            </div>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.name}${r.me ? '（我）' : ''}</span>
+          </div>
+        `).join('')}</div>`;
+      } else if (mode === 'bars') {
+        body = `<div class="lb-wrap">${rows.map((r, i) => `
+          <div class="lb-bar-row ${r.me ? 'is-me' : ''}">
+            <span class="lb-rank" style="color:${ORBIT_COLORS[i]}">${r.rank}</span>
+            <span class="lb-name">${r.name}${r.me ? '(我)' : ''}</span>
+            <div class="lb-track"><div class="lb-fill" style="width:${Math.round((r.value / maxVal) * 100)}%;background:${ORBIT_COLORS[i]}"></div></div>
+            <span class="lb-val" style="text-align:right">${r.value}${unit}</span>
+          </div>
+        `).join('')}</div>`;
+      } else {
+        body = `
+          <div class="lb-orbit">
+            <ol class="lb-list">${rows.map((r, i) => `
+              <li class="lb-item ${r.me ? 'is-me' : ''}">
+                <span class="lb-rank" style="color:${ORBIT_COLORS[i]}">${r.rank}</span>
+                <span class="lb-name">${r.name}${r.me ? '（我）' : ''}</span>
+                <span class="lb-val">${r.value} ${unit}</span>
+              </li>
+            `).join('')}</ol>
+            ${orbitSvg(rows)}
+          </div>
+        `;
+      }
+
+      if (mode === 'orbit-inner') {
+        el.innerHTML = `<div style="display:grid;gap:10px">${controlsHtml}${body}</div>`;
+      } else {
+        el.innerHTML = `
+          <div class="d-card-head">
+            <h3 class="d-card-title">🏆 排行榜</h3>
+            ${controlsHtml}
+          </div>
+          ${body}
+        `;
+      }
+    }
+
+    function initStatic() {
+      document.querySelectorAll('[data-mastery-chart="bar"]').forEach((el) => { el.innerHTML = masteryBarSvg(); });
+      document.querySelectorAll('[data-mastery-chart="bars"]').forEach((el) => { el.innerHTML = masteryBarsHtml(); });
+      document.querySelectorAll('[data-ring-chart]').forEach((el) => { el.innerHTML = ringGoalSvg(); });
+      document.querySelectorAll('[data-course-list]').forEach((el) => { el.innerHTML = coursesHtml(); });
+      document.querySelectorAll('[data-hw-list]').forEach((el) => { el.innerHTML = homeworksHtml(); });
+      document.querySelectorAll('[data-recent-list]').forEach((el) => { el.innerHTML = recentListHtml(); });
+      document.querySelectorAll('[data-recent-chips]').forEach((el) => { el.innerHTML = recentChipsHtml(); });
+
+      // 方案 A 右侧 Tab 初始化内容
+      const tabCourses = document.querySelector('#plan-a [data-tab-panel="courses"]');
+      const tabHw = document.querySelector('#plan-a [data-tab-panel="hw"]');
+      if (tabCourses) tabCourses.innerHTML = coursesHtml();
+      if (tabHw) tabHw.innerHTML = homeworksHtml();
+
+      renderTasks();
+      document.querySelectorAll('[data-lb-widget]').forEach(renderLeaderboard);
+    }
+
+    // 全局事件委托
+    document.addEventListener('click', (e) => {
+      const layoutBtn = e.target.closest('[data-layout-btn]');
+      if (layoutBtn) {
+        const val = layoutBtn.dataset.layoutBtn;
+        document.getElementById('pm-grid').dataset.layout = val;
+        document.querySelectorAll('[data-layout-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b === layoutBtn)));
+        return;
+      }
+
+      const themeBtn = e.target.closest('[data-theme-btn]');
+      if (themeBtn) {
+        const isDark = themeBtn.dataset.themeBtn === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        document.querySelectorAll('[data-theme-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b === themeBtn)));
+        return;
+      }
+
+      const tabBtn = e.target.closest('[data-tab-btn]');
+      if (tabBtn) {
+        const widget = tabBtn.closest('[data-tabs-widget]');
+        const target = tabBtn.dataset.tabBtn;
+        widget.querySelectorAll('[data-tab-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b === tabBtn)));
+        widget.querySelectorAll('[data-tab-panel]').forEach((p) => { p.hidden = p.dataset.tabPanel !== target; });
+        return;
+      }
+
+      const scopeBtn = e.target.closest('[data-lb-scope]');
+      if (scopeBtn) {
+        const widget = scopeBtn.closest('[data-lb-widget]');
+        widget.dataset.scope = scopeBtn.dataset.lbScope;
+        renderLeaderboard(widget);
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-task-toggle]');
+      if (toggleBtn) {
+        const id = Number(toggleBtn.dataset.taskToggle);
+        tasks = tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+        renderTasks();
+        return;
+      }
+
+      const delBtn = e.target.closest('[data-task-del]');
+      if (delBtn) {
+        const id = Number(delBtn.dataset.taskDel);
+        tasks = tasks.filter((t) => t.id !== id);
+        renderTasks();
+        return;
+      }
+
+      if (e.target.closest('[data-task-ai]')) {
+        tasks.push(
+          { id: nextTaskId++, text: '复习错题本 10 道', prio: '高', done: false },
+          { id: nextTaskId++, text: '做完操作系统第 3 章练习', prio: '中', done: false }
+        );
+        renderTasks();
+        return;
+      }
+
+      const addBtn = e.target.closest('[data-task-add]');
+      if (addBtn) {
+        const box = addBtn.closest('.task-composer');
+        const input = box.querySelector('[data-task-input]');
+        const prio = box.querySelector('[data-task-prio]').value;
+        const val = input.value.trim();
+        if (!val) return;
+        tasks.push({ id: nextTaskId++, text: val, prio, done: false });
+        renderTasks();
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      const metricSel = e.target.closest('[data-lb-metric]');
+      if (metricSel) {
+        const widget = metricSel.closest('[data-lb-widget]');
+        widget.dataset.metric = metricSel.value;
+        renderLeaderboard(widget);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-task-input]')) {
+        const box = e.target.closest('.task-composer');
+        const prio = box.querySelector('[data-task-prio]').value;
+        const val = e.target.value.trim();
+        if (!val) return;
+        tasks.push({ id: nextTaskId++, text: val, prio, done: false });
+        renderTasks();
+      }
+    });
+
+    initStatic();
+  </script>
+</body>
+</html>
