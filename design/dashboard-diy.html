@@ -364,22 +364,22 @@
     /* ---------- 近 14 天刷题趋势 ---------- */
     .chart-svg { width: 100%; height: auto; display: block; }
 
-    /* ---------- 打卡热力图（拉长版：26 周） ---------- */
+    /* ---------- 打卡热力图（1 年：52 周） ---------- */
     .heatmap-grid {
       display: grid;
-      grid-template-columns: repeat(26, minmax(0, 1fr));
-      gap: 5px;
+      grid-template-columns: repeat(52, minmax(0, 1fr));
+      gap: 3px;
     }
     @media (max-width: 640px) {
-      .heatmap-grid { gap: 3px; }
+      .heatmap-grid { gap: 2px; }
     }
-    .hm-col { display: grid; gap: 5px; }
+    .hm-col { display: grid; gap: 3px; }
     @media (max-width: 640px) {
-      .hm-col { gap: 3px; }
+      .hm-col { gap: 2px; }
     }
     .hm-cell {
       aspect-ratio: 1;
-      border-radius: 4px;
+      border-radius: 3px;
       background: var(--cream-deep);
     }
     .hm-l1 { background: #c7d2fe; }
@@ -668,11 +668,11 @@
         <section class="v3-card" id="heatmap">
           <div class="c-head">
             <h2 class="c-title"><span class="c-title-ic" data-ico="calendar"></span>打卡热力图</h2>
-            <span class="muted">近 26 周</span>
+            <span class="muted">近 1 年（52 周）</span>
           </div>
           <div id="heatmap-grid"></div>
           <div class="hm-legend">
-            <span>累计活跃 138 天</span>
+            <span>累计活跃 264 天</span>
             <span class="hm-legend-scale">少 <i class="hm-cell"></i><i class="hm-cell hm-l1"></i><i class="hm-cell hm-l2"></i><i class="hm-cell hm-l3"></i><i class="hm-cell hm-l4"></i> 多</span>
           </div>
         </section>
@@ -722,15 +722,12 @@
 
     const TREND_14D = [8, 12, 10, 15, 11, 18, 14, 16, 13, 21, 17, 19, 15, 14];
 
-    const HEATMAP_26W = [
-      [0,1,2,1,3,2,1], [1,2,1,3,2,0,2], [2,3,2,1,2,3,1], [1,1,0,2,3,2,2],
-      [3,2,3,1,2,4,2], [2,1,2,3,1,2,3], [1,2,3,2,4,3,2], [0,2,1,3,2,2,1],
-      [2,3,2,4,3,2,3], [1,2,3,2,3,4,2], [3,4,2,3,2,3,1], [2,3,4,2,3,3,2],
-      [1,2,2,1,3,2,0], [2,3,1,2,4,3,2], [1,0,2,3,2,1,3], [3,2,1,4,3,2,1],
-      [2,1,3,2,2,4,2], [0,2,3,1,3,2,3], [2,3,2,3,1,3,2], [1,2,4,2,3,1,2],
-      [3,1,2,3,2,4,3], [2,3,1,2,3,2,1], [1,2,3,4,2,3,2], [2,1,2,3,4,2,3],
-      [3,4,2,3,2,3,2], [2,3,4,2,3,3,2],
-    ];
+    const HEATMAP_52W = Array.from({ length: 52 }, (_, w) =>
+      Array.from({ length: 7 }, (_, d) => {
+        const seed = (w * 37 + d * 17 + (w % 5) * 13) % 19;
+        return seed < 4 ? 0 : seed < 8 ? 1 : seed < 13 ? 2 : seed < 17 ? 3 : 4;
+      })
+    );
 
     const HOMEWORKS = [
       { type: '作业', title: '第 4 章 树与二叉树 · 课后练习', meta: '截止 今天 23:59 · 12 题', status: '待完成', cls: 'pill-err' },
@@ -795,7 +792,7 @@
     }
 
     function renderTrend() {
-      const w = 680, h = 196, pl = 32, pr = 14, pt = 18, pb = 28;
+      const w = 680, h = 132, pl = 32, pr = 14, pt = 12, pb = 24;
       const cw = w - pl - pr, ch = h - pt - pb, maxV = 24;
       const pts = TREND_14D.map((v, i) => ({
         x: pl + (cw / (TREND_14D.length - 1)) * i,
@@ -836,7 +833,7 @@
     }
 
     function renderHeatmap() {
-      document.getElementById('heatmap-grid').innerHTML = `<div class="heatmap-grid" aria-label="近 26 周打卡热力图">${HEATMAP_26W.map((col) => `
+      document.getElementById('heatmap-grid').innerHTML = `<div class="heatmap-grid" aria-label="近 1 年打卡热力图">${HEATMAP_52W.map((col) => `
         <div class="hm-col">${col.map((lvl) => `<div class="hm-cell ${lvl ? 'hm-l' + lvl : ''}"></div>`).join('')}</div>
       `).join('')}</div>`;
     }
