@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { useDailyStats } from '../../api/stats'
 import { USE_MOCK } from '../../api/http'
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { usePracticeStore } from '../../stores/practice'
 import styles from './DashboardPage.module.css'
 
@@ -18,6 +19,10 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
   const thisYear = Number(today.slice(0, 4))
   const firstYear = Number(statsDate.format(new Date(registeredAt)).slice(0, 4))
   const [year, setYear] = useState(thisYear)
+  const yearItems = Array.from({ length: thisYear - firstYear + 1 }, (_, index) => {
+    const value = thisYear - index
+    return { value, label: `${value} 年` }
+  })
   const [days, setDays] = useState(14)
   const [hovered, setHovered] = useState<{ date: string; x: number; y: number }>()
   const heatmapRef = useRef<HTMLDivElement>(null)
@@ -65,11 +70,8 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
       <section className={`v3-card ${styles.panelCard}`}>
         <header className={styles.panelHeader}>
           <h2>打卡热力图</h2>
-          <select className={styles.yearSelect} aria-label="选择年份" value={year}
-            onChange={(event) => { setYear(Number(event.target.value)); setHovered(undefined) }}>
-            {Array.from({ length: thisYear - firstYear + 1 }, (_, index) => thisYear - index)
-              .map((option) => <option key={option} value={option}>{option} 年</option>)}
-          </select>
+          <DropdownSelect label="选择年份" items={yearItems} value={year}
+            onValueChange={(value) => { setYear(value); setHovered(undefined) }} />
         </header>
         {heatmap.isError ? (
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void heatmap.refetch()}>热力图加载失败，重试</button>

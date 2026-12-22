@@ -13,7 +13,7 @@
 - **全站控件复用**。网站内所有搜索框、普通输入框、下拉选择器、复选框、单选框和滚动条，统一复用本节对应的组件或 CSS 选择器及其交互效果。新增控件和改造现有控件都遵守此规则。
 - **搜索框**。复用 `web/src/components/SearchInput.tsx` 的 `SearchInput`。外框是 `.v41-tb-search`，搜索图标是 `.v41-tb-ico`，输入区是 `.v41-tb-input`，清空按钮是 `.v41-tb-clear`，样式定义在 `web/src/styles/site-base.css`。题库用 `LibraryFilterPanel.module.css` 的 `.searchWrap` 和 `.searchInput` 控制外部布局与宽度。
 - **普通输入框**。复用 `web/src/styles/text-input.css` 的 `.bs-text-input`。现有输入类 `.bh-input`、`.bh-textarea` 和 `.v41-input` 共享该样式。使用 10px 圆角和浅灰底，悬停与聚焦时用淡蓝色扩散阴影，普通态边框透明，校验错误用 `aria-invalid='true'` 标记。
-- **下拉选择器**。多选筛选复用 `web/src/pages/library/LibraryFilterPanel.module.css` 中的 `.popAnchor`（定位）、`.comboBtn`（触发器）、`.comboBtnOpen`（展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。
+- **下拉选择器**。单选复用 `web/src/components/DropdownSelect.tsx` 的 `DropdownSelect`。单选与多选共用 `DropdownSelect.module.css` 的 `.comboBtn`（触发器与展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。题库多选的定位由 `LibraryFilterPanel.module.css` 的 `.popAnchor` 和 `.comboMenu` 控制。
 - **分段切换控件**。复用 `web/src/components/SegmentedSlider.tsx` 的 `SegmentedSlider`，使用 `variant="gray"`。对应 `SegmentedSlider.css` 的 `.seg-track`（轨道）、`.seg-track > button`（选项）与 `.seg-pill`（滑动选中底板）。最多用于 5 个选项，超过 5 个时使用其他选择控件。
 - **复选框与单选框**。使用原生选择控件，统一复用 `web/src/styles/choice-input.css` 的 `input:is([type='checkbox']:not([role='switch']), [type='radio'])`。复选框为圆角方形，单选框通过 `input[type='radio']` 使用圆形。两者均保留蓝底白色勾选、按压动效和键盘焦点样式。
 - **标题下文案**。页面标题和区块标题下不加用于解释或介绍功能的小字。优先通过布局、控件标签和交互反馈让用户理解页面。

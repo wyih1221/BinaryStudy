@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import dropdownStyles from '../../components/DropdownSelect.module.css'
 import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
 import { SearchInput } from '../../components/SearchInput'
@@ -318,7 +319,7 @@ export function LibraryFilterPanel({
             <div className={styles.popAnchor} ref={comboRef}>
               <button
                 type="button"
-                className={`${styles.comboBtn}${diffOpen ? ` ${styles.comboBtnOpen}` : ''}`}
+                className={`${dropdownStyles.comboBtn} ${styles.comboBtn}`}
                 aria-expanded={diffOpen}
                 aria-label="题目难度范围"
                 onClick={() => setDiffOpen((open) => !open)}
@@ -326,7 +327,7 @@ export function LibraryFilterPanel({
                 {selectedDifficulties.length > 0 ? (
                   <span>{selectedDifficulties.map((d) => difficultyMap.get(d)?.label ?? levelLabel(d as QuestionLevel)).join(' ~ ')}</span>
                 ) : (
-                  <span className={styles.comboPlaceholder}>题目难度范围</span>
+                  <span className={dropdownStyles.comboPlaceholder}>题目难度范围</span>
                 )}
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"
                   strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -334,7 +335,7 @@ export function LibraryFilterPanel({
                 </svg>
               </button>
               {diffOpen && (
-                <div className={styles.comboMenu} role="listbox" aria-label="选择题目难度">
+                <div className={`${dropdownStyles.comboMenu} ${styles.comboMenu}`} role="listbox" aria-label="选择题目难度">
                   {resolvedDifficulties.map((opt) => {
                     const selected = selectedDifficulties.includes(opt.value)
                     return (
@@ -343,7 +344,7 @@ export function LibraryFilterPanel({
                         type="button"
                         role="option"
                         aria-selected={selected}
-                        className={styles.comboOpt}
+                        className={dropdownStyles.comboOpt}
                         style={{ color: opt.color ?? 'var(--ink)' }}
                         onClick={() => onToggleDifficulty(opt.value)}
                       >

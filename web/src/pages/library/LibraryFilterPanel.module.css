@@ -111,32 +111,6 @@
 
 .comboBtn {
   min-width: 156px;
-  max-width: 100%;
-  height: 34px;
-  padding: 0 10px 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  background: var(--cream);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  transition: border-color .15s ease, background-color .15s ease;
-}
-
-.comboBtn:hover,
-.comboBtnOpen {
-  border-color: var(--grape);
-  background: var(--grape-soft);
-}
-
-.comboPlaceholder {
-  color: var(--ink-faint);
 }
 
 .comboMenu {
@@ -144,33 +118,6 @@
   top: calc(100% + 5px);
   left: 0;
   z-index: 30;
-  min-width: 176px;
-  padding: 4px 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: var(--shadow-float);
-  display: grid;
-}
-
-.comboOpt {
-  width: 100%;
-  padding: 7px 12px;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.comboOpt:hover {
-  background: var(--cream);
 }
 
 .tagBtn {
