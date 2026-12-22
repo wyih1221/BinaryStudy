@@ -596,6 +596,28 @@
     .lb-track { height: 9px; border-radius: var(--r-pill); background: var(--cream); overflow: hidden; }
     .lb-fill { height: 100%; border-radius: var(--r-pill); }
     .lb-val { font-size: var(--fs-md); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* ---------- 刷题榜：同心圆环图 ---------- */
+    .orbit-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 152px;
+      gap: 14px;
+      align-items: center;
+    }
+    @media (max-width: 480px) { .orbit-layout { grid-template-columns: 1fr; justify-items: center; } }
+    .orbit-legend { display: grid; gap: 10px; width: 100%; }
+    .orbit-legend li {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-md);
+    }
+    .orbit-legend .orbit-rank { font-weight: 800; text-align: center; }
+    .orbit-legend .orbit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .orbit-legend li.is-me .orbit-name { color: var(--grape-deep); font-weight: 800; }
+    .orbit-legend strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .orbit-arc { cursor: pointer; }
   </style>
 </head>
 <body>
@@ -953,9 +975,47 @@
       `;
     }
 
+    function renderOrbitBoard(id, title, metric, scope, attr) {
+      const unit = metric === 'checkin' ? '天' : '题';
+      const rows = BOARDS[scope][metric];
+      const orbitColors = ['#c88e28', '#8b71e9', '#249e87', '#538be0', '#af65cb'];
+      const fullCircle = Math.max(50, Math.ceil(Math.max(...rows.map((r) => r.value)) / 50) * 50);
+      const arcs = rows.map((r, i) => {
+        const rad = 66 - i * 11;
+        const c = 2 * Math.PI * rad;
+        const dash = c * (r.value / fullCircle);
+        const name = r.me ? `${r.name}（我）` : r.name;
+        return `
+          <circle cx="76" cy="76" r="${rad}" fill="none" stroke="var(--line)" stroke-width="8" />
+          <circle class="orbit-arc" cx="76" cy="76" r="${rad}" fill="none" stroke="${orbitColors[i]}" stroke-width="8"
+            stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 76 76)"
+            data-tip="${name} · ${r.value} ${unit}" />
+        `;
+      }).join('');
+      document.getElementById(id).innerHTML = `
+        <div class="c-head">
+          <h2 class="c-title">${title}</h2>
+          <div class="seg-track" role="group" aria-label="${title}范围">
+            <button type="button" data-${attr}="all" aria-pressed="${scope === 'all'}">全站</button>
+            <button type="button" data-${attr}="class" aria-pressed="${scope === 'class'}">班级</button>
+          </div>
+        </div>
+        <div class="orbit-layout">
+          <ol class="orbit-legend" aria-label="${title}名次">${rows.map((r, i) => `
+            <li class="${r.me ? 'is-me' : ''}">
+              <span class="orbit-rank" style="color:${orbitColors[i]}">${r.rank}</span>
+              <span class="orbit-name">${r.me ? `${r.name}（我）` : r.name}</span>
+              <strong>${r.value}${unit}</strong>
+            </li>
+          `).join('')}</ol>
+          <svg width="152" height="152" viewBox="0 0 152 152" aria-label="${title}圆环图">${arcs}</svg>
+        </div>
+      `;
+    }
+
     function renderLeaderboards() {
       renderBoardCard('leaderboard-checkin', '打卡榜', 'checkin', lbCheckinScope, 'lb-checkin-scope');
-      renderBoardCard('leaderboard-count', '刷题榜', 'count', lbCountScope, 'lb-count-scope');
+      renderOrbitBoard('leaderboard-count', '刷题榜', 'count', lbCountScope, 'lb-count-scope');
     }
 
     function init() {
