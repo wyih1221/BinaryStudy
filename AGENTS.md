@@ -13,6 +13,7 @@
 - **搜索框**。复用 `web/src/components/SearchInput.tsx` 的 `SearchInput`。外框是 `.v41-tb-search`，搜索图标是 `.v41-tb-ico`，输入区是 `.v41-tb-input`，清空按钮是 `.v41-tb-clear`，样式定义在 `web/src/styles/site-base.css`。题库用 `LibraryFilterPanel.module.css` 的 `.searchWrap` 和 `.searchInput` 控制外部布局与宽度。
 - **下拉选择器**。多选筛选复用 `web/src/pages/library/LibraryFilterPanel.module.css` 中的 `.popAnchor`（定位）、`.comboBtn`（触发器）、`.comboBtnOpen`（展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。
 - **分段切换控件**。复用 `web/src/components/SegmentedSlider.tsx` 的 `SegmentedSlider`，使用 `variant="gray"`。对应 `SegmentedSlider.css` 的 `.seg-track`（轨道）、`.seg-track > button`（选项）与 `.seg-pill`（滑动选中底板）。最多用于 5 个选项，超过 5 个时使用其他选择控件。
+- **复选框与单选框**。使用原生选择控件，统一复用 `web/src/styles/choice-input.css` 的 `input:is([type='checkbox']:not([role='switch']), [type='radio'])`。复选框为圆角方形，单选框通过 `input[type='radio']` 使用圆形。两者均保留蓝底白色勾选、按压动效和键盘焦点样式。
 - **标题下文案**。页面标题和区块标题下不加用于解释或介绍功能的小字。优先通过布局、控件标签和交互反馈让用户理解页面。
 - **卡片**。基础样式复用 `web/src/styles/site-base.css` 的 `.v3-card`。内边距、圆角与投影复用 `web/src/pages/dashboard/DashboardPage.module.css` 的 `.panelCard`，标题区域和文字分别复用同文件的 `.panelHeader` 和 `.panelHeader h2`。
 - **滚动条**。统一复用 `web/src/styles/global.css` 的 `::-webkit-scrollbar`、`::-webkit-scrollbar-track`、`::-webkit-scrollbar-thumb` 与 `::-webkit-scrollbar-thumb:hover`。宽高 `8px`，轨道透明，滑块用 `var(--grape-soft2)` 和 `9999px` 圆角，悬停用 `var(--grape)`。保留同文件的 `scrollbar-width: thin` 和 `scrollbar-color` 兼容规则。

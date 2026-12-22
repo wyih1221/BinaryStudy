@@ -6460,25 +6460,6 @@ button,
   color: var(--ink-faint)
 }
 
-.bh-task-chk {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  border: 2px solid var(--line-strong);
-  background: var(--paper);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  line-height: 1
-}
-
-.bh-task.is-done .bh-task-chk {
-  background: var(--mint-deep);
-  border-color: var(--mint-deep)
-}
-
 .bh-task-txt {
   flex: 1;
   min-width: 0;

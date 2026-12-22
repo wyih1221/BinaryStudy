@@ -1,0 +1,90 @@
+/*
+ * From Uiverse.io by Galahhad - https://uiverse.io/Galahhad/sweet-ape-100
+ * MIT License, Copyright (c) https://ant.design/components/checkbox, Galahhad (Galahad)
+ */
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']) {
+  --bs-choice-color: #1677ff;
+  --bs-choice-paper: #fff;
+  --bs-choice-size: 20px;
+
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: var(--bs-choice-size);
+  height: var(--bs-choice-size);
+  border: 1px solid #d9d9d9;
+  border-radius: var(--bs-choice-radius, 5px);
+  background: var(--bs-choice-paper);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+input[type='radio'] {
+  --bs-choice-radius: 50%;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 calc(var(--bs-choice-size) / 2.5) var(--bs-choice-color);
+  opacity: 0;
+  transition: all 0.5s cubic-bezier(0.12, 0.4, 0.29, 1.46);
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio'])::before {
+  content: '';
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  width: 4px;
+  height: 7px;
+  border-right: 2px solid var(--bs-choice-paper);
+  border-bottom: 2px solid var(--bs-choice-paper);
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(45deg) scale(0);
+  transition: all 0.1s cubic-bezier(0.71, -0.46, 0.88, 0.6), opacity 0.1s;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):enabled:hover {
+  border-color: var(--bs-choice-color);
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):checked {
+  background: var(--bs-choice-color);
+  border-color: transparent;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):checked::before {
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(45deg) scale(1.2);
+  transition: all 0.2s cubic-bezier(0.12, 0.4, 0.29, 1.46) 0.1s;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):enabled:active:not(:checked)::after {
+  box-shadow: none;
+  opacity: 1;
+  transition: none;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):focus-visible {
+  outline: 2px solid var(--bs-choice-color);
+  outline-offset: 2px;
+}
+
+input:is([type='checkbox']:not([role='switch']), [type='radio']):disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  input:is([type='checkbox']:not([role='switch']), [type='radio']),
+  input:is([type='checkbox']:not([role='switch']), [type='radio'])::after,
+  input:is([type='checkbox']:not([role='switch']), [type='radio'])::before,
+  input:is([type='checkbox']:not([role='switch']), [type='radio']):checked::before {
+    transition: none;
+  }
+}

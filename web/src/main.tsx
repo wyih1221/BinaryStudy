@@ -7,6 +7,7 @@ import { queryClient } from './lib/queryClient'
 import './styles/site-base.css'
 import './styles/fredoka.css'
 import './styles/global.css'
+import './styles/choice-input.css'
 
 const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
   {

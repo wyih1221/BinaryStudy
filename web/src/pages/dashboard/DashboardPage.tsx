@@ -201,10 +201,11 @@ export function DashboardPage() {
                   <ul className={styles.taskList}>
                     {tasks.map((task, index) => (
                       <li key={task.at + '-' + index} className={`bh-task ${styles.taskRow}${task.done ? ' is-done' : ''}`}>
-                        <button type="button" className="bh-task-chk" aria-label={'完成 ' + task.text} aria-pressed={task.done}
-                          onClick={() => setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done: !item.done } : item))}>
-                          {task.done && '✓'}
-                        </button>
+                        <input type="checkbox" aria-label={'完成 ' + task.text} checked={task.done}
+                          onChange={(event) => {
+                            const done = event.currentTarget.checked
+                            setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done } : item))
+                          }} />
                         <span className={`bh-task-txt ${styles.taskText}`} title={task.text}>{task.text}</span>
                         <button type="button" className="bh-task-del" aria-label={'删除 ' + task.text}
                           onClick={() => setTasks((prev) => prev.filter((_, i) => i !== index))}>×</button>
