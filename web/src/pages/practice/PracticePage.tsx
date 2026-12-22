@@ -620,7 +620,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                         <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
                       ))}
                       {question.year !== undefined && (
-                        <span className={tagChipStyles.chip} data-tone="orange">{question.year} 年</span>
+                        <span className={tagChipStyles.chip} data-tone="orange">{question.year === 2027 ? '2027年' : `${question.year} 年`}</span>
                       )}
                       <span className={tagChipStyles.chip} data-tone="orange">{question.type === '综合题' ? '综合题' : '选择题'}</span>
                       {question.number !== undefined && (

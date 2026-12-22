@@ -20,7 +20,7 @@ export function PracticeComprehensivePage() {
       .filter((q) => q.year === year)
       .sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
     if (items.length === 0) return null
-    return { title: `${year} 年真题${year === 2027 ? ' · 新东方回忆版' : ''} · 综合题`, questions: items }
+    return { title: `${year} 年真题 · 综合题`, questions: items }
   }, [catalog, paperKey])
 
   if (!paper) {

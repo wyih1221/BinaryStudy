@@ -809,7 +809,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                               )}
                               <span className={tagChipStyles.chip} data-tone="blue">{q.subject}</span>
                               {q.topics?.map((topic) => <span key={topic} className={tagChipStyles.chip} data-tone="blue">{topic}</span>)}
-                              {q.year && <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>}
+                              {q.year && <span className={tagChipStyles.chip} data-tone="orange">{q.year === 2027 ? '2027年' : `${q.year} 年`}</span>}
                             </div>
                           </div>
                         </label>

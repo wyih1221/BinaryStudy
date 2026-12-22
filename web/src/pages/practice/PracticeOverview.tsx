@@ -127,7 +127,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
       .sort((a, b) => b[0] - a[0])
       .map(([year, count]) => ({
         key: `year-${year}`,
-        title: `${year} 年真题${year === 2027 ? ' · 新东方回忆版' : ''} · 综合题`,
+        title: `${year} 年真题 · 综合题`,
         count,
         timeLimitMinutes: null,
         editable: false,
