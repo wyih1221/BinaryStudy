@@ -1,407 +1,374 @@
+.dashboard {
+  --dashboard-gap: 16px;
+  --dashboard-display: 32px;
+  --dashboard-value: 20px;
+  --dashboard-heading: 16px;
+  --dashboard-body: 14px;
+  --dashboard-small: 12px;
+  display: grid;
+  gap: var(--dashboard-gap);
+  align-items: start;
+  font-size: var(--dashboard-body);
+}
+
 .hero {
-  position: relative;
-  isolation: isolate;
+  container: dashboard-hero / inline-size;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 18px;
-  margin-top: 20px;
-  overflow: hidden;
-  padding: 22px 24px;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 20px;
   border-radius: var(--r-lg);
   color: #fff;
-  background: linear-gradient(135deg, #5648d8 0%, #3a2a92 100%);
-  box-shadow: 0 14px 32px -12px rgb(68 56 202 / 42%);
+  background:
+    radial-gradient(ellipse at 95% 0%, rgb(255 255 255 / 15%), transparent 55%),
+    linear-gradient(145deg, #5241bb, #302275 76%);
+  box-shadow: var(--shadow-sticker);
 }
 
-.hero::before {
-  position: absolute;
-  top: -42px;
-  right: -28px;
-  z-index: -1;
-  width: 156px;
-  height: 156px;
-  border-radius: 999px;
-  background: radial-gradient(circle, rgb(255 255 255 / 22%) 0%, rgb(255 255 255 / 0%) 72%);
-  pointer-events: none;
-  content: '';
+:global(html.dark) .hero {
+  background:
+    radial-gradient(ellipse at 95% 0%, rgb(157 135 255 / 17%), transparent 55%),
+    linear-gradient(145deg, #3d318d, #241b59 76%);
 }
 
-.heroIcon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  padding: 13px;
-  border-radius: 16px;
-  background: rgb(255 255 255 / 16%);
-  backdrop-filter: blur(4px);
+.heroIntro time,
+.courseHeader,
+.hero > p {
+  color: rgb(255 255 255 / 83%);
+  font-size: var(--dashboard-small);
 }
 
-.heroCopy {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.heroCopy h2 {
+.heroIntro h1 {
+  margin-top: 6px;
+  color: inherit;
   font-family: var(--font-cn);
-  font-size: 20px;
+  font-size: var(--dashboard-display);
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
-.heroCopy p {
-  margin-top: 4px;
-  color: rgb(255 255 255 / 86%);
-  font-size: 13px;
-}
-
-.heroAction {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 18px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-:global(html:not(.dark)) .heroAction::before {
-  border-color: transparent;
+.stats,
+.shortcuts {
+  display: grid;
+  gap: 8px;
 }
 
 .stats {
-  margin-top: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
 }
 
-.panels {
-  display: grid;
-  gap: 20px;
-  margin-top: 20px;
+.stats > div,
+.courseRow {
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: var(--r-sm);
+  background: rgb(255 255 255 / 9%);
 }
 
-.panelCard {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 20px;
-  gap: 14px;
+.stats > div {
+  padding: 9px 4px;
+  text-align: center;
 }
 
+.stats dt,
+.courseRow small {
+  color: rgb(255 255 255 / 83%);
+  font-size: var(--dashboard-small);
+}
+
+.stats dd {
+  margin: 2px 0 0;
+  font-size: var(--dashboard-value);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stats dd small {
+  margin-inline-start: 1px;
+  white-space: nowrap;
+  font-size: var(--dashboard-small);
+}
+
+@container dashboard-hero (max-width: 250px) {
+  .stats dd {
+    font-size: var(--dashboard-heading);
+  }
+}
+
+.courseHeader,
 .panelHeader {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 30px;
-}
-
-.panelHeader h2 {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  color: var(--ink);
-  font-family: var(--font-cn);
-  font-size: 16px;
-  font-weight: 800;
 }
 
-.panelCount {
-  color: var(--ink-faint);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.panelLink {
-  color: var(--grape);
-  font-size: 12px;
+.courseHeader {
+  margin-bottom: 8px;
   font-weight: 700;
 }
 
-.panelLink:hover {
+.courseHeader a:hover {
   text-decoration: underline;
 }
 
-.courseList {
+.courseList,
+.noticeList {
   display: grid;
   gap: 8px;
 }
 
 .courseRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  color: var(--ink);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+
+.courseRow small {
+  display: block;
 }
 
 .courseTime {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-  font-size: 12px;
-  font-weight: 700;
+  flex: none;
+  font-size: var(--dashboard-small);
   font-variant-numeric: tabular-nums;
 }
 
-.courseRoom {
-  margin-inline-start: auto;
-  color: var(--ink-soft);
-  font-size: 12px;
+.shortcuts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.emptyInline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px dashed var(--line);
-  color: var(--ink-soft);
-  font-size: 13px;
+.shortcuts .whiteButton {
+  grid-column: 1 / -1;
+  gap: 6px;
+  color: #382786;
+  background: #fff;
 }
 
-.taskComposer {
+.shortcuts a,
+.hero button {
+  font-size: var(--dashboard-body);
+}
+
+.hero .glassButton {
+  color: #fff;
+  background: rgb(255 255 255 / 13%);
+  border: 1px solid rgb(255 255 255 / 25%);
+}
+
+.hero .glassButton:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.mainColumn,
+.panelPair {
   display: grid;
-  gap: 10px;
-}
-
-.taskActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.taskInputRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.taskInput {
-  height: 38px;
-  min-width: 160px;
-  flex: 1 1 180px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 13px;
-  outline: none;
-  transition: border-color 0.16s ease;
-}
-
-.taskInput:focus {
-  border-color: var(--grape);
-}
-
-.prioGroup {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-}
-
-.prioBtn {
-  padding: 3px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.taskViewport {
-  --task-row-height: 46px;
-  --task-row-gap: 8px;
-  height: calc(3 * var(--task-row-height) + 2 * var(--task-row-gap));
-  overflow-y: auto;
-}
-
-.taskList {
-  gap: var(--task-row-gap);
-}
-
-.taskList > div {
-  height: var(--task-row-height);
-}
-
-.taskText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.taskEmpty {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  height: 100%;
-  padding-inline: 16px;
-  border: 1px dashed var(--line);
-  border-radius: 14px;
-  background: var(--card);
-  text-align: center;
-}
-
-.taskEmptyTitle {
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.taskEmptySub {
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.assignmentList {
-  display: grid;
-  gap: 10px;
-}
-
-.assignmentRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--card);
-}
-
-.assignmentBadge {
-  flex: none;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.assignmentBody {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dashboard-gap);
   min-width: 0;
-  flex: 1;
 }
 
-.assignmentTitle {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
+.mainColumn {
+  container: dashboard-main / inline-size;
 }
 
-.assignmentMeta {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-faint);
-  font-size: 12px;
-  font-style: normal;
-}
-
-.assignmentStatus {
-  flex: none;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.chartCardBody {
+.panelCard {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
 }
 
-.chartCanvas {
-  width: 100%;
-  height: 212px;
+.panelHeader {
+  min-height: 34px;
 }
 
-.chartSlot {
-  display: grid;
-  align-content: center;
-  min-height: 212px;
-  text-align: center;
+.panelHeader h2 {
+  color: var(--ink);
+  font-family: var(--font-cn);
+  font-size: var(--dashboard-heading);
+  font-weight: 800;
 }
 
-.chartSlot > :is(p, button) {
-  justify-self: center;
-}
-
-.chartSlot > p {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.boardControls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.boardControls select {
+.panelCard select {
+  align-self: start;
   width: auto;
   max-width: 100%;
+  font-size: var(--dashboard-small);
 }
 
-.chartDemo {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--card);
+.trendCanvas,
+.chartCanvas {
+  min-width: 0;
+  width: 100%;
+}
+
+.trendCanvas {
+  height: 168px;
+  cursor: ns-resize;
+}
+
+.heatmap {
+  --heat-accent: var(--grape);
+}
+
+.heatGrid {
+  display: grid;
+  grid-template-columns: repeat(53, minmax(0, 1fr));
+  grid-template-rows: repeat(7, auto);
+  grid-auto-flow: column;
+  gap: clamp(1px, 0.3cqw, 3px);
+}
+
+.heatCell,
+.futureCell,
+.heatLegend span {
+  aspect-ratio: 1;
+  border-radius: 2px;
+}
+
+.heatCell {
+  cursor: default;
+}
+
+.heatCell:hover {
+  outline: 1px solid var(--ink);
+}
+
+.futureCell {
+  background: var(--line);
+  opacity: 0.4;
+}
+
+.level0 { background: var(--line); }
+.level1 { background: color-mix(in srgb, var(--heat-accent) 30%, var(--card)); }
+.level2 { background: color-mix(in srgb, var(--heat-accent) 55%, var(--card)); }
+.level3 { background: color-mix(in srgb, var(--heat-accent) 78%, var(--card)); }
+.level4 { background: var(--heat-accent); }
+
+.heatFooter {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  min-height: 24px;
+  font-size: var(--dashboard-small);
+}
+
+.heatTooltip {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  padding: 2px 6px;
   border: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.orbitLayout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  align-items: center;
-  gap: 12px;
-}
-
-.orbitLegend {
-  display: grid;
-  gap: 10px;
+  border-radius: var(--r-sm);
+  background: var(--card);
   color: var(--ink);
-  font-size: 13px;
-  text-align: start;
+  white-space: nowrap;
 }
 
-.orbitLegend li {
+.heatLegend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-soft);
+}
+
+.heatLegend span {
+  width: 10px;
+}
+
+.taskForm {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 6px;
 }
 
-.orbitLegend li > :nth-child(2) {
+.taskForm :is(input, button) {
+  min-width: 0;
+  min-height: 38px;
+  height: 38px;
+  font-size: var(--dashboard-small);
+}
+
+.taskForm input {
+  width: 100%;
+  padding-inline: 10px;
+}
+
+.taskForm button {
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+
+.taskForm .generateButton {
+  color: #382786;
+}
+
+:global(html) .taskForm .generateButton::before {
+  background: #fff;
+  border-color: #e5e7eb;
+}
+
+.taskText,
+.noticeRow > div {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.orbitLegend strong {
-  white-space: nowrap;
-  font-size: 13px;
+.panelCard .taskText {
+  font-size: var(--dashboard-body);
 }
 
-.orbitRank {
-  font-weight: 800;
+.noticeRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+}
+
+a.noticeRow:hover {
+  border-color: var(--grape);
+}
+
+.noticeRow p {
+  margin-top: 3px;
+  color: var(--ink-soft);
+  font-size: var(--dashboard-small);
+}
+
+.noticeType {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+  font-size: var(--dashboard-small);
+  font-weight: 700;
+}
+
+.todoNotice {
+  background: var(--mango-soft);
+  color: var(--mango-deep);
+}
+
+.state {
+  padding: 12px 6px;
+  color: var(--ink-soft);
+  font-size: var(--dashboard-small);
+  text-align: center;
 }
 
 .boardSwitch {
@@ -413,198 +380,131 @@
 
 .boardSwitch button {
   padding: 3px 12px;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.lowerSection {
-  margin-top: 24px;
-}
-
-.sectionTitle {
-  margin-bottom: 12px;
-  color: var(--ink);
-  font-family: var(--font-cn);
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.shortcuts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.shortcut {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 18px 20px;
-  color: var(--ink);
-  transition: transform 0.16s ease;
-}
-
-.shortcut:hover {
-  transform: translateY(-2px);
-}
-
-.shortcutText {
-  min-width: 0;
-  flex: 1;
-}
-
-.shortcutText b {
-  display: block;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.shortcutText span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.shortcutArrow {
-  color: var(--ink-faint);
-  font-size: 16px;
+  font-size: var(--dashboard-small);
   font-weight: 700;
 }
 
-.shortcutIcon,
-.alertIcon,
-.schoolIcon {
+.chartDemo {
+  color: var(--ink-soft);
+  font-size: var(--dashboard-small);
+}
+
+.chartCardBody {
   display: grid;
-  flex: none;
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  place-items: center;
-}
-
-.shortcutIcon {
-  background: var(--grape-soft);
-  color: var(--grape);
-}
-
-.alertIcon {
-  background: var(--peach-soft);
-  color: var(--peach-deep);
-}
-
-.shortcut svg {
-  width: 22px;
-  height: 22px;
-}
-
-.schoolBanner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  margin-top: 20px;
-  padding: 20px;
-  color: var(--ink);
-}
-
-.schoolIcon {
-  background: var(--grape-soft);
-  color: var(--grape);
-  font-size: 20px;
-}
-
-.schoolCopy {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.schoolCopy b {
-  display: block;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.schoolCopy p {
-  margin-top: 3px;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.recentCard {
-  padding: 20px;
-}
-
-.recentList li + li {
-  border-top: 1px solid var(--line);
-}
-
-.recentList a {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 4px;
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.recentList a:hover > div {
-  color: var(--grape);
-}
-
-.recentList small {
-  flex: none;
-  color: var(--ink-soft);
-  font-size: 12px;
-}
-
-.recentEmpty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: 8px;
-  padding: 24px 16px;
-  color: var(--ink);
-  text-align: center;
-  font-size: 13px;
 }
 
-.recentEmpty svg {
-  width: 32px;
-  height: 32px;
-  color: var(--ink-faint);
+.chartSlot {
+  display: grid;
+  align-content: center;
+  min-height: 152px;
 }
 
-.recentEmpty p {
+.chartSlot > :is(p, button) {
+  justify-self: center;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--dashboard-small);
 }
 
-@media (max-width: 640px) {
+.chartCanvas {
+  height: 152px;
+}
+
+.barList,
+.orbitLegend {
+  display: grid;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--dashboard-small);
+}
+
+.barList li,
+.orbitLegend li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.barList li {
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.6fr) auto;
+}
+
+.boardName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barRank,
+.orbitRank {
+  font-weight: 800;
+  text-align: center;
+}
+
+.barRank {
+  border-radius: var(--r-sm);
+  background: var(--grape-soft);
+  color: var(--grape-deep);
+}
+
+.barTrack,
+.barTrack > span {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.barTrack > span {
+  background: var(--grape);
+}
+
+.orbitLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.orbitLegend li > :nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+.orbitLegend strong,
+.barList strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 1120px) {
+  .dashboard {
+    grid-template-columns: minmax(232px, 28%) minmax(0, 1fr);
+  }
+
+  .hero {
+    min-height: 520px;
+  }
+
   .shortcuts {
-    grid-template-columns: 1fr;
+    margin-top: auto;
   }
-
-  .orbitLayout {
-    grid-template-columns: 1fr;
-  }
-
-  .recentList a {
-    flex-direction: column;
-    gap: 4px;
-  }
-
 }
 
-@media (min-width: 1024px) {
-  .panels {
+@container dashboard-main (min-width: 600px) {
+  .panelPair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: auto;
+  }
+}
+
+@media (max-width: 430px) {
+  .hero,
+  .panelCard {
+    padding: 14px;
   }
 
-  .courses {
-    grid-column: 1 / -1;
+  .heatCell,
+  .futureCell {
+    border-radius: 1px;
   }
 }

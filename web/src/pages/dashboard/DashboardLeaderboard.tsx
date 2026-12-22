@@ -18,13 +18,16 @@ async function readMyClasses() {
   }
 }
 
-export function DashboardLeaderboard({ userId }: { userId?: number }) {
+export const dashboardClassesQuery = (userId: number | undefined) => ({
+  queryKey: ['leaderboard-classes', userId],
+  queryFn: readMyClasses,
+})
+
+export function DashboardLeaderboard({ userId, metric }: { userId?: number; metric: 'checkin' | 'count' }) {
   const [scope, setScope] = useState<'all' | 'class'>(USE_MOCK ? 'class' : 'all')
-  const [metric, setMetric] = useState<'checkin' | 'count'>('checkin')
   const [selectedClass, setSelectedClass] = useState<number>()
   const classes = useQuery({
-    queryKey: ['leaderboard-classes', userId],
-    queryFn: readMyClasses,
+    ...dashboardClassesQuery(userId),
     enabled: !USE_MOCK && scope === 'class' && userId !== undefined,
     staleTime: 0,
   })
@@ -40,31 +43,25 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
     : board.data?.items.slice(0, 5).map((entry) => ({
       id: entry.userId, rank: entry.rank, name: entry.username, value: entry.value, me: entry.userId === userId,
     }))
+  const title = metric === 'checkin' ? '打卡榜' : '刷题榜'
   const needsClass = !USE_MOCK && scope === 'class'
 
   return (
-    <section className={`v3-card ${styles.panelCard} ${styles.leaderboard}`}>
+    <section className={`v3-card ${styles.panelCard}`}>
       <div className={styles.panelHeader}>
-        <h2>🏆 排行榜 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
-        <SegmentedSlider variant="indigo" className={styles.boardSwitch} role="group" aria-label="榜单范围">
+        <h2>{title} {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
+        <SegmentedSlider variant="indigo" className={styles.boardSwitch} role="group" aria-label={title + '范围'}>
           <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>全站</button>
           <button type="button" aria-pressed={scope === 'class'} onClick={() => setScope('class')}>班级</button>
         </SegmentedSlider>
       </div>
       <div className={styles.chartCardBody}>
-        <div className={styles.boardControls}>
-          <select className="bh-select" aria-label="榜单指标" value={metric}
-            onChange={(event) => setMetric(event.target.value === 'count' ? 'count' : 'checkin')}>
-            <option value="checkin">打卡天数</option>
-            <option value="count">答题量</option>
+        {needsClass && classItems.length > 1 && (
+          <select className="bh-select" aria-label={title + '班级'} value={classId}
+            onChange={(event) => setSelectedClass(Number(event.target.value))}>
+            {classItems.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
-          {needsClass && classId !== undefined && (
-            <select className="bh-select" aria-label="选择榜单班级" value={classId}
-              onChange={(event) => setSelectedClass(Number(event.target.value))}>
-              {classItems.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          )}
-        </div>
+        )}
         <div className={styles.chartSlot}>
           {needsClass && classes.isError ? (
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void classes.refetch()}>班级读取失败，重试</button>
@@ -76,9 +73,22 @@ export function DashboardLeaderboard({ userId }: { userId?: number }) {
             <p role="status">正在加载榜单…</p>
           ) : rows.length === 0 ? (
             <p>暂无上榜记录</p>
+          ) : metric === 'checkin' ? (
+            <ol className={styles.barList} aria-label="打卡榜名次">
+              {rows.map(({ id, rank, name, value, me }) => (
+                <li key={id}>
+                  <span className={styles.barRank} aria-label={`第 ${rank} 名`}>{rank}</span>
+                  <span title={name} className={styles.boardName}>{me ? name + '（我）' : name}</span>
+                  <span className={styles.barTrack} aria-hidden="true">
+                    <span style={{ width: Math.max(0, value) / Math.max(1, rows[0].value) * 100 + '%' }} />
+                  </span>
+                  <strong>{value} 天</strong>
+                </li>
+              ))}
+            </ol>
           ) : (
             <Suspense fallback={<p role="status">正在加载图表…</p>}>
-              <LeaderboardChart rows={rows} unit={metric === 'checkin' ? '天' : '题'} />
+              <LeaderboardChart rows={rows} unit="题" />
             </Suspense>
           )}
         </div>

@@ -1,26 +1,19 @@
 import { useEffect, useRef } from 'react'
-import { BarChart, PieChart, type BarSeriesOption, type PieSeriesOption } from 'echarts/charts'
+import { LineChart, PieChart, type LineSeriesOption, type PieSeriesOption } from 'echarts/charts'
 import { GridComponent, TooltipComponent, type GridComponentOption, type TooltipComponentOption } from 'echarts/components'
 import { graphic, init, use, type ComposeOption, type EChartsType } from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
+import type { DailyStats } from '../../api/stats'
 import type { BoardEntry } from '../../data/types'
 import { useTheme } from '../../lib/theme'
 import styles from './DashboardPage.module.css'
 
-use([BarChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
+use([LineChart, PieChart, GridComponent, TooltipComponent, SVGRenderer])
 
-const subjectColors = ['#9e91ff', '#5fa6ff', '#4ae0c6', '#f2ab76']
 const orbitColors = ['#c88e28', '#8b71e9', '#249e87', '#538be0', '#af65cb']
 
-type ChartOptions = ComposeOption<BarSeriesOption | PieSeriesOption | GridComponentOption | TooltipComponentOption>
-type Palette = { ink: string; muted: string; line: string; paper: string }
-
-interface MasteryEntry {
-  subject: string
-  rate: number | null
-  done: number
-  total: number
-}
+type ChartOptions = ComposeOption<LineSeriesOption | PieSeriesOption | GridComponentOption | TooltipComponentOption>
+type Palette = { ink: string; muted: string; line: string; paper: string; accent: string }
 
 type ChartBoardEntry = BoardEntry & { id: number; rank: number }
 type BoardChartData = { rows: ChartBoardEntry[]; unit: '天' | '题' }
@@ -54,6 +47,7 @@ function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartO
       muted: palette.getPropertyValue('--ink-soft').trim(),
       line: palette.getPropertyValue('--line').trim(),
       paper: palette.getPropertyValue('--card').trim(),
+      accent: palette.getPropertyValue('--grape').trim(),
     }
     const options = buildOptions(data, colors)
     chart.setOption({
@@ -65,7 +59,7 @@ function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartO
         renderMode: 'richText',
         backgroundColor: colors.paper,
         borderColor: colors.line,
-        textStyle: { color: colors.ink },
+        textStyle: { color: colors.ink, fontSize: 12 },
         ...options.tooltip,
       },
     }, { notMerge: true })
@@ -74,48 +68,45 @@ function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartO
   return container
 }
 
-function rateLabel(rate: number | null) {
-  return rate === null ? '未作答' : `${rate}%`
-}
-
-function masteryOptions(rows: MasteryEntry[], colors: Palette): ChartOptions {
+function trendOptions(rows: DailyStats[], colors: Palette): ChartOptions {
   return {
-    grid: { left: 40, right: 10, top: 18, bottom: 38 },
+    grid: { left: 34, right: 16, top: 10, bottom: 26 },
     xAxis: {
       type: 'category',
-      data: rows.map(({ subject }) => subject === '计算机组成原理' ? '计算机\n组成原理' : subject),
+      boundaryGap: false,
+      data: rows.map(({ date }) => date),
+      axisLabel: { color: colors.muted, fontSize: 12, hideOverlap: true, formatter: (date) => date.slice(5) },
       axisTick: { show: false },
       axisLine: { lineStyle: { color: colors.line } },
-      axisLabel: { color: colors.ink, fontSize: 11, interval: 0 },
     },
     yAxis: {
-      type: 'value', min: 0, max: 100, interval: 25,
-      axisLabel: { color: colors.muted, fontSize: 10, formatter: '{value}%' },
+      type: 'value',
+      minInterval: 1,
+      splitNumber: 3,
+      axisLabel: { color: colors.muted, fontSize: 12, hideOverlap: true },
       splitLine: { lineStyle: { color: colors.line, type: 'dashed' } },
     },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'shadow' },
       formatter: (params) => {
         const point = Array.isArray(params) ? params[0] : params
         const row = point && rows[point.dataIndex]
-        return row ? `${row.subject}：${rateLabel(row.rate)} · 已答对 ${row.done}/${row.total}` : ''
+        return row ? row.date + ' · ' + row.count + ' 题' : ''
       },
     },
     series: [{
-      type: 'bar',
-      barMaxWidth: 38,
-      label: { show: true, position: 'top', color: colors.ink, fontSize: 11, formatter: ({ dataIndex }) => rateLabel(rows[dataIndex].rate) },
-      data: rows.map(({ rate }, index) => ({
-        value: rate ?? 0,
-        itemStyle: {
-          borderRadius: [8, 8, 0, 0],
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: subjectColors[index % subjectColors.length] },
-            { offset: 1, color: '#343d8e' },
-          ]),
-        },
-      })),
+      type: 'line',
+      smooth: true,
+      showSymbol: false,
+      data: rows.map(({ count }) => count),
+      itemStyle: { color: colors.accent },
+      areaStyle: {
+        color: new graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: colors.accent },
+          { offset: 1, color: colors.paper },
+        ]),
+        opacity: 0.38,
+      },
     }],
   }
 }
@@ -141,9 +132,26 @@ function orbitOptions({ rows, unit }: BoardChartData, colors: Palette): ChartOpt
   }
 }
 
-export function MasteryChart({ data }: { data: MasteryEntry[] }) {
-  const chart = useChart(data, masteryOptions)
-  return <div ref={chart} className={styles.chartCanvas} role="img" aria-label={data.map((item) => `${item.subject}：${rateLabel(item.rate)}，已答对 ${item.done}/${item.total}`).join('；')} />
+export function TrendChart({ data, onZoom }: { data: DailyStats[]; onZoom: (steps: number) => void }) {
+  const chart = useChart(data, trendOptions)
+  useEffect(() => {
+    const element = chart.current
+    if (!element) return
+    function zoom(event: WheelEvent) {
+      if (event.deltaY === 0) return
+      event.preventDefault()
+      onZoom(Math.sign(event.deltaY))
+    }
+    element.addEventListener('wheel', zoom, { passive: false })
+    return () => element.removeEventListener('wheel', zoom)
+  }, [chart, onZoom])
+  return <div ref={chart} className={styles.trendCanvas} role="img" tabIndex={0}
+    aria-label={'刷题趋势 · 最近 ' + data.length + ' 天（滚轮或上下方向键调整）'}
+    onKeyDown={(event) => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      onZoom(event.key === 'ArrowUp' ? -1 : 1)
+    }} />
 }
 
 export function LeaderboardChart({ rows, unit }: BoardChartData) {

@@ -1,447 +1,220 @@
-import { QuestionMarkdown } from '../../components/QuestionMarkdown'
-import { SegmentedSlider } from '../../components/SegmentedSlider'
-import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { assignments } from '../../data/demo'
 import { USE_MOCK } from '../../api/http'
 import { useStatsSummary } from '../../api/stats'
+import { studyApi } from '../../api/study'
+import { assignments } from '../../data/demo'
 import { toast } from '../../lib/toast'
-import { fromNow } from '../../lib/time'
 import { useLocalList } from '../../lib/useLocalList'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import styles from './DashboardPage.module.css'
+import { usePracticeStore } from '../../stores/practice'
+import { classesMinePath, classPaperPath, libraryOfficialPath, schedulePath, withSearch } from '../../lib/studyRoutes'
 import { dateKey, slots, useActiveSchedule, weekAt } from '../schedule/schedule'
-import { schedulePath, withSearch } from '../../lib/studyRoutes'
-import { DashboardLeaderboard } from './DashboardLeaderboard'
-
-const MasteryChart = lazy(() => import('./DashboardCharts').then((module) => ({ default: module.MasteryChart })))
-
-const masteryPreview = [
-  { subject: '数据结构', rate: 86, done: 43, total: 50 },
-  { subject: '计算机组成原理', rate: 64, done: 32, total: 50 },
-  { subject: '操作系统', rate: 78, done: 39, total: 50 },
-  { subject: '计算机网络', rate: 92, done: 46, total: 50 },
-]
-
-type Priority = '高' | '中' | '低'
+import { DashboardActivity } from './DashboardActivity'
+import { dashboardClassesQuery, DashboardLeaderboard } from './DashboardLeaderboard'
+import styles from './DashboardPage.module.css'
 
 interface Task {
   text: string
-  prio: Priority
   done: boolean
   at: number
 }
 
-const QUICK_LINKS = [
-  { to: '/library', label: '做官方真题', desc: '官方真题练手', icon: 'target' },
-  { to: '/mistakes', label: '错题本', desc: '复习薄弱点', icon: 'alert' },
-]
+const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+const dueLabel = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-function TargetIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" />
-      <circle cx="12" cy="12" r="6" />
-      <circle cx="12" cy="12" r="2" />
-    </svg>
-  )
-}
-
-function greeting(): string {
-  const h = new Date().getHours()
-  if (h < 6) return '凌晨好'
-  if (h < 11) return '早上好'
-  if (h < 14) return '中午好'
-  if (h < 18) return '下午好'
+function greeting(hour: number) {
+  if (hour < 6) return '凌晨好'
+  if (hour < 11) return '早上好'
+  if (hour < 14) return '中午好'
+  if (hour < 18) return '下午好'
   return '晚上好'
 }
 
+function DashboardNotices({ userId, pending }: { userId: number; pending: Task[] }) {
+  const classes = useQuery({ ...dashboardClassesQuery(userId), enabled: !USE_MOCK })
+  const invitations = useQuery({
+    queryKey: ['study', userId, 'invitations'],
+    queryFn: () => studyApi.invitations(1),
+    enabled: !USE_MOCK,
+  })
+  const papers = useQuery({
+    queryKey: ['dashboard-class-papers', userId, classes.data?.map(({ id }) => id)],
+    enabled: !USE_MOCK && classes.data !== undefined,
+    queryFn: async () => {
+      if (!classes.data) throw new Error('班级列表未加载')
+      const papersByClass = await Promise.all(classes.data.map(async ({ id, name }) => {
+        const { items } = await studyApi.papers(id, 1, '', 'open')
+        return items.map((paper) => ({ ...paper, className: name }))
+      }))
+      return papersByClass.flat().sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))
+    },
+  })
+  const classNotices = USE_MOCK ? assignments.slice(0, 3).map((assignment) => ({
+    key: assignment.id, title: assignment.title, detail: '截止 ' + assignment.due, to: classesMinePath,
+  })) : [
+    ...(invitations.data?.items ?? []).map((invite) => ({
+      key: 'invite-' + invite.id, title: '加入「' + invite.className + '」的邀请', detail: invite.invitedBy + ' 邀请你加入', to: classesMinePath,
+    })),
+    ...(papers.data ?? []).map((paper) => ({
+      key: 'paper-' + paper.id, title: (paper.kind === 'exam' ? '考试 · ' : '作业 · ') + paper.title,
+      detail: paper.className + ' · 截止 ' + dueLabel.format(new Date(paper.dueAt)), to: classPaperPath(paper.classId, paper.id),
+    })),
+  ].slice(0, 3)
+  const failed = !USE_MOCK && (classes.isError || invitations.isError || papers.isError)
+  const loading = !USE_MOCK && (classes.isPending || invitations.isPending || papers.isPending)
+
+  return (
+    <section className={`v3-card ${styles.panelCard}`}>
+      <header className={styles.panelHeader}><h2>通知</h2></header>
+      <div className={styles.noticeList}>
+        {pending.length > 0 && (
+          <div className={styles.noticeRow} role="status">
+            <span className={`${styles.noticeType} ${styles.todoNotice}`}>待办</span>
+            <div>
+              <strong>还有 {pending.length} 项今日待办未完成</strong>
+              <p>请在 22:00 前完成 · {pending.map(({ text }) => text).join('、')}</p>
+            </div>
+          </div>
+        )}
+        {classNotices.map(({ key, title, detail, to }) => (
+          <Link key={key} to={to} className={styles.noticeRow}>
+            <span className={styles.noticeType}>班级</span>
+            <div><strong>{title}</strong><p>{detail}</p></div>
+          </Link>
+        ))}
+        {failed ? (
+          <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+            if (classes.isError) void classes.refetch()
+            if (invitations.isError) void invitations.refetch()
+            if (papers.isError) void papers.refetch()
+          }}>班级通知加载失败，重试</button>
+        ) : loading ? <p className={styles.state} role="status">正在加载班级通知…</p>
+          : classNotices.length === 0 && <p className={styles.state}>暂无班级通知</p>}
+      </div>
+    </section>
+  )
+}
+
 export function DashboardPage() {
-  const questions = useQuestionsWithHistory()
-  const user = useAuth((s) => s.user)
-  const answers = usePracticeStore((s) => s.answers)
-  const wrong = usePracticeStore((s) => s.wrong)
+  const user = useAuth((state) => state.user)
+  const answers = usePracticeStore((state) => state.answers)
+  const wrong = usePracticeStore((state) => state.wrong)
   const contentRef = useReveal<HTMLDivElement>()
-  const { data: timetable } = useActiveSchedule()
+  const schedule = useActiveSchedule()
+  const timetable = schedule.data
   const today = new Date()
   const todayKey = dateKey(today)
   const todaySchedulePath = withSearch(timetable ? schedulePath(timetable.id) : '/schedule', new URLSearchParams({ day: todayKey }))
-  const todayCourses = timetable ? slots(timetable, weekAt(timetable, today)).filter(item => item.day === todayKey) : []
-
-  const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
-  const [draft, setDraft] = useState('')
-  const [prio, setPrio] = useState<Priority>('中')
+  const todayCourses = timetable ? slots(timetable, weekAt(timetable, today)).filter((item) => item.day === todayKey) : []
   const summary = useStatsSummary()
-
   const demoStats = useMemo(() => {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
     const all = Object.values(answers)
-    const done = all.length
-    const ok = all.filter((a) => a.ok).length
-    return {
-      accuracy: done ? Math.round((ok / done) * 100) : 0,
-      streakDays: 41,
-      todayCount: all.filter((a) => a.at >= today.getTime()).length,
-    }
+    return { accuracy: all.length ? Math.round(all.filter(({ ok }) => ok).length / all.length * 100) : null, streakDays: 41 }
   }, [answers])
   const stats = USE_MOCK ? demoStats : summary.data
-  const mastery = USE_MOCK ? masteryPreview : summary.data?.subjects.map(({ subject, accuracy, correctCount, totalCount }) => ({
-    subject, rate: accuracy, done: correctCount, total: totalCount,
-  }))
+  const [tasks, setTasks] = useLocalList<Task>('bh.tasks', [])
+  const [draft, setDraft] = useState('')
 
-  function addTask(text: string, priority: Priority = prio) {
-    const value = text.trim()
-    if (!value) {
+  function addTask() {
+    const text = draft.trim()
+    if (!text) {
       toast('先写点什么', 'error')
       return
     }
-    setTasks((prev) => [...prev, { text: value, prio: priority, done: false, at: Date.now() }])
+    setTasks((prev) => [...prev, { text, done: false, at: Date.now() }])
     setDraft('')
     toast('已添加到今日待办', 'ok')
   }
 
-  function toggleTask(index: number) {
-    setTasks((prev) => prev.map((t, i) => (i === index ? { ...t, done: !t.done } : t)))
-  }
-
-  function removeTask(index: number) {
-    setTasks((prev) => prev.filter((_, i) => i !== index))
-  }
-
   function generateTasks() {
-    const preset: Array<{ text: string; prio: Priority }> = [
-      { text: '复习错题本 10 道', prio: '高' },
-      { text: '做完数据结构第 5 章', prio: '中' },
-    ]
-    setTasks((prev) => [
-      ...prev,
-      ...preset.map((p) => ({ text: p.text, prio: p.prio, done: false, at: Date.now() })),
-    ])
+    const suggestions = ['复习错题本 10 道', '做完数据结构第 5 章']
+    setTasks((prev) => [...prev, ...suggestions.map((text) => ({ text, done: false, at: Date.now() }))])
     toast('已生成 2 条待办', 'ok')
   }
 
-  const doneCount = tasks.filter((t) => t.done).length
-  const recent = questions
-    .filter((question) => answers[question.id])
-    .sort((a, b) => answers[b.id].at - answers[a.id].at)
-    .slice(0, 3)
+  if (!user) return null
 
   return (
-    <main
-      className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
-      style={{ backgroundColor: 'var(--color-bg)' }}
-    >
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1
-              className="text-[26px] font-extrabold md:text-[30px] v41-page-title"
-              style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)', letterSpacing: '-0.5px' }}
-            >
-              <span>{greeting()}，{user?.username ?? '弥彦'} <span className="inline-block">👋</span></span>
-            </h1>
-          </div>
-        </div>
-
-        <section className={styles.hero} aria-labelledby="dashboard-practice-title">
-          <svg className={styles.heroIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M8 21h8m-4-4v4M7 4h10v8a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4" />
-          </svg>
-          <div className={styles.heroCopy}>
-            <h2 id="dashboard-practice-title">攻克错题，今天再上一星</h2>
-            <p>{stats ? `今天已完成 ${stats.todayCount} 道题` : summary.isError ? '学习统计暂不可用' : '正在加载学习统计…'}</p>
-          </div>
-          <Link to="/library" className={`${styles.heroAction} v41-btn-clay-ghost`}>做官方真题 →</Link>
-        </section>
-
-        <div className={`v3-stats ${styles.stats}`}>
-          <div className="v3-stat">
-            <div className="v3-stat-ic" style={{ background: 'var(--grape-soft)' }}>
-              📝
+        <div className={styles.dashboard}>
+          <section className={styles.hero} aria-labelledby="dashboard-greeting">
+            <div className={styles.heroIntro}>
+              <time dateTime={todayKey}>{dateLabel.format(today)}</time>
+              <h1 id="dashboard-greeting">{greeting(today.getHours())}，{user.username} <span className="inline-block">👋</span></h1>
             </div>
-            <div>
-              <div className="v3-stat-label">今日题量</div>
-              <div className="v3-stat-val tabular-nums">
-                {stats ? <>{stats.todayCount}<em>题</em></> : '—'}
-              </div>
-            </div>
-          </div>
-          <div className="v3-stat">
-            <div className="v3-stat-ic" style={{ background: 'var(--mint-soft)' }}>
-              🔥
-            </div>
-            <div>
-              <div className="v3-stat-label">连续打卡</div>
-              <div className="v3-stat-val tabular-nums">
-                {stats ? <>{stats.streakDays}<em>天</em></> : '—'}
-              </div>
-            </div>
-          </div>
-          <div className="v3-stat">
-            <div className="v3-stat-ic" style={{ background: 'var(--peach-soft)' }}>
-              🎯
-            </div>
-            <div>
-              <div className="v3-stat-label">总正确率</div>
-              <div className="v3-stat-val tabular-nums">
-                {stats?.accuracy == null ? '—' : <>{stats.accuracy}<em>%</em></>}
-              </div>
-            </div>
-          </div>
-          <div className="v3-stat">
-            <div className="v3-stat-ic" style={{ background: 'var(--mango-soft)' }}>
-              ❗
-            </div>
-            <div>
-              <div className="v3-stat-label">待复习错题</div>
-              <div className="v3-stat-val tabular-nums">
-                {wrong.length}
-                <em>道</em>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.panels}>
-          <section className={`v3-card ${styles.panelCard} ${styles.courses}`}>
-            <div className={styles.panelHeader}>
-              <h2>📅 今日课程</h2>
-              <Link to={todaySchedulePath} className={styles.panelLink}>查看课表 ›</Link>
-            </div>
-            {todayCourses.length ? (
-              <ul className={styles.courseList}>
-                {todayCourses.map(({ course, index, start, end, meeting }) => (
-                  <li key={course.id + '-' + index} className={styles.courseRow}>
-                    <span className={styles.courseTime}>{start}–{end}</span>
-                    <strong>{course.name}</strong>
-                    {meeting.room && <span className={styles.courseRoom}>{meeting.room}</span>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className={styles.emptyInline}>
-                <span>{timetable ? '今天没有安排课程，适合集中刷题或复盘' : '设置课表后可在这里查看今日课程安排'}</span>
-                <Link to={todaySchedulePath} className="bh-btn bh-btn-ghost">去课表看看</Link>
-              </div>
-            )}
-          </section>
-
-          <section className={`v3-card ${styles.panelCard} ${styles.mastery}`}>
-            <div className={styles.panelHeader}>
-              <h2>📊 四科正确率 {USE_MOCK && <small className={styles.chartDemo}>示例数据</small>}</h2>
-            </div>
-            <div className={styles.chartCardBody}>
-              <div className={styles.chartSlot}>
-                {summary.isError ? (
-                  <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
-                ) : mastery ? (
-                  <Suspense fallback={<p role="status">正在加载图表…</p>}>
-                    <MasteryChart data={mastery} />
-                  </Suspense>
-                ) : <p role="status">正在加载学习统计…</p>}
-              </div>
-            </div>
-          </section>
-
-          <section className={`v3-card ${styles.panelCard} ${styles.tasks}`}>
-            <div className={styles.panelHeader}>
-              <h2>
-                ✅ 今日待办
-                <span className={styles.panelCount}>{doneCount} / {tasks.length}</span>
-              </h2>
-              <div className={styles.taskActions}>
-                <button
-                  type="button"
-                  onClick={generateTasks}
-                  className="bh-btn bh-btn-ghost"
-                >
-                  ✨ AI 生成
-                </button>
-                <Link to="/schedule" className={styles.panelLink}>去课表添加 ›</Link>
-              </div>
-            </div>
-
-            <div className={styles.taskComposer}>
-              <div className={styles.taskInputRow}>
-                <input
-                  placeholder="待办内容，如：完成高数作业"
-                  className={styles.taskInput}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') addTask(draft)
-                  }}
-                />
-                <SegmentedSlider variant="gray" className={styles.prioGroup} role="group" aria-label="待办优先级">
-                  {(['高', '中', '低'] as Priority[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPrio(p)}
-                      className={styles.prioBtn}
-                      aria-pressed={p === prio}
-                    >
-                      {p}
-                    </button>
+            <dl className={styles.stats}>
+              <div><dt>连续打卡</dt><dd>{stats ? <>{stats.streakDays}<small>天</small></> : '—'}</dd></div>
+              <div><dt>总正确率</dt><dd>{stats?.accuracy == null ? '—' : <>{stats.accuracy}<small>%</small></>}</dd></div>
+              <div><dt>待复习错题</dt><dd>{wrong.length}<small>道</small></dd></div>
+            </dl>
+            {!USE_MOCK && summary.isError ? (
+              <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
+            ) : !stats && <p role="status">正在加载学习统计…</p>}
+            <section>
+              <header className={styles.courseHeader}>
+                <h2>今日课程</h2>
+                <Link to={todaySchedulePath}>查看课表 ›</Link>
+              </header>
+              {schedule.isError ? (
+                <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void schedule.refetch()}>课表加载失败，重试</button>
+              ) : schedule.isPending ? <p role="status">正在加载课表…</p> : todayCourses.length > 0 ? (
+                <ul className={styles.courseList}>
+                  {todayCourses.map(({ course, index, start, end, meeting }) => (
+                    <li key={course.id + '-' + index} className={styles.courseRow}>
+                      <div><strong>{course.name}</strong>{meeting.room && <small>{meeting.room}</small>}</div>
+                      <span className={styles.courseTime}>{start}–{end}</span>
+                    </li>
                   ))}
-                </SegmentedSlider>
-                <button
-                  type="button"
-                  onClick={() => addTask(draft)}
-                  className="bh-btn bh-btn-grape"
-                >
-                  + 添加
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.taskViewport}>
-              {tasks.length ? (
-                <div className={`bh-task-list ${styles.taskList}`}>
-                  {tasks.map((t, i) => (
-                    <div key={`${t.at}-${i}`} className={`bh-task${t.done ? ' is-done' : ''}`}>
-                      <button
-                        className="bh-task-chk"
-                        type="button"
-                        aria-label="完成"
-                        onClick={() => toggleTask(i)}
-                      >
-                        {t.done ? '✓' : ''}
-                      </button>
-                      <span className={`bh-task-txt ${styles.taskText}`} title={t.text}>{t.text}</span>
-                      <span className={`bh-task-p is-${t.prio}`}>{t.prio}</span>
-                      <button
-                        className="bh-task-del"
-                        type="button"
-                        aria-label="删除"
-                        onClick={() => removeTask(i)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className={styles.taskEmpty}>
-                  <p className={styles.taskEmptyTitle}>还没有待办，先加一条今日计划</p>
-                  <p className={styles.taskEmptySub}>也可以点右上角「✨ AI 生成」快速铺两条</p>
-                </div>
-              )}
-            </div>
+                </ul>
+              ) : <p className={styles.courseRow}>{timetable ? '今天没有安排课程' : '设置课表后可在这里查看今日课程安排'}</p>}
+            </section>
+            <nav className={styles.shortcuts} aria-label="学习快捷入口">
+              <Link to={libraryOfficialPath} className={`bh-btn ${styles.whiteButton}`}>做官方真题 <span aria-hidden="true">→</span></Link>
+              <Link to="/mistakes" className={`bh-btn ${styles.glassButton}`}>错题本</Link>
+              <Link to={classesMinePath} className={`bh-btn ${styles.glassButton}`}>班级</Link>
+            </nav>
           </section>
 
-          <section className={`v3-card ${styles.panelCard} ${styles.assignments}`}>
-            <div className={styles.panelHeader}>
-              <h2>📌 作业提醒</h2>
-            </div>
-            <div className={styles.assignmentList}>
-              {assignments.slice(0, 3).map((a) => (
-                <div key={a.id} className={styles.assignmentRow}>
-                  <span
-                    className={styles.assignmentBadge}
-                    style={{
-                      background: a.type === '考试' ? 'var(--peach-soft)' : 'var(--grape-soft)',
-                      color: a.type === '考试' ? 'var(--peach-deep)' : 'var(--grape-deep)',
-                    }}
-                  >
-                    {a.type}
-                  </span>
-                  <span className={styles.assignmentBody}>
-                    <b className={styles.assignmentTitle}>{a.title}</b>
-                    <em className={styles.assignmentMeta}>
-                      截止 {a.due} · {a.count} 题 / {a.score} 分
-                    </em>
-                  </span>
-                  <span
-                    className={styles.assignmentStatus}
-                    style={{
-                      color:
-                        a.status === 'graded'
-                          ? 'var(--mint-deep)'
-                          : a.status === 'done'
-                            ? 'var(--ink-soft)'
-                            : 'var(--err)',
-                    }}
-                  >
-                    {a.status === 'graded'
-                      ? `${a.scoreGot} 分`
-                      : a.status === 'done'
-                        ? '已提交'
-                        : '待完成'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
+          <div className={styles.mainColumn}>
+            <DashboardActivity key={user.id} registeredAt={user.createdAt} />
+            <div className={styles.panelPair}>
+              <section className={`v3-card ${styles.panelCard}`}>
+                <header className={styles.panelHeader}><h2>今日待办</h2></header>
+                <form className={styles.taskForm} onSubmit={(event) => { event.preventDefault(); addTask() }}>
+                  <input className="bh-input" aria-label="待办内容" placeholder="待办内容" value={draft}
+                    onChange={(event) => setDraft(event.target.value)} />
+                  <button type="submit" className="bh-btn bh-btn-grape">添加</button>
+                  <button type="button" className={`bh-btn bh-btn-ghost ${styles.generateButton}`} onClick={generateTasks}>AI生成</button>
+                </form>
+                {tasks.length > 0 ? (
+                  <ul className="bh-task-list">
+                    {tasks.map((task, index) => (
+                      <li key={task.at + '-' + index} className={`bh-task${task.done ? ' is-done' : ''}`}>
+                        <button type="button" className="bh-task-chk" aria-label={'完成 ' + task.text} aria-pressed={task.done}
+                          onClick={() => setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done: !item.done } : item))}>
+                          {task.done && '✓'}
+                        </button>
+                        <span className={`bh-task-txt ${styles.taskText}`} title={task.text}>{task.text}</span>
+                        <button type="button" className="bh-task-del" aria-label={'删除 ' + task.text}
+                          onClick={() => setTasks((prev) => prev.filter((_, i) => i !== index))}>×</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className={styles.state}>还没有待办，先加一条今日计划</p>}
+              </section>
 
-          <DashboardLeaderboard key={user?.id} userId={user?.id} />
+              <DashboardNotices userId={user.id} pending={tasks.filter(({ done }) => !done)} />
+            </div>
+            <div className={styles.panelPair}>
+              <DashboardLeaderboard key={user.id + '-checkin'} userId={user.id} metric="checkin" />
+              <DashboardLeaderboard key={user.id + '-count'} userId={user.id} metric="count" />
+            </div>
+          </div>
         </div>
-
-        <section className={styles.lowerSection}>
-          <h2 className={styles.sectionTitle}>🚀 快捷功能</h2>
-          <div className={styles.shortcuts}>
-            {QUICK_LINKS.map((q) => (
-              <Link
-                key={q.to}
-                to={q.to}
-                className={`v3-card ${styles.shortcut}`}
-              >
-                <span className={q.icon === 'target' ? styles.shortcutIcon : styles.alertIcon}>
-                  {q.icon === 'target' ? <TargetIcon /> : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M12 8v4m0 4h.01" />
-                    </svg>
-                  )}
-                </span>
-                <div className={styles.shortcutText}>
-                  <b>{q.label}</b>
-                  <span>{q.desc}</span>
-                </div>
-                <span className={styles.shortcutArrow} aria-hidden="true">›</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <Link to="/classes" className={`v3-card ${styles.schoolBanner}`}>
-          <span className={styles.schoolIcon}><PageTitleIcon route="/classes" /></span>
-          <div className={styles.schoolCopy}>
-            <b>班级</b>
-            <p>创建自己的班级，或通过邀请码加入同学的班级</p>
-          </div>
-          <span className="bh-btn bh-btn-grape">前往班级 ›</span>
-        </Link>
-
-        <section className={`v3-card ${styles.lowerSection} ${styles.recentCard}`}>
-          <div className={styles.panelHeader}>
-            <h2>📝 最近练习</h2>
-            <Link to="/records" className={styles.panelLink}>查看全部 ›</Link>
-          </div>
-          {recent.length ? (
-            <ul className={styles.recentList}>
-              {recent.map((q) => (
-                <li key={q.id}>
-                  <Link to="/records">
-                    <QuestionMarkdown text={q.stem} compact />
-                    <small>{answers[q.id].ok ? '答对' : '答错'} · {fromNow(answers[q.id].at)}</small>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className={styles.recentEmpty}>
-              <TargetIcon />
-              <b>还没有练习记录</b>
-              <p>先做一套官方真题，开启你的上分之路吧</p>
-              <Link to="/library" className="bh-btn bh-btn-grape">做官方真题 →</Link>
-            </div>
-          )}
-        </section>
       </div>
     </main>
   )

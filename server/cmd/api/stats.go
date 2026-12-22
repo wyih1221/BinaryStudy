@@ -154,8 +154,21 @@ func readStatsHeatmap(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		return nil, nil
 	}
 	start := today.AddDate(0, 0, 1-days)
+	end := today.AddDate(0, 0, 1)
+	if raw := c.Query("year"); raw != "" {
+		year, err := strconv.Atoi(raw)
+		if err != nil || year < 1900 || year > today.Year() {
+			badAccountInput(c, "请选择有效的热力图年份")
+			return nil, nil
+		}
+		start = time.Date(year, time.January, 1, 0, 0, 0, 0, statsLocation)
+		if year < today.Year() {
+			end = start.AddDate(1, 0, 0)
+		}
+		days = int(end.Sub(start).Hours() / 24)
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT "+statsDate+" AS day,COUNT(*) FROM answer_record a "+
-		"WHERE a.user_id=? AND a.created_at>=? AND a.created_at<? GROUP BY day", userID, start.UTC(), today.AddDate(0, 0, 1).UTC())
+		"WHERE a.user_id=? AND a.created_at>=? AND a.created_at<? GROUP BY day", userID, start.UTC(), end.UTC())
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,27 @@ export function useStatsSummary() {
   return useQuery(statsSummaryQuery(userId))
 }
 
+export interface DailyStats {
+  date: string
+  count: number
+}
+
+export function useDailyStats(range: { days: number } | { year: number }, date: string, enabled = true) {
+  const userId = useAuth((state) => state.user?.id)
+  const search = 'days' in range ? 'days=' + range.days : 'year=' + range.year
+  return useQuery({
+    queryKey: ['stats-daily', userId, search, date],
+    queryFn: async () => {
+      const { items } = await request<{ items: DailyStats[] }>('GET', '/api/stats/heatmap?' + search)
+      if ('year' in range && items[0]?.date !== range.year + '-01-01') {
+        throw new Error('服务器未返回所选年份的打卡记录')
+      }
+      return items
+    },
+    enabled: enabled && !USE_MOCK && userId !== undefined,
+  })
+}
+
 export const leaderboardQuery = (
   userId: number | undefined,
   scope: 'all' | 'class',
