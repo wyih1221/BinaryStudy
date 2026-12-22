@@ -6,11 +6,11 @@
   --circle-offset: calc((2.5em - var(--circle-size)) / 2);
   --cloud-color: #f3fdff;
   --back-cloud-color: #aacadf;
-  --transition: .5s cubic-bezier(0, -.02, .4, 1.25);
+  --transition: .22s cubic-bezier(0, -.02, .4, 1.15);
   position: relative;
   display: block;
   flex: none;
-  font-size: 13px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -54,6 +54,8 @@
 }
 
 .circle {
+  --travel: 0em;
+  --hover-offset: 0em;
   display: flex;
   position: absolute;
   left: var(--circle-offset);
@@ -67,12 +69,13 @@
     inset 0 0 0 3.375em rgb(255 255 255 / 10%),
     0 0 0 .625em rgb(255 255 255 / 10%),
     0 0 0 1.25em rgb(255 255 255 / 10%);
-  transition: left .3s cubic-bezier(0, -.02, .35, 1.17);
+  transform: translateX(calc(var(--travel) + var(--hover-offset)));
+  transition: transform var(--transition);
   pointer-events: none;
 }
 
 .circle:hover {
-  left: calc(var(--circle-offset) + .187em);
+  --hover-offset: .187em;
 }
 
 .sun {
@@ -84,8 +87,10 @@
   overflow: hidden;
   border-radius: var(--radius);
   background-color: #ecca2f;
-  box-shadow: inset .062em .062em .062em rgb(254 255 239 / 61%), inset 0 -.062em .062em #a1872a;
-  filter: drop-shadow(.062em .125em .125em rgb(0 0 0 / 25%)) drop-shadow(0 .062em .125em rgb(0 0 0 / 25%));
+  box-shadow:
+    inset .062em .062em .062em rgb(254 255 239 / 61%),
+    inset 0 -.062em .062em #a1872a,
+    .062em .125em .125em rgb(0 0 0 / 25%);
   pointer-events: auto;
 }
 
@@ -143,17 +148,18 @@
     4.5em -.312em var(--cloud-color), 3.375em -.437em var(--back-cloud-color),
     4.625em -1.75em 0 .437em var(--cloud-color), 4em -.625em var(--back-cloud-color),
     4.125em -2.125em 0 .437em var(--back-cloud-color);
-  transition: bottom var(--transition);
+  transition: transform var(--transition);
 }
 
 .stars {
   position: absolute;
-  top: -100%;
+  top: 50%;
   left: .312em;
   width: 2.75em;
   height: auto;
   color: #fff;
-  transition: top var(--transition), transform var(--transition);
+  transform: translateY(calc(-50% - 3.75em));
+  transition: transform var(--transition);
 }
 
 .checkbox:checked + .track {
@@ -161,11 +167,11 @@
 }
 
 .checkbox:checked + .track .circle {
-  left: calc(100% - var(--circle-offset) - var(--circle-size));
+  --travel: 3.125em;
 }
 
 .checkbox:checked + .track .circle:hover {
-  left: calc(100% - var(--circle-offset) - var(--circle-size) - .187em);
+  --hover-offset: -.187em;
 }
 
 .checkbox:checked + .track .moon {
@@ -173,10 +179,15 @@
 }
 
 .checkbox:checked + .track .clouds {
-  bottom: -4.062em;
+  transform: translateY(3.437em);
 }
 
 .checkbox:checked + .track .stars {
-  top: 50%;
   transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch {
+    --transition: 0s;
+  }
 }

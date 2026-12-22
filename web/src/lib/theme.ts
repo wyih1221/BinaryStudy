@@ -35,12 +35,6 @@ function readStored(key: string): ThemeMode | null {
   }
 }
 
-function saveAccountMode(mode: ThemeMode) {
-  void updateAccountSettings({ theme: mode }).catch((error: unknown) => {
-    toast(error instanceof Error ? error.message : '主题保存失败', 'error')
-  })
-}
-
 interface ThemeState {
   mode: ThemeMode
   dark: boolean
@@ -55,6 +49,32 @@ function applyMode(mode: ThemeMode) {
   useTheme.setState({ mode, dark })
 }
 
+let pendingTheme: { token: string; previousMode: ThemeMode } | undefined
+
+async function saveAccountMode(token: string, mode: ThemeMode) {
+  const previousMode = pendingTheme?.token === token ? pendingTheme.previousMode : useTheme.getState().mode
+  const change = { token, previousMode }
+  pendingTheme = change
+  applyMode(mode)
+
+  try {
+    await updateAccountSettings({ theme: mode })
+  } catch (error) {
+    if (pendingTheme === change && useAuth.getState().token === token) {
+      toast(error instanceof Error ? error.message : '主题保存失败', 'error')
+    }
+  } finally {
+    if (pendingTheme === change) {
+      pendingTheme = undefined
+      const account = useAuth.getState()
+      if (account.token === token) {
+        const savedMode = account.user?.settings?.theme ?? change.previousMode
+        if (savedMode !== useTheme.getState().mode) applyMode(savedMode)
+      }
+    }
+  }
+}
+
 let guestMode = USE_MOCK ? null : readStored(GUEST_MODE_KEY)
 const initialMode = readStored(STORAGE_KEY) ?? 'system'
 const initialDark = resolveDark(initialMode)
@@ -65,7 +85,8 @@ export const useTheme = create<ThemeState>((_set, get) => ({
   dark: initialDark,
 
   setMode(mode) {
-    if (USE_MOCK || !useAuth.getState().token) {
+    const token = useAuth.getState().token
+    if (USE_MOCK || !token) {
       if (!USE_MOCK) {
         guestMode = mode
         try { localStorage.setItem(GUEST_MODE_KEY, mode) } catch { /* storage unavailable */ }
@@ -73,7 +94,7 @@ export const useTheme = create<ThemeState>((_set, get) => ({
       applyMode(mode)
       return
     }
-    saveAccountMode(mode)
+    void saveAccountMode(token, mode)
   },
 
   toggle() {
@@ -94,10 +115,12 @@ if (!USE_MOCK) {
       const preferredMode = guestMode
       guestMode = null
       try { localStorage.removeItem(GUEST_MODE_KEY) } catch { /* storage unavailable */ }
-      applyMode(preferredMode)
-      if (preferredMode !== mode) saveAccountMode(preferredMode)
+      if (preferredMode === mode) applyMode(preferredMode)
+      else void saveAccountMode(state.token, preferredMode)
       return
     }
+    // Older queued saves must not replace the theme selected by the latest click.
+    if (pendingTheme && pendingTheme.token === state.token) return
     if (mode && mode !== useTheme.getState().mode) applyMode(mode)
   })
 }
