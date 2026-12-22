@@ -1,20 +1,5 @@
 .shell {
   display: grid;
-  gap: 16px;
-}
-
-.topbar {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.topbarLeft {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
 }
 
 .backLink,
@@ -28,16 +13,6 @@
 .relatedLink:hover {
   color: var(--grape-deep);
   text-decoration: underline;
-}
-
-.topbarTitle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 800;
 }
 
 .topbarActions,
@@ -872,10 +847,6 @@
 }
 
 @media (max-width: 640px) {
-  .topbar {
-    align-items: start;
-  }
-
   .topbarActions {
     width: 100%;
   }

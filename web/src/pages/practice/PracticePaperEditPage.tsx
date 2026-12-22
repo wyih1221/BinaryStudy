@@ -542,14 +542,13 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div className="app-page-content">
         <div className={styles.shell}>
-          <header className={styles.topbar}>
-            <div className={styles.topbarLeft}>
-              <Link className={styles.backLink} to={practiceMinePath}>← 我的试卷</Link>
-              <h1 className={styles.topbarTitle}>
-                <PageTitleIcon route="/practice" /> {isCreate ? '新建试卷' : '编辑试卷'}
-              </h1>
-            </div>
+          <header className="v3-page-head">
+            <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
+              <PageTitleIcon route="/practice" />
+              {isCreate ? '新建试卷' : '编辑试卷'}
+            </h1>
             <div className={styles.topbarActions}>
+              <Link className={styles.backLink} to={practiceMinePath}>← 我的试卷</Link>
               {isDirty && <span className={styles.draftStatus}>未保存</span>}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={() => setPreviewOpen(true)}>预览</button>
