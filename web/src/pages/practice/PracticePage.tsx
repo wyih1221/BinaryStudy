@@ -479,7 +479,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     }
     if (questionId) openQuestion(list[index].id, subject)
     else setCur(index)
-    if (scroll) questionRef.current?.scrollIntoView({ block: 'start' })
+    if (scroll) window.scrollTo({ top: 0 })
   }
 
   function openQuestion(id: string, nextSubject: string) {

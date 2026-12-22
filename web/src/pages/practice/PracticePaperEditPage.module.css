@@ -2,21 +2,18 @@
   display: grid;
 }
 
-.backLink,
 .relatedLink {
   width: fit-content;
   color: var(--ink-soft);
   font-size: 13px;
 }
 
-.backLink:hover,
 .relatedLink:hover {
   color: var(--grape-deep);
   text-decoration: underline;
 }
 
-.topbarActions,
-.pickerActions {
+.topbarActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -48,19 +45,15 @@
 
 .editorCol {
   min-width: 0;
+  margin: 0;
   display: grid;
   gap: 12px;
+  align-content: start;
 }
 
 .editorCard {
   min-width: 0;
-}
-
-.filterBody {
-  padding: 14px 18px 16px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  margin-top: 0;
 }
 
 .pickListPanel {
@@ -75,57 +68,9 @@
   border-radius: 14px;
 }
 
-.editorHeadBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
-}
-
-.titleInlineInput {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.tabsList {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--cream);
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--ink-faint);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tab[data-active] {
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.08);
-}
-
 .tabCount {
-  padding: 1px 6px;
+  margin-left: 4px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--grape-soft);
   color: var(--grape-deep);
@@ -133,11 +78,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.editorCard :global(button[aria-selected='true']) .tabCount {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.selectAllBtn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
 .panel {
   display: grid;
   gap: 16px;
   min-width: 0;
-  padding: 16px 20px 20px;
+  padding-top: 4px;
 }
 
 .panel[hidden] {
@@ -365,25 +322,6 @@
   accent-color: var(--grape);
 }
 
-.pickerToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 0 2px 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: 13px;
-  scroll-margin-top: 76px;
-}
-
-.pickerToolbar b {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
 .toolsDetails > summary {
   color: var(--ink);
   font-size: 13px;
@@ -547,9 +485,15 @@
 
 .statCard {
   position: sticky;
-  top: 16px;
+  top: 80px;
+  align-self: start;
   min-width: 0;
-  padding: 16px;
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
   display: grid;
   gap: 14px;
 }
@@ -812,20 +756,8 @@
     justify-content: center;
   }
 
-  .editorHeadBar,
   .panel {
-    padding-inline: 12px;
-  }
-
-  .tabsList {
-    width: 100%;
-  }
-
-  .tab {
-    flex: 1 1 0;
-    font-size: 12px;
-    gap: 4px;
-    padding-inline: 6px;
+    padding-top: 2px;
   }
 
   .qRow {

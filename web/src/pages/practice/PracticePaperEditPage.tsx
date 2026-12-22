@@ -7,6 +7,7 @@ import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import tagChipStyles from '../../components/TagChip.module.css'
 import type { Question } from '../../data/types'
 import { libraryMinePath, libraryQuestionCode, practiceMinePath, practicePaperEditPath } from '../../lib/studyRoutes'
@@ -15,7 +16,9 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { GradingMode, PracticePaperDetail, PracticePaperSection, PracticePaperSettings } from '../../api/practicePapers'
+import { CustomQuestionLibrary } from '../library/CustomQuestionLibrary'
 import { LibraryFilterPanel } from '../library/LibraryFilterPanel'
+import filterStyles from '../library/LibraryFilterPanel.module.css'
 import { buildOrderedTagGroups } from '../library/libraryTagOrder'
 import { PracticePaperBuilder } from '../library/PracticePaperBuilder'
 import libStyles from '../library/PracticePaperBuilder.module.css'
@@ -118,6 +121,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const questionsById = useMemo(() => new Map(choiceCatalog.map((q) => [q.id, q])), [choiceCatalog])
 
   const [tab, setTab] = useState<EditorTab>(isCreate ? 'pick' : 'arrange')
+  const [librarySource, setLibrarySource] = useState<'official' | 'mine'>('official')
+  const [customFilterSlot, setCustomFilterSlot] = useState<HTMLDivElement | null>(null)
   const [builderMode, setBuilderMode] = useState<'filtered' | 'random' | null>(null)
   const [title, setTitle] = useState(detail.title)
   const [description, setDescription] = useState(detail.settings?.description ?? '')
@@ -537,19 +542,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     setPickFavOnly(false)
     setPickKeyword('')
   }
-  const pageIds = pickerPagination.items.map((question) => question.id)
-  const pageSelected = pageIds.length > 0 && pageIds.every((id) => selectedSet.has(id))
+  const filteredIds = useMemo(() => filteredCatalog.map((q) => q.id), [filteredCatalog])
+  const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedSet.has(id))
 
-  function togglePageQuestions() {
-    if (pageSelected) {
-      const ids = new Set(pageIds)
+  function toggleAllFilteredQuestions() {
+    if (allFilteredSelected) {
+      const ids = new Set(filteredIds)
       setSections((prev) => prev.map((section) => ({
         ...section,
         questionIds: section.questionIds.filter((id) => !ids.has(id)),
       })))
       return
     }
-    const toAdd = pageIds.filter((id) => !selectedSet.has(id))
+    const toAdd = filteredIds.filter((id) => !selectedSet.has(id))
     setSections((prev) => {
       const last = prev.at(-1)
       if (!last) return [{ id: 'sec-1', title: '第 1 部分', questionIds: toAdd }]
@@ -571,15 +576,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               {isCreate ? '新建试卷' : '编辑试卷'}
             </h1>
             <div className={styles.topbarActions}>
-              <Link className={styles.backLink} to={practiceMinePath}>← 我的试卷</Link>
               {isDirty && <span className={styles.draftStatus}>未保存</span>}
               {isCreate && (
-                <>
-                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !filteredCatalog.length}
-                    onClick={() => setBuilderMode('filtered')}>按筛选组卷</button>
-                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !choiceCatalog.length}
-                    onClick={() => setBuilderMode('random')}>随机组卷</button>
-                </>
+                <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !choiceCatalog.length}
+                  onClick={() => setBuilderMode('random')}>随机组卷</button>
               )}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={() => setPreviewOpen(true)}>预览</button>
@@ -604,25 +604,47 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 const next = EDITOR_TABS.find((item) => item.value === value)
                 if (next) setTab(next.value)
               }}>
-              <div className={`v3-card ${styles.editorCard}`}>
-                <div className={styles.editorHeadBar}>
-                  <input id="edit-paper-title" className={`bh-input ${styles.titleInlineInput}`} maxLength={100}
-                    aria-label="试卷名称" placeholder="输入试卷名称…" value={title}
-                    onChange={(e) => setTitle(e.target.value)} />
-                  <Tabs.List className={styles.tabsList} aria-label="试卷编辑">
-                    {EDITOR_TABS.map(({ value, label }) => (
-                      <Tabs.Tab key={value} value={value} className={styles.tab}>
+              <div className={`${filterStyles.card} ${styles.editorCard}`}>
+                <div className={filterStyles.cardHeader}>
+                  <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
+                    {([['official', '官方题库'], ['mine', '我的题库']] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={librarySource === value}
+                        onClick={() => {
+                          setLibrarySource(value)
+                          setTab('pick')
+                        }}
+                      >
                         {label}
-                        {value === 'arrange' && flatQuestionIds.length > 0 && (
-                          <span className={styles.tabCount}>{flatQuestionIds.length}</span>
-                        )}
-                      </Tabs.Tab>
+                      </button>
                     ))}
-                  </Tabs.List>
+                  </SegmentedSlider>
+                  <SegmentedSlider variant="gray" role="tablist" aria-label="试卷编辑">
+                    {EDITOR_TABS.map(({ value, label }) => {
+                      const active = tab === value
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setTab(value)}
+                        >
+                          {label}
+                          {value === 'arrange' && flatQuestionIds.length > 0 && (
+                            <span className={styles.tabCount}>{flatQuestionIds.length}</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </SegmentedSlider>
                 </div>
 
                 {tab === 'pick' && (
-                  <div className={styles.filterBody}>
+                  librarySource === 'official' ? (
                     <LibraryFilterPanel
                       bare
                       subjects={pickerSubjects}
@@ -663,8 +685,20 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       hasFilter={hasPickFilter}
                       onReset={resetPickFilters}
                       resultCount={filteredCatalog.length}
+                      resultActions={(
+                        <button
+                          type="button"
+                          className={`bh-btn bh-btn-ghost ${styles.selectAllBtn}`}
+                          disabled={filteredIds.length === 0}
+                          onClick={toggleAllFilteredQuestions}
+                        >
+                          {allFilteredSelected ? '取消全选' : '全选'}
+                        </button>
+                      )}
                     />
-                  </div>
+                  ) : (
+                    <div ref={setCustomFilterSlot} style={{ display: 'contents' }} />
+                  )
                 )}
 
                 <Tabs.Panel value="arrange" className={styles.panel}>
@@ -831,6 +865,12 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   <fieldset className={styles.settingGroup}>
                     <legend>试卷信息</legend>
                     <div className="bh-field">
+                      <label htmlFor="edit-paper-title">试卷名称</label>
+                      <input id="edit-paper-title" className="bh-input" maxLength={100}
+                        placeholder="输入试卷名称…" value={title}
+                        onChange={(e) => setTitle(e.target.value)} />
+                    </div>
+                    <div className="bh-field">
                       <label htmlFor="edit-paper-desc">试卷说明 / 备注</label>
                       <textarea id="edit-paper-desc" className="bh-input" rows={3} maxLength={500}
                         placeholder="写给自己的考试说明或复习目标（选填，最多 500 字）"
@@ -939,7 +979,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               </div>
 
               <Tabs.Panel value="pick" className={styles.pickListPanel}>
-                {pageIds.length === 0 ? (
+                {librarySource === 'mine' ? (
+                  <CustomQuestionLibrary filterSlot={customFilterSlot} />
+                ) : pickerPagination.items.length === 0 ? (
                   <div className={`bh-empty ${styles.pickEmptyCard}`}>
                     <b>没有匹配的题目</b>
                     换个关键词或科目试试
@@ -949,13 +991,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   </div>
                 ) : (
                   <div ref={pickerResultsRef} className={libStyles.listCard}>
-                    <div className={styles.pickerToolbar}>
-                      <span role="status">当前页 {pageIds.length} 题 · 已选 <b>{flatQuestionIds.length}</b> 题</span>
-                      <div className={styles.pickerActions}>
-                        <button type="button" className="bh-btn bh-btn-ghost" disabled={pageIds.length === 0}
-                          onClick={togglePageQuestions}>{pageSelected ? '取消本页全选' : '全选本页'}</button>
-                      </div>
-                    </div>
                     <div className="bh-lib-list">
                       {pickerPagination.items.map((q: Question) => {
                         const code = libraryQuestionCode(q)
@@ -1012,7 +1047,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               </Tabs.Panel>
             </Tabs.Root>
 
-            <aside className={`v3-card ${styles.statCard}`} aria-label="试卷蓝图">
+            <aside className={styles.statCard} aria-label="试卷蓝图">
               <div className={styles.blueprintRingWrap}>
                 <div
                   className={styles.blueprintRing}

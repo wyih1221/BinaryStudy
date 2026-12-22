@@ -48,6 +48,7 @@ interface LibraryFilterPanelProps {
   hasFilter: boolean
   onReset: () => void
   resultCount: number
+  resultActions?: ReactNode
 }
 
 const QUESTION_TYPES = ['选择题', '综合题']
@@ -98,6 +99,7 @@ export function LibraryFilterPanel({
   hasFilter,
   onReset,
   resultCount,
+  resultActions,
 }: LibraryFilterPanelProps) {
   const [diffOpen, setDiffOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -406,11 +408,14 @@ export function LibraryFilterPanel({
           <div className={styles.count}>
             共计 <b>{resultCount}</b> 条结果
           </div>
-          {hasFilter && (
+          {(hasFilter || resultActions) && (
             <div className={styles.resultActions}>
-              <button type="button" className={styles.clearLink} onClick={onReset}>
-                清除筛选
-              </button>
+              {hasFilter && (
+                <button type="button" className={styles.clearLink} onClick={onReset}>
+                  清除筛选
+                </button>
+              )}
+              {resultActions}
             </div>
           )}
       </div>
