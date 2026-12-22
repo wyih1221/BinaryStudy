@@ -4,9 +4,7 @@
  */
 
 :where(.bs-text-input) {
-  width: 15em;
   max-width: 100%;
-  min-height: 2.5em;
   padding-inline: 0.8em;
   color: var(--ink);
 }
@@ -16,22 +14,29 @@ html.dark {
   --bs-input-focus-shadow-color: rgb(96 165 250 / 40%);
 }
 
-:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']) {
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']),
+.bs-input-shell {
   border: 2px solid var(--bs-input-border-color, transparent);
   border-radius: 10px;
   background-color: var(--cream);
   transition: background-color 0.5s, box-shadow 0.5s, border-color 0.5s;
 }
 
-:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):is(:enabled:hover, :focus) {
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):is(:enabled:hover, :focus),
+.bs-input-shell:is(:hover, :focus-within) {
   background-color: var(--paper);
   box-shadow: 0 2px 8px 1px var(--bs-input-shadow-color, rgb(74 157 236 / 30%));
 }
 
-:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):focus {
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):focus,
+.bs-input-shell:focus-within {
   box-shadow: 0 2px 10px 1px var(--bs-input-focus-shadow-color, rgb(74 157 236 / 38%));
   outline: 2px solid transparent;
   outline-offset: 2px;
+}
+
+html .bs-input-shell > :is(input, textarea):focus {
+  outline-color: transparent;
 }
 
 :is(.bs-text-input, .bh-input, .bh-textarea, .v41-input)[aria-invalid='true'] {

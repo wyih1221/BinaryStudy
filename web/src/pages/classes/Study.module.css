@@ -89,7 +89,7 @@
   background: var(--card);
 }
 
-.inviteForm select {
+.inviteForm [role='combobox'] {
   width: auto;
 }
 
@@ -125,7 +125,7 @@
   font-weight: 700;
 }
 
-.field :is(input, select, textarea),
+.field :is(input, textarea),
 .answer textarea {
   width: 100%;
   min-width: 0;
@@ -179,10 +179,6 @@
   background: var(--grape-soft);
 }
 
-.strategyOptions input {
-  accent-color: var(--grape);
-}
-
 .pick {
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -233,7 +229,7 @@
   gap: 8px;
 }
 
-.questionNav select {
+.questionNav [role='combobox'] {
   width: auto;
   max-width: 100%;
   min-width: 0;
@@ -695,7 +691,7 @@
   font-weight: 700;
 }
 
-.sectionHead .actions select {
+.sectionHead .actions [role='combobox'] {
   width: auto;
   max-width: 100%;
 }
@@ -733,7 +729,7 @@
     gap: 6px;
   }
 
-  .questionNav select {
+  .questionNav [role='combobox'] {
     width: 100%;
   }
 

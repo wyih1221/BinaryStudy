@@ -75,7 +75,7 @@ export function DiaryPhotoToolbar({ rect, photoStyle, busy, onStyle, onCrop, onR
                     <Icon name={`corner_${label}`} />
                   </button>
                 ))}
-                <input key={radius} className={menu.popRadiusInput} type="number" min={0} max={maxRadius} disabled={!canRound} title={`0–${maxRadius} px`} aria-label="自定义圆角"
+                <input key={radius} className={'bs-text-input ' + (menu.popRadiusInput)} type="number" min={0} max={maxRadius} disabled={!canRound} title={`0–${maxRadius} px`} aria-label="自定义圆角"
                   defaultValue={radius !== 999 ? radius : undefined} placeholder="自定义" onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
                   onBlur={(event) => {
                     const value = event.currentTarget.valueAsNumber
@@ -98,7 +98,7 @@ export function DiaryPhotoToolbar({ rect, photoStyle, busy, onStyle, onCrop, onR
                 {BORDER_WIDTHS.map((width) => (
                   <button key={width} type="button" className={menu.popWidthBtn} aria-label={`边框 ${width}px`} aria-pressed={borderWidth === width} onClick={() => onStyle({ borderWidth: width })}>{width}</button>
                 ))}
-                <input key={borderWidth} className={menu.popRadiusInput} type="number" min={0} max={MAX_BORDER_WIDTH} step="any" title={`0–${MAX_BORDER_WIDTH} px`} aria-label="自定义边框粗细"
+                <input key={borderWidth} className={'bs-text-input ' + (menu.popRadiusInput)} type="number" min={0} max={MAX_BORDER_WIDTH} step="any" title={`0–${MAX_BORDER_WIDTH} px`} aria-label="自定义边框粗细"
                   placeholder="自定义" defaultValue={BORDER_WIDTHS.some((width) => width === borderWidth) ? undefined : borderWidth} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
                   onBlur={(event) => {
                     const value = event.currentTarget.valueAsNumber

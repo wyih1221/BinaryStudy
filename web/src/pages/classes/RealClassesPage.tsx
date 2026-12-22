@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
@@ -476,11 +477,9 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
                   }, '邀请已发送')
                 }}
               >
-                <select className="bh-select" aria-label="邀请方式" value={inviteBy} onChange={e => { setInviteBy(e.target.value); setInvite('') }}>
-                  <option value="username">用户名</option>
-                  <option value="userId">用户 ID</option>
-                  <option value="email">邮箱</option>
-                </select>
+                <DropdownSelect label="邀请方式" className="w-full" value={inviteBy}
+                  items={[{ value: "username", label: "用户名" }, { value: "userId", label: "用户 ID" }, { value: "email", label: "邮箱" }]}
+                  onValueChange={(nextValue) => { setInviteBy(nextValue); setInvite('') }} />
                 <input
                   className="bh-input"
                   value={invite}
@@ -581,16 +580,12 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
           <div className={styles.sectionHead} data-reveal="item">
             <h2>作业与考试</h2>
             <div className={styles.actions}>
-              <select className="bh-select" aria-label="任务类型" value={kind} onChange={event => { setKind(event.target.value as typeof kind); setPage(1) }}>
-                <option value="">全部类型</option>
-                <option value="homework">作业</option>
-                <option value="exam">考试</option>
-              </select>
-              <select className="bh-select" aria-label="截止状态" value={status} onChange={event => { setStatus(event.target.value as PaperStatus); setPage(1) }}>
-                <option value="">全部状态</option>
-                <option value="open">未截止</option>
-                <option value="closed">已截止</option>
-              </select>
+              <DropdownSelect label="任务类型" className="w-full" value={kind}
+                items={[{ value: "", label: "全部类型" }, { value: "homework", label: "作业" }, { value: "exam", label: "考试" }]}
+                onValueChange={(nextValue) => { setKind(nextValue as typeof kind); setPage(1) }} />
+              <DropdownSelect label="截止状态" className="w-full" value={status}
+                items={[{ value: "", label: "全部状态" }, { value: "open", label: "未截止" }, { value: "closed", label: "已截止" }]}
+                onValueChange={(nextValue) => { setStatus(nextValue as PaperStatus); setPage(1) }} />
             </div>
           </div>
 

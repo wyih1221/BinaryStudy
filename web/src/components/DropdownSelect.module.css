@@ -17,10 +17,16 @@
   transition: border-color .15s ease, background-color .15s ease;
 }
 
-.comboBtn:hover,
+.comboBtn:not(:disabled):hover,
 .comboBtn[aria-expanded='true'] {
   border-color: var(--grape);
   background: var(--grape-soft);
+}
+
+.comboBtn:disabled,
+.comboOpt[data-disabled] {
+  opacity: .55;
+  cursor: not-allowed;
 }
 
 .comboPlaceholder {
@@ -59,7 +65,7 @@
   background: var(--cream);
 }
 
-.comboOpt[aria-selected='true'] {
+.comboOpt:is([aria-selected='true'], [aria-pressed='true']) {
   background: var(--grape-soft);
 }
 
@@ -74,7 +80,17 @@
   overflow: auto;
 }
 
+.positioner .comboOpt {
+  overflow-wrap: anywhere;
+}
+
 .triggerIcon {
   display: inline-flex;
   flex: none;
+}
+
+.triggerValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

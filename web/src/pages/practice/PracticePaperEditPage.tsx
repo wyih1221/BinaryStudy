@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -696,20 +697,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
                       <label className={styles.inlineControl}>
                         排序
-                        <select aria-label="一键排序" defaultValue="" onChange={(e) => {
-                          if (e.target.value) sortQuestions(e.target.value as SortKind)
-                          e.target.value = ''
-                        }}>
-                          <option value="" disabled>选择排序…</option>
-                          <option value="subject">按科目</option>
-                          <option value="year">按年份</option>
-                          <option value="difficulty">按难度</option>
-                          <option value="shuffle">随机打乱</option>
-                        </select>
+                        <DropdownSelect label="一键排序" value=""
+                          items={[
+                            { value: '', label: '选择排序…', disabled: true },
+                            { value: 'subject', label: '按科目' },
+                            { value: 'year', label: '按年份' },
+                            { value: 'difficulty', label: '按难度' },
+                            { value: 'shuffle', label: '随机打乱' },
+                          ]}
+                          onValueChange={(nextValue) => { if (nextValue) sortQuestions(nextValue as SortKind) }} />
                       </label>
                       <span className={styles.inlineControl}>
                         统一设分
-                        <input className={styles.batchPointsInput} type="number" min={1} max={100}
+                        <input className={'bs-text-input ' + (styles.batchPointsInput)} type="number" min={1} max={100}
                           aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
                         <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
                       </span>
@@ -736,7 +736,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     >
                       <div className={styles.sectionHead}>
                         <input
-                          className={styles.sectionTitleInput}
+                          className={'bs-text-input ' + (styles.sectionTitleInput)}
                           value={sec.title}
                           maxLength={60}
                           aria-label={`第 ${secIdx + 1} 分节标题`}
@@ -800,7 +800,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                               <div className={styles.qActions}>
                                 <label className={styles.inlineControl}>
                                   <input
-                                    className={styles.ptsInput}
+                                    className={'bs-text-input ' + (styles.ptsInput)}
                                     type="number"
                                     min={1}
                                     max={100}
@@ -959,7 +959,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           <label key={q.id} className={`bh-lib-item ${styles.pickerLibItem}${checked ? ` ${styles.pickerLibItemOn}` : ''}`}>
                             <input
                               type="checkbox"
-                              className={styles.pickerCheckbox}
                               checked={checked}
                               onChange={() => toggleQuestion(q.id)}
                             />

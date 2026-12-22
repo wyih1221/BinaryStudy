@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState, type FormEvent } from 'react'
 import { Modal } from '../../components/Modal'
 import { conflicts, weekdays, weeksOf, type Course, type Meeting, type Table } from './schedule'
@@ -39,17 +40,23 @@ export function CourseEditor({ table, initial, onClose, onSave, onDelete }: {
     </>}>
     <form id="course-editor" className={styles.form} onSubmit={submit}>
       <div className={styles.fields}>
-        <label>课程名称<input required maxLength={100} value={course.name} onChange={e => setCourse({ ...course, name: e.target.value })} /></label>
-        <label>教师<input maxLength={100} value={course.teacher} onChange={e => setCourse({ ...course, teacher: e.target.value })} /></label>
+        <label>课程名称<input className="bs-text-input" required maxLength={100} value={course.name} onChange={e => setCourse({ ...course, name: e.target.value })} /></label>
+        <label>教师<input className="bs-text-input" maxLength={100} value={course.teacher} onChange={e => setCourse({ ...course, teacher: e.target.value })} /></label>
         <label>课程颜色<input type="color" value={course.color} onChange={e => setCourse({ ...course, color: e.target.value })} /></label>
       </div>
       {course.meetings.map((m,i) => <fieldset key={i} className={styles.meeting}>
         <legend>上课安排 {i + 1}</legend>
         <div className={styles.fields}>
-          <label>星期<select value={m.day} onChange={e => changeMeeting(i,{ day: +e.target.value })}>{weekdays.map((d,n) => <option value={n+1} key={d}>{d}</option>)}</select></label>
-          <label>开始节次<select value={m.start} onChange={e => changeMeeting(i,{ start: +e.target.value })}>{weeksOf(table.periods.length).map(n => <option key={n}>{n}</option>)}</select></label>
-          <label>结束节次<select value={m.end} onChange={e => changeMeeting(i,{ end: +e.target.value })}>{weeksOf(table.periods.length).map(n => <option key={n}>{n}</option>)}</select></label>
-          <label>地点<input maxLength={120} value={m.room} onChange={e => changeMeeting(i,{ room: e.target.value })} /></label>
+          <label>星期<DropdownSelect label="星期" value={m.day}
+            items={weekdays.map((d,n) => ({ value: n+1, label: `${d}` }))}
+            onValueChange={(nextValue) => changeMeeting(i,{ day: nextValue })} /></label>
+          <label>开始节次<DropdownSelect label="开始节次" value={m.start}
+            items={weeksOf(table.periods.length).map(n => ({ value: n, label: `${n}` }))}
+            onValueChange={(nextValue) => changeMeeting(i,{ start: nextValue })} /></label>
+          <label>结束节次<DropdownSelect label="结束节次" value={m.end}
+            items={weeksOf(table.periods.length).map(n => ({ value: n, label: `${n}` }))}
+            onValueChange={(nextValue) => changeMeeting(i,{ end: nextValue })} /></label>
+          <label>地点<input className="bs-text-input" maxLength={120} value={m.room} onChange={e => changeMeeting(i,{ room: e.target.value })} /></label>
         </div>
         <div className={styles.actions}>
           {['全部周','单周','双周','清空'].map((label,n) => <button type="button" key={label} className="bh-btn bh-btn-ghost" onClick={() => changeMeeting(i,{ weeks: weeksOf(table.weeks).filter(w => n===0 || (n===1 && w%2===1) || (n===2 && w%2===0)) })}>{label}</button>)}
@@ -78,15 +85,15 @@ export function TermEditor({ initial, onClose, onSave }: { initial: Table; onClo
       try { await onSave(table) } finally { setBusy(false) }
     }}>
       <div className={styles.fields}>
-        <label>课表名称<input required maxLength={60} value={table.name} onChange={e => setTable({ ...table, name: e.target.value })} /></label>
-        <label>开学日期<input required type="date" value={table.startDate} onChange={e => setTable({ ...table, startDate: e.target.value })} /></label>
-        <label>学期周数<input required type="number" min={minWeeks} max={40} value={table.weeks || ''} onChange={e => setTable({ ...table, weeks: +e.target.value })} /></label>
+        <label>课表名称<input className="bs-text-input" required maxLength={60} value={table.name} onChange={e => setTable({ ...table, name: e.target.value })} /></label>
+        <label>开学日期<input className="bs-text-input" required type="date" value={table.startDate} onChange={e => setTable({ ...table, startDate: e.target.value })} /></label>
+        <label>学期周数<input className="bs-text-input" required type="number" min={minWeeks} max={40} value={table.weeks || ''} onChange={e => setTable({ ...table, weeks: +e.target.value })} /></label>
       </div>
       <fieldset className={styles.meeting}><legend>节次时间</legend>
         <div className={styles.periods}>{table.periods.map((p,i) => <div key={i}>
           <b>第 {i+1} 节</b>
-          <input aria-label={`第 ${i+1} 节开始`} required type="time" value={p.start} onChange={e => setTable({ ...table, periods: table.periods.map((item,j) => j===i ? { ...item, start:e.target.value } : item) })} />
-          <input aria-label={`第 ${i+1} 节结束`} required type="time" value={p.end} onChange={e => setTable({ ...table, periods: table.periods.map((item,j) => j===i ? { ...item, end:e.target.value } : item) })} />
+          <input className="bs-text-input" aria-label={`第 ${i+1} 节开始`} required type="time" value={p.start} onChange={e => setTable({ ...table, periods: table.periods.map((item,j) => j===i ? { ...item, start:e.target.value } : item) })} />
+          <input className="bs-text-input" aria-label={`第 ${i+1} 节结束`} required type="time" value={p.end} onChange={e => setTable({ ...table, periods: table.periods.map((item,j) => j===i ? { ...item, end:e.target.value } : item) })} />
         </div>)}</div>
         <div className={styles.actions}>
           <button type="button" className="bh-btn bh-btn-ghost" disabled={table.periods.length>=20} onClick={() => setTable({ ...table, periods: [...table.periods,{ start:'', end:'' }] })}>增加节次</button>
@@ -94,7 +101,7 @@ export function TermEditor({ initial, onClose, onSave }: { initial: Table; onClo
         </div>
       </fieldset>
       <fieldset className={styles.meeting}><legend>停课日期</legend>
-        <div className={styles.actions}><input aria-label="停课日期" type="date" value={dayOff} onChange={e => setDayOff(e.target.value)} />
+        <div className={styles.actions}><input className="bs-text-input" aria-label="停课日期" type="date" value={dayOff} onChange={e => setDayOff(e.target.value)} />
           <button type="button" className="bh-btn bh-btn-ghost" disabled={!dayOff || table.daysOff.includes(dayOff) || table.daysOff.length>=370} onClick={() => { setTable({ ...table, daysOff: [...table.daysOff,dayOff].sort() }); setDayOff('') }}>添加停课日期</button></div>
         <div className={styles.actions}>{table.daysOff.map(day => <button type="button" className="bh-btn bh-btn-ghost" key={day} onClick={() => setTable({ ...table, daysOff: table.daysOff.filter(d=>d!==day) })}>{day} ×</button>)}</div>
       </fieldset>

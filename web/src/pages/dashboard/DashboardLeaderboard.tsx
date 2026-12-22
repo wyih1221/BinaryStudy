@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
@@ -59,10 +60,9 @@ export function DashboardLeaderboard({ userId, metric }: { userId?: number; metr
       </div>
       <div className={styles.chartCardBody}>
         {needsClass && classItems.length > 1 && (
-          <select className="bh-select" aria-label={title + '班级'} value={classId}
-            onChange={(event) => setSelectedClass(Number(event.target.value))}>
-            {classItems.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          <DropdownSelect label={title + '班级'} className="w-full" value={classId}
+            items={classItems.map(({ id, name }) => ({ value: id, label: `${name}` }))}
+            onValueChange={(nextValue) => setSelectedClass(nextValue)} />
         )}
         <div className={styles.chartSlot}>
           {needsClass && classes.isError ? (

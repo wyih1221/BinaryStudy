@@ -1,4 +1,4 @@
-import { SearchIcon } from '../SearchInput'
+import { SearchInput } from '../SearchInput'
 import { useEffect, useRef } from 'react'
 import { USE_MOCK } from '../../api/http'
 import { useStatsSummary } from '../../api/stats'
@@ -23,18 +23,14 @@ export function Topbar() {
   return (
     <header className="v3-theme v41-topbar" id="appTopbar">
       <div className="v41-tb-right">
-        <div className="v41-tb-search" role="search">
-          <SearchIcon />
-          <input
-            ref={inputRef}
-            className="v41-tb-input"
-            type="search"
-            placeholder="搜索题目、思维导图…"
-            autoComplete="off"
-            aria-label="搜索题目或思维导图"
-          />
-          <kbd className="v41-tb-kbd">Ctrl + K</kbd>
-        </div>
+        <SearchInput
+          landmark
+          ref={inputRef}
+          placeholder="搜索题目、思维导图…"
+          autoComplete="off"
+          aria-label="搜索题目或思维导图"
+          trailing={<kbd className="v41-tb-kbd">Ctrl + K</kbd>}
+        />
 
         <button className="v41-tb-streak" type="button" aria-label="连续打卡天数">
           <svg

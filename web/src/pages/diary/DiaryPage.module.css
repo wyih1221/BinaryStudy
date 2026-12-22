@@ -820,7 +820,7 @@
 .md ol { list-style: decimal; }
 .md li { margin: .28em 0; }
 .md li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox']) { list-style: none; }
-.md input[type='checkbox'] { margin: 0 .25em 0 0; accent-color: var(--grape); vertical-align: -.08em; }
+.md input[type='checkbox'] { margin: 0 .25em 0 0; vertical-align: -.08em; }
 .md blockquote {
   margin: 0 0 1em;
   padding: .5em .75em;
@@ -1312,10 +1312,8 @@ span.photoFrame { display: inline-block; }
   align-items: center;
   gap: 5px;
   min-height: 32px;
-  padding: 1px 0 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--j-ink, var(--ink)) 16%, var(--j-line, var(--line)));
+  padding: 1px 8px 6px;
 }
-.tagInput:focus-within { border-bottom-color: color-mix(in srgb, var(--j-ink, var(--ink)) 45%, var(--j-line, var(--line))); }
 .tools .tagInput input:focus,
 :global(.bh-modal) .tagInput input:focus,
 .sheet .titleInput:focus,
@@ -1355,25 +1353,13 @@ span.photoFrame { display: inline-block; }
   max-height: 212px;
   overflow: auto;
   margin: 0;
-  padding: 4px;
   list-style: none;
-  border: 1px solid var(--j-line, var(--line));
-  border-radius: 12px;
-  background: var(--j-paper, var(--paper));
-  box-shadow: var(--sh-4);
 }
 .tagMenu button {
-  display: flex;
+  justify-content: flex-start;
   gap: 5px;
-  width: 100%;
-  padding: 7px 9px;
-  border-radius: 8px;
-  color: var(--j-ink, var(--ink));
-  font-size: var(--j-text-ui, 13px);
-  text-align: left;
 }
 .tagMenu b { color: var(--j-muted, var(--ink-faint)); font-weight: 600; }
-.tagOptionActive { background: var(--j-tint, var(--cream)); }
 
 .paperPicker { padding-top: 7px; }
 .paperPicker button {
@@ -1476,7 +1462,6 @@ span.photoFrame { display: inline-block; }
   font-size: var(--j-text-body);
   cursor: pointer;
 }
-.deletePreference input { width: 16px; height: 16px; accent-color: var(--grape); }
 
 .draftGroups {
   display: flex;

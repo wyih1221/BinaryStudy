@@ -63,11 +63,6 @@
 .subjectSlider {
   max-width: 100%;
   overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.subjectSlider::-webkit-scrollbar {
-  display: none;
 }
 
 .subjectSlider > button {

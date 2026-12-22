@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { SearchInput } from '../../components/SearchInput'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { useState } from 'react'
@@ -86,20 +87,28 @@ export function PublishPaper({ classId, onClose, onPublish }: {
     <form id="publish-paper" className={styles.stack} onSubmit={(event) => { event.preventDefault(); void publish() }}>
       <label className={styles.field}>任务标题<input className="bh-input" required maxLength={100} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
       <div className={styles.grid}>
-        <label className={styles.field}>任务类型<select className="bh-input" value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as Paper['kind'] })}><option value="homework">作业</option><option value="exam">考试</option></select></label>
+        <label className={styles.field}>任务类型<DropdownSelect label="任务类型" className="w-full" value={draft.kind}
+          items={[{ value: "homework", label: "作业" }, { value: "exam", label: "考试" }]}
+          onValueChange={(nextValue) => setDraft({ ...draft, kind: nextValue as Paper['kind'] })} /></label>
         <label className={styles.field}>截止时间<input className="bh-input" type="datetime-local" required value={draft.due} onChange={e => setDraft({ ...draft, due: e.target.value })} /></label>
         {draft.kind === 'exam' && <label className={styles.field}>限时（分钟）<input className="bh-input" type="number" min="1" max="480" required value={draft.duration} onChange={e => setDraft({ ...draft, duration: Number(e.target.value) })} /></label>}
         <label className={styles.field}>提交次数<input className="bh-input" type="number" min="1" max="10" required value={draft.attempts} onChange={e => setDraft({ ...draft, attempts: Number(e.target.value) })} /></label>
-        <label className={styles.field}>出分时间<select className="bh-input" value={draft.release} onChange={e => setDraft({ ...draft, release: e.target.value as Paper['releaseMode'] })}><option value="after_due">截止后</option><option value="immediate">交卷后</option></select></label>
+        <label className={styles.field}>出分时间<DropdownSelect label="出分时间" className="w-full" value={draft.release}
+          items={[{ value: "after_due", label: "截止后" }, { value: "immediate", label: "交卷后" }]}
+          onValueChange={(nextValue) => setDraft({ ...draft, release: nextValue as Paper['releaseMode'] })} /></label>
       </div>
       <div className={styles.actions}>
         <label><input type="checkbox" checked={draft.showAnalysis} disabled={draft.totalOnly} onChange={e => setDraft({ ...draft, showAnalysis: e.target.checked })} /> 显示解析</label>
         <label><input type="checkbox" checked={draft.totalOnly} onChange={e => setDraft({ ...draft, totalOnly: e.target.checked, showAnalysis: e.target.checked ? false : draft.showAnalysis })} /> 仅显示总分</label>
       </div>
-      <label className={styles.field}>组题方式<select className="bh-input" value={mode} onChange={e => setMode(e.target.value === 'manual' ? 'manual' : 'random')}><option value="random">随机组题</option><option value="manual">手动选题</option></select></label>
+      <label className={styles.field}>组题方式<DropdownSelect label="组题方式" className="w-full" value={mode}
+        items={[{ value: "random", label: "随机组题" }, { value: "manual", label: "手动选题" }]}
+        onValueChange={(nextValue) => setMode(nextValue === 'manual' ? 'manual' : 'random')} /></label>
       {mode === 'random' ? <>
         <div className={styles.grid}>
-          <label className={styles.field}>随机科目<select className="bh-input" value={random.subject} onChange={e => setRandom({ ...random, subject: e.target.value })}><option value="">全部科目</option>{customSubjects.map(s => <option key={s}>{s}</option>)}</select></label>
+          <label className={styles.field}>随机科目<DropdownSelect label="随机科目" className="w-full" value={random.subject}
+            items={[{ value: "", label: "全部科目" }, ...customSubjects.map(s => ({ value: s, label: `${s}` }))]}
+            onValueChange={(nextValue) => setRandom({ ...random, subject: nextValue })} /></label>
           <label className={styles.field}>知识点<input className="bh-input" placeholder="例如 栈" value={random.topic} onChange={e => setRandom({ ...random, topic: e.target.value })} /></label>
           <label className={styles.field}>题量<input className="bh-input" type="number" min="1" max="60" required value={random.count} onChange={e => setRandom({ ...random, count: Number(e.target.value) })} /></label>
           <label className={styles.field}>每题分值<input className="bh-input" type="number" min="1" max="100" required value={random.points} onChange={e => setRandom({ ...random, points: Number(e.target.value) })} /></label>
@@ -120,7 +129,9 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         </fieldset>
       </> : <div className={styles.stack}>
         <div className={styles.grid}>
-          <label className={styles.field}>题目来源<select className="bh-input" value={source} onChange={e => { setSource(e.target.value === 'custom' ? 'custom' : 'official'); setPage(1) }}><option value="official">官方真题</option><option value="custom">我的题库</option></select></label>
+          <label className={styles.field}>题目来源<DropdownSelect label="题目来源" className="w-full" value={source}
+            items={[{ value: "official", label: "官方真题" }, { value: "custom", label: "我的题库" }]}
+            onValueChange={(nextValue) => { setSource(nextValue === 'custom' ? 'custom' : 'official'); setPage(1) }} /></label>
           <label className={styles.field}>搜题<SearchInput maxLength={100} value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
         </div>
         <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setSearch(keyword.trim()); setPage(1) }}>搜索题目</button>

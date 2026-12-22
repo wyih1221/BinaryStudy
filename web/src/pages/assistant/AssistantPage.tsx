@@ -1409,7 +1409,7 @@ export function AssistantPage() {
 
   const composerNode = (
     <>
-      <div className={styles.composerBox}>
+      <div className={`bs-input-shell ${styles.composerBox}`}>
         <MentionPopover
           open={mentionState.open}
           owner={owner}

@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { SearchInput } from '../../components/SearchInput'
 import { Pagination, useQueryListPagination } from '../../components/Pagination'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
@@ -489,16 +490,11 @@ export function MindMapPage() {
           </div>
           <div className="bh-field">
             <label htmlFor="mindmap-subject-select">科目</label>
-            <select
-              id="mindmap-subject-select"
-              className="bh-select"
-              value={formSubject}
-              onChange={(e) => changeSubject(e.target.value)}
-            >
-              {MINDMAP_SUBJECTS.map((s) => (
-                <option key={s} value={s}>{subjectLabel(s)}</option>
+            <DropdownSelect id="mindmap-subject-select" label="科目" className="w-full" value={formSubject}
+              items={MINDMAP_SUBJECTS.map((s) => (
+                ({ value: s, label: `${subjectLabel(s)}` })
               ))}
-            </select>
+              onValueChange={(nextValue) => changeSubject(nextValue)} />
           </div>
           <div className="bh-field">
             <label>标签</label>

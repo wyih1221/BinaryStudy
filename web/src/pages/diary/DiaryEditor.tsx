@@ -537,7 +537,7 @@ function DiaryEditorForm() {
             </div>
 
             <input
-              className={styles.titleInput}
+              className={'bs-text-input ' + (styles.titleInput)}
               value={form.title}
               onChange={(event) => set('title', event.target.value)}
               placeholder="无标题"
@@ -604,7 +604,7 @@ function DiaryEditorForm() {
                 ))}
                 <label className={styles.moodCustom}>
                   <span>自定义</span>
-                  <input
+                  <input className="bs-text-input"
                     value={isPresetMood ? '' : form.mood}
                     aria-label="自定义心情"
                     onChange={(event) => set('mood', event.target.value)}

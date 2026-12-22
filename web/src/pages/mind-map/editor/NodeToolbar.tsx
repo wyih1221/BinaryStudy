@@ -537,7 +537,7 @@ export function NodeToolbar({
             ))}
             <span className={s.tipAnchor} data-tip={`自定义圆角 0–${maxRadius} px`}>
               <input
-                className={s.popRadiusInput}
+                className={'bs-text-input ' + (s.popRadiusInput)}
                 type="number"
                 inputMode="numeric"
                 min={0}
@@ -608,7 +608,7 @@ export function NodeToolbar({
             ))}
             <span className={s.tipAnchor} data-tip={`自定义边框粗细 0–${MAX_BORDER_WIDTH} px`}>
               <input
-                className={s.popRadiusInput}
+                className={'bs-text-input ' + (s.popRadiusInput)}
                 type="number"
                 inputMode="decimal"
                 min={0}

@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -163,9 +164,9 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
     </div>
     {questions.length > 1 && <div className={styles.questionNav}>
       <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index === 0} onClick={() => move(index - 1)}>上一题</button>
-      <select aria-label="选择题号" className="bh-input" disabled={busy} value={index} onChange={e => move(Number(e.target.value))}>
-        {questions.map((_, i) => <option key={i} value={i}>第 {i + 1} 题{value.answers[i + 1] ? ' · 已保存' : ''}</option>)}
-      </select>
+      <DropdownSelect label="选择题号" className="w-full" value={index} disabled={busy}
+        items={questions.map((_, i) => ({ value: i, label: `第 ${i + 1} 题${value.answers[i + 1] ? ' · 已保存' : ''}` }))}
+        onValueChange={(nextValue) => move(nextValue)} />
       <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index >= questions.length - 1} onClick={() => move(index + 1)}>下一题</button>
     </div>}
     <p className={styles.stem}>第 {number} 题（{question.points} 分）</p>

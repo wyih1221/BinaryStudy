@@ -25,9 +25,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.bar button,
-.compact button,
-.position select {
+.bar button:not([role='combobox']),
+.compact button:not([role='combobox']) {
   min-height: 34px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -37,20 +36,17 @@
   font: inherit;
 }
 
-.compact button,
-.compact select {
+.compact button:not([role='combobox']) {
   padding-inline: 6px;
 }
 
-.bar button:not(:disabled):hover,
-.compact button:not(:disabled):hover,
-.position select:hover {
+.bar button:not(:disabled, [role='combobox']):hover,
+.compact button:not(:disabled, [role='combobox']):hover {
   background: var(--grape-soft);
 }
 
-.bar button:focus-visible,
-.compact button:focus-visible,
-.position select:focus-visible {
+.bar button:not([role='combobox']):focus-visible,
+.compact button:not([role='combobox']):focus-visible {
   outline: 2px solid var(--grape);
   outline-offset: 2px;
 }

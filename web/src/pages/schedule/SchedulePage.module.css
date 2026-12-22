@@ -1,13 +1,12 @@
 .page { --schedule-row: 76px; font-size: 13px; }
 .actions, .toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); min-height:52px; margin-bottom:14px; }
-.toolbar > select { justify-self:start; }
+.toolbar > [role='combobox'] { justify-self:start; }
 .weekNav { display:flex; align-items:center; gap:8px; }
 .weekNav > button { width:32px; height:32px; border-radius:50%; color:var(--grape); font-size:20px; }
 .weekNav > button:hover { background:var(--paper-2); }
 .weekNav > button:disabled { opacity:.35; }
 .weekLabel { display:grid; justify-items:center; }
-.weekLabel select { font-weight:800; }
 .currentWeek { justify-self:end; color:var(--grape); white-space:nowrap; }
 .manageBody { display:grid; gap:14px; }
 .manageGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
@@ -34,8 +33,8 @@
 .empty { min-height:300px; display:grid; place-content:center; justify-items:center; gap:14px; text-align:center; }
 .empty h2 { font-size:20px; font-weight:800; }
 .range { color:var(--ink-soft); font-size:12px; line-height:18px; min-height:18px; display:grid; align-items:center; white-space:nowrap; }
-.board select, .form input, .form select { min-width:0; max-width:100%; min-height:34px; border:1px solid var(--line); border-radius:8px; background:var(--paper-2); color:var(--ink); padding:4px 8px; font-size:13px; }
-.board select { max-width:min(220px,100%); }
+.form input { min-width:0; max-width:100%; min-height:34px; padding:4px 8px; font-size:13px; }
+.board [role='combobox'] { min-width:0; max-width:min(220px,100%); }
 .weekPicks button[aria-pressed=true] { background:var(--grape); color:white; }
 .scroll { overflow:auto; border:1px solid var(--line); border-radius:12px; }
 .grid { display:grid; grid-template-columns:56px repeat(7,minmax(0,1fr)); }
@@ -65,7 +64,7 @@
 @media(max-width:767px) {
   .board { padding:10px; }
   .toolbar { gap:8px; }
-  .toolbar > select { width:100%; }
+  .toolbar > [role='combobox'] { width:100%; }
   .weekNav { gap:2px; }
   .weekNav > button { width:25px; }
   .grid { grid-template-columns:28px repeat(7,minmax(0,1fr)); }

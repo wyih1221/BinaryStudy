@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -123,11 +124,9 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
           {random && <>
             <div className="bh-field">
               <label htmlFor="practice-paper-scope">抽题范围</label>
-              <select className="bh-select" id="practice-paper-scope" value={scope}
-                onChange={(event) => setScope(event.target.value)}>
-                <option value="filtered">当前筛选结果（{filteredIds.length} 题）</option>
-                <option value="all">全部官方题目（{catalogIds.length} 题）</option>
-              </select>
+              <DropdownSelect id="practice-paper-scope" label="抽题范围" className="w-full" value={scope}
+                items={[{ value: "filtered", label: `当前筛选结果（${filteredIds.length} 题）` }, { value: "all", label: `全部官方题目（${catalogIds.length} 题）` }]}
+                onValueChange={(nextValue) => setScope(nextValue)} />
             </div>
             <div className="bh-field">
               <label htmlFor="practice-paper-count">抽题数量</label>

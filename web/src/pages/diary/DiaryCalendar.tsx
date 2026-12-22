@@ -25,7 +25,7 @@ export function DiaryCalendar({ month, today, selectedDay, daysWithEntries, onSh
       <div className={styles.calendarHead}>
         <input
           type="month"
-          className={styles.monthInput}
+          className={'bs-text-input ' + (styles.monthInput)}
           value={monthKey}
           aria-label="选择年月"
           onChange={(e) => {

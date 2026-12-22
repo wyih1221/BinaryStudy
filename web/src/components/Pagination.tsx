@@ -1,3 +1,4 @@
+import { DropdownSelect } from './DropdownSelect'
 import { useEffect, useState } from 'react'
 import { useLocation, type SetURLSearchParams } from 'react-router-dom'
 import styles from './Pagination.module.css'
@@ -163,12 +164,11 @@ export function Pagination({
         上一页
       </button>
       <label className={styles.position}>
-        <select aria-label={label + '当前页'} value={page}
-          onChange={(event) => onChange(Number(event.target.value))}>
-          {Array.from({ length: pageCount }, (_, index) => (
-            <option key={index + 1} value={index + 1}>第 {index + 1} 页</option>
+        <DropdownSelect label={label + '当前页'} value={page}
+          items={Array.from({ length: pageCount }, (_, index) => (
+            ({ value: index + 1, label: `第 ${index + 1} 页` })
           ))}
-        </select>
+          onValueChange={(nextValue) => onChange(nextValue)} />
         <span>/ {pageCount} 页</span>
       </label>
       <button type="button" disabled={page === pageCount} onClick={() => onChange(page + 1)}>

@@ -574,8 +574,7 @@ export function SchedulePage() {
       <div>
       <p className="mb-2 text-[12px] text-ink-faint">把老师的要求或作业描述粘贴进来，AI 自动拆解成待办事项</p>
       <div className="flex gap-2"><input placeholder="如：明天交高数第三章习题，周五前复习完英语 Unit3 单词"
-      className="h-11 flex-1 rounded-full bg-transparent px-4 text-sm outline-none" value=""
-      style={{ "border": "1.5px solid var(--line)", "color": "var(--ink)" }}/><button disabled
+      className="bs-text-input h-11 flex-1 px-4 text-sm" value=""/><button disabled
       className="inline-flex h-11 items-center gap-1.5 rounded-full px-5 text-[13px] font-bold text-white transition-transform disabled:opacity-50 v41-btn-grape"
       ><svg
       xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"

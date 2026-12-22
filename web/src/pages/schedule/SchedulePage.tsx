@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useReveal } from '../../lib/useReveal'
 import { useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -147,15 +148,19 @@ export function SchedulePage() {
         <button className="bh-btn bh-btn-grape" onClick={()=>setEditor({type:'term',table:newTable()})}>创建第一张课表</button>
       </section>:<section className={'v3-card '+styles.board} aria-label="课表">
         <div className={styles.toolbar}>
-          <select aria-label="当前课表" value={table.id} disabled={busy} onChange={async e=>{
-              const id=e.target.value
+          <DropdownSelect label="当前课表" value={table.id} disabled={busy}
+            items={data.document.tables.map(t=>({ value: t.id, label: `${t.name}${t.id===primaryId?' ☆':''}` }))}
+            onValueChange={async (nextValue) =>{
+              const id=nextValue
               const next=data.document.tables.find(t=>t.id===id)
               if(next) await save({...data.document,active:id},clamp(weekAt(next,new Date()),next.weeks))
-            }}>{data.document.tables.map(t=><option key={t.id} value={t.id}>{t.name}{t.id===primaryId?' ☆':''}</option>)}</select>
+            }} />
           <div className={styles.weekNav}>
             <button type="button" aria-label="上一周" disabled={week===1} onClick={()=>setWeek(week-1)}>‹</button>
             <div className={styles.weekLabel}>
-              <select aria-label="跳到第几周" value={week} onChange={e=>setWeek(+e.target.value)}>{weeksOf(table.weeks).map(w=><option key={w} value={w}>第 {w} 周</option>)}</select>
+              <DropdownSelect label="跳到第几周" value={week}
+                items={weeksOf(table.weeks).map(w=>({ value: w, label: `第 ${w} 周` }))}
+                onValueChange={(nextValue) =>setWeek(nextValue)} />
               {first&&<span className={styles.range}>{format(first,'M/d')} – {format(addDays(first,6),'M/d')}</span>}
             </div>
             <button type="button" aria-label="下一周" disabled={week===table.weeks} onClick={()=>setWeek(week+1)}>›</button>

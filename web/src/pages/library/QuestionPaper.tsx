@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState } from 'react'
 import { Modal } from '../../components/Modal'
 import { usePracticeStore } from '../../stores/practice'
@@ -55,16 +56,15 @@ export function QuestionPaper({ onClose }: { onClose: () => void }) {
         <>
           <div className="bh-field">
             <label htmlFor="paper-subject">科目</label>
-            <select id="paper-subject" className="bh-select" value={subject} onChange={(event) => setSubject(event.target.value)}>
-              {subjects.map((item) => <option key={item}>{item}</option>)}
-            </select>
+            <DropdownSelect id="paper-subject" label="科目" className="w-full" value={subject}
+              items={subjects.map((item) => ({ value: item, label: `${item}` }))}
+              onValueChange={(nextValue) => setSubject(nextValue)} />
           </div>
           <div className="bh-field">
             <label htmlFor="paper-size">题量</label>
-            <select id="paper-size" className="bh-select" value={size} disabled={!available.length} onChange={(event) => setCount(Number(event.target.value))}>
-              {!available.length && <option value={0}>暂无可组卷的题目</option>}
-              {available.map((question, index) => <option key={question.id} value={index + 1}>{index + 1} 道</option>)}
-            </select>
+            <DropdownSelect id="paper-size" label="题量" className="w-full" value={size} disabled={!available.length}
+              items={available.length ? available.map((_, index) => ({ value: index + 1, label: `${index + 1} 道` })) : [{ value: 0, label: '暂无可组卷的题目' }]}
+              onValueChange={(nextValue) => setCount(nextValue)} />
           </div>
           <p className="bh-hint">从官方题库随机抽题，交卷后查看成绩和正确答案。</p>
         </>

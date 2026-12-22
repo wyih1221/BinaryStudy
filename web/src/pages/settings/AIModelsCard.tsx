@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -277,12 +278,13 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
       <div className={styles.list}>
         {modelsQuery.isSuccess && <div className="bh-field">
           <label htmlFor="practice-grading-model">默认 AI 判题模型</label>
-          <select id="practice-grading-model" className="bh-input w-full" value={gradingModel}
-            disabled={savingGradingModel} onChange={(event) => void changeGradingModel(event.target.value)}>
-            <option value="">未选择</option>
-            {gradingModelUnavailable && <option value={gradingModel} disabled>已选模型不可用</option>}
-            {gradingOptions.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </select>
+          <DropdownSelect id="practice-grading-model" label="默认 AI 判题模型" className="w-full" value={gradingModel} disabled={savingGradingModel}
+            items={[
+              { value: '', label: '未选择' },
+              ...(gradingModelUnavailable ? [{ value: gradingModel, label: '已选模型不可用', disabled: true }] : []),
+              ...gradingOptions.map((model) => ({ value: model.id, label: model.name })),
+            ]}
+            onValueChange={(nextValue) => void changeGradingModel(nextValue)} />
           <p className="bh-hint">综合题交卷后，题目和作答会发送给此模型判题。</p>
         </div>}
         {modelsQuery.isPending && <p className={styles.headerHint}>正在加载模型配置…</p>}
@@ -522,26 +524,26 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
           {([
             ['planner', '编排模型', '理解任务、调用工具并拟定答案。'],
             ['writer', '输出模型', '接收编排模型拟好的文本，整理成最终回复。'],
-          ] as const).map(([role, label, description]) => (
-            <label className={styles.orchestrationRow} key={role}>
-              <span className={styles.info}>
-                <span className={styles.name}>{label}</span>
-                <span className={styles.meta}>{description}</span>
-              </span>
-              <select className={`bh-input ${styles.orchestrationSelect}`}
-                aria-label={label}
-                value={orchestration.config?.[role] ?? ''}
-                onChange={event => orchestration.setModel(role, event.target.value)}>
-                <option value="">请选择模型</option>
-                {orchestration.config?.[role] && !models.some(model => model.id === orchestration.config?.[role] && model.enabled) && (
-                  <option value={orchestration.config[role]} disabled>所选模型已停用或删除</option>
-                )}
-                {models.filter(model => model.enabled).map(model => (
-                  <option key={model.id} value={model.id}>{model.name}</option>
-                ))}
-              </select>
-            </label>
-          ))}
+          ] as const).map(([role, label, description]) => {
+            const selected = orchestration.config?.[role] ?? ''
+            const enabled = models.filter((model) => model.enabled)
+            const unavailable = selected !== '' && !enabled.some((model) => model.id === selected)
+            return (
+              <label className={styles.orchestrationRow} key={role}>
+                <span className={styles.info}>
+                  <span className={styles.name}>{label}</span>
+                  <span className={styles.meta}>{description}</span>
+                </span>
+                <DropdownSelect label={label} className={styles.orchestrationSelect} value={selected}
+                  items={[
+                    { value: '', label: '请选择模型' },
+                    ...(unavailable ? [{ value: selected, label: '所选模型已停用或删除', disabled: true }] : []),
+                    ...enabled.map((model) => ({ value: model.id, label: model.name })),
+                  ]}
+                  onValueChange={(nextValue) => orchestration.setModel(role, nextValue)} />
+              </label>
+            )
+          })}
         </div>
       </section>
       {children}

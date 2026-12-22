@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { SearchInput } from '../../components/SearchInput'
 import { BackButton } from '../../components/BackButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -324,16 +325,11 @@ export function MindMapEditorPage() {
           </div>
           <div className="bh-field">
             <label htmlFor="mindmap-subject-select">所属科目</label>
-            <select
-              id="mindmap-subject-select"
-              className="bh-select"
-              value={formSubject}
-              onChange={(e) => setFormSubject(e.target.value)}
-            >
-              {MINDMAP_SUBJECTS.map((s) => (
-                <option key={s} value={s}>{s}</option>
+            <DropdownSelect id="mindmap-subject-select" label="所属科目" className="w-full" value={formSubject}
+              items={MINDMAP_SUBJECTS.map((s) => (
+                ({ value: s, label: `${s}` })
               ))}
-            </select>
+              onValueChange={(nextValue) => setFormSubject(nextValue)} />
           </div>
           <div className="bh-field">
             <label htmlFor="mindmap-chapter-input">章节（选填）</label>

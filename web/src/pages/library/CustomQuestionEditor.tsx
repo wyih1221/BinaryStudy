@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { CustomQuestionInput, CustomQuestionType } from '../../api/customQuestions'
@@ -74,19 +75,19 @@ export function CustomQuestionEditor({ initial, title, onClose, onSave }: Props)
       <form id="custom-question-form" className={styles.editor} onSubmit={submit}>
         <div className={styles.pair}>
           <label className={styles.field}>题型
-            <select className="bh-input" value={draft.type} onChange={(e) => changeType(e.target.value as CustomQuestionType)}>
-              {Object.entries(customQuestionTypes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
+            <DropdownSelect label="题型" className="w-full" value={draft.type}
+              items={Object.entries(customQuestionTypes).map(([key, name]) => ({ value: key, label: `${name}` }))}
+              onValueChange={(nextValue) => changeType(nextValue as CustomQuestionType)} />
           </label>
           <label className={styles.field}>科目
-            <select className="bh-input" value={draft.subject} onChange={(e) => set('subject', e.target.value)}>
-              {customSubjects.map((name) => <option key={name}>{name}</option>)}
-            </select>
+            <DropdownSelect label="科目" className="w-full" value={draft.subject}
+              items={customSubjects.map((name) => ({ value: name, label: `${name}` }))}
+              onValueChange={(nextValue) => set('subject', nextValue)} />
           </label>
           <label className={styles.field}>难度
-            <select className="bh-input" value={draft.difficulty} onChange={(e) => set('difficulty', Number(e.target.value))}>
-              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} 级</option>)}
-            </select>
+            <DropdownSelect label="难度" className="w-full" value={draft.difficulty}
+              items={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: `${n} 级` }))}
+              onValueChange={(nextValue) => set('difficulty', nextValue)} />
           </label>
         </div>
         <label className={styles.field}>题干
@@ -117,9 +118,9 @@ export function CustomQuestionEditor({ initial, title, onClose, onSave }: Props)
         )}
         {draft.type === 'judge' && (
           <label className={styles.field}>正确答案
-            <select className="bh-input" value={draft.answer} onChange={(e) => set('answer', e.target.value)}>
-              <option value="true">正确</option><option value="false">错误</option>
-            </select>
+            <DropdownSelect label="正确答案" className="w-full" value={draft.answer}
+              items={[{ value: "true", label: "正确" }, { value: "false", label: "错误" }]}
+              onValueChange={(nextValue) => set('answer', nextValue)} />
           </label>
         )}
         {draft.type === 'comprehensive' && <>

@@ -1,10 +1,12 @@
-import { forwardRef, type ComponentPropsWithoutRef } from 'react'
+import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 type SearchInputProps = ComponentPropsWithoutRef<'input'> & {
   onClear?: () => void
+  trailing?: ReactNode
+  landmark?: boolean
 }
 
-export function SearchIcon() {
+function SearchIcon() {
   return (
     <svg className="v41-tb-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -15,18 +17,20 @@ export function SearchIcon() {
 }
 
 export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(function SearchInput(
-  { className, onClear, ...props }, ref,
+  { className, onClear, trailing, landmark, type = 'search', ...props }, ref,
 ) {
   return (
     <span className={className ? `v41-tb-search ${className}` : 'v41-tb-search'}
-      data-native-clear={props.type === 'search' && !onClear ? '' : undefined}>
+      role={landmark ? 'search' : undefined}
+      data-native-clear={type === 'search' && !onClear ? '' : undefined}>
       <SearchIcon />
-      <input {...props} ref={ref} className="v41-tb-input" />
+      <input {...props} type={type} ref={ref} className="v41-tb-input" />
       {onClear && props.value !== '' && (
         <button type="button" className="v41-tb-clear" aria-label="清空搜索" onClick={onClear}>
           <span aria-hidden="true">×</span>
         </button>
       )}
+      {trailing}
     </span>
   )
 })

@@ -232,7 +232,7 @@ export function CalendarPage() {
                   <rect x="3" y="5" width="18" height="16" rx="2" />
                   <path d="M16 3v4M8 3v4M3 11h18" />
                 </svg>
-                <input
+                <input className="bs-text-input"
                   type="date"
                   value={selectedDate}
                   aria-label="跳转到日期"

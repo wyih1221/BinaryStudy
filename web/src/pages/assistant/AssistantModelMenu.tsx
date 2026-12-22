@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { Link } from 'react-router-dom'
 import type { AIModelConfig } from '../../api/types'
+import dropdownStyles from '../../components/DropdownSelect.module.css'
 import {
   ASSISTANT_THINKING_EFFORTS,
   type AssistantModelId,
@@ -150,7 +151,7 @@ export function AssistantModelMenu({
     <div ref={containerRef} className={styles.modelMenuWrap}>
       <button
         type="button"
-        className={styles.modelTrigger}
+        className={`${dropdownStyles.comboBtn} ${styles.modelTrigger}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={
@@ -176,7 +177,7 @@ export function AssistantModelMenu({
 
       {open && (
         <div
-          className={styles.modelMenu}
+          className={`${dropdownStyles.comboMenu} ${styles.modelMenu}`}
           data-view={view}
           role="dialog"
           aria-label="模型与思考强度"
@@ -256,7 +257,7 @@ export function AssistantModelMenu({
               <div className={styles.modelListItems}>
                   {orchestration && (
                     <button type="button" aria-pressed={orchestration.active}
-                      className={`${styles.modelMenuItem} ${styles.orchestrationOption}`} data-selected={orchestration.active ? 'true' : undefined}
+                      className={`${dropdownStyles.comboOpt} ${styles.orchestrationOption}`}
                       onClick={() => { orchestration.select(); setView('card') }}>
                       <span className={styles.orchestrationOptionText}>
                         <span className={styles.composerMenuTitle}>编排模式</span>
@@ -264,33 +265,22 @@ export function AssistantModelMenu({
                           {orchestration.plannerName}
                         </span>
                       </span>
-                      {orchestration.active && (
-                        <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
                     </button>
                   )}
                 {models.map((item) => {
-                    const selected = !orchestration?.active && item.id === currentModelMeta.id
+                  const selected = !orchestration?.active && item.id === currentModelMeta.id
                   return (
                     <button
                       key={item.id}
                       type="button"
                       aria-pressed={selected}
-                      className={styles.modelMenuItem}
-                      data-selected={selected ? 'true' : undefined}
+                      className={dropdownStyles.comboOpt}
                       onClick={() => {
                         onSelectModel(item.id)
                         setView('card')
                       }}
                     >
                       <span className={styles.composerMenuTitle}>{item.name}</span>
-                      {selected && (
-                        <svg className={styles.modelCheck} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
                     </button>
                   )
                 })}

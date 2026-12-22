@@ -4370,16 +4370,6 @@ html {
     border: 2px solid var(--line)
   }
 
-  .v41-scroll-hide {
-    scrollbar-width: none;
-    -ms-overflow-style: none
-  }
-
-  .v41-scroll-hide::-webkit-scrollbar {
-    width: 0;
-    height: 0;
-    display: none
-  }
 
   .v41-ai-float {
     position: fixed;
@@ -5421,14 +5411,6 @@ html.sprint {
     white-space: nowrap;
     overflow: hidden;
     padding-left: 13px
-  }
-
-  .v41-rail nav {
-    scrollbar-width: none
-  }
-
-  .v41-rail nav::-webkit-scrollbar {
-    width: 0
   }
 
   .v41-rail .v41-side-foot {
@@ -7903,19 +7885,10 @@ html.dark .bh-lib-item:hover {
   white-space: nowrap;
 }
 
-.bh-sheet-pager select {
+.bh-sheet-pager [role='combobox'] {
   flex: 0 1 auto;
   min-width: 0;
   width: 88px;
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--paper);
-  color: var(--ink-soft);
-  font: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
 }
 
 .bh-sheet-stats {
@@ -7975,12 +7948,6 @@ html.dark .bh-lib-item:hover {
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 2px;
-    scrollbar-width: none;
-  }
-
-  .bh-lib-subjects::-webkit-scrollbar,
-  .bh-prac-subjects::-webkit-scrollbar {
-    display: none;
   }
 
   .bh-lib-subjects .bh-chip,

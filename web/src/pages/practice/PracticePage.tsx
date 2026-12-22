@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../components/DropdownSelect'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { LevelTag, levelLabel } from '../../components/LevelTag'
@@ -117,13 +118,11 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
         <div className="bh-sheet-pager">
           <button type="button" aria-label="上一组题目" disabled={page === 1} onClick={() => onPage(page - 1)}>‹</button>
           <label>
-            <select aria-label="答题卡页码" value={page} onChange={(event) => onPage(Number(event.target.value))}>
-              {Array.from({ length: pageCount }, (_, index) => (
-                <option key={index} value={index + 1}>
-                  {index * ANSWER_CARD_PAGE_SIZE + 1}–{Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)} 题
-                </option>
+            <DropdownSelect label="答题卡页码" value={page}
+              items={Array.from({ length: pageCount }, (_, index) => (
+                ({ value: index + 1, label: `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
               ))}
-            </select>
+              onValueChange={(nextValue) => onPage(nextValue)} />
             <span>/ {pageCount} 组</span>
           </label>
           <button type="button" aria-label="下一组题目" disabled={page === pageCount} onClick={() => onPage(page + 1)}>›</button>

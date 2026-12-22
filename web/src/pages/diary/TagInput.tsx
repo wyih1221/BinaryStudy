@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import dropdownStyles from '../../components/DropdownSelect.module.css'
 import styles from './DiaryPage.module.css'
 
 interface TagInputProps {
@@ -87,7 +88,7 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
   }
 
   return (
-    <div className={styles.tagInput} ref={wrapRef}>
+    <div className={`bs-input-shell ${styles.tagInput}`} ref={wrapRef}>
       {value.map((tag) => (
         <span key={tag} className={styles.tagChip}>
           {tag}
@@ -112,14 +113,14 @@ export function TagInput({ value, onChange, suggestions }: TagInputProps) {
         onKeyDown={onKeyDown}
       />
       {open && picks.length > 0 && (
-        <ul className={styles.tagMenu} role="listbox" aria-label="标签候选">
+        <ul className={`${dropdownStyles.comboMenu} ${styles.tagMenu}`} role="listbox" aria-label="标签候选">
           {picks.map((tag, index) => (
             <li key={tag}>
               <button
                 type="button"
                 role="option"
                 aria-selected={index === active}
-                className={index === active ? styles.tagOptionActive : undefined}
+                className={dropdownStyles.comboOpt}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(index)}
                 onClick={() => add(tag)}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { diaryListQuery } from '../../api/diary'
 import { mindMapApi, mindMapListQuery } from '../../api/mindmap'
+import dropdownStyles from '../../components/DropdownSelect.module.css'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { SearchInput } from '../../components/SearchInput'
 import tagStyles from '../../components/TagChip.module.css'
@@ -263,7 +264,7 @@ export function MentionPopover({
   if (!open) return null
 
   return (
-    <div ref={rootRef} className={styles.mentionPopover} data-mention-popover="true" role="dialog" aria-label="引用学习资料">
+    <div ref={rootRef} className={`${dropdownStyles.comboMenu} ${styles.mentionPopover}`} data-mention-popover="true" role="dialog" aria-label="引用学习资料">
       <div className={styles.mentionHeader}>
         <SegmentedSlider variant="gray" role="tablist" aria-label="资料分类" className={styles.mentionSeg}>
           {(
@@ -321,9 +322,8 @@ export function MentionPopover({
                   role="option"
                   data-index={idx}
                   aria-selected={isPicked}
-                  className={styles.mentionItem}
+                  className={dropdownStyles.comboOpt}
                   data-highlighted={idx === activeIndex ? 'true' : undefined}
-                  data-picked={isPicked ? 'true' : undefined}
                   disabled={loadingId === item.id}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => void pickCandidate(item)}
