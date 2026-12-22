@@ -1,10 +1,10 @@
 import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { nextTheme, useTheme } from '../../lib/theme'
 import { useAuth } from '../../stores/auth'
 import { useAssistantName } from '../../stores/assistant'
-import { NavigationIcon, settingsIcon, sidebarAvatar } from './NavigationIcon'
+import { NavigationIcon, sidebarAvatar } from './NavigationIcon'
+import { SidebarThemeSwitch } from './SidebarThemeSwitch'
 import { learningNav, toolNav } from './navData'
 import type { NavItem } from './navData'
 
@@ -17,28 +17,13 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   )
 }
 
-const THEME_ICON = {
-  light:
-    '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
-  dark: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9"></path>',
-  system:
-    '<rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line>',
-}
-
-const THEME_TITLE = {
-  light: '浅色（点击切到深色）',
-  dark: '深色（点击切到跟随系统）',
-  system: '跟随系统（点击切到浅色）',
-}
-
 interface SidebarProps {
   drawerOpen: boolean
   onCloseDrawer: () => void
 }
 
 export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
-  const { pathname, hash } = useLocation()
-  const { mode, setMode } = useTheme()
+  const { pathname } = useLocation()
   const user = useAuth((s) => s.user)
   const assistantName = useAssistantName()
 
@@ -138,10 +123,6 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
     }
   }, [syncPill])
 
-  function cycleTheme() {
-    setMode(nextTheme[mode])
-  }
-
   return (
     <aside
       className={clsx(
@@ -216,9 +197,9 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
           >
             <Link
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 transition-all"
-              to="/settings#profile"
-              aria-label="个人资料"
-              aria-current={isActive('/settings') && hash === '#profile' ? 'location' : undefined}
+              to="/settings"
+              aria-label="设置"
+              aria-current={isActive('/settings') ? 'page' : undefined}
               style={{ border: 0 }}
               onClick={onCloseDrawer}
             >
@@ -243,42 +224,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
               </div>
             </Link>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                aria-label="切换主题模式"
-                title={THEME_TITLE[mode]}
-                onClick={cycleTheme}
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg transition-all duration-150"
-                style={{ backgroundColor: 'var(--paper)', color: 'var(--ink-soft)' }}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="lucide size-3.5"
-                  aria-hidden="true"
-                  dangerouslySetInnerHTML={{ __html: THEME_ICON[mode] }}
-                />
-              </button>
-              <Link
-                to="/settings"
-                aria-label="设置"
-                aria-current={isActive('/settings') && hash !== '#profile' ? 'page' : undefined}
-                title="设置"
-                onClick={onCloseDrawer}
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg transition-all"
-                style={{ backgroundColor: 'var(--paper)', color: 'var(--ink-faint)' }}
-              >
-                <NavigationIcon icon={settingsIcon} active={isActive('/settings') && hash !== '#profile'} />
-              </Link>
-            </div>
+            <SidebarThemeSwitch />
           </div>
         </div>
       </div>
