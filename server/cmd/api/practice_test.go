@@ -40,6 +40,12 @@ func (c *stubHistoryConn) QueryContext(_ context.Context, query string, _ []driv
 			data: [][]driver.Value{{int64(1)}},
 		}, nil
 	}
+	if strings.Contains(query, "FROM practice_written_answer") {
+		return &stubHistoryRows{
+			cols: []string{"grade", "submitted_at", "paper_title"},
+			data: nil,
+		}, nil
+	}
 	return &stubHistoryRows{
 		cols: []string{"chosen", "is_correct", "created_at", "paper_title"},
 		data: c.drv.rows,

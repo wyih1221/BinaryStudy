@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -192,6 +195,41 @@ func startPracticeRound(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	return err
 }
 
+func isDeferredGradingRound(ctx context.Context, tx *sql.Tx, userID int64, roundID string) (bool, error) {
+	var deferred bool
+	err := tx.QueryRowContext(ctx,
+		"SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant')='after_submit' "+
+			"FROM practice_attempt WHERE id=? AND user_id=? AND submitted_at IS NULL",
+		roundID, userID,
+	).Scan(&deferred)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return deferred, err
+}
+
+func writtenGradeStatus(raw []byte) (pick string, ok bool, hasScore bool) {
+	if len(raw) == 0 {
+		return "已作答", true, false
+	}
+	var grade practiceWrittenGrade
+	if err := json.Unmarshal(raw, &grade); err != nil {
+		return "已作答", true, false
+	}
+	totalScore, totalMax := 0, 0
+	for _, part := range grade.Parts {
+		if part.MaxScore > 0 && part.Score != nil {
+			hasScore = true
+			totalMax += part.MaxScore
+			totalScore += *part.Score
+		}
+	}
+	if !hasScore {
+		return "已作答", true, false
+	}
+	return fmt.Sprintf("%d/%d", totalScore, totalMax), totalScore >= totalMax, true
+}
+
 func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID *string) (map[string]practiceAnswer, error) {
 	answers := make(map[string]practiceAnswer)
 	filter := "user_id=?"
@@ -199,6 +237,10 @@ func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID 
 	if roundID != nil {
 		filter += " AND practice_round_id=?"
 		args = append(args, *roundID)
+	} else {
+		filter += " AND NOT EXISTS (SELECT 1 FROM practice_attempt pa WHERE pa.id=answer_record.practice_round_id " +
+			"AND pa.user_id=answer_record.user_id AND pa.submitted_at IS NULL " +
+			"AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(pa.settings,'$.gradingMode')),'instant')='after_submit')"
 	}
 	err := scanPracticeRows(ctx, tx, "SELECT a.question_id,a.chosen,a.is_correct,a.created_at FROM answer_record a JOIN "+
 		"(SELECT MAX(id) AS id FROM answer_record WHERE "+filter+" GROUP BY question_id) latest ON latest.id=a.id",
@@ -213,6 +255,29 @@ func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID 
 			answers[id] = answer
 			return nil
 		}, args...)
+	if err != nil || roundID != nil {
+		return answers, err
+	}
+	err = scanPracticeRows(ctx, tx, `SELECT w.question_id,w.grade,pa.submitted_at
+		FROM practice_written_answer w
+		JOIN practice_attempt pa ON pa.id=w.attempt_id
+		WHERE pa.user_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL
+		ORDER BY pa.submitted_at ASC`,
+		func(rows *sql.Rows) error {
+			var id string
+			var gradeRaw []byte
+			var at time.Time
+			if err := rows.Scan(&id, &gradeRaw, &at); err != nil {
+				return err
+			}
+			ms := at.UTC().UnixMilli()
+			if existing, exists := answers[id]; exists && existing.At > ms {
+				return nil
+			}
+			pick, ok, _ := writtenGradeStatus(gradeRaw)
+			answers[id] = practiceAnswer{Pick: pick, OK: ok, At: ms}
+			return nil
+		}, userID)
 	return answers, err
 }
 
@@ -279,6 +344,15 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		userID, input.QuestionID, input.SubmissionID, input.Pick, change.OK, now, input.RoundID); err != nil {
 		return err
 	}
+	if input.RoundID != nil {
+		deferred, err := isDeferredGradingRound(ctx, tx, userID, *input.RoundID)
+		if err != nil {
+			return err
+		}
+		if deferred {
+			return nil
+		}
+	}
 	if change.OK {
 		result, err := deletePracticeWrong(ctx, tx, userID, input.QuestionID)
 		if err != nil {
@@ -311,7 +385,23 @@ func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	var correct bool
 	err := tx.QueryRowContext(ctx, "SELECT chosen,is_correct FROM answer_record WHERE user_id=? AND question_id=? ORDER BY id DESC LIMIT 1",
 		userID, questionID).Scan(&pick, &correct)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && correct) {
+	if errors.Is(err, sql.ErrNoRows) {
+		var hasWritten bool
+		err = tx.QueryRowContext(ctx,
+			"SELECT EXISTS(SELECT 1 FROM practice_written_answer w JOIN practice_attempt pa ON pa.id=w.attempt_id "+
+				"WHERE pa.user_id=? AND w.question_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL)",
+			userID, questionID,
+		).Scan(&hasWritten)
+		if err != nil {
+			return err
+		}
+		if hasWritten {
+			return putPracticeWrong(ctx, tx, userID, questionID, "", time.Now().UTC())
+		}
+		badAccountInput(c, "只能收录最近一次答错的题目")
+		return nil
+	}
+	if err == nil && correct {
 		badAccountInput(c, "只能收录最近一次答错的题目")
 		return nil
 	}
@@ -406,5 +496,45 @@ func readQuestionHistory(ctx context.Context, db *sql.DB, userID int64, question
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	wRows, err := db.QueryContext(ctx, `
+		SELECT w.grade, a.submitted_at, a.paper_title
+		FROM practice_written_answer w
+		JOIN practice_attempt a ON a.id = w.attempt_id
+		WHERE a.user_id = ? AND w.question_id = ? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL
+		ORDER BY a.submitted_at DESC`,
+		userID, questionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer wRows.Close()
+	for wRows.Next() {
+		var gradeRaw []byte
+		var at time.Time
+		var paperTitle sql.NullString
+		if err := wRows.Scan(&gradeRaw, &at, &paperTitle); err != nil {
+			return nil, err
+		}
+		pick, ok, _ := writtenGradeStatus(gradeRaw)
+		source := "综合题练习"
+		if paperTitle.Valid && paperTitle.String != "" {
+			source = paperTitle.String
+		}
+		items = append(items, practiceQuestionHistoryItem{
+			Pick:   pick,
+			OK:     ok,
+			At:     at.UTC().UnixMilli(),
+			Source: source,
+		})
+	}
+	if err := wRows.Err(); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].At > items[j].At
+	})
+	return items, nil
 }

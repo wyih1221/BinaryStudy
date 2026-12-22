@@ -224,6 +224,19 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 			writeStudyError(c, err)
 			return
 		}
+		if _, ok, hasScore := writtenGradeStatus(encoded); hasScore {
+			if ok {
+				_, _ = db.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id=?", owner, questionID)
+			} else {
+				var auto bool
+				if err := db.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", owner).Scan(&auto); err == nil && auto {
+					_, _ = db.ExecContext(ctx,
+						"INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,'',UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE chosen=''",
+						owner, questionID,
+					)
+				}
+			}
+		}
 		c.JSON(http.StatusOK, response{Data: grade})
 	}
 }

@@ -35,3 +35,22 @@ func TestWrittenGradeEnforcesRubricAndBlankAnswers(t *testing.T) {
 		t.Fatal("accepted a duplicate part number")
 	}
 }
+
+func TestWrittenGradeStatus(t *testing.T) {
+	pick, ok, hasScore := writtenGradeStatus(nil)
+	if pick != "已作答" || !ok || hasScore {
+		t.Fatalf("unexpected nil status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	}
+	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"good"}]}`))
+	if pick != "已作答" || !ok || hasScore {
+		t.Fatalf("unexpected unscored status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	}
+	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"partial","score":3,"maxScore":4},{"number":2,"feedback":"full","score":2,"maxScore":2}]}`))
+	if pick != "5/6" || ok || !hasScore {
+		t.Fatalf("unexpected partial status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	}
+	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"full","score":4,"maxScore":4},{"number":2,"feedback":"full","score":2,"maxScore":2}]}`))
+	if pick != "6/6" || !ok || !hasScore {
+		t.Fatalf("unexpected full status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	}
+}

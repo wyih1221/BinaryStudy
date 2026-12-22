@@ -754,14 +754,60 @@ func movePracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 
 func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	id := c.Param("id")
-	_, submitted, err := lockPracticeAttempt(ctx, tx, userID, id)
+	var submitted bool
+	var gradingMode string
+	err := tx.QueryRowContext(ctx,
+		"SELECT submitted_at IS NOT NULL, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant') "+
+			"FROM practice_attempt WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE",
+		id, userID,
+	).Scan(&submitted, &gradingMode)
 	if err != nil {
 		return nil, err
 	}
 	if !submitted {
-		_, err = tx.ExecContext(ctx, "UPDATE practice_attempt SET submitted_at=UTC_TIMESTAMP(3) WHERE id=?", id)
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		if _, err = tx.ExecContext(ctx, "UPDATE practice_attempt SET submitted_at=? WHERE id=?", now, id); err != nil {
+			return nil, err
+		}
+		if gradingMode == "after_submit" {
+			var auto bool
+			if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", userID).Scan(&auto); err != nil {
+				return nil, err
+			}
+			type gradedRow struct {
+				questionID string
+				chosen     string
+				ok         bool
+			}
+			var graded []gradedRow
+			err = scanPracticeRows(ctx, tx,
+				"SELECT r.question_id,r.chosen,r.is_correct FROM answer_record r "+
+					"JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=? AND practice_round_id=? GROUP BY question_id) latest ON latest.id=r.id",
+				func(rows *sql.Rows) error {
+					var row gradedRow
+					if err := rows.Scan(&row.questionID, &row.chosen, &row.ok); err != nil {
+						return err
+					}
+					graded = append(graded, row)
+					return nil
+				}, userID, id)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range graded {
+				if row.ok {
+					if _, err = deletePracticeWrong(ctx, tx, userID, row.questionID); err != nil {
+						return nil, err
+					}
+				} else if auto {
+					if err = putPracticeWrong(ctx, tx, userID, row.questionID, row.chosen, now); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
 	}
-	return gin.H{"submitted": true}, err
+	return gin.H{"submitted": true}, nil
 }
 
 func deletePracticeResult(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {

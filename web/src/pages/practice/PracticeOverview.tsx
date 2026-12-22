@@ -9,11 +9,12 @@ import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
+import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
 import { practiceComprehensivePaperPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { usePracticeStore } from '../../stores/practice'
+import { loadPractice, usePracticeStore } from '../../stores/practice'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -73,9 +74,11 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   const submitAttempt = useMutation({
     mutationFn: practicePapersApi.submit,
     onSuccess: async (_, id) => {
+      const token = useAuth.getState().token
       await Promise.all([
         client.invalidateQueries({ queryKey: papersKey }),
         client.invalidateQueries({ queryKey: ['practice-attempt', userId, id], exact: true }),
+        !USE_MOCK && token ? loadPractice(token).catch(() => undefined) : Promise.resolve(),
       ])
       setPendingSubmit(null)
       toast('已交卷', 'ok')

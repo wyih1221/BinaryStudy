@@ -23,6 +23,8 @@ export const classPaperPattern = '/classes/:classId/papers/:paperId'
 export const classAttemptPattern = classPaperPattern + '/attempts/:attemptId'
 export const libraryQuestionPattern = '/library/:questionCode'
 export const libraryCustomQuestionPattern = libraryMinePath + '/:customQuestionId'
+export const mistakesQuestionPattern = '/mistakes/:questionCode'
+export const recordsQuestionPattern = '/records/:questionCode'
 
 export function libraryQuestionCode({ year, number, type }: Question) {
   if (year === undefined || number === undefined) return undefined
@@ -32,6 +34,10 @@ export function libraryQuestionCode({ year, number, type }: Question) {
 
 export const libraryQuestionPath = (question: Question) =>
   '/library/' + encodeURIComponent(libraryQuestionCode(question) ?? question.id)
+export const mistakesQuestionPath = (question: Question) =>
+  '/mistakes/' + encodeURIComponent(libraryQuestionCode(question) ?? question.id)
+export const recordsQuestionPath = (question: Question) =>
+  '/records/' + encodeURIComponent(libraryQuestionCode(question) ?? question.id)
 export const libraryCustomQuestionPath = (id: number) => libraryMinePath + '/' + id
 export const practiceQuestionPath = (id: string) => '/practice/questions/' + encodeURIComponent(id)
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)

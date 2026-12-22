@@ -15,8 +15,8 @@ import { runWithNativeLoading } from './lib/nativeLoading'
 import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
-  mindMapOfficialPath, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
-  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern, practicePaperNewPath,
+  mindMapOfficialPath, mistakesQuestionPattern, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
+  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern, practicePaperNewPath, recordsQuestionPattern,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -95,7 +95,9 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: practicePaperEditPattern, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },
   { path: '/mistakes', Page: MistakesPage, practice: true },
+  { path: mistakesQuestionPattern, Page: LibraryQuestionPage, practice: true },
   { path: '/records', Page: RecordsPage, practice: true },
+  { path: recordsQuestionPattern, Page: LibraryQuestionPage, practice: true },
   { path: '/calendar', Page: CalendarPage },
   ...calendarModes.map((mode) => ({ path: calendarPath(mode), Page: CalendarPage })),
   { path: '/focus', Page: FocusPage },

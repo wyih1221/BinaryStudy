@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { USE_MOCK } from '../../api/http'
 import { practicePapersApi } from '../../api/practicePapers'
 import type { PracticeAttempt, PracticeWrittenAnswer as SavedAnswer, PracticeWrittenGrade } from '../../api/practicePapers'
 import type { Question } from '../../data/types'
+import { useAuth } from '../../stores/auth'
+import { loadPractice } from '../../stores/practice'
 import styles from './PracticeWrittenAnswer.module.css'
 
 type GradeRequest = { grade: PracticeWrittenGrade } | { error: string } | { pending: true }
@@ -27,6 +30,8 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
       (grade) => {
         running.current = undefined
         setRequests((current) => ({ ...current, [key]: { grade } }))
+        const token = useAuth.getState().token
+        if (!USE_MOCK && token) void loadPractice(token).catch(() => undefined)
       },
       (error: unknown) => {
         running.current = undefined
