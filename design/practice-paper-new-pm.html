@@ -1,0 +1,1217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>新建试卷 (/practice/papers/new) · PM 候选稿（6 版）</title>
+  <style>
+    /* 复用 web/src/styles/tokens.css 令牌 */
+    :root {
+      --v3-bg: #eef2ff;
+      --cream: #f3f4f6;
+      --cream-deep: #e5e7eb;
+      --paper: #ffffff;
+      --paper-2: #fafafa;
+      --ink: #1e1b4b;
+      --ink-soft: #4338ca;
+      --ink-faint: #6b7280;
+      --grape: #4f46e5;
+      --grape-deep: #4338ca;
+      --grape-soft: #eef2ff;
+      --grape-soft2: #e0e7ff;
+      --peach: #f97316;
+      --peach-soft: #fed7aa;
+      --mango: #f59e0b;
+      --mango-deep: #d97706;
+      --mango-soft: #fef3c7;
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --sky: #3b82f6;
+      --sky-soft: #dbeafe;
+      --err: #ef4444;
+      --err-soft: #fee2e2;
+      --line: #e5e7eb;
+      --line-strong: #d1d5db;
+      --shadow-sticker: 0 6px 0 0 rgba(30, 27, 75, 0.06), 0 12px 28px -8px rgba(79, 70, 229, 0.16);
+      --shadow-soft: 0 2px 0 0 rgba(30, 27, 75, 0.04), 0 8px 20px -10px rgba(79, 70, 229, 0.12);
+      --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+      /* 全页严格 5 档字号：24 / 18 / 14 / 13 / 12 px */
+      --fs-xl: 24px;
+      --fs-lg: 18px;
+      --fs-md: 14px;
+      --fs-sm: 13px;
+      --fs-xs: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--font-cn);
+      font-size: var(--fs-sm);
+      line-height: 1.5;
+    }
+    button, input, select, textarea { font-family: inherit; }
+
+    /* PM 评审看板框架 */
+    .pm-board {
+      width: min(calc(100% - 32px), 1640px);
+      margin: 0 auto;
+      padding: 20px 0 64px;
+    }
+    .pm-top {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding: 18px 20px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--shadow-soft);
+    }
+    .pm-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .pm-top h1 {
+      margin: 0;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .pm-top p {
+      margin: 0;
+      color: var(--ink-faint);
+      font-size: var(--fs-sm);
+    }
+    .pm-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pm-nav a, .pm-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--paper-2);
+      color: var(--ink);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .pm-nav a:hover, .pm-toggle-btn:hover, .pm-toggle-btn[aria-pressed='true'] {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+    }
+
+    .pm-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 32px;
+    }
+    .pm-grid.is-compare {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    @media (max-width: 1200px) {
+      .pm-grid.is-compare { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .pm-card {
+      min-width: 0;
+      scroll-margin-top: 16px;
+    }
+    .pm-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .pm-card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: var(--fs-lg);
+      font-weight: 800;
+    }
+    .pm-badge {
+      display: inline-grid;
+      place-items: center;
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: var(--grape);
+      color: #fff;
+      font-size: var(--fs-xs);
+      font-weight: 800;
+    }
+    .pm-card-desc {
+      margin: 0;
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+    }
+
+    /* 模拟应用页面视口容器 */
+    .stage {
+      background: var(--v3-bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: var(--shadow-soft);
+      overflow: hidden;
+    }
+
+    /* 复用项目通用元素风格（类似 bh-btn / bh-input / v3-card / TagChip） */
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 2px 8px -2px rgba(30, 27, 75, 0.05);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 11px;
+      border: 1px solid var(--line-strong);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.08s ease, background 0.14s, border-color 0.14s;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      border-color: var(--grape);
+      background: var(--grape);
+      color: #fff;
+      box-shadow: 0 2px 0 0 rgba(67, 56, 202, 0.4);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--grape-deep);
+      border-color: var(--grape-deep);
+      color: #fff;
+    }
+    .btn-sm {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9px;
+      font-size: var(--fs-xs);
+    }
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--ink-faint);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--cream);
+      border-color: transparent;
+      color: var(--ink);
+    }
+
+    .input, .select {
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: var(--fs-sm);
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--grape);
+      box-shadow: 0 0 0 3px var(--grape-soft2);
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: var(--cream);
+      color: var(--ink-faint);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
+    .chip-blue { background: var(--sky-soft); color: #1d4ed8; }
+    .chip-mint { background: var(--mint-soft); color: var(--mint-deep); }
+    .chip-amber { background: var(--mango-soft); color: var(--mango-deep); }
+    .chip-red { background: var(--err-soft); color: var(--err); }
+    .chip-grape { background: var(--grape-soft); color: var(--grape-deep); }
+
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      gap: 2px;
+      background: var(--cream);
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 8px;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(30, 27, 75, 0.08);
+    }
+
+    .app-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .app-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .app-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .q-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .q-item:hover { border-color: var(--grape-soft2); }
+    .q-item.selected {
+      border-color: var(--grape);
+      background: color-mix(in srgb, var(--grape) 4%, var(--paper));
+    }
+    .q-item input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin-top: 3px;
+      accent-color: var(--grape);
+      flex: none;
+    }
+    .q-stem {
+      font-size: var(--fs-md);
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0 0 5px;
+      line-height: 1.45;
+    }
+    .q-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+
+    .bar-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--cream);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--grape);
+      transition: width 0.2s ease;
+    }
+
+    .muted { color: var(--ink-faint); }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .stack { display: grid; gap: 10px; }
+    .stack-sm { display: grid; gap: 6px; }
+    .flex-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    /* =====================================================================
+       方案 A：分步向导（shadcn/ui Stepper Wizard Card）
+       ===================================================================== */
+    .a-shell { padding: 0; overflow: hidden; }
+    .a-header {
+      padding: 18px 22px 16px;
+      border-bottom: 1px solid var(--line);
+      display: grid;
+      gap: 14px;
+    }
+    .a-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .a-step {
+      display: grid;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+    }
+    .a-step-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--cream-deep);
+      transition: background 0.2s;
+    }
+    .a-step.done .a-step-track { background: var(--mint); }
+    .a-step.active .a-step-track { background: var(--grape); }
+    .a-step-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      color: var(--ink-faint);
+    }
+    .a-step.active .a-step-label { color: var(--grape-deep); }
+    .a-step.done .a-step-label { color: var(--mint-deep); }
+    .a-body { padding: 20px 22px; display: grid; gap: 14px; }
+    .a-footer {
+      padding: 14px 22px;
+      border-top: 1px solid var(--line);
+      background: var(--paper-2);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* =====================================================================
+       方案 B：左库右卷双栏工作台（Split-Pane Cart Builder）
+       ===================================================================== */
+    .b-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .b-layout { grid-template-columns: minmax(0, 1fr); } }
+    .b-pane { padding: 16px; display: grid; gap: 12px; }
+    .b-cart-list {
+      display: grid;
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .b-cart-item {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper-2);
+    }
+    .b-seq {
+      width: 24px; height: 24px; border-radius: 7px;
+      background: var(--grape-soft); color: var(--grape-deep);
+      display: grid; place-items: center;
+      font-size: var(--fs-xs); font-weight: 800;
+    }
+    .b-cart-stem {
+      font-size: var(--fs-xs); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .b-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .b-kpi {
+      padding: 10px;
+      border-radius: 12px;
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+    }
+    .b-kpi b { display: block; font-size: var(--fs-lg); font-weight: 800; line-height: 1.2; }
+    .b-kpi span { font-size: var(--fs-xs); color: var(--ink-faint); }
+
+    /* =====================================================================
+       方案 C：顶部 3 种组卷模式卡 + 下方直出工作区（Mode Hub）
+       ===================================================================== */
+    .c-modes {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 780px) { .c-modes { grid-template-columns: minmax(0, 1fr); } }
+    .c-mode {
+      padding: 14px 16px;
+      border: 1.5px solid var(--line);
+      border-radius: 16px;
+      background: var(--paper);
+      text-align: left;
+      cursor: pointer;
+      display: grid;
+      gap: 4px;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .c-mode.active {
+      border-color: var(--grape);
+      background: var(--grape-soft);
+    }
+    .c-mode b { font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+    .c-mode.active b { color: var(--grape-deep); }
+    .c-mode span { font-size: var(--fs-xs); color: var(--ink-faint); }
+    .c-body { padding: 18px; display: grid; gap: 14px; }
+    .c-quick-form {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 780px) { .c-quick-form { grid-template-columns: minmax(0, 1fr); } }
+    .field { display: grid; gap: 6px; }
+    .field label { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-faint); }
+
+    /* =====================================================================
+       方案 D：左窄题库抽屉 + 右侧试卷纸面预览（Exam Sheet Studio）
+       ===================================================================== */
+    .d-layout {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .d-layout { grid-template-columns: minmax(0, 1fr); } }
+    .d-drawer { padding: 14px; display: grid; gap: 10px; }
+    .d-sheet {
+      background: var(--paper);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      padding: 26px 28px;
+      box-shadow: 0 10px 26px -14px rgba(30, 27, 75, 0.18);
+      display: grid;
+      gap: 18px;
+    }
+    .d-sheet-head {
+      text-align: center;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 14px;
+      display: grid;
+      gap: 6px;
+    }
+    .d-sheet-title {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px dashed transparent;
+      background: transparent;
+      text-align: center;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      color: var(--ink);
+      outline: none;
+    }
+    .d-sheet-title:focus { border-bottom-color: var(--grape); }
+    .d-sheet-q {
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper-2);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    /* =====================================================================
+       方案 E：极简无框标题 + 单栏流畅清单 + 底部悬浮动作条（Linear Minimal）
+       ===================================================================== */
+    .e-canvas {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+    .e-title-input {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      font-size: var(--fs-xl);
+      font-weight: 800;
+      color: var(--ink);
+      padding: 4px 0;
+      outline: none;
+    }
+    .e-title-input::placeholder { color: var(--ink-faint); }
+    .e-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+    }
+    .e-list {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .e-row {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+    }
+    .e-row:last-child { border-bottom: 0; }
+    .e-row:hover { background: var(--paper-2); }
+    .e-row.selected { background: var(--grape-soft); }
+    .e-dock {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      background: var(--ink);
+      color: #fff;
+      box-shadow: var(--shadow-sticker);
+    }
+    .e-dock .muted { color: rgba(255, 255, 255, 0.72); }
+
+    /* =====================================================================
+       方案 F：蓝图仪表盘（Blueprint Dashboard）
+       ===================================================================== */
+    .f-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 296px;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .f-layout { grid-template-columns: minmax(0, 1fr); } }
+    .f-main { padding: 16px; display: grid; gap: 14px; }
+    .f-blueprint { padding: 16px; display: grid; gap: 14px; }
+    .f-ring-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .f-ring {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: var(--fs-md);
+      font-weight: 800;
+      flex: none;
+    }
+    .f-ring-inner {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--paper);
+      display: grid;
+      place-items: center;
+    }
+    .f-stats { display: grid; gap: 8px; }
+    .f-stat-row { display: grid; gap: 4px; font-size: var(--fs-xs); }
+    .f-rule-list {
+      display: grid;
+      gap: 6px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: var(--fs-xs);
+    }
+    .f-rule-list div { display: flex; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="pm-board">
+    <header class="pm-top">
+      <div class="pm-top-row">
+        <div>
+          <h1>新建试卷（/practice/papers/new）· PM 候选稿</h1>
+          <p>6 种结构差异明显的新版交互方案（每版都可点击勾选题目、切换视图、实时联动计分与分布）。挑定一版后我再落进 <code>web/src/pages/practice/PracticePaperEditPage.tsx</code>。</p>
+        </div>
+        <button type="button" class="pm-toggle-btn" id="compareBtn" aria-pressed="false">切换：2 列并排对比</button>
+      </div>
+      <nav class="pm-nav" aria-label="方案快速跳转">
+        <a href="#opt-a">A · 分步向导</a>
+        <a href="#opt-b">B · 左库右卷双栏</a>
+        <a href="#opt-c">C · 模式卡工作台</a>
+        <a href="#opt-d">D · 纸面所见即所得</a>
+        <a href="#opt-e">E · 极简 + 底部动作条</a>
+        <a href="#opt-f">F · 蓝图仪表盘</a>
+      </nav>
+    </header>
+
+    <main class="pm-grid" id="pmGrid">
+      <!-- A -->
+      <section class="pm-card" id="opt-a">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">A</span>分步向导（Stepper Wizard）</h2>
+          <p class="pm-card-desc">参考 shadcn/ui Stepper Card：把「选题 → 编排 → 设置」拆成线性三步，每步只做一件事，新手心智负担最低。</p>
+        </div>
+        <div class="stage" data-render="a"></div>
+      </section>
+
+      <!-- B -->
+      <section class="pm-card" id="opt-b">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">B</span>左库右卷双栏（Split-Pane Cart）</h2>
+          <p class="pm-card-desc">参考 shadcn Split Pane + 购物车模式：左侧专注筛选勾选，右侧常驻已选清单与计分，不用来回切 Tab。</p>
+        </div>
+        <div class="stage" data-render="b"></div>
+      </section>
+
+      <!-- C -->
+      <section class="pm-card" id="opt-c">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">C</span>模式卡工作台（Mode Hub）</h2>
+          <p class="pm-card-desc">把藏在下拉菜单里的「按筛选组卷 / 随机组卷」提到顶层，和「手动选题」并排成 3 张模式卡，新建路径一目了然。</p>
+        </div>
+        <div class="stage" data-render="c"></div>
+      </section>
+
+      <!-- D -->
+      <section class="pm-card" id="opt-d">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">D</span>纸面所见即所得（Exam Sheet Studio）</h2>
+          <p class="pm-card-desc">左侧窄栏挑题，右侧直接呈现一份拟真试卷纸面，标题、总分、限时、题目序号边选边看。</p>
+        </div>
+        <div class="stage" data-render="d"></div>
+      </section>
+
+      <!-- E -->
+      <section class="pm-card" id="opt-e">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">E</span>极简清单 + 底部动作条（Linear Minimal）</h2>
+          <p class="pm-card-desc">去掉侧栏挤压，无框大标题 + 一行紧凑工具条 + 列表行，选中结果沉在底部深色动作条里。</p>
+        </div>
+        <div class="stage" data-render="e"></div>
+      </section>
+
+      <!-- F -->
+      <section class="pm-card" id="opt-f">
+        <div class="pm-card-head">
+          <h2 class="pm-card-title"><span class="pm-badge">F</span>蓝图仪表盘（Blueprint Dashboard）</h2>
+          <p class="pm-card-desc">保留当前双栏骨架，强化右侧「试卷蓝图卡」：圆环进度 + 科目与难度分布直露 + 常用规则一键微调。</p>
+        </div>
+        <div class="stage" data-render="f"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const QUESTIONS = [
+      { id: 'q1', code: '2024001', subject: '数据结构', year: 2024, level: '简单', topics: ['栈与队列'], stem: '设有一个空栈，入栈序列为 1, 2, 3, 4，则不可能的出栈序列是？' },
+      { id: 'q2', code: '2024014', subject: '计算机组成原理', year: 2024, level: '中等', topics: ['Cache', '存储系统'], stem: '采用直接映射方式的 Cache，若主存地址为 32 位、块大小 64B，则块内地址占几位？' },
+      { id: 'q3', code: '2023023', subject: '操作系统', year: 2023, level: '中等', topics: ['进程调度'], stem: '下列调度算法中，可能导致长作业产生「饥饿」现象的是？' },
+      { id: 'q4', code: '2023035', subject: '计算机网络', year: 2023, level: '简单', topics: ['TCP'], stem: 'TCP 三次握手中，第二次握手报文段的首部标志位应设置为？' },
+      { id: 'q5', code: '2022008', subject: '数据结构', year: 2022, level: '较难', topics: ['二叉树', '遍历'], stem: '一棵含有 12 个结点的完全二叉树，其叶结点个数为多少？' },
+      { id: 'q6', code: '2022027', subject: '操作系统', year: 2022, level: '较难', topics: ['虚拟内存', '页面置换'], stem: '在请求分页存储管理系统中，产生 Belady 异常的置换算法是？' },
+    ];
+
+    const SUBJECTS = ['全部', '数据结构', '计算机组成原理', '操作系统', '计算机网络'];
+
+    // 各方案独立轻状态（默认预选 2 题，便于直接看出效果）
+    const state = {
+      title: '408 冲刺模拟卷 · 01',
+      defaultPts: 2,
+      timed: true,
+      minutes: 45,
+      grading: 'instant',
+      a: { step: 1, subject: '全部', selected: ['q1', 'q2'] },
+      b: { subject: '全部', selected: ['q1', 'q3', 'q4'] },
+      c: { mode: 'manual', subject: '全部', selected: ['q1', 'q5'], randCount: 20 },
+      d: { subject: '全部', selected: ['q1', 'q2', 'q4'] },
+      e: { subject: '全部', selected: ['q2', 'q3'] },
+      f: { subject: '全部', selected: ['q1', 'q2', 'q3', 'q4'] },
+    };
+
+    const levelTone = (lvl) => lvl === '较难' ? 'chip-red' : lvl === '中等' ? 'chip-amber' : 'chip-mint';
+    const byId = (id) => QUESTIONS.find((q) => q.id === id);
+    const filterQs = (subj) => subj === '全部' ? QUESTIONS : QUESTIONS.filter((q) => q.subject === subj);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function toggleId(key, id) {
+      const list = state[key].selected;
+      const i = list.indexOf(id);
+      if (i >= 0) list.splice(i, 1);
+      else list.push(id);
+      render(key);
+    }
+
+    function setSubject(key, subj) {
+      state[key].subject = subj;
+      render(key);
+    }
+
+    function subjectCounts(ids) {
+      const map = { 数据结构: 0, 计算机组成原理: 0, 操作系统: 0, 计算机网络: 0 };
+      ids.forEach((id) => { const q = byId(id); if (q) map[q.subject] += 1; });
+      return Object.entries(map);
+    }
+
+    function renderA() {
+      const st = state.a;
+      const totalPts = st.selected.length * state.defaultPts;
+      const list = filterQs(st.subject);
+      const body = st.step === 1 ? `
+        <div class="row-between">
+          <div class="seg">${SUBJECTS.map((s) => `<button type="button" class="${st.subject === s ? 'active' : ''}" onclick="setSubject('a','${s}')">${s}</button>`).join('')}</div>
+          <span class="chip chip-grape">已选 ${st.selected.length} 题 · ${totalPts} 分</span>
+        </div>
+        <div class="stack-sm">
+          ${list.map((q) => {
+            const on = st.selected.includes(q.id);
+            return `<label class="q-item ${on ? 'selected' : ''}">
+              <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleId('a','${q.id}')">
+              <div>
+                <p class="q-stem">${esc(q.stem)}</p>
+                <div class="q-meta">
+                  <span class="chip">${q.code}</span>
+                  <span class="chip chip-blue">${q.subject}</span>
+                  <span class="chip ${levelTone(q.level)}">${q.level}</span>
+                </div>
+              </div>
+            </label>`;
+          }).join('')}
+        </div>
+      ` : st.step === 2 ? `
+        <div class="row-between">
+          <strong style="font-size:var(--fs-md)">已选题目编排（${st.selected.length} 题）</strong>
+          <div class="flex-wrap">
+            <button type="button" class="btn btn-sm">按科目分节</button>
+            <button type="button" class="btn btn-sm">随机打乱</button>
+          </div>
+        </div>
+        <div class="stack-sm">
+          ${st.selected.length ? st.selected.map((id, idx) => {
+            const q = byId(id);
+            return `<div class="b-cart-item">
+              <span class="b-seq">${idx + 1}</span>
+              <div class="b-cart-stem">${esc(q.stem)}</div>
+              <div class="flex-wrap">
+                <span class="chip">${state.defaultPts} 分</span>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="toggleId('a','${id}')">移除</button>
+              </div>
+            </div>`;
+          }).join('') : '<p class="muted">还没有题目，请返回第 1 步挑选。</p>'}
+        </div>
+      ` : `
+        <div class="c-quick-form">
+          <div class="field"><label>试卷名称</label><input class="input" value="${esc(state.title)}" oninput="state.title=this.value"></div>
+          <div class="field"><label>每题默认分值</label><input class="input" type="number" value="${state.defaultPts}"></div>
+          <div class="field"><label>整卷限时（分钟）</label><input class="input" type="number" value="${state.minutes}"></div>
+        </div>
+        <div class="row-between" style="padding:12px;border-radius:12px;background:var(--grape-soft)">
+          <span>共 <b>${st.selected.length}</b> 题 · 满分 <b>${totalPts}</b> 分 · 预计 ${Math.max(5, Math.ceil(st.selected.length * 1.5))} 分钟</span>
+          <span class="chip chip-grape">判分：即时显示对错</span>
+        </div>
+      `;
+
+      return `
+        <div class="card a-shell">
+          <div class="a-header">
+            <div class="row-between">
+              <h3 class="app-title">新建试卷</h3>
+              <button type="button" class="btn btn-sm btn-ghost">← 返回我的试卷</button>
+            </div>
+            <div class="a-steps">
+              ${[['1. 挑选题目', 1], ['2. 编排与分值', 2], ['3. 规则与确认', 3]].map(([label, n]) => `
+                <button type="button" class="a-step ${st.step === n ? 'active' : st.step > n ? 'done' : ''}" onclick="state.a.step=${n};render('a')">
+                  <span class="a-step-track"></span>
+                  <span class="a-step-label"><span>${label}</span><span>${st.step > n ? '已完成' : st.step === n ? '当前' : ''}</span></span>
+                </button>`).join('')}
+            </div>
+          </div>
+          <div class="a-body">${body}</div>
+          <div class="a-footer">
+            <span class="muted">已选 ${st.selected.length} 题 · 总分 ${totalPts} 分</span>
+            <div class="flex-wrap">
+              <button type="button" class="btn" ${st.step === 1 ? 'disabled' : ''} onclick="state.a.step--;render('a')">上一步</button>
+              ${st.step < 3
+                ? `<button type="button" class="btn btn-primary" onclick="state.a.step++;render('a')">下一步 →</button>`
+                : `<button type="button" class="btn btn-primary" ${st.selected.length ? '' : 'disabled'}>创建并保存试卷</button>`}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderB() {
+      const st = state.b;
+      const totalPts = st.selected.length * state.defaultPts;
+      const list = filterQs(st.subject);
+      return `
+        <div class="app-head">
+          <h3 class="app-title">新建试卷</h3>
+          <div class="app-actions">
+            <button type="button" class="btn btn-sm">按筛选组卷</button>
+            <button type="button" class="btn btn-sm">随机组卷</button>
+            <button type="button" class="btn btn-primary" ${st.selected.length ? '' : 'disabled'}>保存试卷（${st.selected.length}）</button>
+          </div>
+        </div>
+        <div class="b-layout">
+          <div class="card b-pane">
+            <div class="row-between">
+              <div class="seg">${SUBJECTS.map((s) => `<button type="button" class="${st.subject === s ? 'active' : ''}" onclick="setSubject('b','${s}')">${s}</button>`).join('')}</div>
+              <span class="muted">${list.length} 题</span>
+            </div>
+            <div class="stack-sm">
+              ${list.map((q) => {
+                const on = st.selected.includes(q.id);
+                return `<label class="q-item ${on ? 'selected' : ''}">
+                  <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleId('b','${q.id}')">
+                  <div>
+                    <p class="q-stem">${esc(q.stem)}</p>
+                    <div class="q-meta">
+                      <span class="chip">${q.code}</span>
+                      <span class="chip chip-blue">${q.subject}</span>
+                      <span class="chip ${levelTone(q.level)}">${q.level}</span>
+                    </div>
+                  </div>
+                </label>`;
+              }).join('')}
+            </div>
+          </div>
+          <aside class="card b-pane">
+            <div class="field">
+              <label>试卷名称</label>
+              <input class="input" value="${esc(state.title)}" oninput="state.title=this.value">
+            </div>
+            <div class="b-kpi-strip">
+              <div class="b-kpi"><b>${st.selected.length}</b><span>题数</span></div>
+              <div class="b-kpi"><b>${totalPts}</b><span>总分</span></div>
+              <div class="b-kpi"><b>${Math.max(5, Math.ceil(st.selected.length * 1.5))}m</b><span>预估</span></div>
+            </div>
+            <div class="row-between">
+              <strong style="font-size:var(--fs-xs)">已选清单（勾选即入卷）</strong>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="state.b.selected=[];render('b')">清空</button>
+            </div>
+            <div class="b-cart-list">
+              ${st.selected.length ? st.selected.map((id, i) => {
+                const q = byId(id);
+                return `<div class="b-cart-item">
+                  <span class="b-seq">${i + 1}</span>
+                  <div class="b-cart-stem">${esc(q.stem)}</div>
+                  <button type="button" class="btn btn-sm btn-ghost" onclick="toggleId('b','${id}')">×</button>
+                </div>`;
+              }).join('') : '<p class="muted" style="text-align:center;padding:18px 0">从左侧勾选题目加入试卷</p>'}
+            </div>
+            <div class="flex-wrap" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:10px">
+              <button type="button" class="btn btn-sm">更多规则设置</button>
+              <button type="button" class="btn btn-sm">预览卷面</button>
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    function renderC() {
+      const st = state.c;
+      const list = filterQs(st.subject);
+      const body = st.mode === 'manual' ? `
+        <div class="row-between">
+          <div class="seg">${SUBJECTS.map((s) => `<button type="button" class="${st.subject === s ? 'active' : ''}" onclick="setSubject('c','${s}')">${s}</button>`).join('')}</div>
+          <span class="chip chip-grape">已选 ${st.selected.length} 题</span>
+        </div>
+        <div class="stack-sm">
+          ${list.slice(0, 4).map((q) => {
+            const on = st.selected.includes(q.id);
+            return `<label class="q-item ${on ? 'selected' : ''}">
+              <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleId('c','${q.id}')">
+              <div>
+                <p class="q-stem">${esc(q.stem)}</p>
+                <div class="q-meta"><span class="chip">${q.code}</span><span class="chip chip-blue">${q.subject}</span><span class="chip ${levelTone(q.level)}">${q.level}</span></div>
+              </div>
+            </label>`;
+          }).join('')}
+        </div>
+      ` : st.mode === 'filtered' ? `
+        <div class="c-quick-form">
+          <div class="field"><label>科目范围</label><select class="select">${SUBJECTS.map((s) => `<option>${s}</option>`).join('')}</select></div>
+          <div class="field"><label>难度</label><select class="select"><option>全部难度</option><option>简单</option><option>中等</option><option>较难</option></select></div>
+          <div class="field"><label>生成题数</label><input class="input" type="number" value="20"></div>
+        </div>
+        <div class="row-between" style="padding:12px;border-radius:12px;background:var(--grape-soft)">
+          <span>当前筛选共匹配 <b>${list.length * 18}</b> 道可用题目</span>
+          <button type="button" class="btn btn-primary btn-sm">一键生成试卷</button>
+        </div>
+      ` : `
+        <div class="c-quick-form">
+          <div class="field"><label>题量</label><input class="input" type="number" value="${st.randCount}" oninput="state.c.randCount=this.value"></div>
+          <div class="field"><label>科目策略</label><select class="select"><option>408 均衡配比</option><option>只抽收藏题</option><option>专攻错题</option></select></div>
+          <div class="field"><label>整卷限时</label><select class="select"><option>不限时</option><option>45 分钟</option><option>60 分钟</option></select></div>
+        </div>
+        <div class="row-between" style="padding:12px;border-radius:12px;background:var(--mint-soft);color:var(--mint-deep)">
+          <span>将从题库随机抽取 <b>${st.randCount}</b> 道不重复选择题</span>
+          <button type="button" class="btn btn-primary btn-sm">立即随机成卷</button>
+        </div>
+      `;
+
+      return `
+        <div class="app-head">
+          <h3 class="app-title">新建试卷</h3>
+          <div class="app-actions">
+            <input class="input" style="width:220px" value="${esc(state.title)}" aria-label="试卷名称">
+            <button type="button" class="btn btn-primary">保存试卷</button>
+          </div>
+        </div>
+        <div class="c-modes">
+          <button type="button" class="c-mode ${st.mode === 'manual' ? 'active' : ''}" onclick="state.c.mode='manual';render('c')">
+            <b>手动选题组卷</b>
+            <span>按科目、知识点逐题挑选</span>
+          </button>
+          <button type="button" class="c-mode ${st.mode === 'filtered' ? 'active' : ''}" onclick="state.c.mode='filtered';render('c')">
+            <b>按筛选结果组卷</b>
+            <span>直接把符合条件的题目一键成卷</span>
+          </button>
+          <button type="button" class="c-mode ${st.mode === 'random' ? 'active' : ''}" onclick="state.c.mode='random';render('c')">
+            <b>随机快抽组卷</b>
+            <span>指定题量与比例，秒开模考</span>
+          </button>
+        </div>
+        <div class="card c-body">${body}</div>
+      `;
+    }
+
+    function renderD() {
+      const st = state.d;
+      const totalPts = st.selected.length * state.defaultPts;
+      return `
+        <div class="app-head">
+          <h3 class="app-title">新建试卷 · 纸面编排</h3>
+          <div class="app-actions">
+            <button type="button" class="btn btn-sm">打印预览</button>
+            <button type="button" class="btn btn-primary" ${st.selected.length ? '' : 'disabled'}>保存试卷</button>
+          </div>
+        </div>
+        <div class="d-layout">
+          <aside class="card d-drawer">
+            <input class="input" placeholder="搜题号 / 题干 / 知识点" aria-label="搜索题库">
+            <div class="seg">${['全部', '数据结构', '操作系统', '计组'].map((s) => `<button type="button" class="${st.subject === s ? 'active' : ''}" onclick="setSubject('d','${s === '计组' ? '计算机组成原理' : s}')">${s}</button>`).join('')}</div>
+            <div class="stack-sm">
+              ${filterQs(st.subject).slice(0, 5).map((q) => {
+                const on = st.selected.includes(q.id);
+                return `<label class="q-item ${on ? 'selected' : ''}" style="padding:9px 10px">
+                  <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleId('d','${q.id}')">
+                  <div style="min-width:0">
+                    <div style="font-size:var(--fs-xs);font-weight:700;line-height:1.4">${esc(q.stem)}</div>
+                    <div class="muted" style="font-size:var(--fs-xs);margin-top:2px">${q.code} · ${q.subject}</div>
+                  </div>
+                </label>`;
+              }).join('')}
+            </div>
+          </aside>
+          <article class="d-sheet">
+            <div class="d-sheet-head">
+              <input class="d-sheet-title" value="${esc(state.title)}" aria-label="试卷标题">
+              <div class="muted" style="font-size:var(--fs-xs)">
+                共 ${st.selected.length} 题 · 满分 ${totalPts} 分 · 限时 ${state.minutes} 分钟 · 默认每题 ${state.defaultPts} 分
+              </div>
+            </div>
+            <div class="stack">
+              <div class="row-between">
+                <strong style="font-size:var(--fs-md)">第一部分 · 单项选择题</strong>
+                <button type="button" class="btn btn-sm">+ 新增分节</button>
+              </div>
+              ${st.selected.length ? st.selected.map((id, i) => {
+                const q = byId(id);
+                return `<div class="d-sheet-q">
+                  <div>
+                    <div style="font-size:var(--fs-md);font-weight:600">${i + 1}. ${esc(q.stem)}</div>
+                    <div class="q-meta" style="margin-top:4px">${q.code} · ${q.subject} · ${q.level} · ${state.defaultPts} 分</div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-ghost" onclick="toggleId('d','${id}')">移除</button>
+                </div>`;
+              }).join('') : '<p class="muted" style="text-align:center;padding:28px 0">左侧勾选题库题目，将实时出现在卷面上</p>'}
+            </div>
+          </article>
+        </div>
+      `;
+    }
+
+    function renderE() {
+      const st = state.e;
+      const totalPts = st.selected.length * state.defaultPts;
+      const list = filterQs(st.subject);
+      return `
+        <div class="e-canvas">
+          <div class="row-between">
+            <input class="e-title-input" value="${esc(state.title)}" placeholder="输入试卷名称…" style="flex:1;min-width:220px">
+            <button type="button" class="btn btn-sm btn-ghost">← 我的试卷</button>
+          </div>
+          <div class="e-bar">
+            <div class="seg">${SUBJECTS.map((s) => `<button type="button" class="${st.subject === s ? 'active' : ''}" onclick="setSubject('e','${s}')">${s}</button>`).join('')}</div>
+            <div class="flex-wrap">
+              <input class="input" style="height:30px;width:170px;font-size:var(--fs-xs)" placeholder="搜索题干或题号">
+              <button type="button" class="btn btn-sm">自动组卷 ▾</button>
+            </div>
+          </div>
+          <div class="e-list">
+            ${list.map((q) => {
+              const on = st.selected.includes(q.id);
+              return `<label class="e-row ${on ? 'selected' : ''}">
+                <input type="checkbox" ${on ? 'checked' : ''} style="accent-color:var(--grape);width:16px;height:16px" onchange="toggleId('e','${q.id}')">
+                <div style="min-width:0">
+                  <div style="font-size:var(--fs-md);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q.stem)}</div>
+                  <div class="muted" style="font-size:var(--fs-xs)">${q.code} · ${q.topics.join('、')}</div>
+                </div>
+                <span class="chip chip-blue">${q.subject}</span>
+                <span class="chip ${levelTone(q.level)}">${q.level}</span>
+              </label>`;
+            }).join('')}
+          </div>
+          <div class="e-dock">
+            <div class="flex-wrap">
+              <strong>已选 ${st.selected.length} 题</strong>
+              <span class="muted">满分 ${totalPts} 分 · 预计 ${Math.max(5, Math.ceil(st.selected.length * 1.5))} 分钟</span>
+            </div>
+            <div class="flex-wrap">
+              <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);color:#fff">编排顺序</button>
+              <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);color:#fff">规则设置</button>
+              <button type="button" class="btn btn-sm btn-primary" ${st.selected.length ? '' : 'disabled'}>保存试卷</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderF() {
+      const st = state.f;
+      const totalPts = st.selected.length * state.defaultPts;
+      const pct = Math.min(100, Math.round((st.selected.length / 6) * 100));
+      const counts = subjectCounts(st.selected);
+      return `
+        <div class="app-head">
+          <h3 class="app-title">新建试卷</h3>
+          <div class="app-actions">
+            <button type="button" class="btn btn-sm">按筛选组卷</button>
+            <button type="button" class="btn btn-sm">随机组卷</button>
+            <button type="button" class="btn btn-primary" ${st.selected.length ? '' : 'disabled'}>保存试卷</button>
+          </div>
+        </div>
+        <div class="f-layout">
+          <div class="card f-main">
+            <div class="row-between">
+              <input class="input" style="flex:1;min-width:180px" value="${esc(state.title)}" aria-label="试卷名称">
+              <div class="seg"><button type="button" class="active">选题</button><button type="button">编排 (${st.selected.length})</button><button type="button">设置</button></div>
+            </div>
+            <div class="stack-sm">
+              ${QUESTIONS.slice(0, 5).map((q) => {
+                const on = st.selected.includes(q.id);
+                return `<label class="q-item ${on ? 'selected' : ''}">
+                  <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleId('f','${q.id}')">
+                  <div>
+                    <p class="q-stem">${esc(q.stem)}</p>
+                    <div class="q-meta"><span class="chip">${q.code}</span><span class="chip chip-blue">${q.subject}</span><span class="chip ${levelTone(q.level)}">${q.level}</span></div>
+                  </div>
+                </label>`;
+              }).join('')}
+            </div>
+          </div>
+          <aside class="card f-blueprint">
+            <div class="f-ring-wrap">
+              <div class="f-ring" style="background:conic-gradient(var(--grape) ${pct * 3.6}deg, var(--cream) 0)">
+                <div class="f-ring-inner">${st.selected.length}/6</div>
+              </div>
+              <div>
+                <strong style="font-size:var(--fs-md)">试卷蓝图</strong>
+                <div class="muted" style="font-size:var(--fs-xs)">满分 ${totalPts} 分 · 预计 ${Math.max(5, Math.ceil(st.selected.length * 1.5))} 分钟</div>
+              </div>
+            </div>
+            <div class="f-stats">
+              ${counts.map(([name, c]) => {
+                const p = st.selected.length ? Math.round((c / st.selected.length) * 100) : 0;
+                return `<div class="f-stat-row">
+                  <div class="row-between"><span>${name}</span><span class="muted">${c} 题 · ${p}%</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${p}%"></div></div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="f-rule-list">
+              <div><span class="muted">判分时机</span><b>即时判分</b></div>
+              <div><span class="muted">整卷限时</span><b>${state.minutes} 分钟</b></div>
+              <div><span class="muted">及格线</span><b>60%（${Math.ceil(totalPts * 0.6)} 分）</b></div>
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    const renderers = { a: renderA, b: renderB, c: renderC, d: renderD, e: renderE, f: renderF };
+
+    function render(key) {
+      const el = document.querySelector(`[data-render="${key}"]`);
+      if (el) el.innerHTML = renderers[key]();
+    }
+
+    Object.keys(renderers).forEach(render);
+
+    const compareBtn = document.getElementById('compareBtn');
+    const pmGrid = document.getElementById('pmGrid');
+    compareBtn.addEventListener('click', () => {
+      const next = pmGrid.classList.toggle('is-compare');
+      compareBtn.setAttribute('aria-pressed', String(next));
+      compareBtn.textContent = next ? '切换：单栏全宽预览' : '切换：2 列并排对比';
+    });
+  </script>
+</body>
+</html>
