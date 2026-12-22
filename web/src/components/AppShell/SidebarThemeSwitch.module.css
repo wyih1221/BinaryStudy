@@ -39,12 +39,16 @@
   transition: background-color var(--transition);
 }
 
-.checkbox:checked + .track::before {
+.track::before {
   content: '';
   position: absolute;
   z-index: 1;
   inset: 0;
   border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.checkbox:checked + .track::before {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--grape) 38%, var(--line));
 }
 
