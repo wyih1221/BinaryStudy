@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>打卡榜 & 刷题榜 · PM 候选稿（6 版）</title>
+  <title>打卡榜 & 刷题榜 · 大胆版 PM 候选稿（6 版）</title>
   <style>
     :root {
       --cream: #f4f5fb;
@@ -17,6 +17,10 @@
       --grape-deep: #4338ca;
       --grape-soft: #eef2ff;
       --grape-soft2: #e0e7ff;
+      --mint-deep: #059669;
+      --mint-soft: #d1fae5;
+      --err: #ef4444;
+      --err-soft: #fee2e2;
       --line: #e6e8f0;
       --card-shadow: 0 10px 30px -12px rgba(16, 24, 40, 0.14), 0 2px 6px -2px rgba(16, 24, 40, 0.04);
       --font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
@@ -45,6 +49,10 @@
       --grape-deep: #a5b4fc;
       --grape-soft: #26254a;
       --grape-soft2: rgba(129, 140, 248, 0.22);
+      --mint-deep: #6ee7b7;
+      --mint-soft: rgba(52, 211, 153, 0.16);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.16);
       --line: #313159;
       --card-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.56);
     }
@@ -60,7 +68,6 @@
       -webkit-font-smoothing: antialiased;
     }
     button { font-family: inherit; color: inherit; }
-    ul, ol { margin: 0; padding: 0; list-style: none; }
     h1, h2, h3, p { margin: 0; }
     .tabular { font-variant-numeric: tabular-nums; }
 
@@ -69,7 +76,7 @@
       margin: 0 auto;
       padding: 20px 20px 56px;
       display: grid;
-      gap: 24px;
+      gap: 28px;
     }
 
     .pm-head {
@@ -117,7 +124,7 @@
     .group-meta {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
+      align-items: center;
       gap: 10px;
       padding: 0 4px;
     }
@@ -129,8 +136,16 @@
       font-size: var(--fs-xs);
       font-weight: 700;
     }
+    .src-tag {
+      padding: 2px 10px;
+      border-radius: var(--r-pill);
+      background: var(--grape-soft);
+      color: var(--grape-deep);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+    }
     .group-meta h2 { font-size: var(--fs-md); font-weight: 800; }
-    .group-meta span { font-size: var(--fs-xs); color: var(--ink-faint); }
+    .group-meta span.desc { font-size: var(--fs-xs); color: var(--ink-faint); }
 
     .pair {
       display: grid;
@@ -146,7 +161,7 @@
       padding: 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
       min-width: 0;
     }
     .c-head {
@@ -156,231 +171,92 @@
       gap: 10px;
     }
     .c-title { font-size: var(--fs-md); font-weight: 800; }
+    .svg-box { width: 100%; height: auto; display: block; }
 
-    /* ---------- A: 领奖台 Podium ---------- */
-    .podium {
+    /* ---------- B: 玫瑰花瓣图 图例 ---------- */
+    .rose-wrap {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-      align-items: end;
-      padding-top: 6px;
-    }
-    .pod-col {
-      display: flex;
-      flex-direction: column;
+      grid-template-columns: 176px minmax(0, 1fr);
+      gap: 14px;
       align-items: center;
-      gap: 6px;
-      text-align: center;
     }
-    .pod-avatar {
-      width: 38px;
-      height: 38px;
-      border-radius: var(--r-pill);
+    @media (max-width: 480px) { .rose-wrap { grid-template-columns: 1fr; justify-items: center; } }
+    .mini-legend { display: grid; gap: 10px; width: 100%; }
+    .mini-leg-row {
       display: grid;
-      place-items: center;
-      color: #fff;
-      font-size: var(--fs-sm);
-      font-weight: 800;
-    }
-    .pod-avatar.is-me { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--grape); }
-    .pod-name {
-      font-size: var(--fs-xs);
-      font-weight: 700;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .pod-step {
-      width: 100%;
-      border-radius: 14px 14px 10px 10px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      color: #fff;
-      font-weight: 800;
-    }
-    .pod-step strong { font-size: var(--fs-lg); line-height: 1.1; font-variant-numeric: tabular-nums; }
-    .pod-step span { font-size: var(--fs-xs); opacity: 0.88; }
-    .pod-1 { height: 82px; background: linear-gradient(160deg, #f59e0b 0%, #d97706 100%); }
-    .pod-2 { height: 64px; background: linear-gradient(160deg, #6366f1 0%, #4338ca 100%); }
-    .pod-3 { height: 52px; background: linear-gradient(160deg, #10b981 0%, #059669 100%); }
-
-    .rest-rows { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
-    .rest-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 10px;
-      border-radius: var(--r-sm);
-      background: var(--paper-2);
-      font-size: var(--fs-sm);
-    }
-    .rest-row.is-me { background: var(--grape-soft); color: var(--grape-deep); }
-    .rest-row strong { margin-left: auto; font-variant-numeric: tabular-nums; }
-    .rest-rank { width: 20px; font-size: var(--fs-xs); font-weight: 800; color: var(--ink-faint); text-align: center; }
-
-    /* ---------- B: 棒棒糖散点榜 Lollipop ---------- */
-    .lolli-list { display: grid; gap: 14px; }
-    .lolli-row {
-      display: grid;
-      grid-template-columns: 20px 68px minmax(0, 1fr) 52px;
-      align-items: center;
-      gap: 10px;
-      font-size: var(--fs-sm);
-    }
-    .lolli-track {
-      position: relative;
-      height: 16px;
-      display: flex;
-      align-items: center;
-    }
-    .lolli-base {
-      position: absolute;
-      inset-inline: 0;
-      height: 2px;
-      background: var(--line);
-      border-radius: var(--r-pill);
-    }
-    .lolli-stem {
-      position: absolute;
-      left: 0;
-      height: 3px;
-      border-radius: var(--r-pill);
-    }
-    .lolli-dot {
-      position: absolute;
-      width: 14px;
-      height: 14px;
-      border-radius: var(--r-pill);
-      transform: translateX(-50%);
-      border: 3px solid var(--paper);
-      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.22);
-    }
-
-    /* ---------- C: 同心圆环图 Radial Orbit ---------- */
-    .orbit-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 152px;
-      gap: 16px;
-      align-items: center;
-    }
-    @media (max-width: 460px) { .orbit-layout { grid-template-columns: 1fr; justify-items: center; } }
-    .orbit-list { display: grid; gap: 10px; width: 100%; }
-    .orbit-item {
-      display: grid;
-      grid-template-columns: 12px minmax(0, 1fr) auto;
+      grid-template-columns: 10px minmax(0, 1fr) auto;
       align-items: center;
       gap: 8px;
       font-size: var(--fs-sm);
     }
-    .orbit-dot { width: 10px; height: 10px; border-radius: var(--r-pill); }
-    .orbit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-    .orbit-item.is-me .orbit-name { color: var(--grape-deep); font-weight: 800; }
-    .orbit-val { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .mini-dot { width: 10px; height: 10px; border-radius: var(--r-pill); }
+    .mini-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .mini-leg-row.is-me .mini-name { color: var(--grape-deep); font-weight: 800; }
+    .mini-val { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-    /* ---------- D: 纵向柱状榜 Vertical Bars ---------- */
-    .vbar-grid {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      align-items: end;
-      height: 186px;
-      padding-top: 8px;
-    }
-    .vbar-col {
+    /* ---------- E: 分段积木进度条 (Tremor Tracker × BarList) ---------- */
+    .blk-list { display: grid; gap: 12px; }
+    .blk-row { display: grid; gap: 5px; }
+    .blk-head {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 6px;
-      height: 100%;
-      min-width: 0;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: var(--fs-sm);
     }
-    .vbar-val { font-size: var(--fs-xs); font-weight: 800; font-variant-numeric: tabular-nums; }
-    .vbar-bar {
-      width: 100%;
-      max-width: 42px;
-      border-radius: 12px 12px 6px 6px;
-      min-height: 18px;
+    .blk-name { font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+    .blk-name.is-me { color: var(--grape-deep); }
+    .blk-rank { font-size: var(--fs-xs); font-weight: 800; color: var(--ink-faint); }
+    .blk-cells {
+      display: grid;
+      grid-template-columns: repeat(20, minmax(0, 1fr));
+      gap: 3px;
     }
-    .vbar-name {
-      font-size: var(--fs-xs);
-      font-weight: 600;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .blk-cell {
+      height: 11px;
+      border-radius: 3px;
+      background: var(--cream-deep);
     }
-    .vbar-name.is-me { color: var(--grape-deep); font-weight: 800; }
 
-    /* ---------- E: 半圆弧仪表榜 Semi-Arc Gauge ---------- */
-    .arc-wrap {
-      display: grid;
-      justify-items: center;
-      gap: 10px;
-    }
-    .arc-grid {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 6px;
-      text-align: center;
-    }
-    .arc-chip {
-      display: grid;
-      gap: 2px;
-      padding: 6px 4px;
-      border-radius: var(--r-sm);
-      background: var(--paper-2);
-      font-size: var(--fs-xs);
-    }
-    .arc-chip.is-me { background: var(--grape-soft); color: var(--grape-deep); }
-    .arc-chip strong { font-weight: 800; font-variant-numeric: tabular-nums; }
-    .arc-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    /* ---------- F: 渐变头像行 Avatar Rows ---------- */
-    .av-list { display: grid; gap: 8px; }
-    .av-row {
+    /* ---------- F: 梯形漏斗金字塔 ---------- */
+    .funnel-list { display: grid; gap: 8px; }
+    .funnel-item {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 8px 12px;
-      border-radius: var(--r-md);
-      background: var(--paper-2);
-      min-width: 0;
-    }
-    .av-row.is-me {
-      background: var(--grape-soft);
-      box-shadow: 0 0 0 1px var(--grape-soft2) inset;
-    }
-    .av-circle {
-      width: 34px;
-      height: 34px;
-      border-radius: var(--r-pill);
-      display: grid;
-      place-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 auto;
+      padding: 9px 16px;
       color: #fff;
       font-size: var(--fs-sm);
-      font-weight: 800;
-      flex: none;
+      font-weight: 700;
+      clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 10px 100%);
+      border-radius: 8px;
     }
-    .av-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
-    .av-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .av-name { font-size: var(--fs-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .av-val { font-size: var(--fs-sm); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .av-line { height: 4px; border-radius: var(--r-pill); background: var(--cream-deep); overflow: hidden; }
-    .av-fill { height: 100%; border-radius: var(--r-pill); }
+    .funnel-item.is-me {
+      box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--grape);
+      clip-path: none;
+      border-radius: 12px;
+    }
+    .funnel-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .funnel-item strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* ---------- A / D: 图表底部提示 ---------- */
+    .chart-meta-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+      padding: 0 4px;
+    }
   </style>
 </head>
 <body>
   <main class="pm-board">
     <header class="pm-head">
       <div>
-        <h1>打卡榜 & 刷题榜 · 6 版候选样式</h1>
-        <p>均支持「全站 / 班级」切换与深浅色预览，选定一版后直接替换进 dashboard-diy.html。</p>
+        <h1>打卡榜 & 刷题榜 · 大胆版（6 种组件库思路）</h1>
+        <p>参考 21st.dev / EvilCharts / Tremor / ECharts 常见非柱状榜单组件，均支持全站/班级与深浅色预览。</p>
       </div>
       <div class="seg-track" data-variant="gray" role="group" aria-label="主题模式">
         <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
@@ -396,174 +272,203 @@
     const BOARDS = {
       all: {
         checkin: [
-          { rank: 1, name: '林小北', value: 68 },
-          { rank: 2, name: '陈思远', value: 57 },
-          { rank: 3, name: '弥彦', value: 41, me: true },
-          { rank: 4, name: '周书瑶', value: 39 },
-          { rank: 5, name: '吴浩然', value: 33 },
+          { rank: 1, name: '林小北', value: 68, prev: 62, hist: [2, 1, 1, 1, 1] },
+          { rank: 2, name: '陈思远', value: 57, prev: 54, hist: [1, 2, 2, 2, 2] },
+          { rank: 3, name: '弥彦', value: 41, prev: 33, me: true, hist: [5, 4, 4, 3, 3] },
+          { rank: 4, name: '周书瑶', value: 39, prev: 36, hist: [3, 3, 3, 4, 4] },
+          { rank: 5, name: '吴浩然', value: 33, prev: 31, hist: [4, 5, 5, 5, 5] },
         ],
         count: [
-          { rank: 1, name: '陈思远', value: 842 },
-          { rank: 2, name: '林小北', value: 790 },
-          { rank: 3, name: '周书瑶', value: 634 },
-          { rank: 4, name: '弥彦', value: 528, me: true },
-          { rank: 5, name: '吴浩然', value: 491 },
+          { rank: 1, name: '陈思远', value: 842, prev: 760, hist: [2, 2, 1, 1, 1] },
+          { rank: 2, name: '林小北', value: 790, prev: 735, hist: [1, 1, 2, 2, 2] },
+          { rank: 3, name: '周书瑶', value: 634, prev: 560, hist: [4, 3, 3, 3, 3] },
+          { rank: 4, name: '弥彦', value: 528, prev: 440, me: true, hist: [5, 5, 5, 4, 4] },
+          { rank: 5, name: '吴浩然', value: 491, prev: 455, hist: [3, 4, 4, 5, 5] },
         ],
       },
       class: {
         checkin: [
-          { rank: 1, name: '弥彦', value: 41, me: true },
-          { rank: 2, name: '陆子昂', value: 36 },
-          { rank: 3, name: '许知夏', value: 29 },
-          { rank: 4, name: '赵一鸣', value: 24 },
-          { rank: 5, name: '沈佳宁', value: 18 },
+          { rank: 1, name: '弥彦', value: 41, prev: 34, me: true, hist: [3, 2, 2, 1, 1] },
+          { rank: 2, name: '陆子昂', value: 36, prev: 32, hist: [1, 1, 1, 2, 2] },
+          { rank: 3, name: '许知夏', value: 29, prev: 25, hist: [2, 3, 3, 3, 3] },
+          { rank: 4, name: '赵一鸣', value: 24, prev: 21, hist: [4, 4, 4, 4, 4] },
+          { rank: 5, name: '沈佳宁', value: 18, prev: 15, hist: [5, 5, 5, 5, 5] },
         ],
         count: [
-          { rank: 1, name: '陆子昂', value: 560 },
-          { rank: 2, name: '弥彦', value: 528, me: true },
-          { rank: 3, name: '许知夏', value: 412 },
-          { rank: 4, name: '赵一鸣', value: 355 },
-          { rank: 5, name: '沈佳宁', value: 290 },
+          { rank: 1, name: '陆子昂', value: 560, prev: 502, hist: [1, 1, 1, 1, 1] },
+          { rank: 2, name: '弥彦', value: 528, prev: 430, me: true, hist: [4, 3, 2, 2, 2] },
+          { rank: 3, name: '许知夏', value: 412, prev: 380, hist: [2, 2, 3, 3, 3] },
+          { rank: 4, name: '赵一鸣', value: 355, prev: 320, hist: [3, 4, 4, 4, 4] },
+          { rank: 5, name: '沈佳宁', value: 290, prev: 265, hist: [5, 5, 5, 5, 5] },
         ],
       },
     };
 
     const PLANS = [
-      { id: 'A', name: '领奖台 Podium', desc: '2-1-3 阶梯冠军台 + 下方 4-5 名精简行，仪式感最强' },
-      { id: 'B', name: '棒棒糖散点 Lollipop', desc: '细轨道 + 立体圆点，比粗进度条更轻盈高级' },
-      { id: 'C', name: '同心圆环图 Radial Orbit', desc: '左名次列表 + 右 5 层圆弧，视觉辨识度高' },
-      { id: 'D', name: '纵向阶梯柱 Vertical Bars', desc: '5 根渐变圆角竖柱，强弱差距一目了然' },
-      { id: 'E', name: '半圆彩虹弧 Semi-Arc Gauge', desc: '顶部半圆仪表弧 + 下方紧凑名次格，高度平衡' },
-      { id: 'F', name: '头像胶囊行 Avatar Rows', desc: '首字渐变头像 + 高亮「我」+ 底部细进度线，更有社交感' },
+      { id: 'A', name: '排名走势 Bump Chart', src: '21st.dev', desc: '看近 5 周谁在超车，「我」的曲线加粗高亮' },
+      { id: 'B', name: '极坐标玫瑰花瓣图 Nightingale Rose', src: 'Apache ECharts', desc: '5 人各占 72° 扇区，花瓣越长分越高，极具视觉冲击' },
+      { id: 'C', name: '气泡引力场 Packed Bubbles', src: 'Observable / D3', desc: '按数值比例缩放的渐变气泡星团，轻盈灵动' },
+      { id: 'D', name: '双端斜率榜 Slope Chart', src: 'EvilCharts', desc: '上周 vs 本周连线，一眼看出涨跌幅与反超' },
+      { id: 'E', name: '分段积木进度条 Tracker BarList', src: 'Tremor', desc: '20 格仪表盘积木块，像能量条一样有质感' },
+      { id: 'F', name: '居中梯形金字塔 Funnel', src: '21st.dev Funnel', desc: '从冠军到第 5 名逐级收窄，对称且气场强' },
     ];
 
     const scopeState = {};
     PLANS.forEach((p) => { scopeState[`${p.id}-checkin`] = 'all'; scopeState[`${p.id}-count`] = 'all'; });
-
-    function label(r) { return r.me ? `${r.name}(我)` : r.name; }
-    function ini(name) { return name.slice(0, 1); }
+    const label = (r) => (r.me ? `${r.name}(我)` : r.name);
 
     function renderBody(planId, rows, unit) {
       const maxVal = Math.max(...rows.map((r) => r.value));
 
+      // A: Bump Chart (5 周排名走势)
       if (planId === 'A') {
-        const [r1, r2, r3, r4, r5] = rows;
-        const order = [{ r: r2, cls: 'pod-2', c: COLORS[1] }, { r: r1, cls: 'pod-1', c: COLORS[0] }, { r: r3, cls: 'pod-3', c: COLORS[2] }];
-        return `
-          <div class="podium">
-            ${order.map(({ r, cls, c }) => `
-              <div class="pod-col">
-                <span class="pod-avatar ${r.me ? 'is-me' : ''}" style="background:${c}">${ini(r.name)}</span>
-                <span class="pod-name">${label(r)}</span>
-                <div class="pod-step ${cls}"><strong>${r.value}</strong><span>${unit}</span></div>
-              </div>
-            `).join('')}
-          </div>
-          <div class="rest-rows">
-            ${[r4, r5].map((r) => `
-              <div class="rest-row ${r.me ? 'is-me' : ''}">
-                <span class="rest-rank">${r.rank}</span>
-                <span>${label(r)}</span>
-                <strong>${r.value}${unit}</strong>
-              </div>
-            `).join('')}
-          </div>
-        `;
+        const w = 440, h = 166, pl = 18, pr = 92, pt = 18, pb = 26;
+        const cw = w - pl - pr, ch = h - pt - pb;
+        const xs = [0, 1, 2, 3, 4].map((i) => pl + (cw / 4) * i);
+        const yOf = (rk) => pt + ((rk - 1) / 4) * ch;
+        const grid = [1, 2, 3, 4, 5].map((rk) =>
+          `<line x1="${pl}" y1="${yOf(rk)}" x2="${w - pr}" y2="${yOf(rk)}" stroke="var(--line)" stroke-dasharray="3 3" />`
+        ).join('');
+        const lines = rows.map((r, i) => {
+          const pts = r.hist.map((rk, wi) => ({ x: xs[wi], y: yOf(rk) }));
+          let d = `M ${pts[0].x} ${pts[0].y}`;
+          for (let j = 1; j < pts.length; j++) {
+            const cx = (pts[j - 1].x + pts[j].x) / 2;
+            d += ` C ${cx} ${pts[j - 1].y}, ${cx} ${pts[j].y}, ${pts[j].x} ${pts[j].y}`;
+          }
+          const last = pts[pts.length - 1];
+          const sw = r.me ? 4 : 2.2;
+          const op = r.me ? 1 : 0.72;
+          return `
+            <g opacity="${op}">
+              <path d="${d}" fill="none" stroke="${COLORS[i]}" stroke-width="${sw}" stroke-linecap="round" />
+              ${pts.map((p, j) => `<circle cx="${p.x}" cy="${p.y}" r="${j === 4 ? (r.me ? 6 : 4.5) : 3}" fill="var(--paper)" stroke="${COLORS[i]}" stroke-width="${r.me ? 3 : 2}" />`).join('')}
+              <text x="${last.x + 10}" y="${last.y + 4}" fill="${r.me ? 'var(--grape-deep)' : 'var(--ink)'}" font-size="12" font-weight="${r.me ? 800 : 600}">${r.name} ${r.value}${unit}</text>
+            </g>
+          `;
+        }).join('');
+        const wLabels = ['4周前', '3周前', '2周前', '上周', '本周'].map((t, i) =>
+          `<text x="${xs[i]}" y="${h - 6}" text-anchor="middle" fill="var(--ink-faint)" font-size="12">${t}</text>`
+        ).join('');
+        return `<svg class="svg-box" viewBox="0 0 ${w} ${h}" role="img" aria-label="排名走势图">${grid}${lines}${wLabels}</svg>`;
       }
 
+      // B: 极坐标玫瑰花瓣图 Nightingale Rose
       if (planId === 'B') {
-        return `<div class="lolli-list">${rows.map((r, i) => {
-          const pct = Math.max(8, Math.round((r.value / maxVal) * 92));
-          return `
-            <div class="lolli-row">
-              <span style="font-size:var(--fs-xs);font-weight:800;color:${COLORS[i]};text-align:center">${r.rank}</span>
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${r.me ? 800 : 600};color:${r.me ? 'var(--grape-deep)' : 'inherit'}">${label(r)}</span>
-              <div class="lolli-track">
-                <span class="lolli-base"></span>
-                <span class="lolli-stem" style="width:${pct}%;background:${COLORS[i]}"></span>
-                <span class="lolli-dot" style="left:${pct}%;background:${COLORS[i]}"></span>
-              </div>
-              <strong class="tabular" style="text-align:right">${r.value}${unit}</strong>
-            </div>
-          `;
-        }).join('')}</div>`;
-      }
-
-      if (planId === 'C') {
-        const cap = Math.max(50, Math.ceil(maxVal / 50) * 50);
-        const rings = rows.map((r, i) => {
-          const rad = 66 - i * 11, c = 2 * Math.PI * rad, dash = c * (r.value / cap);
-          return `<circle cx="76" cy="76" r="${rad}" fill="none" stroke="var(--line)" stroke-width="7" opacity="0.55" />
-            <circle cx="76" cy="76" r="${rad}" fill="none" stroke="${COLORS[i]}" stroke-width="7" stroke-linecap="round"
-              stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 76 76)" />`;
+        const cx = 88, cy = 88, maxR = 76, innerR = 16;
+        const step = (2 * Math.PI) / rows.length;
+        const petals = rows.map((r, i) => {
+          const rad = innerR + ((r.value / maxVal) * (maxR - innerR));
+          const a0 = -Math.PI / 2 + i * step + 0.05;
+          const a1 = -Math.PI / 2 + (i + 1) * step - 0.05;
+          const x1 = cx + innerR * Math.cos(a0), y1 = cy + innerR * Math.sin(a0);
+          const x2 = cx + rad * Math.cos(a0), y2 = cy + rad * Math.sin(a0);
+          const x3 = cx + rad * Math.cos(a1), y3 = cy + rad * Math.sin(a1);
+          const x4 = cx + innerR * Math.cos(a1), y4 = cy + innerR * Math.sin(a1);
+          const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} A ${rad.toFixed(1)} ${rad.toFixed(1)} 0 0 1 ${x3.toFixed(1)} ${y3.toFixed(1)} L ${x4.toFixed(1)} ${y4.toFixed(1)} A ${innerR} ${innerR} 0 0 0 ${x1.toFixed(1)} ${y1.toFixed(1)} Z`;
+          return `<path d="${d}" fill="${COLORS[i]}" opacity="${r.me ? 1 : 0.85}" stroke="${r.me ? 'var(--ink)' : 'var(--paper)'}" stroke-width="${r.me ? 2 : 1}" />`;
         }).join('');
         return `
-          <div class="orbit-layout">
-            <ol class="orbit-list">${rows.map((r, i) => `
-              <li class="orbit-item ${r.me ? 'is-me' : ''}">
-                <span class="orbit-dot" style="background:${COLORS[i]}"></span>
-                <span class="orbit-name">${label(r)}</span>
-                <span class="orbit-val">${r.value}${unit}</span>
-              </li>
-            `).join('')}</ol>
-            <svg width="152" height="152" viewBox="0 0 152 152" aria-hidden="true">${rings}</svg>
-          </div>
-        `;
-      }
-
-      if (planId === 'D') {
-        return `<div class="vbar-grid">${rows.map((r, i) => {
-          const h = Math.max(18, Math.round((r.value / maxVal) * 124));
-          return `
-            <div class="vbar-col">
-              <span class="vbar-val">${r.value}${unit}</span>
-              <div class="vbar-bar" style="height:${h}px;background:linear-gradient(180deg, ${COLORS[i]} 0%, color-mix(in srgb, ${COLORS[i]} 65%, #312e81) 100%)"></div>
-              <span class="vbar-name ${r.me ? 'is-me' : ''}">${r.name}</span>
-            </div>
-          `;
-        }).join('')}</div>`;
-      }
-
-      if (planId === 'E') {
-        const cap = Math.max(50, Math.ceil(maxVal / 50) * 50);
-        const arcs = rows.map((r, i) => {
-          const rad = 98 - i * 15;
-          const semi = Math.PI * rad;
-          const dash = semi * (r.value / cap);
-          const d = `M ${116 - rad} 112 A ${rad} ${rad} 0 0 1 ${116 + rad} 112`;
-          return `<path d="${d}" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" opacity="0.55" />
-            <path d="${d}" fill="none" stroke="${COLORS[i]}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${semi.toFixed(1)}" />`;
-        }).join('');
-        return `
-          <div class="arc-wrap">
-            <svg width="232" height="122" viewBox="0 0 232 122" aria-hidden="true">${arcs}</svg>
-            <div class="arc-grid">${rows.map((r, i) => `
-              <div class="arc-chip ${r.me ? 'is-me' : ''}">
-                <strong style="color:${COLORS[i]}">#${r.rank}</strong>
-                <span>${r.name}</span>
-                <strong>${r.value}${unit}</strong>
+          <div class="rose-wrap">
+            <svg width="176" height="176" viewBox="0 0 176 176" aria-hidden="true">
+              <circle cx="${cx}" cy="${cy}" r="${maxR}" fill="none" stroke="var(--line)" stroke-dasharray="3 3" />
+              <circle cx="${cx}" cy="${cy}" r="${Math.round(maxR * 0.65)}" fill="none" stroke="var(--line)" stroke-dasharray="3 3" />
+              ${petals}
+              <circle cx="${cx}" cy="${cy}" r="${innerR - 2}" fill="var(--paper)" />
+            </svg>
+            <div class="mini-legend">${rows.map((r, i) => `
+              <div class="mini-leg-row ${r.me ? 'is-me' : ''}">
+                <span class="mini-dot" style="background:${COLORS[i]}"></span>
+                <span class="mini-name">${label(r)}</span>
+                <span class="mini-val">${r.value}${unit}</span>
               </div>
             `).join('')}</div>
           </div>
         `;
       }
 
-      // F: 头像胶囊行
-      return `<div class="av-list">${rows.map((r, i) => {
-        const pct = Math.round((r.value / maxVal) * 100);
+      // C: 气泡引力场 Packed Bubbles
+      if (planId === 'C') {
+        const coords = [
+          { x: 162, y: 88, scale: 1.0 },
+          { x: 256, y: 74, scale: 0.84 },
+          { x: 96, y: 122, scale: 0.72 },
+          { x: 236, y: 138, scale: 0.66 },
+          { x: 314, y: 124, scale: 0.58 },
+        ];
+        const orbs = rows.map((r, i) => {
+          const rad = Math.max(24, Math.round(48 * (0.45 + 0.55 * (r.value / maxVal)) * coords[i].scale + 8));
+          const { x, y } = coords[i];
+          return `
+            <g>
+              <circle cx="${x}" cy="${y}" r="${rad}" fill="${COLORS[i]}" opacity="${r.me ? 1 : 0.88}"
+                stroke="${r.me ? 'var(--ink)' : 'var(--paper)'}" stroke-width="${r.me ? 3 : 2}" />
+              <text x="${x}" y="${y - 3}" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">${r.name}</text>
+              <text x="${x}" y="${y + 13}" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="12" font-weight="700">${r.value}${unit}</text>
+            </g>
+          `;
+        }).join('');
+        return `<svg class="svg-box" viewBox="0 0 380 186" role="img" aria-label="气泡排行榜">${orbs}</svg>`;
+      }
+
+      // D: 双端斜率榜 Slope Chart
+      if (planId === 'D') {
+        const w = 420, h = 178, xL = 110, xR = 290, pt = 20, pb = 22;
+        const vals = rows.flatMap((r) => [r.value, r.prev]);
+        const minV = Math.min(...vals) * 0.9;
+        const maxS = Math.max(...vals) * 1.04;
+        const yOf = (v) => pt + (h - pt - pb) * (1 - (v - minV) / Math.max(1, maxS - minV));
+        const items = rows.map((r, i) => {
+          const y1 = yOf(r.prev), y2 = yOf(r.value);
+          const diff = r.value - r.prev;
+          return `
+            <g>
+              <line x1="${xL}" y1="${y1.toFixed(1)}" x2="${xR}" y2="${y2.toFixed(1)}" stroke="${COLORS[i]}" stroke-width="${r.me ? 3.5 : 2}" opacity="${r.me ? 1 : 0.72}" />
+              <circle cx="${xL}" cy="${y1.toFixed(1)}" r="4" fill="${COLORS[i]}" />
+              <circle cx="${xR}" cy="${y2.toFixed(1)}" r="${r.me ? 6 : 4.5}" fill="var(--paper)" stroke="${COLORS[i]}" stroke-width="${r.me ? 3 : 2}" />
+              <text x="${xL - 10}" y="${(y1 + 4).toFixed(1)}" text-anchor="end" fill="var(--ink-faint)" font-size="12">${r.name} ${r.prev}</text>
+              <text x="${xR + 10}" y="${(y2 + 4).toFixed(1)}" text-anchor="start" fill="${r.me ? 'var(--grape-deep)' : 'var(--ink)'}" font-size="12" font-weight="${r.me ? 800 : 700}">${r.value}${unit} (+${diff})</text>
+            </g>
+          `;
+        }).join('');
         return `
-          <div class="av-row ${r.me ? 'is-me' : ''}">
-            <span class="av-circle" style="background:${COLORS[i]}">${ini(r.name)}</span>
-            <div class="av-body">
-              <div class="av-top">
-                <span class="av-name">${r.rank}. ${label(r)}</span>
-                <span class="av-val">${r.value}${unit}</span>
-              </div>
-              <div class="av-line"><div class="av-fill" style="width:${pct}%;background:${COLORS[i]}"></div></div>
-            </div>
-          </div>
+          <svg class="svg-box" viewBox="0 0 ${w} ${h}" role="img" aria-label="上周与本周斜率对比">
+            <line x1="${xL}" y1="10" x2="${xL}" y2="${h - 18}" stroke="var(--line)" />
+            <line x1="${xR}" y1="10" x2="${xR}" y2="${h - 18}" stroke="var(--line)" />
+            <text x="${xL}" y="${h - 4}" text-anchor="middle" fill="var(--ink-faint)" font-size="12" font-weight="700">上周</text>
+            <text x="${xR}" y="${h - 4}" text-anchor="middle" fill="var(--ink-faint)" font-size="12" font-weight="700">本周</text>
+            ${items}
+          </svg>
         `;
-      }).join('')}</div>`;
+      }
+
+      // E: 分段积木进度条 (Tremor Tracker × BarList)
+      if (planId === 'E') {
+        return `<div class="blk-list">${rows.map((r, i) => {
+          const filled = Math.max(2, Math.round((r.value / maxVal) * 20));
+          const cells = Array.from({ length: 20 }, (_, ci) =>
+            `<span class="blk-cell" style="${ci < filled ? `background:${COLORS[i]};opacity:${r.me ? 1 : 0.85}` : ''}"></span>`
+          ).join('');
+          return `
+            <div class="blk-row">
+              <div class="blk-head">
+                <span class="blk-name ${r.me ? 'is-me' : ''}"><i class="blk-rank">#${r.rank}</i>${label(r)}</span>
+                <strong class="tabular">${r.value}${unit}</strong>
+              </div>
+              <div class="blk-cells">${cells}</div>
+            </div>
+          `;
+        }).join('')}</div>`;
+      }
+
+      // F: 居中梯形金字塔 Funnel
+      const widths = [100, 88, 76, 66, 58];
+      return `<div class="funnel-list">${rows.map((r, i) => `
+        <div class="funnel-item ${r.me ? 'is-me' : ''}" style="width:${widths[i]}%;background:linear-gradient(135deg, ${COLORS[i]} 0%, color-mix(in srgb, ${COLORS[i]} 72%, #1e1b4b) 100%)">
+          <span>#${r.rank} ${label(r)}</span>
+          <strong>${r.value}${unit}</strong>
+        </div>
+      `).join('')}</div>`;
     }
 
     function renderAll() {
@@ -592,7 +497,8 @@
             <div class="group-meta">
               <span class="badge">方案 ${p.id}</span>
               <h2>${p.name}</h2>
-              <span>${p.desc}</span>
+              <span class="src-tag">${p.src}</span>
+              <span class="desc">${p.desc}</span>
             </div>
             <div class="pair">${cards}</div>
           </section>
