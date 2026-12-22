@@ -6,11 +6,12 @@
 
 ## 前端风格
 
+新增或修改前端界面时，遵循本节准则。
+
 - **字号与层级**。全站界面最多使用 5 种字号。页面标题、区块标题、正文、辅助文字和控件文字按用途复用现有字号，同一层级、同一用途的内容使用相同字号。
 - **布局与对齐**。同类页面使用统一的内容宽度、页边距和区块间距，同类组件使用统一的内边距。同一断点下，标题、工具栏和主体内容按同一边界对齐，避免因内容长短或状态切换而偏移。
 - **同类页面参照**。新增或调整列表、详情、设置等页面时，先找一个现有的同类页面，沿用它的布局和组件。若同类页面已有多套做法，先确定哪一套作为基准。
 - **双子星按钮**。操作按钮统一复用 `web/src/styles/site-base.css` 的双子星样式。主要操作用 `.bh-btn.bh-btn-grape`，次要操作用 `.bh-btn.bh-btn-ghost`。保留现有 `::before` 底板的悬停和按压动效。红色按钮样式待用户指定。
-- **全站控件复用**。网站内所有搜索框、普通输入框、下拉选择器、复选框、单选框和滚动条，统一复用本节对应的组件或 CSS 选择器及其交互效果。新增控件和改造现有控件都遵守此规则。
 - **搜索框**。复用 `web/src/components/SearchInput.tsx` 的 `SearchInput`。外框是 `.v41-tb-search`，搜索图标是 `.v41-tb-ico`，输入区是 `.v41-tb-input`，清空按钮是 `.v41-tb-clear`，样式定义在 `web/src/styles/site-base.css`。题库用 `LibraryFilterPanel.module.css` 的 `.searchWrap` 和 `.searchInput` 控制外部布局与宽度。
 - **普通输入框**。复用 `web/src/styles/text-input.css` 的 `.bs-text-input`。现有输入类 `.bh-input`、`.bh-textarea` 和 `.v41-input` 共享该样式。使用 10px 圆角和浅灰底，悬停与聚焦时用淡蓝色扩散阴影，普通态边框透明，校验错误用 `aria-invalid='true'` 标记。
 - **下拉选择器**。单选复用 `web/src/components/DropdownSelect.tsx` 的 `DropdownSelect`。单选与多选共用 `DropdownSelect.module.css` 的 `.comboBtn`（触发器与展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。题库多选的定位由 `LibraryFilterPanel.module.css` 的 `.popAnchor` 和 `.comboMenu` 控制。
