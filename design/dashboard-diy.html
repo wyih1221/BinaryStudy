@@ -361,39 +361,51 @@
       min-width: 0;
     }
 
-    /* 四科 2×2 卡片 */
-    .sub-grid {
+    /* ---------- 近 14 天刷题趋势 ---------- */
+    .chart-svg { width: 100%; height: auto; display: block; }
+
+    /* ---------- 打卡热力图（拉长版：26 周） ---------- */
+    .heatmap-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(26, minmax(0, 1fr));
+      gap: 5px;
     }
-    @media (max-width: 640px) { .sub-grid { grid-template-columns: 1fr; } }
-    .sub-card {
-      background: var(--paper);
-      border-radius: var(--r-md);
-      box-shadow: var(--card-shadow);
-      padding: 18px;
-      display: grid;
-      gap: 10px;
+    @media (max-width: 640px) {
+      .heatmap-grid { gap: 3px; }
     }
-    .sub-card.is-weak {
-      background: linear-gradient(155deg, var(--paper) 42%, var(--peach-soft) 150%);
+    .hm-col { display: grid; gap: 5px; }
+    @media (max-width: 640px) {
+      .hm-col { gap: 3px; }
     }
-    .sub-num {
-      font-size: var(--fs-display);
-      font-weight: 800;
-      line-height: 1.05;
-      font-variant-numeric: tabular-nums;
+    .hm-cell {
+      aspect-ratio: 1;
+      border-radius: 4px;
+      background: var(--cream-deep);
     }
-    .m-track {
+    .hm-l1 { background: #c7d2fe; }
+    .hm-l2 { background: #818cf8; }
+    .hm-l3 { background: #4f46e5; }
+    .hm-l4 { background: #312e81; }
+    html.dark .hm-l1 { background: #312e81; }
+    html.dark .hm-l2 { background: #4338ca; }
+    html.dark .hm-l3 { background: #6366f1; }
+    html.dark .hm-l4 { background: #a5b4fc; }
+    .hm-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--fs-xs);
+      color: var(--ink-faint);
+    }
+    .hm-legend-scale {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .hm-legend-scale .hm-cell {
+      width: 10px;
       height: 10px;
-      border-radius: var(--r-pill);
-      background: var(--cream);
-      overflow: hidden;
-    }
-    .m-fill {
-      height: 100%;
-      border-radius: var(--r-pill);
+      border-radius: 3px;
     }
 
     /* 两列内容行 */
@@ -641,8 +653,29 @@
 
       <!-- ==================== 右侧：主画布 ==================== -->
       <div class="main-col">
-        <!-- 区域 1：四科 2×2 卡片 -->
-        <section class="sub-grid" id="subjects"></section>
+        <!-- 区域 1：近 14 天刷题趋势 + 拉长版打卡热力图 -->
+        <section class="v3-card" id="trend">
+          <div class="c-head">
+            <div>
+              <h2 class="c-title"><span class="c-title-ic" data-ico="trend"></span>近 14 天刷题趋势</h2>
+              <p class="muted" style="margin-top:2px">累计完成 200 题 · 日均 14.3 题</p>
+            </div>
+            <span class="pill-badge pill-ok">较上周 +18%</span>
+          </div>
+          <div id="trend-chart"></div>
+        </section>
+
+        <section class="v3-card" id="heatmap">
+          <div class="c-head">
+            <h2 class="c-title"><span class="c-title-ic" data-ico="calendar"></span>打卡热力图</h2>
+            <span class="muted">近 26 周</span>
+          </div>
+          <div id="heatmap-grid"></div>
+          <div class="hm-legend">
+            <span>累计活跃 138 天</span>
+            <span class="hm-legend-scale">少 <i class="hm-cell"></i><i class="hm-cell hm-l1"></i><i class="hm-cell hm-l2"></i><i class="hm-cell hm-l3"></i><i class="hm-cell hm-l4"></i> 多</span>
+          </div>
+        </section>
 
         <!-- 区域 2：今日待办 + 作业提醒 -->
         <div class="row-2">
@@ -677,6 +710,8 @@
     const ICONS = {
       'arrow-r': '<svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
       'clock': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+      'trend': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg>',
+      'calendar': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
       'check-sq': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m9 12 2 2 4-4"/></svg>',
       'file': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M16 13H8m8 4H8"/></svg>',
       'trophy': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6m12 5h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22m7-7.34V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
@@ -685,11 +720,16 @@
       'x': '<svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     };
 
-    const MASTERY = [
-      { short: '数据结构', rate: 86, done: 43, total: 50, color: '#6366f1' },
-      { short: '计组原理', rate: 64, done: 32, total: 50, color: '#f97316' },
-      { short: '操作系统', rate: 78, done: 39, total: 50, color: '#10b981' },
-      { short: '计算机网络', rate: 92, done: 46, total: 50, color: '#3b82f6' },
+    const TREND_14D = [8, 12, 10, 15, 11, 18, 14, 16, 13, 21, 17, 19, 15, 14];
+
+    const HEATMAP_26W = [
+      [0,1,2,1,3,2,1], [1,2,1,3,2,0,2], [2,3,2,1,2,3,1], [1,1,0,2,3,2,2],
+      [3,2,3,1,2,4,2], [2,1,2,3,1,2,3], [1,2,3,2,4,3,2], [0,2,1,3,2,2,1],
+      [2,3,2,4,3,2,3], [1,2,3,2,3,4,2], [3,4,2,3,2,3,1], [2,3,4,2,3,3,2],
+      [1,2,2,1,3,2,0], [2,3,1,2,4,3,2], [1,0,2,3,2,1,3], [3,2,1,4,3,2,1],
+      [2,1,3,2,2,4,2], [0,2,3,1,3,2,3], [2,3,2,3,1,3,2], [1,2,4,2,3,1,2],
+      [3,1,2,3,2,4,3], [2,3,1,2,3,2,1], [1,2,3,4,2,3,2], [2,1,2,3,4,2,3],
+      [3,4,2,3,2,3,2], [2,3,4,2,3,3,2],
     ];
 
     const HOMEWORKS = [
@@ -754,19 +794,51 @@
       return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
-    function renderSubjects() {
-      document.getElementById('subjects').innerHTML = MASTERY.map((m) => {
-        const weak = m.rate < 70;
-        return `<div class="sub-card ${weak ? 'is-weak' : ''}">
-          <div class="c-head">
-            <span style="font-size:var(--fs-md);font-weight:800">${m.short}</span>
-            ${weak ? '<span class="pill-badge pill-warn">薄弱</span>' : `<span class="muted tabular">${m.done}/${m.total}</span>`}
-          </div>
-          <div class="sub-num">${m.rate}<span style="font-size:var(--fs-lg);font-weight:700;color:var(--ink-faint);margin-left:2px">%</span></div>
-          <div class="m-track"><div class="m-fill" style="width:${m.rate}%;background:${m.color}"></div></div>
-          <a href="javascript:void(0)" class="c-link">${weak ? '去专项攻克' : '继续练习'} ${ICONS['arrow-r']}</a>
-        </div>`;
+    function renderTrend() {
+      const w = 680, h = 196, pl = 32, pr = 14, pt = 18, pb = 28;
+      const cw = w - pl - pr, ch = h - pt - pb, maxV = 24;
+      const pts = TREND_14D.map((v, i) => ({
+        x: pl + (cw / (TREND_14D.length - 1)) * i,
+        y: pt + ch * (1 - v / maxV),
+      }));
+      let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) {
+        const cx = ((pts[i - 1].x + pts[i].x) / 2).toFixed(1);
+        lineD += ` C ${cx} ${pts[i - 1].y.toFixed(1)}, ${cx} ${pts[i].y.toFixed(1)}, ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)}`;
+      }
+      const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${(pt + ch).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(pt + ch).toFixed(1)} Z`;
+      const grid = [0, 8, 16, 24].map((t) => {
+        const y = pt + ch * (1 - t / maxV);
+        return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="var(--line)" stroke-dasharray="${t === 0 ? '' : '4 4'}" />
+          <text x="${pl - 8}" y="${y + 4}" text-anchor="end" fill="var(--ink-faint)" font-size="12">${t}</text>`;
       }).join('');
+      const labels = [0, 4, 9, 13].map((idx) => {
+        const label = idx === 13 ? '今天' : `${14 - idx}天前`;
+        return `<text x="${pts[idx].x.toFixed(1)}" y="${h - 6}" text-anchor="${idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}" fill="var(--ink-faint)" font-size="12">${label}</text>`;
+      }).join('');
+      const dots = pts.map((p, i) => i === pts.length - 1
+        ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="var(--paper)" stroke="var(--grape)" stroke-width="3" />`
+        : `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--grape)" opacity="0.65" />`
+      ).join('');
+      document.getElementById('trend-chart').innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="近 14 天刷题趋势图">
+        <defs>
+          <linearGradient id="trend-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28" />
+            <stop offset="100%" stop-color="#6366f1" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        ${grid}
+        <path d="${areaD}" fill="url(#trend-grad)" />
+        <path d="${lineD}" fill="none" stroke="var(--grape)" stroke-width="2.8" stroke-linecap="round" />
+        ${dots}
+        ${labels}
+      </svg>`;
+    }
+
+    function renderHeatmap() {
+      document.getElementById('heatmap-grid').innerHTML = `<div class="heatmap-grid" aria-label="近 26 周打卡热力图">${HEATMAP_26W.map((col) => `
+        <div class="hm-col">${col.map((lvl) => `<div class="hm-cell ${lvl ? 'hm-l' + lvl : ''}"></div>`).join('')}</div>
+      `).join('')}</div>`;
     }
 
     function renderHomeworks() {
@@ -851,7 +923,8 @@
       document.querySelectorAll('[data-ico]').forEach((el) => {
         el.innerHTML = ICONS[el.dataset.ico] || '';
       });
-      renderSubjects();
+      renderTrend();
+      renderHeatmap();
       renderHomeworks();
       renderRecents();
       renderTasks();
