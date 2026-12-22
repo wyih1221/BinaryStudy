@@ -24,7 +24,7 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
       ref={ref}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
-      className={clsx(styles.input, trailing && styles.withTrailing, error && styles.invalid, className)}
+      className={clsx('bs-text-input', styles.input, trailing && styles.withTrailing, className)}
     />
   )
 

@@ -8,6 +8,7 @@ import './styles/site-base.css'
 import './styles/fredoka.css'
 import './styles/global.css'
 import './styles/choice-input.css'
+import './styles/text-input.css'
 
 const router: ReturnType<typeof createBrowserRouter> = createBrowserRouter([
   {

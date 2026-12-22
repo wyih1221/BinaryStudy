@@ -1,0 +1,40 @@
+/*
+ * From Uiverse.io by jjiubs - https://uiverse.io/jjiubs/afraid-yak-33
+ * MIT License, Copyright (c) reglobby (murphyy), jjiubs
+ */
+
+:where(.bs-text-input) {
+  width: 15em;
+  max-width: 100%;
+  min-height: 2.5em;
+  padding-inline: 0.8em;
+  color: var(--ink);
+}
+
+html.dark {
+  --bs-input-shadow-color: rgb(0 0 0 / 38%);
+  --bs-input-focus-shadow-color: rgb(0 0 0 / 52%);
+}
+
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']) {
+  border: 2px solid var(--bs-input-border-color, transparent);
+  border-radius: 10px;
+  background-color: var(--cream);
+  transition: background-color 0.5s, box-shadow 0.5s, border-color 0.5s;
+}
+
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):is(:enabled:hover, :focus) {
+  background-color: var(--paper);
+  box-shadow: 0 2px 8px var(--bs-input-shadow-color, rgb(16 24 40 / 12%));
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+:is(input, textarea):is(.bs-text-input, .bh-input, .bh-textarea, .v41-input):not([type='file']):focus-visible {
+  border-color: var(--bs-input-border-color, var(--line-strong));
+  box-shadow: 0 3px 10px var(--bs-input-focus-shadow-color, rgb(16 24 40 / 18%));
+}
+
+:is(.bs-text-input, .bh-input, .bh-textarea, .v41-input)[aria-invalid='true'] {
+  --bs-input-border-color: var(--err);
+}

@@ -192,7 +192,7 @@ export function DashboardPage() {
               <section className={`v3-card ${styles.panelCard}`}>
                 <header className={styles.panelHeader}><h2>今日待办</h2></header>
                 <form className={styles.taskForm} onSubmit={(event) => { event.preventDefault(); addTask() }}>
-                  <input aria-label="待办内容" placeholder="添加今日待办" value={draft}
+                  <input className="bs-text-input" aria-label="待办内容" placeholder="添加今日待办" value={draft}
                     onChange={(event) => setDraft(event.target.value)} />
                   <button type="submit" className="bh-btn bh-btn-grape">添加</button>
                   <button type="button" className="bh-btn bh-btn-ghost" onClick={generateTasks}>AI生成</button>

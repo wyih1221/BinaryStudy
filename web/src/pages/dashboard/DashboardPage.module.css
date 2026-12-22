@@ -396,16 +396,7 @@
   min-width: 0;
   height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--diy-line);
-  border-radius: 9999px;
-  background: var(--diy-paper-2);
-  color: var(--ink);
   font-size: var(--dashboard-body);
-}
-
-.taskForm input:focus {
-  border-color: var(--grape);
-  box-shadow: 0 0 0 3px var(--grape-soft2);
 }
 
 .taskForm button {
