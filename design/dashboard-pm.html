@@ -1006,10 +1006,8 @@
           <p>彻底打破传统「顶栏 + 4 格 KPI + 2×2 卡片」布局，视觉严格复用项目现有 .v3-card 无描边扩散投影、双子星胶囊按钮与靛蓝分段滑块（F 规则），全页 5 档字号。</p>
         </div>
         <div class="pm-controls">
-          <div class="seg-track" role="group" aria-label="布局模式">
-            <button type="button" data-layout-btn="one" aria-pressed="true">单列全宽细看</button>
-            <button type="button" data-layout-btn="two" aria-pressed="false">并排 2 列对比</button>
-          </div>
+          <button type="button" class="bh-btn bh-btn-ghost bh-btn-sm" data-plan-step="-1" aria-label="上一版">← 上一版</button>
+          <button type="button" class="bh-btn bh-btn-ghost bh-btn-sm" data-plan-step="1" aria-label="下一版">下一版 →</button>
           <div class="seg-track" data-variant="gray" role="group" aria-label="主题模式">
             <button type="button" data-theme-btn="light" aria-pressed="true">浅色</button>
             <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
@@ -1017,18 +1015,18 @@
         </div>
       </div>
       <div class="pm-toolbar">
-        <nav class="pm-nav" aria-label="快速跳转">
-          <a href="#plan-1">1 · 深紫驾驶舱</a>
-          <a href="#plan-2">2 · 主舞台+抽屉坞</a>
-          <a href="#plan-3">3 · 四科矩阵驱动</a>
-          <a href="#plan-4">4 · 今日时间轴</a>
-          <a href="#plan-5">5 · 三列闭环泳道</a>
-          <a href="#plan-6">6 · 灵动岛聚焦</a>
-        </nav>
+        <div class="seg-track" role="tablist" aria-label="切换候选布局" style="flex-wrap:wrap">
+          <button type="button" data-plan-btn="plan-1" aria-pressed="true">1 · 深紫驾驶舱</button>
+          <button type="button" data-plan-btn="plan-2" aria-pressed="false">2 · 主舞台+抽屉坞</button>
+          <button type="button" data-plan-btn="plan-3" aria-pressed="false">3 · 四科矩阵驱动</button>
+          <button type="button" data-plan-btn="plan-4" aria-pressed="false">4 · 今日时间轴</button>
+          <button type="button" data-plan-btn="plan-5" aria-pressed="false">5 · 三列闭环泳道</button>
+          <button type="button" data-plan-btn="plan-6" aria-pressed="false">6 · 灵动岛聚焦</button>
+        </div>
       </div>
     </header>
 
-    <main class="pm-grid" id="pm-grid" data-layout="one">
+    <main class="pm-grid" id="pm-grid">
       <!-- ==================== 方案 1：深紫驾驶舱 ==================== -->
       <article class="candidate" id="plan-1">
         <div class="cand-meta">
@@ -1757,6 +1755,20 @@
         : `<div class="p-head"><h3 class="p-title">🏆 排行榜</h3>${controlsHtml}</div>${body}`;
     }
 
+    const PLAN_IDS = ['plan-1', 'plan-2', 'plan-3', 'plan-4', 'plan-5', 'plan-6'];
+    let activePlan = PLAN_IDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'plan-1';
+
+    function showPlan(id) {
+      activePlan = PLAN_IDS.includes(id) ? id : 'plan-1';
+      document.querySelectorAll('.candidate').forEach((el) => {
+        el.hidden = el.id !== activePlan;
+      });
+      document.querySelectorAll('[data-plan-btn]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.planBtn === activePlan));
+      });
+      history.replaceState(null, '', '#' + activePlan);
+    }
+
     function initStatic() {
       let uid = 0;
       document.querySelectorAll('[data-mastery-chart="bar"]').forEach((el) => { el.innerHTML = masteryBarSvg(`mb-${uid++}`); });
@@ -1768,13 +1780,21 @@
       document.querySelectorAll('[data-recent-list]').forEach((el) => { el.innerHTML = recentListHtml(); });
       renderTasks();
       document.querySelectorAll('[data-lb-widget]').forEach(renderLeaderboard);
+      showPlan(activePlan);
     }
 
     document.addEventListener('click', (e) => {
-      const layoutBtn = e.target.closest('[data-layout-btn]');
-      if (layoutBtn) {
-        document.getElementById('pm-grid').dataset.layout = layoutBtn.dataset.layoutBtn;
-        document.querySelectorAll('[data-layout-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b === layoutBtn)));
+      const planBtn = e.target.closest('[data-plan-btn]');
+      if (planBtn) {
+        showPlan(planBtn.dataset.planBtn);
+        return;
+      }
+
+      const stepBtn = e.target.closest('[data-plan-step]');
+      if (stepBtn) {
+        const idx = PLAN_IDS.indexOf(activePlan);
+        const next = (idx + Number(stepBtn.dataset.planStep) + PLAN_IDS.length) % PLAN_IDS.length;
+        showPlan(PLAN_IDS[next]);
         return;
       }
 
