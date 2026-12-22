@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"binarystudy/server/exambank"
 	"github.com/gin-gonic/gin"
 )
 
@@ -150,10 +152,13 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	return gin.H{"all": all, "years": years, "mine": mine, "attempts": attempts}, err
 }
 
-func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int) ([]string, bool, error) {
+func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int, includeWritten bool) ([]string, bool, error) {
 	var ids []string
 	choicesOnly := true
-	query := "SELECT d.question_id,d.question_type FROM practice_question_detail d WHERE d.question_type<>'综合题' AND "
+	query := "SELECT d.question_id,d.question_type FROM practice_question_detail d WHERE "
+	if !includeWritten {
+		query += "d.question_type<>'综合题' AND "
+	}
 	var args []any
 	if year == 0 {
 		query += catalogScope + " ORDER BY d.sort_order,d.question_id"
@@ -165,6 +170,9 @@ func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int) ([]string, bo
 		var id, kind string
 		if err := rows.Scan(&id, &kind); err != nil {
 			return err
+		}
+		if kind == "综合题" && exambank.WrittenPartCount(id) == 0 {
+			return nil
 		}
 		ids = append(ids, id)
 		choicesOnly = choicesOnly && kind == "单选题"
@@ -251,7 +259,7 @@ func insertPracticePaperWithOptions(ctx context.Context, tx *sql.Tx, userID int6
 }
 
 func validateCatalogQuestionIDs(ctx context.Context, tx *sql.Tx, questionIDs []string) error {
-	catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
+	catalog, _, err := practiceCatalogIDs(ctx, tx, 0, true)
 	if err != nil {
 		return err
 	}
@@ -509,7 +517,7 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		ids = input.QuestionIDs
 	} else if count != nil && *count != len(ids) {
 		if *count > len(ids) {
-			catalog, _, err := practiceCatalogIDs(ctx, tx, 0)
+			catalog, _, err := practiceCatalogIDs(ctx, tx, 0, true)
 			if err != nil {
 				return nil, err
 			}
@@ -596,7 +604,7 @@ func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string
 			return paper, nil, sql.ErrNoRows
 		}
 	}
-	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year)
+	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year, false)
 	if year != 0 {
 		paper.Title = yearPracticeTitle(year, choicesOnly)
 	}
@@ -673,7 +681,9 @@ func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		attempt.DeadlineAt = &deadline
 	}
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
-	if err == nil && strings.HasPrefix(attempt.Paper.Key, "comprehensive-") {
+	if err == nil && slices.ContainsFunc(attempt.QuestionIDs, func(id string) bool {
+		return exambank.WrittenPartCount(id) > 0
+	}) {
 		attempt.Written, err = readPracticeWrittenAnswers(ctx, tx, attempt.ID)
 	}
 	return attempt, err

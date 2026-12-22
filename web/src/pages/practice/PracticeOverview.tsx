@@ -119,7 +119,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   const catalogQuestions = usePracticeStore((state) => state.questions)
   const comprehensiveData = useMemo(() => {
     if (!isComprehensive) return null
-    const comp = catalogQuestions.filter((q) => q.writtenParts)
+    const comp = catalogQuestions.filter((q) => q.type === '综合题')
     const byYear = new Map<number, number>()
     for (const q of comp) {
       if (q.year !== undefined) byYear.set(q.year, (byYear.get(q.year) ?? 0) + 1)
@@ -425,7 +425,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
             {detail ? <div className={styles.timeline}>{renderPaper(detail)}</div> : <div className="bh-empty" role="status">找不到这份试卷</div>}
           </section>
         )}
-        {papers.data && !paperId && (
+        {(papers.data || isComprehensive) && !paperId && (
           <section className={`v3-card ${styles.paperList}${all ? ` ${styles.split}` : ''}`} aria-label={active.label}>
             {all && renderPaper(all)}
             {official ? (

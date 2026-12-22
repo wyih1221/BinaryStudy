@@ -117,8 +117,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const client = useQueryClient()
   const allCatalog = usePracticeStore((s) => s.questions)
   const favorites = usePracticeStore((s) => s.favorites)
-  const choiceCatalog = useMemo(() => allCatalog.filter((q) => q.type !== '综合题'), [allCatalog])
-  const questionsById = useMemo(() => new Map(choiceCatalog.map((q) => [q.id, q])), [choiceCatalog])
+  const questionsById = useMemo(() => new Map(allCatalog.map((q) => [q.id, q])), [allCatalog])
 
   const [tab, setTab] = useState<EditorTab>(isCreate ? 'pick' : 'arrange')
   const [librarySource, setLibrarySource] = useState<'official' | 'mine'>('official')
@@ -358,9 +357,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   function replaceWithAnother(secId: string, oldId: string) {
     const oldQ = questionsById.get(oldId)
-    const pool = choiceCatalog.filter((q) => !selectedSet.has(q.id) && (!oldQ || q.subject === oldQ.subject))
-    const fallback = choiceCatalog.filter((q) => !selectedSet.has(q.id))
-    const candidates = pool.length > 0 ? pool : fallback
+    const unselected = allCatalog.filter((q) => !selectedSet.has(q.id))
+    const sameType = oldQ ? unselected.filter((q) => (q.type === '综合题') === (oldQ.type === '综合题')) : unselected
+    const sameSubject = oldQ ? sameType.filter((q) => q.subject === oldQ.subject) : sameType
+    const candidates = sameSubject.length > 0 ? sameSubject : sameType
     if (candidates.length === 0) {
       toast('题库中没有更多未选题目可替换')
       return
@@ -482,38 +482,39 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   // 题库选题过滤
   const pickerSubjects = useMemo(
-    () => ['全部', ...new Set(choiceCatalog.map((q) => q.subject))],
-    [choiceCatalog],
+    () => ['全部', ...new Set(allCatalog.map((q) => q.subject))],
+    [allCatalog],
   )
   const topicGroups = useMemo(
-    () => buildOrderedTagGroups(choiceCatalog, pickerSubjects, pickSubject, (q) => q.topics ?? []),
-    [choiceCatalog, pickerSubjects, pickSubject],
+    () => buildOrderedTagGroups(allCatalog, pickerSubjects, pickSubject, (q) => q.topics ?? []),
+    [allCatalog, pickerSubjects, pickSubject],
   )
   const years = useMemo(
-    () => [...new Set(choiceCatalog.flatMap((q) => (q.year ? [q.year] : [])))].sort((a, b) => b - a),
-    [choiceCatalog],
+    () => [...new Set(allCatalog.flatMap((q) => (q.year ? [q.year] : [])))].sort((a, b) => b - a),
+    [allCatalog],
   )
   const pickerDifficulties = useMemo(
-    () => [...new Set(choiceCatalog.map((q) => q.level))].sort((a, b) => (LEVEL_RANK[a] ?? 9) - (LEVEL_RANK[b] ?? 9)),
-    [choiceCatalog],
+    () => [...new Set(allCatalog.map((q) => q.level))].sort((a, b) => (LEVEL_RANK[a] ?? 9) - (LEVEL_RANK[b] ?? 9)),
+    [allCatalog],
   )
   const hasPickFilter = pickSubject !== '全部' || pickTopics.length > 0 || pickYears.length > 0
     || pickDifficulties.length > 0 || pickTypes.length > 0 || pickFavOnly || pickKeyword.trim() !== ''
   const filteredCatalog = useMemo(() => {
     const kw = pickKeyword.trim().toLowerCase()
     const matchCode = /^\d{7}$/.test(kw)
-    return choiceCatalog.filter((q) => {
+    return allCatalog.filter((q) => {
       if (pickFavOnly && !favorites.includes(q.id)) return false
       if (pickSubject !== '全部' && q.subject !== pickSubject) return false
       if (pickTopics.length > 0 && !pickTopics.some((t) => q.topics?.includes(t))) return false
       if (pickYears.length > 0 && (q.year === undefined || !pickYears.includes(q.year))) return false
       if (pickDifficulties.length > 0 && !pickDifficulties.includes(q.level)) return false
-      if (pickTypes.length > 0 && !pickTypes.includes('选择题')) return false
+      const type = q.type === '综合题' ? '综合题' : '选择题'
+      if (pickTypes.length > 0 && !pickTypes.includes(type)) return false
       if (matchCode) return libraryQuestionCode(q) === kw
       if (kw && ![q.stem, q.subject, ...(q.topics ?? []), q.ai].some((t) => t.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [choiceCatalog, pickSubject, pickTopics, pickYears, pickDifficulties, pickTypes, pickFavOnly, favorites, pickKeyword])
+  }, [allCatalog, pickSubject, pickTopics, pickYears, pickDifficulties, pickTypes, pickFavOnly, favorites, pickKeyword])
 
   const pickerPagination = useListPagination(
     filteredCatalog,
@@ -565,7 +566,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
             <div className={styles.topbarActions}>
               {isDirty && <span className={styles.draftStatus}>未保存</span>}
               {isCreate && (
-                <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !choiceCatalog.length}
+                <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !allCatalog.length}
                   onClick={() => setBuilderMode('random')}>随机组卷</button>
               )}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
@@ -656,7 +657,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       onToggleYear={(value) => setPickYears((items) => (
                         items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
                       ))}
-                      questionTypes={['选择题']}
+                      questionTypes={['选择题', '综合题']}
                       selectedTypes={pickTypes}
                       onToggleType={(value) => setPickTypes((items) => (
                         items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
@@ -975,7 +976,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                 {q.year !== undefined && (
                                   <span className={tagChipStyles.chip} data-tone="orange">{q.year === 2027 ? '2027年' : `${q.year} 年`}</span>
                                 )}
-                                <span className={tagChipStyles.chip} data-tone="orange">选择题</span>
+                                <span className={tagChipStyles.chip} data-tone="orange">{q.type === '综合题' ? '综合题' : '选择题'}</span>
                                 {q.number !== undefined && (
                                   <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
                                 )}
@@ -1084,7 +1085,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
           mode={builderMode}
           selectedIds={flatQuestionIds}
           filteredIds={filteredCatalog.map((q) => q.id)}
-          catalogIds={choiceCatalog.map((q) => q.id)}
+          catalogIds={allCatalog.map((q) => q.id)}
           onClose={() => setBuilderMode(null)}
           onSaved={() => { savedRef.current = true }}
         />
