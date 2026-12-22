@@ -168,7 +168,7 @@ export function LeaderboardChart({ rows, unit }: BoardChartData) {
           <li key={id}>
             <span className={styles.orbitRank} style={{ color: orbitColors[index] }} aria-label={`第 ${rank} 名`}>{rank}</span>
             <span className={`${styles.orbitName}${me ? ' ' + styles.isMe : ''}`} title={name}>{me ? `${name}（我）` : name}</span>
-            <strong>{value} {unit}</strong>
+            <strong>{value}{unit}</strong>
           </li>
         ))}
       </ol>

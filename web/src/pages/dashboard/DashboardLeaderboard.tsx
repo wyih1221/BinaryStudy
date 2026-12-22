@@ -82,7 +82,7 @@ export function DashboardLeaderboard({ userId, metric }: { userId?: number; metr
                 return (
                   <li key={id}>
                     <span className={styles.barRank} style={{ background: color }} aria-label={`第 ${rank} 名`}>{rank}</span>
-                    <span title={name} className={`${styles.boardName}${me ? ' ' + styles.isMe : ''}`}>{me ? name + ' (我)' : name}</span>
+                    <span title={name} className={`${styles.boardName}${me ? ' ' + styles.isMe : ''}`}>{me ? name + '（我）' : name}</span>
                     <span className={styles.barTrack} aria-hidden="true">
                       <span style={{ width: Math.max(0, value) / Math.max(1, rows[0].value) * 100 + '%', background: color }} />
                     </span>

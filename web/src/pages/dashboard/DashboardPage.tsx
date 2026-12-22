@@ -22,8 +22,13 @@ interface Task {
   at: number
 }
 
-const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+const monthDayLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' })
+const weekdayLabel = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' })
 const dueLabel = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+function formatHeroDate(date: Date) {
+  return `${monthDayLabel.format(date)} · ${weekdayLabel.format(date)}`
+}
 
 function greeting(hour: number) {
   if (hour < 6) return '凌晨好'
@@ -144,7 +149,7 @@ export function DashboardPage() {
           <section className={styles.hero} aria-labelledby="dashboard-greeting">
             <div className={styles.heroTop}>
               <div className={styles.heroIntro}>
-                <time dateTime={todayKey}>{dateLabel.format(today)}</time>
+                <time dateTime={todayKey}>{formatHeroDate(today)}</time>
                 <h1 id="dashboard-greeting">{greeting(today.getHours())}，{user.username} <span className="inline-block">👋</span></h1>
               </div>
               <dl className={styles.stats}>
@@ -164,10 +169,10 @@ export function DashboardPage() {
                   <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void schedule.refetch()}>课表加载失败，重试</button>
                 ) : schedule.isPending ? <p role="status">正在加载课表…</p> : todayCourses.length > 0 ? (
                   <ul className={styles.courseList}>
-                    {todayCourses.map(({ course, index, start, end, meeting }) => (
+                    {todayCourses.map(({ course, index, start, meeting }) => (
                       <li key={course.id + '-' + index} className={styles.courseRow}>
                         <div><strong>{course.name}</strong>{meeting.room && <small>{meeting.room}</small>}</div>
-                        <span className={styles.courseTime}>{start}–{end}</span>
+                        <span className={styles.courseTime}>{start}</span>
                       </li>
                     ))}
                   </ul>
