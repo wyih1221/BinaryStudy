@@ -11,7 +11,7 @@
 - **同类页面参照**。新增或调整列表、详情、设置等页面时，先找一个现有的同类页面，沿用它的布局和组件。若同类页面已有多套做法，先确定哪一套作为基准。
 - **双子星按钮**。操作按钮统一复用 `web/src/styles/site-base.css` 的双子星样式。主要操作用 `.bh-btn.bh-btn-grape`，次要操作用 `.bh-btn.bh-btn-ghost`。保留现有 `::before` 底板的悬停和按压动效。红色按钮样式待用户指定。
 - **搜索框**。复用 `web/src/components/SearchInput.tsx` 的 `SearchInput`。外框是 `.v41-tb-search`，搜索图标是 `.v41-tb-ico`，输入区是 `.v41-tb-input`，清空按钮是 `.v41-tb-clear`，样式定义在 `web/src/styles/site-base.css`。题库用 `LibraryFilterPanel.module.css` 的 `.searchWrap` 和 `.searchInput` 控制外部布局与宽度。
-- **普通输入框**。复用 `web/src/styles/text-input.css` 的 `.bs-text-input`。现有输入类 `.bh-input`、`.bh-textarea` 和 `.v41-input` 共享该样式。使用 10px 圆角和浅灰底，悬停与聚焦时用柔和的中性色阴影，键盘焦点用中性色边框，校验错误用 `aria-invalid='true'` 标记。
+- **普通输入框**。复用 `web/src/styles/text-input.css` 的 `.bs-text-input`。现有输入类 `.bh-input`、`.bh-textarea` 和 `.v41-input` 共享该样式。使用 10px 圆角和浅灰底，悬停与聚焦时用淡蓝色扩散阴影，键盘焦点用中性色边框，校验错误用 `aria-invalid='true'` 标记。
 - **下拉选择器**。多选筛选复用 `web/src/pages/library/LibraryFilterPanel.module.css` 中的 `.popAnchor`（定位）、`.comboBtn`（触发器）、`.comboBtnOpen`（展开态）、`.comboPlaceholder`（占位文字）、`.comboMenu`（选项面板）和 `.comboOpt`（选项）。
 - **分段切换控件**。复用 `web/src/components/SegmentedSlider.tsx` 的 `SegmentedSlider`，使用 `variant="gray"`。对应 `SegmentedSlider.css` 的 `.seg-track`（轨道）、`.seg-track > button`（选项）与 `.seg-pill`（滑动选中底板）。最多用于 5 个选项，超过 5 个时使用其他选择控件。
 - **复选框与单选框**。使用原生选择控件，统一复用 `web/src/styles/choice-input.css` 的 `input:is([type='checkbox']:not([role='switch']), [type='radio'])`。复选框为圆角方形，单选框通过 `input[type='radio']` 使用圆形。两者均保留蓝底白色勾选、按压动效和键盘焦点样式。
