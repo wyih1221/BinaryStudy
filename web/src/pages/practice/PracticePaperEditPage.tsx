@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Menu } from '@base-ui/react/menu'
+import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
@@ -25,6 +27,11 @@ type SortKind = 'subject' | 'year' | 'difficulty' | 'shuffle'
 
 const LEVEL_RANK: Record<string, number> = { '简单': 1, '中等': 2, '较难': 3, '未标注': 4 }
 const SUBJECT_LIST = ['数据结构', '计算机组成原理', '操作系统', '计算机网络']
+const EDITOR_TABS = [
+  { value: 'pick', label: '题库选题' },
+  { value: 'arrange', label: '编排试卷' },
+  { value: 'settings', label: '试卷设置' },
+] as const
 
 const EMPTY_PAPER_DETAIL: PracticePaperDetail = {
   key: '',
@@ -133,6 +140,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [previewOpen, setPreviewOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [dragInfo, setDragInfo] = useState<{ secId: string; qid: string } | null>(null)
+  const pickerResultsRef = useRef<HTMLDivElement>(null)
 
   // 题库筛选状态
   const [pickSubject, setPickSubject] = useState('全部')
@@ -506,6 +514,25 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     filteredCatalog,
     JSON.stringify([pickSubject, pickTopic, pickYear, pickDifficulty, pickFavOnly, pickKeyword]),
   )
+  const pageIds = pickerPagination.items.map((question) => question.id)
+  const pageSelected = pageIds.length > 0 && pageIds.every((id) => selectedSet.has(id))
+
+  function togglePageQuestions() {
+    if (pageSelected) {
+      const ids = new Set(pageIds)
+      setSections((prev) => prev.map((section) => ({
+        ...section,
+        questionIds: section.questionIds.filter((id) => !ids.has(id)),
+      })))
+      return
+    }
+    const toAdd = pageIds.filter((id) => !selectedSet.has(id))
+    setSections((prev) => {
+      const last = prev.at(-1)
+      if (!last) return [{ id: 'sec-1', title: '第 1 部分', questionIds: toAdd }]
+      return [...prev.slice(0, -1), { ...last, questionIds: [...last.questionIds, ...toAdd] }]
+    })
+  }
 
   const busy = saveMutation.isPending || duplicateMutation.isPending || deleteMutation.isPending
 
@@ -515,25 +542,17 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div className="app-page-content">
         <div className={styles.shell}>
-          {/* 顶部粘滞控制栏 */}
-          <header className={`v3-card ${styles.topbar}`}>
+          <header className={styles.topbar}>
             <div className={styles.topbarLeft}>
-              <Link className="bh-btn bh-btn-ghost" to={practiceMinePath}>← 返回我的试卷</Link>
-              <div className={styles.topbarTitleWrap}>
-                <h1 className={styles.topbarTitle}>
-                  <PageTitleIcon route="/practice" /> {title.trim() || (isCreate ? '新建组卷' : '编辑试卷')}
-                </h1>
-                <p className={styles.topbarSub}>
-                  {flatQuestionIds.length} 题 · 总分 {totalPoints} 分
-                  {passPoints > 0 && ` · 及格 ${passPoints} 分`}
-                  {` · 预计 ${estimatedMinutes} 分钟`}
-                  {isDirty && ' · 有未保存更改'}
-                </p>
-              </div>
+              <Link className={styles.backLink} to={practiceMinePath}>← 我的试卷</Link>
+              <h1 className={styles.topbarTitle}>
+                <PageTitleIcon route="/practice" /> {isCreate ? '新建试卷' : '编辑试卷'}
+              </h1>
             </div>
             <div className={styles.topbarActions}>
+              {isDirty && <span className={styles.draftStatus}>未保存</span>}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
-                onClick={() => setPreviewOpen(true)}>预览 / 打印</button>
+                onClick={() => setPreviewOpen(true)}>预览</button>
               {!isCreate && (
                 <>
                   <button type="button" className="bh-btn bh-btn-ghost" disabled={busy}
@@ -550,37 +569,36 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
           </header>
 
           <div className={styles.workspace}>
-            {/* 左侧主编辑区 */}
-            <div className={styles.mainCol}>
-              <div className={`v3-card ${styles.tabsCard}`}>
-                <SegmentedSlider variant="gray" role="tablist" aria-label="试卷编辑视图">
-                  <button type="button" role="tab" aria-selected={tab === 'arrange'} aria-pressed={tab === 'arrange'}
-                    onClick={() => setTab('arrange')}>题目编排（{flatQuestionIds.length}）</button>
-                  <button type="button" role="tab" aria-selected={tab === 'pick'} aria-pressed={tab === 'pick'}
-                    onClick={() => setTab('pick')}>从题库选题</button>
-                  <button type="button" role="tab" aria-selected={tab === 'settings'} aria-pressed={tab === 'settings'}
-                    onClick={() => setTab('settings')}>试卷设置</button>
-                </SegmentedSlider>
-                <div className={styles.tabsActions}>
-                  {isCreate && (
-                    <>
-                      <button type="button" className="bh-btn bh-btn-ghost" disabled={!filteredCatalog.length}
-                        onClick={() => setBuilderMode('filtered')}>按筛选结果组卷</button>
-                      <button type="button" className="bh-btn bh-btn-ghost" disabled={!choiceCatalog.length}
-                        onClick={() => setBuilderMode('random')}>随机组卷</button>
-                    </>
-                  )}
-                  <Link className="bh-btn bh-btn-ghost" to={libraryMinePath}>＋ 自建题目</Link>
-                </div>
+            <Tabs.Root className={`v3-card ${styles.editorCard}`} value={tab}
+              onValueChange={(value) => {
+                const next = EDITOR_TABS.find((item) => item.value === value)
+                if (next) setTab(next.value)
+              }}>
+              <div className={styles.editorTitle}>
+                <label htmlFor="edit-paper-title">试卷名称</label>
+                <input id="edit-paper-title" className="bh-input" maxLength={100} value={title}
+                  onChange={(e) => setTitle(e.target.value)} />
               </div>
+              <Tabs.List className={styles.tabsList} aria-label="试卷编辑">
+                {EDITOR_TABS.map(({ value, label }) => (
+                  <Tabs.Tab key={value} value={value} className={styles.tab}>
+                    {label}
+                    {value === 'arrange' && flatQuestionIds.length > 0 && (
+                      <span className={styles.tabCount}>{flatQuestionIds.length}</span>
+                    )}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
 
-              {/* Tab 1: 题目编排 */}
-              {tab === 'arrange' && (
-                <section className={`v3-card ${styles.panelCard}`} aria-label="题目编排">
+              <Tabs.Panel value="arrange" className={styles.panel}>
+                <div className={styles.arrangeTools}>
+                  <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
+                  <button type="button" className="bh-btn bh-btn-ghost" aria-expanded={showFillBar}
+                    onClick={() => setShowFillBar((v) => !v)}>随机补题</button>
+                </div>
+                <details className={styles.toolsDetails}>
+                  <summary>批量编排</summary>
                   <div className={styles.arrangeTools}>
-                    <button type="button" className="bh-btn bh-btn-grape" onClick={() => setTab('pick')}>＋ 从题库选题</button>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setShowFillBar((v) => !v)}>⚡ 随机补题</button>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>＋ 新建分节</button>
                     <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
                     <label className={styles.inlineControl}>
                       排序
@@ -602,233 +620,234 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
                     </span>
                   </div>
+                </details>
 
-                  {showFillBar && (
-                    <div className={styles.fillBar}>
-                      <span>从</span>
-                      <select aria-label="补题科目" value={fillSubject} onChange={(e) => setFillSubject(e.target.value)}>
-                        <option value="全部">全部科目</option>
-                        {SUBJECT_LIST.map((s) => <option key={s} value={s}>{s}</option>)}
-                      </select>
-                      <span>随机补入</span>
-                      <input type="number" min={1} max={40} style={{ width: 64 }} aria-label="补题数量"
-                        value={fillCount} onChange={(e) => setFillCount(Number(e.target.value))} />
-                      <span>道未选题目</span>
-                      <button type="button" className="bh-btn bh-btn-grape" onClick={randomFill}>确认补入</button>
-                      <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setShowFillBar(false)}>收起</button>
-                    </div>
-                  )}
+                {showFillBar && (
+                  <div className={styles.fillBar}>
+                    <span>从</span>
+                    <select aria-label="补题科目" value={fillSubject} onChange={(e) => setFillSubject(e.target.value)}>
+                      <option value="全部">全部科目</option>
+                      {SUBJECT_LIST.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <span>随机补入</span>
+                    <input type="number" min={1} max={40} style={{ width: 64 }} aria-label="补题数量"
+                      value={fillCount} onChange={(e) => setFillCount(Number(e.target.value))} />
+                    <span>道未选题目</span>
+                    <button type="button" className="bh-btn bh-btn-grape" onClick={randomFill}>确认补入</button>
+                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setShowFillBar(false)}>收起</button>
+                  </div>
+                )}
 
-                  {flatQuestionIds.length === 0 && (
-                    <div className="bh-empty">
-                      试卷中还没有题目，请点击「从题库选题」或「随机补题」。
-                    </div>
-                  )}
+                {flatQuestionIds.length === 0 && (
+                  <div className="bh-empty">
+                    试卷还没有题目
+                    <button type="button" className="bh-btn bh-btn-grape" onClick={() => setTab('pick')}>从题库选题</button>
+                  </div>
+                )}
 
-                  {sections.map((sec, secIdx) => {
-                    const secPoints = sec.questionIds.reduce((sum, id) => sum + (pointsMap[id] ?? defaultPoints), 0)
-                    return (
-                      <div
-                        key={sec.id}
-                        className={styles.sectionBlock}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => handleDropOnSection(sec.id)}
-                      >
-                        <div className={styles.sectionHead}>
-                          <input
-                            className={styles.sectionTitleInput}
-                            value={sec.title}
-                            maxLength={60}
-                            aria-label={`第 ${secIdx + 1} 分节标题`}
-                            onChange={(e) => setSections((prev) => prev.map((s) => s.id === sec.id ? { ...s, title: e.target.value } : s))}
-                          />
-                          <span className={styles.sectionMeta}>{sec.questionIds.length} 题 · {secPoints} 分</span>
-                          <div className={styles.sectionBtns}>
-                            <button type="button" className={styles.miniBtn} disabled={secIdx === 0}
-                              onClick={() => setSections((prev) => {
-                                const next = [...prev]
-                                ;[next[secIdx - 1], next[secIdx]] = [next[secIdx], next[secIdx - 1]]
-                                return next
-                              })}>上移</button>
-                            <button type="button" className={styles.miniBtn} disabled={secIdx === sections.length - 1}
-                              onClick={() => setSections((prev) => {
-                                const next = [...prev]
-                                ;[next[secIdx + 1], next[secIdx]] = [next[secIdx], next[secIdx + 1]]
-                                return next
-                              })}>下移</button>
-                            {sections.length > 1 && (
-                              <button type="button" className={styles.miniBtn} onClick={() => removeSection(sec.id)}>删节</button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className={styles.qList}>
-                          {sec.questionIds.map((qid, qIdx) => {
-                            const q = questionsById.get(qid)
-                            globalSeq += 1
-                            const code = q ? libraryQuestionCode(q) : qid
-                            const pts = pointsMap[qid] ?? defaultPoints
-                            return (
-                              <div
-                                key={qid}
-                                className={`${styles.qRow}${dragInfo?.qid === qid ? ` ${styles.qRowDragging}` : ''}`}
-                                draggable
-                                onDragStart={() => setDragInfo({ secId: sec.id, qid })}
-                                onDragEnd={() => setDragInfo(null)}
-                                onDragOver={(e) => e.preventDefault()}
-                                onDrop={(e) => {
-                                  e.stopPropagation()
-                                  handleDropOnQuestion(sec.id, qid)
-                                }}
-                              >
-                                <div className={styles.qDragHandle} title="拖拽调整顺序">
-                                  <span>⋮⋮</span>
-                                  <span className={styles.qSeq}>{globalSeq}</span>
-                                </div>
-                                <div className={styles.qMain}>
-                                  <QuestionMarkdown text={q?.stem ?? qid} singleLine />
-                                  <div className={styles.qTags}>
-                                    {code && <span className={tagChipStyles.chip}>{code}</span>}
-                                    {q && <span className={tagChipStyles.chip} data-tone="blue">{q.subject}</span>}
-                                    {q && q.level !== '未标注' && (
-                                      <span className={tagChipStyles.chip} data-tone={q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined}>
-                                        {levelLabel(q.level)}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className={styles.qActions}>
-                                  <label className={styles.inlineControl}>
-                                    <input
-                                      className={styles.ptsInput}
-                                      type="number"
-                                      min={1}
-                                      max={100}
-                                      aria-label={`第 ${globalSeq} 题分值`}
-                                      value={pts}
-                                      onChange={(e) => {
-                                        const v = Math.max(1, Math.min(100, Number(e.target.value) || 1))
-                                        setPointsMap((prev) => ({ ...prev, [qid]: v }))
-                                      }}
-                                    />
-                                    分
-                                  </label>
-                                  <button type="button" className={styles.miniBtn} disabled={qIdx === 0}
-                                    onClick={() => moveQuestionInSection(sec.id, qIdx, -1)}>↑</button>
-                                  <button type="button" className={styles.miniBtn} disabled={qIdx === sec.questionIds.length - 1}
-                                    onClick={() => moveQuestionInSection(sec.id, qIdx, 1)}>↓</button>
-                                  <button type="button" className={styles.miniBtn} onClick={() => replaceWithAnother(sec.id, qid)}>换一题</button>
-                                  <button type="button" className={styles.miniBtn} onClick={() => removeQuestion(qid)}>移除</button>
-                                </div>
-                              </div>
-                            )
-                          })}
+                {sections.map((sec, secIdx) => {
+                  const secPoints = sec.questionIds.reduce((sum, id) => sum + (pointsMap[id] ?? defaultPoints), 0)
+                  return (
+                    <div
+                      key={sec.id}
+                      className={styles.sectionBlock}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropOnSection(sec.id)}
+                    >
+                      <div className={styles.sectionHead}>
+                        <input
+                          className={styles.sectionTitleInput}
+                          value={sec.title}
+                          maxLength={60}
+                          aria-label={`第 ${secIdx + 1} 分节标题`}
+                          onChange={(e) => setSections((prev) => prev.map((s) => s.id === sec.id ? { ...s, title: e.target.value } : s))}
+                        />
+                        <span className={styles.sectionMeta}>{sec.questionIds.length} 题 · {secPoints} 分</span>
+                        <div className={styles.sectionBtns}>
+                          <button type="button" className={styles.miniBtn} disabled={secIdx === 0}
+                            onClick={() => setSections((prev) => {
+                              const next = [...prev]
+                              ;[next[secIdx - 1], next[secIdx]] = [next[secIdx], next[secIdx - 1]]
+                              return next
+                            })}>上移</button>
+                          <button type="button" className={styles.miniBtn} disabled={secIdx === sections.length - 1}
+                            onClick={() => setSections((prev) => {
+                              const next = [...prev]
+                              ;[next[secIdx + 1], next[secIdx]] = [next[secIdx], next[secIdx + 1]]
+                              return next
+                            })}>下移</button>
+                          {sections.length > 1 && (
+                            <button type="button" className={styles.miniBtn} onClick={() => removeSection(sec.id)}>删节</button>
+                          )}
                         </div>
                       </div>
+
+                      <div className={styles.qList}>
+                        {sec.questionIds.map((qid, qIdx) => {
+                          const q = questionsById.get(qid)
+                          globalSeq += 1
+                          const code = q ? libraryQuestionCode(q) : qid
+                          const pts = pointsMap[qid] ?? defaultPoints
+                          return (
+                            <div
+                              key={qid}
+                              className={`${styles.qRow}${dragInfo?.qid === qid ? ` ${styles.qRowDragging}` : ''}`}
+                              draggable
+                              onDragStart={() => setDragInfo({ secId: sec.id, qid })}
+                              onDragEnd={() => setDragInfo(null)}
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={(e) => {
+                                e.stopPropagation()
+                                handleDropOnQuestion(sec.id, qid)
+                              }}
+                            >
+                              <div className={styles.qDragHandle} title="拖拽调整顺序">
+                                <span>⋮⋮</span>
+                                <span className={styles.qSeq}>{globalSeq}</span>
+                              </div>
+                              <div className={styles.qMain}>
+                                <QuestionMarkdown text={q?.stem ?? qid} singleLine />
+                                <div className={styles.qTags}>
+                                  {code && <span className={tagChipStyles.chip}>{code}</span>}
+                                  {q && <span className={tagChipStyles.chip} data-tone="blue">{q.subject}</span>}
+                                  {q && q.level !== '未标注' && (
+                                    <span className={tagChipStyles.chip} data-tone={q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined}>
+                                      {levelLabel(q.level)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className={styles.qActions}>
+                                <label className={styles.inlineControl}>
+                                  <input
+                                    className={styles.ptsInput}
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    aria-label={`第 ${globalSeq} 题分值`}
+                                    value={pts}
+                                    onChange={(e) => {
+                                      const v = Math.max(1, Math.min(100, Number(e.target.value) || 1))
+                                      setPointsMap((prev) => ({ ...prev, [qid]: v }))
+                                    }}
+                                  />
+                                  分
+                                </label>
+                                <button type="button" className={styles.miniBtn} disabled={qIdx === 0}
+                                  onClick={() => moveQuestionInSection(sec.id, qIdx, -1)}>↑</button>
+                                <button type="button" className={styles.miniBtn} disabled={qIdx === sec.questionIds.length - 1}
+                                  onClick={() => moveQuestionInSection(sec.id, qIdx, 1)}>↓</button>
+                                <button type="button" className={styles.miniBtn} onClick={() => replaceWithAnother(sec.id, qid)}>换一题</button>
+                                <button type="button" className={styles.miniBtn} onClick={() => removeQuestion(qid)}>移除</button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </Tabs.Panel>
+
+              <Tabs.Panel value="pick" className={styles.panel}>
+                <div className={styles.pickerFilters}>
+                  <div className={styles.pickerRow}>
+                    <SearchInput
+                      value={pickKeyword}
+                      onChange={(e) => setPickKeyword(e.target.value)}
+                      onClear={() => setPickKeyword('')}
+                      placeholder="搜索题号、题干或知识点"
+                      aria-label="搜索题库"
+                    />
+                    <button type="button" aria-pressed={pickFavOnly}
+                      className={`bh-chip${pickFavOnly ? ' is-on' : ''}`}
+                      onClick={() => setPickFavOnly((v) => !v)}>只看收藏</button>
+                  </div>
+                  <div className={styles.pickerRow}>
+                    <SegmentedSlider variant="gray" role="group" aria-label="科目筛选">
+                      {['全部', ...SUBJECT_LIST].map((subject) => (
+                        <button key={subject} type="button" aria-pressed={pickSubject === subject} onClick={() => {
+                          setPickSubject(subject)
+                          setPickTopic('全部')
+                        }}>{subject}</button>
+                      ))}
+                    </SegmentedSlider>
+                  </div>
+                  <div className={styles.filterSelects}>
+                    <select className="bh-input" aria-label="筛选知识点" value={pickTopic}
+                      onChange={(e) => setPickTopic(e.target.value)}>
+                      <option value="全部">全部知识点</option>
+                      {topics.map((topic) => <option key={topic} value={topic}>{topic}</option>)}
+                    </select>
+                    <select className="bh-input" aria-label="筛选年份" value={pickYear}
+                      onChange={(e) => setPickYear(e.target.value)}>
+                      <option value="">全部年份</option>
+                      {years.map((year) => <option key={year} value={String(year)}>{year} 年</option>)}
+                    </select>
+                    <select className="bh-input" aria-label="筛选难度" value={pickDifficulty}
+                      onChange={(e) => setPickDifficulty(e.target.value)}>
+                      <option value="全部">全部难度</option>
+                      {(['简单', '中等', '较难'] as const).map((level) => (
+                        <option key={level} value={level}>{levelLabel(level)}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div ref={pickerResultsRef} className={styles.pickerToolbar}>
+                  <span role="status">{filteredCatalog.length} 道匹配题目</span>
+                  <div className={styles.pickerActions}>
+                    <button type="button" className="bh-btn bh-btn-ghost" disabled={pageIds.length === 0}
+                      onClick={togglePageQuestions}>{pageSelected ? '取消本页全选' : '全选本页'}</button>
+                    {isCreate && (
+                      <Menu.Root>
+                        <Menu.Trigger className="bh-btn bh-btn-ghost">自动组卷 ▾</Menu.Trigger>
+                        <Menu.Portal>
+                          <Menu.Positioner className={styles.quickBuildPositioner} align="end" sideOffset={6}>
+                            <Menu.Popup className={styles.quickBuildOptions}>
+                              <Menu.Item className={styles.quickBuildOption} disabled={!filteredCatalog.length}
+                                onClick={() => setBuilderMode('filtered')}>按筛选结果组卷</Menu.Item>
+                              <Menu.Item className={styles.quickBuildOption} disabled={!choiceCatalog.length}
+                                onClick={() => setBuilderMode('random')}>随机组卷</Menu.Item>
+                            </Menu.Popup>
+                          </Menu.Positioner>
+                        </Menu.Portal>
+                      </Menu.Root>
+                    )}
+                  </div>
+                </div>
+                {pageIds.length === 0 && <div className="bh-empty">没有匹配的题目</div>}
+                <div className={styles.pickerList}>
+                  {pickerPagination.items.map((q: Question) => {
+                    const code = libraryQuestionCode(q)
+                    return (
+                      <label key={q.id} className={styles.pickerItem}>
+                        <input type="checkbox" checked={selectedSet.has(q.id)} onChange={() => toggleQuestion(q.id)} />
+                        <div className={styles.pickerBody}>
+                          <QuestionMarkdown text={q.stem} singleLine />
+                          <div className={styles.pickerMeta}>
+                            {[code, q.subject, q.year === 2027 ? '2027年' : q.year && `${q.year} 年`, q.level !== '未标注' && levelLabel(q.level)]
+                              .filter(Boolean).join(' · ')}
+                          </div>
+                          {q.topics && q.topics.length > 0 && (
+                            <p className={styles.topicText} title={q.topics.join('、')}>{q.topics.join('、')}</p>
+                          )}
+                        </div>
+                      </label>
                     )
                   })}
-                </section>
-              )}
+                </div>
+                <Pagination page={pickerPagination.page} pageCount={pickerPagination.pageCount} label="选题分页"
+                  onChange={(page) => {
+                    if (page === pickerPagination.page) return
+                    pickerPagination.setPage(page)
+                    pickerResultsRef.current?.scrollIntoView({ block: 'start' })
+                  }} />
+              </Tabs.Panel>
 
-              {/* Tab 2: 从题库选题 */}
-              {tab === 'pick' && (
-                <section className={`v3-card ${styles.panelCard}`} aria-label="从题库选题">
-                  <div className={styles.pickerFilters}>
-                    <div className={styles.pickerRow}>
-                      <SegmentedSlider variant="gray" role="group" aria-label="科目筛选">
-                        {['全部', ...SUBJECT_LIST].map((s) => (
-                          <button key={s} type="button" aria-pressed={pickSubject === s} onClick={() => {
-                            setPickSubject(s)
-                            setPickTopic('全部')
-                          }}>{s}</button>
-                        ))}
-                      </SegmentedSlider>
-                      <button type="button" className={`bh-chip${pickFavOnly ? ' is-on' : ''}`}
-                        onClick={() => setPickFavOnly((v) => !v)}>★ 只看收藏</button>
-                    </div>
-                    <div className={styles.pickerRow}>
-                      <SearchInput
-                        value={pickKeyword}
-                        onChange={(e) => setPickKeyword(e.target.value)}
-                        onClear={() => setPickKeyword('')}
-                        placeholder="搜索 7 位题号或题干关键词"
-                        aria-label="搜索题库"
-                      />
-                      <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选知识点" value={pickTopic}
-                        onChange={(e) => setPickTopic(e.target.value)}>
-                        <option value="全部">全部知识点</option>
-                        {topics.map((c) => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                      <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选年份" value={pickYear}
-                        onChange={(e) => setPickYear(e.target.value)}>
-                        <option value="">全部年份</option>
-                        {years.map((y) => <option key={y} value={String(y)}>{y} 年</option>)}
-                      </select>
-                      <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选难度" value={pickDifficulty}
-                        onChange={(e) => setPickDifficulty(e.target.value)}>
-                        <option value="全部">全部难度</option>
-                        {(['简单', '中等', '较难'] as const).map((d) => <option key={d} value={d}>{levelLabel(d)}</option>)}
-                      </select>
-                      <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
-                        const pageIds = pickerPagination.items.map((q) => q.id)
-                        const allChecked = pageIds.every((id) => selectedSet.has(id))
-                        if (allChecked) {
-                          setSections((prev) => prev.map((s) => ({
-                            ...s,
-                            questionIds: s.questionIds.filter((id) => !pageIds.includes(id)),
-                          })))
-                        } else {
-                          const toAdd = pageIds.filter((id) => !selectedSet.has(id))
-                          setSections((prev) => {
-                            if (prev.length === 0) return [{ id: 'sec-1', title: '第 1 部分', questionIds: toAdd }]
-                            const last = prev[prev.length - 1]
-                            return [...prev.slice(0, -1), { ...last, questionIds: [...last.questionIds, ...toAdd] }]
-                          })
-                        }
-                      }}>全选 / 反选本页</button>
-                    </div>
-                  </div>
-
-                  <Pagination page={pickerPagination.page} pageCount={pickerPagination.pageCount} label="选题分页"
-                    onChange={pickerPagination.setPage} />
-
-                  <div className={styles.pickerList}>
-                    {pickerPagination.items.map((q: Question) => {
-                      const code = libraryQuestionCode(q)
-                      return (
-                        <label key={q.id} className={styles.pickerItem}>
-                          <input type="checkbox" checked={selectedSet.has(q.id)} onChange={() => toggleQuestion(q.id)} />
-                          <div className={styles.pickerBody}>
-                            <QuestionMarkdown text={q.stem} singleLine />
-                            <div className={styles.qTags}>
-                              {code && <span className={tagChipStyles.chip}>{code}</span>}
-                              {q.level !== '未标注' && (
-                                <span className={tagChipStyles.chip} data-tone={q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined}>
-                                  {levelLabel(q.level)}
-                                </span>
-                              )}
-                              <span className={tagChipStyles.chip} data-tone="blue">{q.subject}</span>
-                              {q.topics?.map((topic) => <span key={topic} className={tagChipStyles.chip} data-tone="blue">{topic}</span>)}
-                              {q.year && <span className={tagChipStyles.chip} data-tone="orange">{q.year === 2027 ? '2027年' : `${q.year} 年`}</span>}
-                            </div>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Tab 3: 试卷设置 */}
-              {tab === 'settings' && (
-                <section className={`v3-card ${styles.panelCard}`} aria-label="试卷设置">
-                  <div className={styles.settingsGrid}>
-                    <div className="bh-field">
-                      <label htmlFor="edit-paper-title">试卷名称</label>
-                      <input id="edit-paper-title" className="bh-input" maxLength={100} value={title}
-                        onChange={(e) => setTitle(e.target.value)} />
-                    </div>
-
+              <Tabs.Panel value="settings" className={styles.panel}>
+                <div className={styles.settingsGrid}>
+                  <fieldset className={styles.settingGroup}>
+                    <legend>试卷信息</legend>
                     <div className="bh-field">
                       <label htmlFor="edit-paper-desc">试卷说明 / 备注</label>
                       <textarea id="edit-paper-desc" className="bh-input" rows={3} maxLength={500}
@@ -866,7 +885,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         />
                       </div>
                     </div>
-
+                  </fieldset>
+                  <fieldset className={styles.settingGroup}>
+                    <legend>评分规则</legend>
                     <div className={styles.fieldGrid2}>
                       <div className="bh-field">
                         <label htmlFor="edit-default-pts">默认每题分值</label>
@@ -880,6 +901,21 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       </div>
                     </div>
 
+                    <div className={styles.modeCards}>
+                      <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'instant'}
+                        onClick={() => setGradingMode('instant')}>
+                        <b>刷题模式</b>
+                        <span>答题后立即显示对错和解析</span>
+                      </button>
+                      <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'after_submit'}
+                        onClick={() => setGradingMode('after_submit')}>
+                        <b>模考模式</b>
+                        <span>交卷后显示总分和解析</span>
+                      </button>
+                    </div>
+                  </fieldset>
+                  <fieldset className={styles.settingGroup}>
+                    <legend>练习规则</legend>
                     <div className={styles.switchList}>
                       <label className={styles.switchRow}>
                         <div>
@@ -895,22 +931,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                             value={minutesInput} onChange={(e) => setMinutesInput(e.target.value)} />
                         </div>
                       )}
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>判分与解析时机</div>
-                      <div className={styles.modeCards}>
-                        <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'instant'}
-                          onClick={() => setGradingMode('instant')}>
-                          <b>刷题模式（选中即判分）</b>
-                          <span>每选一题立即显示对错与解析，适合平时查漏补缺。</span>
-                        </button>
-                        <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'after_submit'}
-                          onClick={() => setGradingMode('after_submit')}>
-                          <b>模考模式（交卷后统一看结果）</b>
-                          <span>作答期间隐藏对错与解析，交卷后统一揭晓总分与错因。</span>
-                        </button>
-                      </div>
                     </div>
 
                     <div className={styles.switchList}>
@@ -931,47 +951,48 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           onChange={(e) => setShuffleOptions(e.target.checked)} />
                       </label>
                     </div>
+                  </fieldset>
+                </div>
+              </Tabs.Panel>
+            </Tabs.Root>
+
+            <aside className={`v3-card ${styles.statCard}`} aria-label="试卷概览">
+              <h2>试卷概览</h2>
+              <dl className={styles.kpiGrid}>
+                <div className={styles.kpi}><dt>已选题目</dt><dd>{flatQuestionIds.length}<span> 题</span></dd></div>
+                <div className={styles.kpi}><dt>卷面总分</dt><dd>{totalPoints}<span> 分</span></dd></div>
+              </dl>
+              <dl className={styles.ruleSummary}>
+                <div><dt>及格线</dt><dd>{passPercent ? `${passPoints} 分（${passPercent}%）` : '未设置'}</dd></div>
+                <div><dt>{timed ? '整卷限时' : '预计耗时'}</dt><dd>{flatQuestionIds.length || timed ? `${estimatedMinutes} 分钟` : '—'}</dd></div>
+                <div><dt>判分时机</dt><dd>{gradingMode === 'after_submit' ? '交卷后判分' : '即时判分'}</dd></div>
+                <div><dt>乱序</dt><dd>{shuffleQuestions ? '题目乱序' : '固定题序'} · {shuffleOptions ? '选项乱序' : '固定选项'}</dd></div>
+              </dl>
+              {flatQuestionIds.length > 0 && (
+                <details className={styles.statDetails}>
+                  <summary>科目与难度分布</summary>
+                  <div className={styles.barGroup}>
+                    <div className={styles.statLabel}>科目占比</div>
+                    {subjectStats.map((s) => (
+                      <div key={s.name} className={styles.barItem}>
+                        <div className={styles.barHead}><span>{s.name}</span><span>{s.count} 题 ({s.pct}%)</span></div>
+                        <div className={styles.barTrack}><div className={styles.barFill} style={{ width: `${s.pct}%` }} /></div>
+                      </div>
+                    ))}
                   </div>
-                </section>
+
+                  <div className={styles.barGroup}>
+                    <div className={styles.statLabel}>难度分布</div>
+                    {difficultyStats.map((d) => (
+                      <div key={d.key} className={styles.barItem}>
+                        <div className={styles.barHead}><span>{d.label}</span><span>{d.count} 题 ({d.pct}%)</span></div>
+                        <div className={styles.barTrack}><div className={`${styles.barFill} ${d.barClass}`} style={{ width: `${d.pct}%` }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
               )}
-            </div>
-
-            {/* 右侧实时试卷结构仪表盘 */}
-            <aside className={styles.sideCol} aria-label="试卷结构统计">
-              <div className={`v3-card ${styles.statCard}`}>
-                <h3>试卷结构统计</h3>
-                <div className={styles.kpiGrid}>
-                  <div className={styles.kpi}><b>{flatQuestionIds.length}</b><span>总题数</span></div>
-                  <div className={styles.kpi}><b>{totalPoints}</b><span>卷面总分</span></div>
-                  <div className={styles.kpi}><b>{passPoints || '—'}</b><span>及格分（{passPercent}%）</span></div>
-                  <div className={styles.kpi}><b>{estimatedMinutes}m</b><span>{timed ? '整卷限时' : '预计耗时'}</span></div>
-                </div>
-
-                <div className={styles.barGroup}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-faint)' }}>科目占比</div>
-                  {subjectStats.map((s) => (
-                    <div key={s.name} className={styles.barItem}>
-                      <div className={styles.barHead}><span>{s.name}</span><span>{s.count} 题 ({s.pct}%)</span></div>
-                      <div className={styles.barTrack}><div className={styles.barFill} style={{ width: `${s.pct}%` }} /></div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className={styles.barGroup}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-faint)' }}>难度分布</div>
-                  {difficultyStats.map((d) => (
-                    <div key={d.key} className={styles.barItem}>
-                      <div className={styles.barHead}><span>{d.label}</span><span>{d.count} 题 ({d.pct}%)</span></div>
-                      <div className={styles.barTrack}><div className={`${styles.barFill} ${d.barClass}`} style={{ width: `${d.pct}%` }} /></div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className={styles.ruleSummary}>
-                  <span>判分：{gradingMode === 'after_submit' ? '模考（交卷后揭晓）' : '刷题（选中即判分）'}</span>
-                  <span>乱序：{shuffleQuestions ? '题目乱序' : '固定题序'} · {shuffleOptions ? '选项乱序' : '固定选项'}</span>
-                </div>
-              </div>
+              <Link className={styles.relatedLink} to={libraryMinePath}>前往自建题库 ↗</Link>
             </aside>
           </div>
         </div>
