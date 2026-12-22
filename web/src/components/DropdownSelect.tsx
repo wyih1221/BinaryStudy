@@ -28,7 +28,6 @@ export function DropdownSelect<T extends string | number>({ label, items, value,
             {items.map((item) => (
               <Select.Item className={styles.comboOpt} key={item.value} value={item.value}>
                 <Select.ItemText>{item.label}</Select.ItemText>
-                <Select.ItemIndicator aria-hidden="true">✓</Select.ItemIndicator>
               </Select.Item>
             ))}
           </Select.Popup>

@@ -59,6 +59,10 @@
   background: var(--cream);
 }
 
+.comboOpt[aria-selected='true'] {
+  background: var(--grape-soft);
+}
+
 .positioner {
   z-index: 250;
 }

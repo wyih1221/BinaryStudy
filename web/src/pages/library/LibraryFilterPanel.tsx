@@ -349,7 +349,6 @@ export function LibraryFilterPanel({
                         onClick={() => onToggleDifficulty(opt.value)}
                       >
                         <span>{opt.label}</span>
-                        <span>{selected ? '✓' : ''}</span>
                       </button>
                     )
                   })}
