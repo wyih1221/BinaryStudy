@@ -256,6 +256,12 @@ func aiModelListResponse(ctx context.Context, db *sql.DB, owner int64, extra gin
 		return nil, err
 	}
 	out := gin.H{"activeModelId": activeID, "models": models}
+	var gradingID string
+	err = db.QueryRowContext(ctx, "SELECT practice_grading_model FROM user_setting WHERE user_id=?", owner).Scan(&gradingID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	out["practiceGradingModelId"] = gradingID
 	for k, v := range extra {
 		out[k] = v
 	}
@@ -279,6 +285,34 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 	testClient := &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+
+	router.PUT("/api/me/practice-grading-model", studyEndpoint(db, secret, http.StatusOK, func(c *gin.Context, ctx context.Context, tx *sql.Tx, owner int64) (any, error) {
+		var input struct{ ModelID *string }
+		if err := readStudyJSON(c, &input, false); err != nil {
+			return nil, err
+		}
+		if input.ModelID == nil {
+			return nil, invalidStudy("请选择默认 AI 判题模型")
+		}
+		id := *input.ModelID
+		if id != "" {
+			number, valid := parseCustomAIModelID(id)
+			if !valid {
+				return nil, invalidStudy("请选择已启用的 AI 模型")
+			}
+			var available bool
+			err := tx.QueryRowContext(ctx, "SELECT enabled AND api_key_enc IS NOT NULL FROM user_ai_model WHERE id=? AND user_id=? FOR UPDATE", number, owner).Scan(&available)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && !available) {
+				return nil, invalidStudy("请选择已启用的 AI 模型")
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO user_setting (user_id,practice_grading_model) VALUES (?,?) "+
+			"ON DUPLICATE KEY UPDATE practice_grading_model=?", owner, id, id)
+		return gin.H{"practiceGradingModelId": id}, err
+	}))
 
 	router.GET("/api/me/ai-models", func(c *gin.Context) {
 		owner, version, ok := authenticate(c, secret)

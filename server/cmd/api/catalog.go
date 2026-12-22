@@ -31,6 +31,9 @@ type catalogQuestion struct {
 	Year        *int            `json:"year,omitempty"`
 	Number      *int            `json:"number,omitempty"`
 	SourceURL   *string         `json:"sourceUrl,omitempty"`
+
+	WrittenParts     int  `json:"writtenParts,omitempty"`
+	WrittenGradeable bool `json:"writtenGradeable,omitempty"`
 }
 
 const catalogSelect = "SELECT q.id,d.subject,d.question_type,d.difficulty,d.stem,d.options,q.answer,d.explanation,d.exam_year,d.exam_number,d.source_url,d.sort_order," +
@@ -54,6 +57,8 @@ func scanCatalogQuestion(row catalogScanner) (catalogQuestion, error) {
 	if content, ok := exambank.Lookup(q.ID); ok {
 		q.Stem = content.Stem
 		q.Explanation = content.Explanation
+		q.WrittenParts = exambank.WrittenPartCount(q.ID)
+		q.WrittenGradeable = canGradeWritten(q.ID, content)
 		q.Options, err = json.Marshal(content.Options)
 		return q, err
 	}

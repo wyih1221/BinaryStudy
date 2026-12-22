@@ -1,0 +1,296 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"binarystudy/server/exambank"
+	"github.com/gin-gonic/gin"
+)
+
+type practiceWrittenAnswer struct {
+	Parts []string              `json:"parts"`
+	Grade *practiceWrittenGrade `json:"grade,omitempty"`
+}
+
+type practiceWrittenGrade struct {
+	Model string                     `json:"model"`
+	Parts []practiceWrittenPartGrade `json:"parts"`
+}
+
+type practiceWrittenPartGrade struct {
+	Number   int    `json:"number"`
+	Feedback string `json:"feedback"`
+	Score    *int   `json:"score,omitempty"`
+	MaxScore int    `json:"maxScore,omitempty"`
+}
+
+func loadComprehensivePaper(ctx context.Context, tx *sql.Tx, paper practicePaper, key string) (practicePaper, []string, error) {
+	query := "SELECT question_id FROM practice_question_detail d WHERE question_type='综合题' AND "
+	var args []any
+	if key == "all" {
+		paper.Title = "全部综合题"
+		query += catalogScope
+	} else {
+		value, ok := strings.CutPrefix(key, "year-")
+		year, err := strconv.Atoi(value)
+		if !ok || err != nil || strconv.Itoa(year) != value || year < exambank.FirstYear || year > exambank.LastYear {
+			return paper, nil, sql.ErrNoRows
+		}
+		paper.Title = fmt.Sprintf("%d 年真题 · 综合题", year)
+		query += "exam_year=?"
+		args = append(args, year)
+	}
+	var ids []string
+	err := scanPracticeRows(ctx, tx, query+" ORDER BY exam_year,exam_number,question_id", func(rows *sql.Rows) error {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if exambank.WrittenPartCount(id) > 0 {
+			ids = append(ids, id)
+		}
+		return nil
+	}, args...)
+	paper.Count = len(ids)
+	return paper, ids, err
+}
+
+func readPracticeWrittenAnswers(ctx context.Context, tx *sql.Tx, attemptID string) (map[string]practiceWrittenAnswer, error) {
+	answers := make(map[string]practiceWrittenAnswer)
+	err := scanPracticeRows(ctx, tx, "SELECT question_id,parts,grade FROM practice_written_answer WHERE attempt_id=?", func(rows *sql.Rows) error {
+		var id string
+		var parts, grade []byte
+		if err := rows.Scan(&id, &parts, &grade); err != nil {
+			return err
+		}
+		var answer practiceWrittenAnswer
+		if err := json.Unmarshal(parts, &answer.Parts); err != nil {
+			return err
+		}
+		if grade != nil {
+			if err := json.Unmarshal(grade, &answer.Grade); err != nil {
+				return err
+			}
+		}
+		answers[id] = answer
+		return nil
+	}, attemptID)
+	return answers, err
+}
+
+func savePracticeWrittenAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, owner int64) (any, error) {
+	var input struct{ Parts []string }
+	if err := readStudyJSON(c, &input, false); err != nil {
+		return nil, err
+	}
+	id, question := c.Param("id"), c.Param("question")
+	count := exambank.WrittenPartCount(question)
+	if count == 0 || len(input.Parts) != count {
+		return nil, invalidStudy("答案与题目小问数量不一致")
+	}
+	raw, submitted, err := lockPracticeAttempt(ctx, tx, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	if submitted {
+		return nil, conflictStudy("此轮练习已交卷")
+	}
+	var ids []string
+	if err := json.Unmarshal(raw, &ids); err != nil {
+		return nil, err
+	}
+	if !slices.Contains(ids, question) {
+		return nil, invalidStudy("题目不在本轮试卷中")
+	}
+	blank := true
+	for i, part := range input.Parts {
+		input.Parts[i] = strings.TrimSpace(part)
+		if utf8.RuneCountInString(part) > 4000 {
+			return nil, invalidStudy("每小问答案最多 4000 个字符")
+		}
+		blank = blank && input.Parts[i] == ""
+	}
+	if blank {
+		_, err = tx.ExecContext(ctx, "DELETE FROM practice_written_answer WHERE attempt_id=? AND question_id=?", id, question)
+		return nil, err
+	}
+	body, err := json.Marshal(input.Parts)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO practice_written_answer (attempt_id,question_id,parts) VALUES (?,?,?) "+
+		"ON DUPLICATE KEY UPDATE parts=?", id, question, body, body)
+	return practiceWrittenAnswer{Parts: input.Parts}, err
+}
+
+type writtenRubricPart struct {
+	MaxScore int    `json:"maxScore"`
+	Criteria string `json:"criteria"`
+}
+
+var writtenRubrics = map[string][]writtenRubricPart{
+	"exam-2025-41": {
+		{4, "说明逆序扫描与维护后缀最大、最小值，并根据当前元素正负选取乘数。接受同等效率的等价思路。"},
+		{7, "检查极值初始化、遍历范围及更新顺序、正负分支和写回下标。根据正确完成的步骤给部分分。"},
+		{2, "时间 O(n) 与额外空间 O(1) 各 1 分，空间不计题目已提供的输出数组。"},
+	},
+}
+
+func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) gin.HandlerFunc {
+	client := &http.Client{Timeout: 95 * time.Second}
+	return func(c *gin.Context) {
+		owner, version, ok := authenticate(c, secret)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 100*time.Second)
+		defer cancel()
+		id, questionID := c.Param("id"), c.Param("question")
+		var parts, existing []byte
+		var selected string
+		err := db.QueryRowContext(ctx, "SELECT w.parts,w.grade,COALESCE(s.practice_grading_model,'') "+
+			"FROM practice_written_answer w JOIN practice_attempt a ON a.id=w.attempt_id "+
+			"JOIN "+userTable+" u ON u.id=a.user_id LEFT JOIN user_setting s ON s.user_id=u.id "+
+			"WHERE a.id=? AND w.question_id=? AND a.user_id=? AND u.session_version=? AND u.deleted_at IS NULL "+
+			"AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL", id, questionID, owner, version).Scan(&parts, &existing, &selected)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		if existing != nil {
+			c.JSON(http.StatusOK, response{Data: json.RawMessage(existing)})
+			return
+		}
+		question, found := exambank.Lookup(questionID)
+		if !found || !canGradeWritten(questionID, question) {
+			writeStudyError(c, invalidStudy("本题涉及附图或关联题干，请对照答案解析自评"))
+			return
+		}
+		if selected == "" {
+			writeStudyError(c, invalidStudy("请先在设置中选择默认 AI 判题模型"))
+			return
+		}
+		model, ok := resolveUserAIModel(c, ctx, db, key, owner, selected, enabled)
+		if !ok {
+			return
+		}
+		lease := time.Now().UTC().Truncate(time.Millisecond).Add(110 * time.Second)
+		claimed, err := db.ExecContext(ctx, "UPDATE practice_written_answer SET grading_until=? "+
+			"WHERE attempt_id=? AND question_id=? AND grade IS NULL AND (grading_until IS NULL OR grading_until<=UTC_TIMESTAMP(3))", lease, id, questionID)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		if count, err := claimed.RowsAffected(); err != nil || count != 1 {
+			writeStudyError(c, conflictStudy("判题状态已变化，请稍后重试"))
+			return
+		}
+		defer func() {
+			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			_, _ = db.ExecContext(cleanup, "UPDATE practice_written_answer SET grading_until=NULL "+
+				"WHERE attempt_id=? AND question_id=? AND grading_until=?", id, questionID, lease)
+		}()
+		rubric := writtenRubrics[questionID]
+		var answers []string
+		if err := json.Unmarshal(parts, &answers); err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		grade, err := requestWrittenGrade(ctx, client, model, question, answers, rubric)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: err.Error()})
+			return
+		}
+		encoded, err := json.Marshal(grade)
+		if err == nil {
+			_, err = db.ExecContext(ctx, "UPDATE practice_written_answer SET grade=?,grading_until=NULL "+
+				"WHERE attempt_id=? AND question_id=? AND grading_until=?", encoded, id, questionID, lease)
+		}
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, response{Data: grade})
+	}
+}
+
+func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolvedAIModel, question exambank.Question, answers []string, rubric []writtenRubricPart) (practiceWrittenGrade, error) {
+	var grade practiceWrittenGrade
+	body, err := json.Marshal(gin.H{
+		"model": model.ModelID, "baseUrl": model.BaseURL, "maxOutputTokens": model.MaxOutputTokens, "contextWindow": model.ContextWindow,
+		"stem": question.Stem, "reference": question.Explanation, "answers": answers, "rubric": rubric,
+	})
+	if err != nil {
+		return grade, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/practice/grade", bytes.NewReader(body))
+	if err != nil {
+		return grade, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+string(model.apiKey))
+	res, err := client.Do(req)
+	if err != nil {
+		return grade, errors.New("判题服务连接失败，请稍后重试")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return grade, errors.New("默认模型未能完成判题，请检查模型配置或重试")
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(&grade); err != nil {
+		return grade, errors.New("模型返回的判题格式无效，请重试")
+	}
+	grade.Model = model.Name
+	if err := validateWrittenGrade(grade.Parts, answers, rubric); err != nil {
+		return practiceWrittenGrade{}, err
+	}
+	return grade, nil
+}
+
+func canGradeWritten(id string, question exambank.Question) bool {
+	return exambank.WrittenPartCount(id) > 0 && id != "exam-2019-46" &&
+		!strings.Contains(question.Stem, "](/api/exam-assets/") && !strings.Contains(question.Explanation, "](/api/exam-assets/")
+}
+
+func validateWrittenGrade(parts []practiceWrittenPartGrade, answers []string, rubric []writtenRubricPart) error {
+	invalid := errors.New("模型返回的判题格式无效，请重试")
+	if len(parts) != len(answers) || (len(rubric) != 0 && len(rubric) != len(parts)) {
+		return invalid
+	}
+	for i := range parts {
+		part := &parts[i]
+		if part.Number != i+1 || strings.TrimSpace(part.Feedback) == "" {
+			return invalid
+		}
+		if answers[i] == "" {
+			part.Feedback = "未作答"
+		}
+		if len(rubric) == 0 {
+			part.Score, part.MaxScore = nil, 0
+			continue
+		}
+		part.MaxScore = rubric[i].MaxScore
+		if answers[i] == "" {
+			zero := 0
+			part.Score = &zero
+		}
+		if part.Score == nil || *part.Score < 0 || *part.Score > part.MaxScore {
+			return invalid
+		}
+	}
+	return nil
+}

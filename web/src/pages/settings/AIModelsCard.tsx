@@ -4,6 +4,7 @@ import {
   createAIModel,
   deleteAIModel,
   listAIModels,
+  savePracticeGradingModel,
   testAIModel,
   updateAIModel,
 } from '../../api/aiModels'
@@ -84,6 +85,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [testingId, setTestingId] = useState<string | null>(null)
+  const [savingGradingModel, setSavingGradingModel] = useState(false)
 
   const modelsQuery = useQuery({
     queryKey: ['ai-models', owner ?? 'guest'],
@@ -91,12 +93,28 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
   })
 
   const models = modelsQuery.data?.models ?? []
+  const gradingModel = modelsQuery.data?.practiceGradingModelId ?? ''
+  const gradingOptions = models.filter((model) => model.enabled && model.hasApiKey)
+  const gradingModelUnavailable = Boolean(gradingModel) && !gradingOptions.some((model) => model.id === gradingModel)
   const currentActiveId = models.some((model) => model.id === activeModel && model.enabled)
     ? activeModel
     : modelsQuery.data?.activeModelId
 
   async function refreshModels() {
     await queryClient.invalidateQueries({ queryKey: ['ai-models'] })
+  }
+
+  async function changeGradingModel(id: string) {
+    setSavingGradingModel(true)
+    try {
+      await savePracticeGradingModel(id)
+      await refreshModels()
+      toast('默认 AI 判题模型已保存', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '保存判题模型失败', 'error')
+    } finally {
+      setSavingGradingModel(false)
+    }
   }
 
   function openCreateDialog() {
@@ -257,6 +275,16 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
       }
     >
       <div className={styles.list}>
+        {modelsQuery.isSuccess && <div className="bh-field">
+          <label htmlFor="practice-grading-model">默认 AI 判题模型</label>
+          <select id="practice-grading-model" className="bh-input w-full" value={gradingModel}
+            disabled={savingGradingModel} onChange={(event) => void changeGradingModel(event.target.value)}>
+            <option value="">未选择</option>
+            {gradingModelUnavailable && <option value={gradingModel} disabled>已选模型不可用</option>}
+            {gradingOptions.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+          </select>
+          <p className="bh-hint">综合题交卷后，题目和作答会发送给此模型判题。</p>
+        </div>}
         {modelsQuery.isPending && <p className={styles.headerHint}>正在加载模型配置…</p>}
         {modelsQuery.isError && <p className={styles.headerHint} role="alert">加载模型配置失败，请刷新后重试。</p>}
         {modelsQuery.isSuccess && models.length === 0 && (

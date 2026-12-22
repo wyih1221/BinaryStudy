@@ -4,6 +4,7 @@ import type { AIModelConfig } from './types'
 
 export interface AIModelListResponse {
   activeModelId: string
+  practiceGradingModelId: string
   models: AIModelConfig[]
 }
 
@@ -29,6 +30,7 @@ export interface TestAIModelInput {
 
 const MOCK_MODELS_KEY = 'bh.aiModels'
 const MOCK_ACTIVE_KEY = 'bh.activeAiModel'
+const MOCK_GRADING_KEY = 'bh.practiceGradingModel'
 
 function readMockCustomModels(): AIModelConfig[] {
   try {
@@ -70,8 +72,17 @@ function mockListResponse(): AIModelListResponse {
   const enabled = models.filter((model) => model.enabled)
   return {
     activeModelId: enabled.find((model) => model.id === active)?.id ?? enabled[0]?.id ?? '',
+    practiceGradingModelId: localStorage.getItem(MOCK_GRADING_KEY) ?? '',
     models,
   }
+}
+
+export async function savePracticeGradingModel(modelId: string) {
+  if (USE_MOCK) {
+    localStorage.setItem(MOCK_GRADING_KEY, modelId)
+    return
+  }
+  await request('PUT', '/api/me/practice-grading-model', { modelId })
 }
 
 export async function listAIModels(): Promise<AIModelListResponse> {

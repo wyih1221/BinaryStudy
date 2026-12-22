@@ -12,6 +12,8 @@ export interface QuestionOption {
 }
 
 export interface Question {
+  writtenParts?: number
+  writtenGradeable?: boolean
   id: string
   subject: Subject
   type: '单选题' | '判断题' | '综合题'

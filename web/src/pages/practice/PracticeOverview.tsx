@@ -46,7 +46,7 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
   return (
     <span className={styles.resultScore}>
       <span>已答 <strong>{attempt.done} / {attempt.count}</strong></span>
-      <span>答对 <strong>{attempt.correct}</strong></span>
+      {!attempt.paperKey.startsWith('comprehensive-') && <span>答对 <strong>{attempt.correct}</strong></span>}
     </span>
   )
 }
@@ -79,6 +79,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
       ])
       setPendingSubmit(null)
       toast('已交卷', 'ok')
+      if (isComprehensive) navigate(practiceAttemptUrl(id))
     },
     onError: (error) => toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error'),
   })
@@ -118,7 +119,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   const catalogQuestions = usePracticeStore((state) => state.questions)
   const comprehensiveData = useMemo(() => {
     if (!isComprehensive) return null
-    const comp = catalogQuestions.filter((q) => q.type === '综合题')
+    const comp = catalogQuestions.filter((q) => q.writtenParts)
     const byYear = new Map<number, number>()
     for (const q of comp) {
       if (q.year !== undefined) byYear.set(q.year, (byYear.get(q.year) ?? 0) + 1)
@@ -126,14 +127,14 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
     const years: PracticePaper[] = [...byYear.entries()]
       .sort((a, b) => b[0] - a[0])
       .map(([year, count]) => ({
-        key: `year-${year}`,
+        key: `comprehensive-year-${year}`,
         title: `${year} 年真题 · 综合题`,
         count,
         timeLimitMinutes: null,
         editable: false,
       }))
     const allPaper: PracticePaper = {
-      key: 'all',
+      key: 'comprehensive-all',
       title: '全部综合题',
       count: comp.length,
       timeLimitMinutes: null,
@@ -290,14 +291,15 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   }
 
   function renderPaper(paper: PracticePaper) {
-    const { inProgress, history } = isComprehensive ? { inProgress: undefined, history: [] } : getPaperRounds(paper)
+    const { inProgress, history } = getPaperRounds(paper)
     const [latest, ...earlier] = history
-    const featured = paper.key === 'all'
+    const featured = paper.key === 'all' || paper.key === 'comprehensive-all'
     const Title = featured ? 'h2' : 'h3'
-    const yearPrefix = official && paper.key.startsWith('year-') ? `${paper.key.slice(5)} 年` : null
+    const officialKey = paper.key.replace(/^comprehensive-/, '')
+    const yearPrefix = official && officialKey.startsWith('year-') ? `${officialKey.slice(5)} 年` : null
     const buttonStyle = featured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
-    const targetPath = isComprehensive ? practiceComprehensivePaperPath(paper.key) : practicePaperPath(paper.key)
+    const targetPath = isComprehensive ? practiceComprehensivePaperPath(officialKey) : practicePaperPath(paper.key)
     return (
       <article key={paper.key} className={featured ? styles.featured : styles.paper}
         data-reveal={featured ? 'item' : undefined} data-in-progress={inProgress ? '' : undefined}>
@@ -326,8 +328,6 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
               official ? renderActivePaperActions(paper, inProgress.id, actionClass) : (
                 <Link className={actionClass} to={practiceAttemptUrl(inProgress.id)}>继续练习</Link>
               )
-            ) : isComprehensive ? (
-              <Link className={actionClass} to={targetPath}>开始查看</Link>
             ) : (
               <button type="button" className={actionClass} disabled={Boolean(starting) || !paper.count}
                 onClick={() => void start(paper.key)}>

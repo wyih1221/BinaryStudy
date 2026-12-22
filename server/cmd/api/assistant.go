@@ -422,6 +422,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	assistantFileRoutes(router, db, secret)
 	aiModelRoutes(router, db, secret, keyConfig, enabled)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
+	router.POST("/api/practice/attempts/:id/written/:question/grade", practiceWrittenGradeEndpoint(db, secret, key, enabled))
 	var noteTools *assistantNoteTools
 	if enabled && len(key) == 32 {
 		var err error
