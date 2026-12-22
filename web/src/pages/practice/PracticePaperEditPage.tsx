@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Menu } from '@base-ui/react/menu'
 import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
@@ -8,8 +7,6 @@ import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
 import { Pagination, useListPagination } from '../../components/Pagination'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
-import { SearchInput } from '../../components/SearchInput'
-import { SegmentedSlider } from '../../components/SegmentedSlider'
 import tagChipStyles from '../../components/TagChip.module.css'
 import type { Question } from '../../data/types'
 import { libraryMinePath, libraryQuestionCode, practiceMinePath, practicePaperEditPath } from '../../lib/studyRoutes'
@@ -18,7 +15,10 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { GradingMode, PracticePaperDetail, PracticePaperSection, PracticePaperSettings } from '../../api/practicePapers'
+import { LibraryFilterPanel } from '../library/LibraryFilterPanel'
+import { buildOrderedTagGroups } from '../library/libraryTagOrder'
 import { PracticePaperBuilder } from '../library/PracticePaperBuilder'
+import libStyles from '../library/PracticePaperBuilder.module.css'
 import { PracticePaperPreviewModal } from './PracticePaperPreviewModal'
 import styles from './PracticePaperEditPage.module.css'
 
@@ -27,10 +27,11 @@ type SortKind = 'subject' | 'year' | 'difficulty' | 'shuffle'
 
 const LEVEL_RANK: Record<string, number> = { '简单': 1, '中等': 2, '较难': 3, '未标注': 4 }
 const SUBJECT_LIST = ['数据结构', '计算机组成原理', '操作系统', '计算机网络']
+const BLUEPRINT_TARGET_COUNT = 40
 const EDITOR_TABS = [
-  { value: 'pick', label: '题库选题' },
-  { value: 'arrange', label: '编排试卷' },
-  { value: 'settings', label: '试卷设置' },
+  { value: 'pick', label: '选题' },
+  { value: 'arrange', label: '编排' },
+  { value: 'settings', label: '设置' },
 ] as const
 
 const EMPTY_PAPER_DETAIL: PracticePaperDetail = {
@@ -142,11 +143,12 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [dragInfo, setDragInfo] = useState<{ secId: string; qid: string } | null>(null)
   const pickerResultsRef = useRef<HTMLDivElement>(null)
 
-  // 题库筛选状态
+  // 题库筛选状态（复用官方题库 LibraryFilterPanel）
   const [pickSubject, setPickSubject] = useState('全部')
-  const [pickTopic, setPickTopic] = useState('全部')
-  const [pickYear, setPickYear] = useState('')
-  const [pickDifficulty, setPickDifficulty] = useState('全部')
+  const [pickTopics, setPickTopics] = useState<string[]>([])
+  const [pickYears, setPickYears] = useState<number[]>([])
+  const [pickDifficulties, setPickDifficulties] = useState<string[]>([])
+  const [pickTypes, setPickTypes] = useState<string[]>([])
   const [pickFavOnly, setPickFavOnly] = useState(false)
   const [pickKeyword, setPickKeyword] = useState('')
 
@@ -487,33 +489,54 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   }
 
   // 题库选题过滤
-  const topics = useMemo(
-    () => [...new Set(choiceCatalog.filter((q) => pickSubject === '全部' || q.subject === pickSubject).flatMap((q) => q.topics ?? []))],
-    [choiceCatalog, pickSubject],
+  const pickerSubjects = useMemo(
+    () => ['全部', ...new Set(choiceCatalog.map((q) => q.subject))],
+    [choiceCatalog],
+  )
+  const topicGroups = useMemo(
+    () => buildOrderedTagGroups(choiceCatalog, pickerSubjects, pickSubject, (q) => q.topics ?? []),
+    [choiceCatalog, pickerSubjects, pickSubject],
   )
   const years = useMemo(
     () => [...new Set(choiceCatalog.flatMap((q) => (q.year ? [q.year] : [])))].sort((a, b) => b - a),
     [choiceCatalog],
   )
+  const pickerDifficulties = useMemo(
+    () => [...new Set(choiceCatalog.map((q) => q.level))].sort((a, b) => (LEVEL_RANK[a] ?? 9) - (LEVEL_RANK[b] ?? 9)),
+    [choiceCatalog],
+  )
+  const hasPickFilter = pickSubject !== '全部' || pickTopics.length > 0 || pickYears.length > 0
+    || pickDifficulties.length > 0 || pickTypes.length > 0 || pickFavOnly || pickKeyword.trim() !== ''
   const filteredCatalog = useMemo(() => {
     const kw = pickKeyword.trim().toLowerCase()
     const matchCode = /^\d{7}$/.test(kw)
     return choiceCatalog.filter((q) => {
       if (pickFavOnly && !favorites.includes(q.id)) return false
       if (pickSubject !== '全部' && q.subject !== pickSubject) return false
-      if (pickTopic !== '全部' && !q.topics?.includes(pickTopic)) return false
-      if (pickYear && q.year !== Number(pickYear)) return false
-      if (pickDifficulty !== '全部' && q.level !== pickDifficulty) return false
+      if (pickTopics.length > 0 && !pickTopics.some((t) => q.topics?.includes(t))) return false
+      if (pickYears.length > 0 && (q.year === undefined || !pickYears.includes(q.year))) return false
+      if (pickDifficulties.length > 0 && !pickDifficulties.includes(q.level)) return false
+      if (pickTypes.length > 0 && !pickTypes.includes('选择题')) return false
       if (matchCode) return libraryQuestionCode(q) === kw
       if (kw && ![q.stem, q.subject, ...(q.topics ?? []), q.ai].some((t) => t.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [choiceCatalog, pickSubject, pickTopic, pickYear, pickDifficulty, pickFavOnly, favorites, pickKeyword])
+  }, [choiceCatalog, pickSubject, pickTopics, pickYears, pickDifficulties, pickTypes, pickFavOnly, favorites, pickKeyword])
 
   const pickerPagination = useListPagination(
     filteredCatalog,
-    JSON.stringify([pickSubject, pickTopic, pickYear, pickDifficulty, pickFavOnly, pickKeyword]),
+    JSON.stringify([pickSubject, pickTopics, pickYears, pickDifficulties, pickTypes, pickFavOnly, pickKeyword]),
   )
+
+  function resetPickFilters() {
+    setPickSubject('全部')
+    setPickTopics([])
+    setPickYears([])
+    setPickDifficulties([])
+    setPickTypes([])
+    setPickFavOnly(false)
+    setPickKeyword('')
+  }
   const pageIds = pickerPagination.items.map((question) => question.id)
   const pageSelected = pageIds.length > 0 && pageIds.every((id) => selectedSet.has(id))
 
@@ -550,6 +573,14 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
             <div className={styles.topbarActions}>
               <Link className={styles.backLink} to={practiceMinePath}>← 我的试卷</Link>
               {isDirty && <span className={styles.draftStatus}>未保存</span>}
+              {isCreate && (
+                <>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !filteredCatalog.length}
+                    onClick={() => setBuilderMode('filtered')}>按筛选组卷</button>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !choiceCatalog.length}
+                    onClick={() => setBuilderMode('random')}>随机组卷</button>
+                </>
+              )}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={() => setPreviewOpen(true)}>预览</button>
               {!isCreate && (
@@ -568,28 +599,75 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
           </header>
 
           <div className={styles.workspace}>
-            <Tabs.Root className={`v3-card ${styles.editorCard}`} value={tab}
+            <Tabs.Root className={styles.editorCol} value={tab}
               onValueChange={(value) => {
                 const next = EDITOR_TABS.find((item) => item.value === value)
                 if (next) setTab(next.value)
               }}>
-              <div className={styles.editorTitle}>
-                <label htmlFor="edit-paper-title">试卷名称</label>
-                <input id="edit-paper-title" className="bh-input" maxLength={100} value={title}
-                  onChange={(e) => setTitle(e.target.value)} />
-              </div>
-              <Tabs.List className={styles.tabsList} aria-label="试卷编辑">
-                {EDITOR_TABS.map(({ value, label }) => (
-                  <Tabs.Tab key={value} value={value} className={styles.tab}>
-                    {label}
-                    {value === 'arrange' && flatQuestionIds.length > 0 && (
-                      <span className={styles.tabCount}>{flatQuestionIds.length}</span>
-                    )}
-                  </Tabs.Tab>
-                ))}
-              </Tabs.List>
+              <div className={`v3-card ${styles.editorCard}`}>
+                <div className={styles.editorHeadBar}>
+                  <input id="edit-paper-title" className={`bh-input ${styles.titleInlineInput}`} maxLength={100}
+                    aria-label="试卷名称" placeholder="输入试卷名称…" value={title}
+                    onChange={(e) => setTitle(e.target.value)} />
+                  <Tabs.List className={styles.tabsList} aria-label="试卷编辑">
+                    {EDITOR_TABS.map(({ value, label }) => (
+                      <Tabs.Tab key={value} value={value} className={styles.tab}>
+                        {label}
+                        {value === 'arrange' && flatQuestionIds.length > 0 && (
+                          <span className={styles.tabCount}>{flatQuestionIds.length}</span>
+                        )}
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </div>
 
-              <Tabs.Panel value="arrange" className={styles.panel}>
+                {tab === 'pick' && (
+                  <div className={styles.filterBody}>
+                    <LibraryFilterPanel
+                      bare
+                      subjects={pickerSubjects}
+                      subject={pickSubject}
+                      onSubjectChange={(next) => {
+                        setPickSubject(next)
+                        setPickTopics([])
+                      }}
+                      favoritesOnly={pickFavOnly}
+                      onToggleFavorites={() => setPickFavOnly((v) => !v)}
+                      difficulties={pickerDifficulties}
+                      selectedDifficulties={pickDifficulties}
+                      onToggleDifficulty={(level) => setPickDifficulties((items) => (
+                        items.includes(level) ? items.filter((item) => item !== level) : [...items, level]
+                      ))}
+                      topicGroups={topicGroups}
+                      selectedTopics={pickTopics}
+                      onToggleTopic={(value) => setPickTopics((items) => (
+                        items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
+                      ))}
+                      years={years}
+                      selectedYears={pickYears}
+                      onToggleYear={(value) => setPickYears((items) => (
+                        items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
+                      ))}
+                      questionTypes={['选择题']}
+                      selectedTypes={pickTypes}
+                      onToggleType={(value) => setPickTypes((items) => (
+                        items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
+                      ))}
+                      onApplyTags={({ topics, years: nextYears, types }) => {
+                        setPickTopics(topics)
+                        setPickYears(nextYears)
+                        setPickTypes(types)
+                      }}
+                      keyword={pickKeyword}
+                      onKeywordChange={setPickKeyword}
+                      hasFilter={hasPickFilter}
+                      onReset={resetPickFilters}
+                      resultCount={filteredCatalog.length}
+                    />
+                  </div>
+                )}
+
+                <Tabs.Panel value="arrange" className={styles.panel}>
                 <div className={styles.arrangeTools}>
                   <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
                   <button type="button" className="bh-btn bh-btn-ghost" aria-expanded={showFillBar}
@@ -748,101 +826,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 })}
               </Tabs.Panel>
 
-              <Tabs.Panel value="pick" className={styles.panel}>
-                <div className={styles.pickerFilters}>
-                  <div className={styles.pickerRow}>
-                    <SearchInput
-                      value={pickKeyword}
-                      onChange={(e) => setPickKeyword(e.target.value)}
-                      onClear={() => setPickKeyword('')}
-                      placeholder="搜索题号、题干或知识点"
-                      aria-label="搜索题库"
-                    />
-                    <button type="button" aria-pressed={pickFavOnly}
-                      className={`bh-chip${pickFavOnly ? ' is-on' : ''}`}
-                      onClick={() => setPickFavOnly((v) => !v)}>只看收藏</button>
-                  </div>
-                  <div className={styles.pickerRow}>
-                    <SegmentedSlider variant="gray" role="group" aria-label="科目筛选">
-                      {['全部', ...SUBJECT_LIST].map((subject) => (
-                        <button key={subject} type="button" aria-pressed={pickSubject === subject} onClick={() => {
-                          setPickSubject(subject)
-                          setPickTopic('全部')
-                        }}>{subject}</button>
-                      ))}
-                    </SegmentedSlider>
-                  </div>
-                  <div className={styles.filterSelects}>
-                    <select className="bh-input" aria-label="筛选知识点" value={pickTopic}
-                      onChange={(e) => setPickTopic(e.target.value)}>
-                      <option value="全部">全部知识点</option>
-                      {topics.map((topic) => <option key={topic} value={topic}>{topic}</option>)}
-                    </select>
-                    <select className="bh-input" aria-label="筛选年份" value={pickYear}
-                      onChange={(e) => setPickYear(e.target.value)}>
-                      <option value="">全部年份</option>
-                      {years.map((year) => <option key={year} value={String(year)}>{year} 年</option>)}
-                    </select>
-                    <select className="bh-input" aria-label="筛选难度" value={pickDifficulty}
-                      onChange={(e) => setPickDifficulty(e.target.value)}>
-                      <option value="全部">全部难度</option>
-                      {(['简单', '中等', '较难'] as const).map((level) => (
-                        <option key={level} value={level}>{levelLabel(level)}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div ref={pickerResultsRef} className={styles.pickerToolbar}>
-                  <span role="status">{filteredCatalog.length} 道匹配题目</span>
-                  <div className={styles.pickerActions}>
-                    <button type="button" className="bh-btn bh-btn-ghost" disabled={pageIds.length === 0}
-                      onClick={togglePageQuestions}>{pageSelected ? '取消本页全选' : '全选本页'}</button>
-                    {isCreate && (
-                      <Menu.Root>
-                        <Menu.Trigger className="bh-btn bh-btn-ghost">自动组卷 ▾</Menu.Trigger>
-                        <Menu.Portal>
-                          <Menu.Positioner className={styles.quickBuildPositioner} align="end" sideOffset={6}>
-                            <Menu.Popup className={styles.quickBuildOptions}>
-                              <Menu.Item className={styles.quickBuildOption} disabled={!filteredCatalog.length}
-                                onClick={() => setBuilderMode('filtered')}>按筛选结果组卷</Menu.Item>
-                              <Menu.Item className={styles.quickBuildOption} disabled={!choiceCatalog.length}
-                                onClick={() => setBuilderMode('random')}>随机组卷</Menu.Item>
-                            </Menu.Popup>
-                          </Menu.Positioner>
-                        </Menu.Portal>
-                      </Menu.Root>
-                    )}
-                  </div>
-                </div>
-                {pageIds.length === 0 && <div className="bh-empty">没有匹配的题目</div>}
-                <div className={styles.pickerList}>
-                  {pickerPagination.items.map((q: Question) => {
-                    const code = libraryQuestionCode(q)
-                    return (
-                      <label key={q.id} className={styles.pickerItem}>
-                        <input type="checkbox" checked={selectedSet.has(q.id)} onChange={() => toggleQuestion(q.id)} />
-                        <div className={styles.pickerBody}>
-                          <QuestionMarkdown text={q.stem} singleLine />
-                          <div className={styles.pickerMeta}>
-                            {[code, q.subject, q.year === 2027 ? '2027年' : q.year && `${q.year} 年`, q.level !== '未标注' && levelLabel(q.level)]
-                              .filter(Boolean).join(' · ')}
-                          </div>
-                          {q.topics && q.topics.length > 0 && (
-                            <p className={styles.topicText} title={q.topics.join('、')}>{q.topics.join('、')}</p>
-                          )}
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-                <Pagination page={pickerPagination.page} pageCount={pickerPagination.pageCount} label="选题分页"
-                  onChange={(page) => {
-                    if (page === pickerPagination.page) return
-                    pickerPagination.setPage(page)
-                    pickerResultsRef.current?.scrollIntoView({ block: 'start' })
-                  }} />
-              </Tabs.Panel>
-
               <Tabs.Panel value="settings" className={styles.panel}>
                 <div className={styles.settingsGrid}>
                   <fieldset className={styles.settingGroup}>
@@ -953,44 +936,125 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   </fieldset>
                 </div>
               </Tabs.Panel>
+              </div>
+
+              <Tabs.Panel value="pick" className={styles.pickListPanel}>
+                {pageIds.length === 0 ? (
+                  <div className={`bh-empty ${styles.pickEmptyCard}`}>
+                    <b>没有匹配的题目</b>
+                    换个关键词或科目试试
+                    {hasPickFilter && (
+                      <button type="button" className="bh-btn bh-btn-ghost" onClick={resetPickFilters}>重置筛选</button>
+                    )}
+                  </div>
+                ) : (
+                  <div ref={pickerResultsRef} className={libStyles.listCard}>
+                    <div className={styles.pickerToolbar}>
+                      <span role="status">当前页 {pageIds.length} 题 · 已选 <b>{flatQuestionIds.length}</b> 题</span>
+                      <div className={styles.pickerActions}>
+                        <button type="button" className="bh-btn bh-btn-ghost" disabled={pageIds.length === 0}
+                          onClick={togglePageQuestions}>{pageSelected ? '取消本页全选' : '全选本页'}</button>
+                      </div>
+                    </div>
+                    <div className="bh-lib-list">
+                      {pickerPagination.items.map((q: Question) => {
+                        const code = libraryQuestionCode(q)
+                        const subjectTags = new Set(
+                          [q.subject, ...(q.topics ?? [])].filter((tag) => tag && tag !== '综合应用题'),
+                        )
+                        const levelTone = q.level === '较难' ? 'red' : q.level === '中等' ? 'amber' : undefined
+                        const checked = selectedSet.has(q.id)
+                        return (
+                          <label key={q.id} className={`bh-lib-item ${styles.pickerLibItem}${checked ? ` ${styles.pickerLibItemOn}` : ''}`}>
+                            <input
+                              type="checkbox"
+                              className={styles.pickerCheckbox}
+                              checked={checked}
+                              onChange={() => toggleQuestion(q.id)}
+                            />
+                            {code && <span className={`bh-lib-no ${libStyles.questionCode}`}>{code}</span>}
+                            <span className="bh-lib-main min-w-0 overflow-hidden">
+                              <QuestionMarkdown className="bh-lib-stem" text={q.stem} singleLine />
+                              <span className={libStyles.questionTags}>
+                                {q.level !== '未标注' && (
+                                  <span className={tagChipStyles.chip} data-tone={levelTone}>{levelLabel(q.level)}</span>
+                                )}
+                                {[...subjectTags].map((tag) => (
+                                  <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
+                                ))}
+                                {q.year !== undefined && (
+                                  <span className={tagChipStyles.chip} data-tone="orange">{q.year === 2027 ? '2027年' : `${q.year} 年`}</span>
+                                )}
+                                <span className={tagChipStyles.chip} data-tone="orange">选择题</span>
+                                {q.number !== undefined && (
+                                  <span className={tagChipStyles.chip} data-tone="orange">第 {q.number} 题</span>
+                                )}
+                              </span>
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                    <Pagination
+                      variant="library"
+                      page={pickerPagination.page}
+                      pageCount={pickerPagination.pageCount}
+                      label="选题分页"
+                      onChange={(page) => {
+                        if (page === pickerPagination.page) return
+                        pickerPagination.setPage(page)
+                        pickerResultsRef.current?.scrollIntoView({ block: 'start' })
+                      }}
+                    />
+                  </div>
+                )}
+              </Tabs.Panel>
             </Tabs.Root>
 
-            <aside className={`v3-card ${styles.statCard}`} aria-label="试卷概览">
-              <h2>试卷概览</h2>
-              <dl className={styles.kpiGrid}>
-                <div className={styles.kpi}><dt>已选题目</dt><dd>{flatQuestionIds.length}<span> 题</span></dd></div>
-                <div className={styles.kpi}><dt>卷面总分</dt><dd>{totalPoints}<span> 分</span></dd></div>
-              </dl>
+            <aside className={`v3-card ${styles.statCard}`} aria-label="试卷蓝图">
+              <div className={styles.blueprintRingWrap}>
+                <div
+                  className={styles.blueprintRing}
+                  style={{
+                    background: `conic-gradient(var(--grape) ${Math.min(100, Math.round((flatQuestionIds.length / BLUEPRINT_TARGET_COUNT) * 100)) * 3.6}deg, var(--cream) 0)`,
+                  }}
+                >
+                  <div className={styles.blueprintRingInner}>{flatQuestionIds.length}</div>
+                </div>
+                <div className={styles.blueprintHeadText}>
+                  <h2>试卷蓝图</h2>
+                  <p>满分 {totalPoints} 分 · 预计 {flatQuestionIds.length || timed ? `${estimatedMinutes} 分钟` : '—'}</p>
+                </div>
+              </div>
+
+              <div className={styles.barGroup}>
+                <div className={styles.statLabel}>科目占比</div>
+                {subjectStats.map((s) => (
+                  <div key={s.name} className={styles.barItem}>
+                    <div className={styles.barHead}><span>{s.name}</span><span>{s.count} 题 · {s.pct}%</span></div>
+                    <div className={styles.barTrack}><div className={styles.barFill} style={{ width: `${s.pct}%` }} /></div>
+                  </div>
+                ))}
+              </div>
+
+              {flatQuestionIds.length > 0 && (
+                <div className={styles.barGroup}>
+                  <div className={styles.statLabel}>难度分布</div>
+                  {difficultyStats.map((d) => (
+                    <div key={d.key} className={styles.barItem}>
+                      <div className={styles.barHead}><span>{d.label}</span><span>{d.count} 题 · {d.pct}%</span></div>
+                      <div className={styles.barTrack}><div className={`${styles.barFill} ${d.barClass}`} style={{ width: `${d.pct}%` }} /></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <dl className={styles.ruleSummary}>
                 <div><dt>及格线</dt><dd>{passPercent ? `${passPoints} 分（${passPercent}%）` : '未设置'}</dd></div>
                 <div><dt>{timed ? '整卷限时' : '预计耗时'}</dt><dd>{flatQuestionIds.length || timed ? `${estimatedMinutes} 分钟` : '—'}</dd></div>
                 <div><dt>判分时机</dt><dd>{gradingMode === 'after_submit' ? '交卷后判分' : '即时判分'}</dd></div>
                 <div><dt>乱序</dt><dd>{shuffleQuestions ? '题目乱序' : '固定题序'} · {shuffleOptions ? '选项乱序' : '固定选项'}</dd></div>
               </dl>
-              {flatQuestionIds.length > 0 && (
-                <details className={styles.statDetails}>
-                  <summary>科目与难度分布</summary>
-                  <div className={styles.barGroup}>
-                    <div className={styles.statLabel}>科目占比</div>
-                    {subjectStats.map((s) => (
-                      <div key={s.name} className={styles.barItem}>
-                        <div className={styles.barHead}><span>{s.name}</span><span>{s.count} 题 ({s.pct}%)</span></div>
-                        <div className={styles.barTrack}><div className={styles.barFill} style={{ width: `${s.pct}%` }} /></div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className={styles.barGroup}>
-                    <div className={styles.statLabel}>难度分布</div>
-                    {difficultyStats.map((d) => (
-                      <div key={d.key} className={styles.barItem}>
-                        <div className={styles.barHead}><span>{d.label}</span><span>{d.count} 题 ({d.pct}%)</span></div>
-                        <div className={styles.barTrack}><div className={`${styles.barFill} ${d.barClass}`} style={{ width: `${d.pct}%` }} /></div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
               <Link className={styles.relatedLink} to={libraryMinePath}>前往自建题库 ↗</Link>
             </aside>
           </div>

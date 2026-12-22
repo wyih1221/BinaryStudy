@@ -41,31 +41,63 @@
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 264px;
+  grid-template-columns: minmax(0, 1fr) 296px;
   gap: 16px;
   align-items: start;
+}
+
+.editorCol {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
 }
 
 .editorCard {
   min-width: 0;
 }
 
-.editorTitle {
+.filterBody {
+  padding: 14px 18px 16px;
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.pickListPanel {
+  min-width: 0;
+}
+
+.pickListPanel[hidden] {
+  display: none;
+}
+
+.pickEmptyCard {
+  border-radius: 14px;
+}
+
+.editorHeadBar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.titleInlineInput {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .tabsList {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-inline: 20px;
-  border-bottom: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cream);
 }
 
 .tab {
@@ -74,20 +106,22 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  min-height: 44px;
-  padding: 6px;
+  height: 32px;
+  padding: 0 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 9px;
   background: transparent;
-  color: var(--ink-soft);
-  font-size: 14px;
+  color: var(--ink-faint);
+  font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .tab[data-active] {
-  border-bottom-color: var(--grape);
-  color: var(--grape-deep);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.08);
 }
 
 .tabCount {
@@ -309,91 +343,26 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 题库选题 Tab */
-.pickerFilters {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.pickerRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.pickerRow :global(.seg-track) {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.pickerRow :global(.seg-track)::-webkit-scrollbar {
-  display: none;
-}
-
-.pickerRow :global(.v41-tb-search) {
-  flex: 1 1 200px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.pickerList {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pickerItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--paper);
+/* 题库选题 Tab（复用官方题库筛选与列表样式） */
+.pickerLibItem {
   cursor: pointer;
-  min-width: 0;
 }
 
-.pickerItem:has(input:focus-visible) {
+.pickerLibItem:has(input:focus-visible) {
   outline: 2px solid var(--grape);
   outline-offset: 2px;
 }
 
-.pickerItem:has(input:checked) {
-  border-color: var(--grape);
-  background: color-mix(in srgb, var(--grape) 4%, var(--paper));
+.pickerLibItemOn {
+  border-color: var(--grape) !important;
+  background: color-mix(in srgb, var(--grape) 4%, var(--paper)) !important;
 }
 
-.pickerItem input {
+.pickerCheckbox {
   flex: none;
   width: 16px;
   height: 16px;
-  margin-top: 3px;
   accent-color: var(--grape);
-}
-
-.pickerBody {
-  min-width: 0;
-  flex: 1;
-  display: grid;
-  gap: 5px;
-}
-
-.filterSelects {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.filterSelects > select {
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
 }
 
 .pickerToolbar {
@@ -402,51 +371,24 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  padding: 0 2px 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
   color: var(--ink-soft);
   font-size: 13px;
   scroll-margin-top: 76px;
 }
 
-.quickBuildPositioner {
-  z-index: 40;
+.pickerToolbar b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.toolsDetails > summary,
-.statDetails > summary {
+.toolsDetails > summary {
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-}
-
-.quickBuildOptions {
-  display: grid;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  box-shadow: var(--shadow-sm);
-}
-
-.quickBuildOption {
-  padding: 8px 10px;
-  border-radius: 8px;
-  color: var(--ink);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.quickBuildOption[data-highlighted] {
-  background: var(--grape-soft);
-  outline: none;
-}
-
-.quickBuildOption[data-disabled] {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .toolsDetails {
@@ -619,48 +561,60 @@
   color: var(--ink);
 }
 
-.kpiGrid {
+.blueprintRingWrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.blueprintRing {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 0;
-  border-block: 1px solid var(--line);
+  place-items: center;
+  flex: none;
 }
 
-.kpi {
-  padding: 12px 0;
-}
-
-.kpi + .kpi {
-  padding-inline-start: 14px;
-  border-inline-start: 1px solid var(--line);
-}
-
-.kpi dd {
-  margin: 4px 0 0;
+.blueprintRingInner {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--paper);
   color: var(--ink);
-  font-size: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
-.kpi dt,
-.kpi span,
+.blueprintHeadText {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.blueprintHeadText h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.blueprintHeadText p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .statLabel {
   color: var(--ink-faint);
   font-size: 12px;
-}
-
-.kpi span {
-  font-weight: 400;
-}
-
-.statDetails {
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-
-.statDetails .barGroup {
-  margin-top: 12px;
+  font-weight: 700;
 }
 
 .barGroup {
@@ -709,6 +663,8 @@
   display: grid;
   gap: 8px;
   margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   font-size: 12px;
 }
 
@@ -856,26 +812,20 @@
     justify-content: center;
   }
 
-  .editorTitle,
+  .editorHeadBar,
   .panel {
     padding-inline: 12px;
   }
 
   .tabsList {
-    padding-inline: 12px;
+    width: 100%;
   }
 
   .tab {
-    font-size: 13px;
+    flex: 1 1 0;
+    font-size: 12px;
     gap: 4px;
-  }
-
-  .filterSelects {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .filterSelects > :first-child {
-    grid-column: 1 / -1;
+    padding-inline: 6px;
   }
 
   .qRow {
