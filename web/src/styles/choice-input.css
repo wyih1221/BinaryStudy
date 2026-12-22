@@ -6,7 +6,7 @@
 input:is([type='checkbox']:not([role='switch']), [type='radio']) {
   --bs-choice-color: #1677ff;
   --bs-choice-paper: #fff;
-  --bs-choice-size: 20px;
+  --bs-choice-size: 18px;
 
   appearance: none;
   position: relative;
