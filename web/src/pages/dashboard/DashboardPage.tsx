@@ -142,36 +142,38 @@ export function DashboardPage() {
       <div ref={contentRef} className="app-page-content">
         <div className={styles.dashboard}>
           <section className={styles.hero} aria-labelledby="dashboard-greeting">
-            <div className={styles.heroIntro}>
-              <time dateTime={todayKey}>{dateLabel.format(today)}</time>
-              <h1 id="dashboard-greeting">{greeting(today.getHours())}，{user.username} <span className="inline-block">👋</span></h1>
+            <div className={styles.heroTop}>
+              <div className={styles.heroIntro}>
+                <time dateTime={todayKey}>{dateLabel.format(today)}</time>
+                <h1 id="dashboard-greeting">{greeting(today.getHours())}，{user.username} <span className="inline-block">👋</span></h1>
+              </div>
+              <dl className={styles.stats}>
+                <div><dt>连续打卡</dt><dd>{stats ? <>{stats.streakDays}<small>天</small></> : '—'}</dd></div>
+                <div><dt>总正确率</dt><dd>{stats?.accuracy == null ? '—' : <>{Math.round(stats.accuracy)}<small>%</small></>}</dd></div>
+                <div><dt>待复习</dt><dd>{wrong.length}<small>道</small></dd></div>
+              </dl>
+              {!USE_MOCK && summary.isError ? (
+                <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
+              ) : !stats && <p role="status">正在加载学习统计…</p>}
+              <section className={styles.courseSection}>
+                <header className={styles.courseHeader}>
+                  <h2>今日课程</h2>
+                  <Link to={todaySchedulePath}>查看课表 ›</Link>
+                </header>
+                {schedule.isError ? (
+                  <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void schedule.refetch()}>课表加载失败，重试</button>
+                ) : schedule.isPending ? <p role="status">正在加载课表…</p> : todayCourses.length > 0 ? (
+                  <ul className={styles.courseList}>
+                    {todayCourses.map(({ course, index, start, end, meeting }) => (
+                      <li key={course.id + '-' + index} className={styles.courseRow}>
+                        <div><strong>{course.name}</strong>{meeting.room && <small>{meeting.room}</small>}</div>
+                        <span className={styles.courseTime}>{start}–{end}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className={styles.courseRow}>{timetable ? '今天没有安排课程' : '设置课表后可在这里查看今日课程安排'}</p>}
+              </section>
             </div>
-            <dl className={styles.stats}>
-              <div><dt>连续打卡</dt><dd>{stats ? <>{stats.streakDays}<small>天</small></> : '—'}</dd></div>
-              <div><dt>总正确率</dt><dd>{stats?.accuracy == null ? '—' : <>{stats.accuracy}<small>%</small></>}</dd></div>
-              <div><dt>待复习错题</dt><dd>{wrong.length}<small>道</small></dd></div>
-            </dl>
-            {!USE_MOCK && summary.isError ? (
-              <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void summary.refetch()}>学习统计加载失败，重试</button>
-            ) : !stats && <p role="status">正在加载学习统计…</p>}
-            <section>
-              <header className={styles.courseHeader}>
-                <h2>今日课程</h2>
-                <Link to={todaySchedulePath}>查看课表 ›</Link>
-              </header>
-              {schedule.isError ? (
-                <button type="button" className={`bh-btn ${styles.glassButton}`} onClick={() => void schedule.refetch()}>课表加载失败，重试</button>
-              ) : schedule.isPending ? <p role="status">正在加载课表…</p> : todayCourses.length > 0 ? (
-                <ul className={styles.courseList}>
-                  {todayCourses.map(({ course, index, start, end, meeting }) => (
-                    <li key={course.id + '-' + index} className={styles.courseRow}>
-                      <div><strong>{course.name}</strong>{meeting.room && <small>{meeting.room}</small>}</div>
-                      <span className={styles.courseTime}>{start}–{end}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className={styles.courseRow}>{timetable ? '今天没有安排课程' : '设置课表后可在这里查看今日课程安排'}</p>}
-            </section>
             <nav className={styles.shortcuts} aria-label="学习快捷入口">
               <Link to={libraryOfficialPath} className={`bh-btn ${styles.whiteButton}`}>做官方真题 <span aria-hidden="true">→</span></Link>
               <Link to="/mistakes" className={`bh-btn ${styles.glassButton}`}>错题本</Link>
@@ -185,15 +187,15 @@ export function DashboardPage() {
               <section className={`v3-card ${styles.panelCard}`}>
                 <header className={styles.panelHeader}><h2>今日待办</h2></header>
                 <form className={styles.taskForm} onSubmit={(event) => { event.preventDefault(); addTask() }}>
-                  <input className="bh-input" aria-label="待办内容" placeholder="待办内容" value={draft}
+                  <input aria-label="待办内容" placeholder="添加今日待办" value={draft}
                     onChange={(event) => setDraft(event.target.value)} />
                   <button type="submit" className="bh-btn bh-btn-grape">添加</button>
-                  <button type="button" className={`bh-btn bh-btn-ghost ${styles.generateButton}`} onClick={generateTasks}>AI生成</button>
+                  <button type="button" className="bh-btn bh-btn-ghost" onClick={generateTasks}>AI生成</button>
                 </form>
                 {tasks.length > 0 ? (
-                  <ul className="bh-task-list">
+                  <ul className={styles.taskList}>
                     {tasks.map((task, index) => (
-                      <li key={task.at + '-' + index} className={`bh-task${task.done ? ' is-done' : ''}`}>
+                      <li key={task.at + '-' + index} className={`bh-task ${styles.taskRow}${task.done ? ' is-done' : ''}`}>
                         <button type="button" className="bh-task-chk" aria-label={'完成 ' + task.text} aria-pressed={task.done}
                           onClick={() => setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done: !item.done } : item))}>
                           {task.done && '✓'}

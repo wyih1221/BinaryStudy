@@ -70,7 +70,7 @@ function useChart<T>(data: T, buildOptions: (data: T, colors: Palette) => ChartO
 
 function trendOptions(rows: DailyStats[], colors: Palette): ChartOptions {
   return {
-    grid: { left: 34, right: 16, top: 10, bottom: 26 },
+    grid: { left: 32, right: 14, top: 12, bottom: 24 },
     xAxis: {
       type: 'category',
       boundaryGap: false,
@@ -97,15 +97,20 @@ function trendOptions(rows: DailyStats[], colors: Palette): ChartOptions {
     series: [{
       type: 'line',
       smooth: true,
-      showSymbol: false,
-      data: rows.map(({ count }) => count),
+      showSymbol: rows.length <= 28,
+      symbol: 'circle',
+      symbolSize: 6,
+      lineStyle: { width: 2.8, color: colors.accent },
+      data: rows.map(({ count }, index) => index === rows.length - 1
+        ? { value: count, symbolSize: 10, itemStyle: { color: colors.paper, borderColor: colors.accent, borderWidth: 3 } }
+        : count),
       itemStyle: { color: colors.accent },
       areaStyle: {
         color: new graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: colors.accent },
+          { offset: 0, color: '#6366f1' },
           { offset: 1, color: colors.paper },
         ]),
-        opacity: 0.38,
+        opacity: 0.28,
       },
     }],
   }
@@ -162,7 +167,7 @@ export function LeaderboardChart({ rows, unit }: BoardChartData) {
         {rows.map(({ id, rank, name, value, me }, index) => (
           <li key={id}>
             <span className={styles.orbitRank} style={{ color: orbitColors[index] }} aria-label={`第 ${rank} 名`}>{rank}</span>
-            <span>{me ? `${name}（我）` : name}</span>
+            <span className={`${styles.orbitName}${me ? ' ' + styles.isMe : ''}`} title={name}>{me ? `${name}（我）` : name}</span>
             <strong>{value} {unit}</strong>
           </li>
         ))}

@@ -18,6 +18,8 @@ async function readMyClasses() {
   }
 }
 
+const rankColors = ['#f59e0b', '#6366f1', '#10b981', '#3b82f6', '#a855f7']
+
 export const dashboardClassesQuery = (userId: number | undefined) => ({
   queryKey: ['leaderboard-classes', userId],
   queryFn: readMyClasses,
@@ -75,16 +77,19 @@ export function DashboardLeaderboard({ userId, metric }: { userId?: number; metr
             <p>暂无上榜记录</p>
           ) : metric === 'checkin' ? (
             <ol className={styles.barList} aria-label="打卡榜名次">
-              {rows.map(({ id, rank, name, value, me }) => (
-                <li key={id}>
-                  <span className={styles.barRank} aria-label={`第 ${rank} 名`}>{rank}</span>
-                  <span title={name} className={styles.boardName}>{me ? name + '（我）' : name}</span>
-                  <span className={styles.barTrack} aria-hidden="true">
-                    <span style={{ width: Math.max(0, value) / Math.max(1, rows[0].value) * 100 + '%' }} />
-                  </span>
-                  <strong>{value} 天</strong>
-                </li>
-              ))}
+              {rows.map(({ id, rank, name, value, me }, index) => {
+                const color = rankColors[index % rankColors.length]
+                return (
+                  <li key={id}>
+                    <span className={styles.barRank} style={{ background: color }} aria-label={`第 ${rank} 名`}>{rank}</span>
+                    <span title={name} className={`${styles.boardName}${me ? ' ' + styles.isMe : ''}`}>{me ? name + ' (我)' : name}</span>
+                    <span className={styles.barTrack} aria-hidden="true">
+                      <span style={{ width: Math.max(0, value) / Math.max(1, rows[0].value) * 100 + '%', background: color }} />
+                    </span>
+                    <strong>{value}天</strong>
+                  </li>
+                )
+              })}
             </ol>
           ) : (
             <Suspense fallback={<p role="status">正在加载图表…</p>}>

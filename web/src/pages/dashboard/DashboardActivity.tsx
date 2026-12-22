@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { useDailyStats } from '../../api/stats'
 import { USE_MOCK } from '../../api/http'
 import { usePracticeStore } from '../../stores/practice'
@@ -18,8 +18,9 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
   const thisYear = Number(today.slice(0, 4))
   const firstYear = Number(statsDate.format(new Date(registeredAt)).slice(0, 4))
   const [year, setYear] = useState(thisYear)
-  const [days, setDays] = useState(30)
-  const [hovered, setHovered] = useState<string>()
+  const [days, setDays] = useState(14)
+  const [hovered, setHovered] = useState<{ date: string; x: number; y: number }>()
+  const heatmapRef = useRef<HTMLDivElement>(null)
   const recent = useDailyStats({ days: 366 }, today)
   const past = useDailyStats({ year }, today, year !== thisYear)
   const heatmap = year === thisYear ? recent : past
@@ -45,7 +46,7 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
   const start = Date.UTC(year, 0, 1)
   const totalDays = (Date.UTC(year + 1, 0, 1) - start) / dayMs
   const counts = new Map(heatmap.data?.map(({ date, count }) => [date, count]))
-  const activeDate = hovered && hovered.startsWith(String(year)) ? hovered : undefined
+  const activeDate = hovered && hovered.date.startsWith(String(year)) ? hovered : undefined
   const cellLabel = (date: string, count: number) => date + ' · ' + (count ? count + ' 题' : '未打卡')
 
   return (
@@ -64,7 +65,7 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
       <section className={`v3-card ${styles.panelCard}`}>
         <header className={styles.panelHeader}>
           <h2>打卡热力图</h2>
-          <select className="bh-select" aria-label="选择年份" value={year}
+          <select className={styles.yearSelect} aria-label="选择年份" value={year}
             onChange={(event) => { setYear(Number(event.target.value)); setHovered(undefined) }}>
             {Array.from({ length: thisYear - firstYear + 1 }, (_, index) => thisYear - index)
               .map((option) => <option key={option} value={option}>{option} 年</option>)}
@@ -73,7 +74,7 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
         {heatmap.isError ? (
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void heatmap.refetch()}>热力图加载失败，重试</button>
         ) : USE_MOCK || heatmap.data ? (
-          <div className={styles.heatmap}>
+          <div ref={heatmapRef} className={styles.heatmap}>
             <div className={styles.heatGrid} role="group" aria-label={year + ' 年打卡热力图'} onMouseLeave={() => setHovered(undefined)}>
               {Array.from({ length: totalDays }, (_, index) => {
                 const date = dateAt(start + index * dayMs)
@@ -82,17 +83,26 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
                 if (count === undefined && !USE_MOCK) throw new Error('缺少每日打卡统计 ' + date)
                 const value = count ?? 0
                 const level = value === 0 ? 0 : value < 5 ? 1 : value < 15 ? 2 : value < 30 ? 3 : 4
+                const updateTip = (cell: HTMLSpanElement) => {
+                  const box = heatmapRef.current?.getBoundingClientRect()
+                  if (!box) return
+                  const rect = cell.getBoundingClientRect()
+                  const x = Math.min(Math.max(66, rect.left + rect.width / 2 - box.left), box.width - 66)
+                  setHovered({ date, x, y: rect.top - box.top })
+                }
                 return <span key={date} role="img" aria-label={cellLabel(date, value)}
                   className={`${styles.heatCell} ${levels[level]}`}
-                  onMouseEnter={() => setHovered(date)} onClick={() => setHovered(date)} />
+                  onMouseEnter={(event) => updateTip(event.currentTarget)}
+                  onClick={(event) => updateTip(event.currentTarget)} />
               })}
             </div>
+            {activeDate && (
+              <span className={styles.heatTooltip} role="tooltip"
+                style={{ left: activeDate.x, top: activeDate.y }}>
+                {cellLabel(activeDate.date, (USE_MOCK ? mockCounts : counts).get(activeDate.date) ?? 0)}
+              </span>
+            )}
             <div className={styles.heatFooter}>
-              {activeDate && (
-                <span className={styles.heatTooltip} role="tooltip">
-                  {cellLabel(activeDate, (USE_MOCK ? mockCounts : counts).get(activeDate) ?? 0)}
-                </span>
-              )}
               <div className={styles.heatLegend} aria-label="打卡数量从少到多">
                 少 {levels.map((level) => <span key={level} className={level} />)} 多
               </div>
