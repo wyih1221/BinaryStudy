@@ -4,8 +4,9 @@
   --radius: 6.25em;
   --circle-size: 3.375em;
   --circle-offset: calc((2.5em - var(--circle-size)) / 2);
-  --cloud-color: #f3fdff;
-  --back-cloud-color: #aacadf;
+  --cloud-color: var(--grape-soft);
+  --back-cloud-color: color-mix(in srgb, var(--grape) 24%, var(--grape-soft));
+  --halo-color: color-mix(in srgb, var(--cloud-color) 13%, transparent);
   --transition: .22s cubic-bezier(0, -.02, .4, 1.15);
   position: relative;
   display: block;
@@ -34,8 +35,7 @@
   height: 2.5em;
   overflow: hidden;
   border-radius: var(--radius);
-  background-color: #3d7eae;
-  box-shadow: 0 -.062em .062em rgb(0 0 0 / 25%), 0 .062em .125em rgb(255 255 255 / 94%);
+  background-color: color-mix(in srgb, var(--grape) 56%, var(--grape-soft));
   transition: background-color var(--transition);
 }
 
@@ -45,7 +45,7 @@
   z-index: 1;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 .05em .187em rgb(0 0 0 / 25%), inset 0 .05em .187em rgb(0 0 0 / 25%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--grape) 38%, var(--line));
 }
 
 .checkbox:focus-visible + .track {
@@ -63,12 +63,10 @@
   width: var(--circle-size);
   height: var(--circle-size);
   border-radius: var(--radius);
-  background-color: rgb(255 255 255 / 10%);
+  background-color: var(--halo-color);
   box-shadow:
-    inset 0 0 0 3.375em rgb(255 255 255 / 10%),
-    inset 0 0 0 3.375em rgb(255 255 255 / 10%),
-    0 0 0 .625em rgb(255 255 255 / 10%),
-    0 0 0 1.25em rgb(255 255 255 / 10%);
+    0 0 0 .625em var(--halo-color),
+    0 0 0 1.25em var(--halo-color);
   transform: translateX(calc(var(--travel) + var(--hover-offset)));
   transition: transform var(--transition);
   pointer-events: none;
@@ -86,11 +84,10 @@
   margin: auto;
   overflow: hidden;
   border-radius: var(--radius);
-  background-color: #ecca2f;
+  background-color: color-mix(in srgb, var(--mango) 44%, var(--mango-soft));
   box-shadow:
-    inset .062em .062em .062em rgb(254 255 239 / 61%),
-    inset 0 -.062em .062em #a1872a,
-    .062em .125em .125em rgb(0 0 0 / 25%);
+    inset 0 0 0 1px color-mix(in srgb, var(--mango-deep) 30%, transparent),
+    0 1px 2px rgb(0 0 0 / 20%);
   pointer-events: auto;
 }
 
@@ -100,8 +97,8 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background-color: #c4c9d1;
-  box-shadow: inset .062em .062em .062em rgb(254 255 239 / 61%), inset 0 -.062em .062em #969696;
+  background-color: color-mix(in srgb, var(--grape-deep) 45%, var(--ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--grape) 40%, transparent);
   transform: translateX(100%);
   transition: transform var(--transition);
 }
@@ -113,8 +110,7 @@
   width: .25em;
   height: .25em;
   border-radius: var(--radius);
-  background-color: #959db1;
-  box-shadow: inset 0 .0312em .062em rgb(0 0 0 / 25%);
+  background-color: color-mix(in srgb, var(--grape) 58%, var(--paper));
 }
 
 .spot:nth-child(2) {
@@ -157,13 +153,14 @@
   left: .312em;
   width: 2.75em;
   height: auto;
-  color: #fff;
+  color: var(--grape-deep);
   transform: translateY(calc(-50% - 3.75em));
   transition: transform var(--transition);
 }
 
 .checkbox:checked + .track {
-  background-color: #1d1f2c;
+  --halo-color: color-mix(in srgb, var(--grape) 13%, transparent);
+  background-color: color-mix(in srgb, var(--grape) 18%, var(--grape-soft));
 }
 
 .checkbox:checked + .track .circle {
