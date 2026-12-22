@@ -229,7 +229,7 @@ export function RecordsPage() {
                         className="mt-0.5 block truncate text-[11px] not-italic"
                         style={{ color: 'var(--ink-faint)' }}
                       >
-                        {question.subject} · {question.chapter} · 你的答案 {rec.pick} ·{' '}
+                        {question.subject} · 你的答案 {rec.pick} ·{' '}
                         {fromNow(rec.at)}
                       </em>
                     </div>

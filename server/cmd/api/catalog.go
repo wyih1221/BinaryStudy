@@ -20,7 +20,6 @@ type catalogQuestion struct {
 	sortOrder   int
 	ID          string          `json:"id"`
 	Subject     string          `json:"subject"`
-	Chapter     string          `json:"chapter"`
 	Type        string          `json:"type"`
 	Level       string          `json:"level"`
 	Stem        string          `json:"stem"`
@@ -34,7 +33,7 @@ type catalogQuestion struct {
 	SourceURL   *string         `json:"sourceUrl,omitempty"`
 }
 
-const catalogSelect = "SELECT q.id,d.subject,d.chapter,d.question_type,d.difficulty,d.stem,d.options,q.answer,d.explanation,d.exam_year,d.exam_number,d.source_url,d.sort_order," +
+const catalogSelect = "SELECT q.id,d.subject,d.question_type,d.difficulty,d.stem,d.options,q.answer,d.explanation,d.exam_year,d.exam_number,d.source_url,d.sort_order," +
 	"COALESCE((SELECT JSON_ARRAYAGG(t.topic) FROM practice_question_topic t WHERE t.question_id=q.id),JSON_ARRAY()) " +
 	"FROM practice_question q JOIN practice_question_detail d ON d.question_id=q.id"
 
@@ -47,7 +46,7 @@ type catalogScanner interface {
 func scanCatalogQuestion(row catalogScanner) (catalogQuestion, error) {
 	var q catalogQuestion
 	var options, topics []byte
-	err := row.Scan(&q.ID, &q.Subject, &q.Chapter, &q.Type, &q.Level, &q.Stem, &options, &q.Answer, &q.Explanation, &q.Year, &q.Number, &q.SourceURL, &q.sortOrder, &topics)
+	err := row.Scan(&q.ID, &q.Subject, &q.Type, &q.Level, &q.Stem, &options, &q.Answer, &q.Explanation, &q.Year, &q.Number, &q.SourceURL, &q.sortOrder, &topics)
 	if err != nil {
 		return q, err
 	}
@@ -119,7 +118,7 @@ func listCatalogQuestions(db *sql.DB) gin.HandlerFunc {
 		conditions := []string{catalogScope}
 		args := []any{}
 		for _, filter := range []struct{ key, column string }{
-			{"subject", "d.subject"}, {"chapter", "d.chapter"}, {"difficulty", "d.difficulty"}, {"type", "d.question_type"},
+			{"subject", "d.subject"}, {"difficulty", "d.difficulty"}, {"type", "d.question_type"},
 		} {
 			if value := strings.TrimSpace(c.Query(filter.key)); value != "" {
 				conditions = append(conditions, filter.column+"=?")
@@ -140,9 +139,9 @@ func listCatalogQuestions(db *sql.DB) gin.HandlerFunc {
 			args = append(args, examYear)
 		}
 		if keyword != "" {
-			search := "(LOCATE(?,CONCAT_WS(' ',d.subject,d.chapter))>0" +
+			search := "(LOCATE(?,d.subject)>0 OR EXISTS (SELECT 1 FROM practice_question_topic t WHERE t.question_id=d.question_id AND LOCATE(?,t.topic)>0)" +
 				" OR (d.exam_year IS NULL AND LOCATE(?,CONCAT_WS(' ',d.stem,d.explanation,CAST(d.options AS CHAR CHARACTER SET utf8mb4)))>0)"
-			args = append(args, keyword, keyword)
+			args = append(args, keyword, keyword, keyword)
 			if ids := exambank.MatchingIDs(keyword); len(ids) > 0 {
 				search += " OR d.question_id IN (?" + strings.Repeat(",?", len(ids)-1) + ")"
 				for _, id := range ids {

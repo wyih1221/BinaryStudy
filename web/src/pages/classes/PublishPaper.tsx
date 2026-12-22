@@ -43,7 +43,7 @@ export function PublishPaper({ classId, onClose, onPublish }: {
     queryFn: async () => {
       if (source === 'custom') {
         const result = await customQuestionApi.list({
-          keyword: search, subject: '', chapter: '', type: '', difficulty: '', topic: '', sort: 'newest',
+          keyword: search, subject: '', type: '', difficulty: '', topic: '', sort: 'newest',
         }, page)
         return { items: result.items.map((q): Pick => ({ key: 'custom-' + q.id, customId: q.id, label: q.stem, points: 2 })), hasMore: result.hasMore }
       }

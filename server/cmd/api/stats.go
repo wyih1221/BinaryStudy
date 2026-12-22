@@ -34,9 +34,9 @@ type subjectStats struct {
 	statsCounts
 }
 
-type chapterStats struct {
+type topicStats struct {
 	Subject string `json:"subject"`
-	Chapter string `json:"chapter"`
+	Topic   string `json:"topic"`
 	statsCounts
 }
 
@@ -50,7 +50,7 @@ type statsAction func(*gin.Context, context.Context, *sql.Tx, int64, time.Time) 
 func statsRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/stats/summary", statsEndpoint(db, secret, readStatsSummary))
 	router.GET("/api/stats/heatmap", statsEndpoint(db, secret, readStatsHeatmap))
-	router.GET("/api/stats/weak", statsEndpoint(db, secret, readWeakChapters))
+	router.GET("/api/stats/weak", statsEndpoint(db, secret, readWeakTopics))
 	router.GET("/api/leaderboard", statsEndpoint(db, secret, readLeaderboard))
 }
 
@@ -84,6 +84,7 @@ func readStatsSummary(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	rows, err := tx.QueryContext(ctx,
 		"SELECT d.subject,COUNT(*),SUM(a.is_correct),SUM(a.created_at>=?) "+
 			"FROM answer_record a LEFT JOIN practice_question_detail d ON d.question_id=a.question_id "+
+			"JOIN practice_question_topic t ON t.question_id=d.question_id "+
 			"WHERE a.user_id=? AND a.created_at<? GROUP BY d.subject", today.UTC(), userID, tomorrow)
 	if err != nil {
 		return nil, err
@@ -178,26 +179,26 @@ func readStatsHeatmap(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	return gin.H{"items": items}, nil
 }
 
-func readWeakChapters(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
+func readWeakTopics(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
 	limit, err := strconv.Atoi(c.DefaultQuery("limit", "10"))
 	if err != nil || limit < 1 || limit > 50 {
-		badAccountInput(c, "章节数量须在 1 至 50 之间")
+		badAccountInput(c, "知识点数量须在 1 至 50 之间")
 		return nil, nil
 	}
 	rows, err := tx.QueryContext(ctx,
-		"SELECT d.subject,d.chapter,COUNT(*),SUM(a.is_correct) "+
+		"SELECT d.subject,t.topic,COUNT(*),SUM(a.is_correct) "+
 			"FROM answer_record a JOIN practice_question_detail d ON d.question_id=a.question_id "+
-			"WHERE a.user_id=? AND a.created_at<? GROUP BY d.subject,d.chapter "+
-			"ORDER BY CAST(SUM(a.is_correct) AS DECIMAL(32,12))/COUNT(*),COUNT(*) DESC,d.subject,d.chapter LIMIT ?",
+			"WHERE a.user_id=? AND a.created_at<? GROUP BY d.subject,t.topic "+
+			"ORDER BY CAST(SUM(a.is_correct) AS DECIMAL(32,12))/COUNT(*),COUNT(*) DESC,d.subject,t.topic LIMIT ?",
 		userID, today.AddDate(0, 0, 1).UTC(), limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := make([]chapterStats, 0, limit)
+	items := make([]topicStats, 0, limit)
 	for rows.Next() {
-		var item chapterStats
-		if err := rows.Scan(&item.Subject, &item.Chapter, &item.TotalCount, &item.CorrectCount); err != nil {
+		var item topicStats
+		if err := rows.Scan(&item.Subject, &item.Topic, &item.TotalCount, &item.CorrectCount); err != nil {
 			return nil, err
 		}
 		item.calculateAccuracy()

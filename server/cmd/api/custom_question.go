@@ -35,7 +35,6 @@ type customContent struct {
 type customQuestionInput struct {
 	Type       string `json:"type"`
 	Subject    string `json:"subject"`
-	Chapter    string `json:"chapter"`
 	Difficulty int    `json:"difficulty"`
 	Stem       string `json:"stem"`
 	customContent
@@ -54,7 +53,7 @@ type customInputError string
 
 func (err customInputError) Error() string { return string(err) }
 
-const selectCustomQuestion = "SELECT id,question_type,subject,chapter,difficulty,stem,content,created_at,updated_at FROM custom_question"
+const selectCustomQuestion = "SELECT id,question_type,subject,difficulty,stem,content,created_at,updated_at FROM custom_question"
 
 func customQuestionRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/me/questions", customQuestionEndpoint(db, secret, http.StatusOK, listCustomQuestions))
@@ -120,7 +119,6 @@ func customQuestionFailure(c *gin.Context, err error) {
 func normalizeCustomQuestion(q *customQuestionInput) error {
 	q.Type = strings.TrimSpace(q.Type)
 	q.Subject = strings.TrimSpace(q.Subject)
-	q.Chapter = strings.TrimSpace(q.Chapter)
 	q.Stem = strings.TrimSpace(q.Stem)
 	q.Answer = strings.TrimSpace(q.Answer)
 	q.Analysis = strings.TrimSpace(q.Analysis)
@@ -131,9 +129,9 @@ func normalizeCustomQuestion(q *customQuestionInput) error {
 	default:
 		return customInputError("请选择 408 科目")
 	}
-	if q.Stem == "" || utf8.RuneCountInString(q.Stem) > 8000 || utf8.RuneCountInString(q.Chapter) > 100 ||
+	if q.Stem == "" || utf8.RuneCountInString(q.Stem) > 8000 ||
 		utf8.RuneCountInString(q.Analysis) > 8000 || utf8.RuneCountInString(q.Source) > 500 || q.Difficulty < 1 || q.Difficulty > 5 {
-		return customInputError("请检查题干、章节、解析、来源或难度（1 至 5）")
+		return customInputError("请检查题干、解析、来源或难度（1 至 5）")
 	}
 	if len(q.Topics) == 0 || len(q.Topics) > 20 {
 		return customInputError("请填写 1 至 20 个知识点")
@@ -215,7 +213,7 @@ func decodeCustomQuestion(c *gin.Context, input *customQuestionInput) error {
 func scanCustomQuestion(row catalogScanner) (customQuestion, error) {
 	var q customQuestion
 	var content []byte
-	err := row.Scan(&q.ID, &q.Type, &q.Subject, &q.Chapter, &q.Difficulty, &q.Stem, &content, &q.CreatedAt, &q.UpdatedAt)
+	err := row.Scan(&q.ID, &q.Type, &q.Subject, &q.Difficulty, &q.Stem, &content, &q.CreatedAt, &q.UpdatedAt)
 	if err != nil {
 		return q, err
 	}
@@ -252,8 +250,8 @@ func createCustomQuestion(c *gin.Context, ctx context.Context, tx *sql.Tx, owner
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO custom_question (owner_id,question_type,subject,chapter,difficulty,stem,content) VALUES (?,?,?,?,?,?,?)",
-		owner, q.Type, q.Subject, q.Chapter, q.Difficulty, q.Stem, content)
+	result, err := tx.ExecContext(ctx, "INSERT INTO custom_question (owner_id,question_type,subject,difficulty,stem,content) VALUES (?,?,?,?,?,?)",
+		owner, q.Type, q.Subject, q.Difficulty, q.Stem, content)
 	if err != nil {
 		return nil, err
 	}
@@ -280,8 +278,8 @@ func updateCustomQuestion(c *gin.Context, ctx context.Context, tx *sql.Tx, owner
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE custom_question SET question_type=?,subject=?,chapter=?,difficulty=?,stem=?,content=? WHERE owner_id=? AND id=?",
-		q.Type, q.Subject, q.Chapter, q.Difficulty, q.Stem, content, owner, id)
+	_, err = tx.ExecContext(ctx, "UPDATE custom_question SET question_type=?,subject=?,difficulty=?,stem=?,content=? WHERE owner_id=? AND id=?",
+		q.Type, q.Subject, q.Difficulty, q.Stem, content, owner, id)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +311,7 @@ func listCustomQuestions(c *gin.Context, ctx context.Context, tx *sql.Tx, owner 
 	}
 	where := " WHERE owner_id=?"
 	args := []any{owner}
-	for _, filter := range []struct{ key, column string }{{"subject", "subject"}, {"type", "question_type"}, {"chapter", "chapter"}} {
+	for _, filter := range []struct{ key, column string }{{"subject", "subject"}, {"type", "question_type"}} {
 		if value := strings.TrimSpace(c.Query(filter.key)); value != "" {
 			where += " AND " + filter.column + "=?"
 			args = append(args, value)
@@ -332,7 +330,7 @@ func listCustomQuestions(c *gin.Context, ctx context.Context, tx *sql.Tx, owner 
 		args = append(args, topic)
 	}
 	if keyword != "" {
-		where += " AND LOCATE(?,CONCAT_WS(' ',stem,chapter,JSON_UNQUOTE(JSON_EXTRACT(content,'$.analysis'))))>0"
+		where += " AND LOCATE(?,CONCAT_WS(' ',stem,JSON_UNQUOTE(JSON_EXTRACT(content,'$.topics')),JSON_UNQUOTE(JSON_EXTRACT(content,'$.analysis'))))>0"
 		args = append(args, keyword)
 	}
 	order := "DESC"

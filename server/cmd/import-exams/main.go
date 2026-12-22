@@ -27,7 +27,6 @@ type option struct {
 type examQuestion struct {
 	Year        int      `json:"year"`
 	Number      int      `json:"number"`
-	Chapter     string   `json:"chapter"`
 	Difficulty  string   `json:"difficulty"`
 	Topics      []string `json:"topics"`
 	Stem        string   `json:"stem"`
@@ -71,7 +70,7 @@ func readQuestions(r io.Reader) ([]examQuestion, error) {
 			return nil, fmt.Errorf("第 %d 条年份或题号无效或重复", i+1)
 		}
 		seen[id] = true
-		if strings.TrimSpace(q.Stem) == "" || strings.TrimSpace(q.Chapter) == "" || utf8.RuneCountInString(q.Chapter) > 100 ||
+		if strings.TrimSpace(q.Stem) == "" ||
 			(q.Difficulty != "简单" && q.Difficulty != "中等" && q.Difficulty != "较难" && q.Difficulty != "未标注") || len(q.Topics) == 0 || len(q.Options) != 4 ||
 			len(q.Answer) != 1 || !strings.Contains("ABCD", q.Answer) {
 			return nil, fmt.Errorf("%d 年第 %d 题的题干、分类、选项或答案无效", q.Year, q.Number)
@@ -117,8 +116,8 @@ func importQuestions(ctx context.Context, db *sql.DB, questions []examQuestion) 
 			return fmt.Errorf("%d 年第 %d 题入库失败，请检查迁移和是否已经导入", q.Year, q.Number)
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO practice_question_detail "+
-			"(question_id,sort_order,subject,chapter,question_type,difficulty,stem,options,explanation,exam_year,exam_number,source_url) "+
-			"VALUES (?,?,?,?,'单选题',?,?,?,?,?,?,?)", id, q.Year*100+q.Number, q.subject(), strings.TrimSpace(q.Chapter), q.Difficulty, q.Stem, options, q.Explanation, q.Year, q.Number, q.SourceURL); err != nil {
+			"(question_id,sort_order,subject,question_type,difficulty,stem,options,explanation,exam_year,exam_number,source_url) "+
+			"VALUES (?,?,?,'单选题',?,?,?,?,?,?,?)", id, q.Year*100+q.Number, q.subject(), q.Difficulty, q.Stem, options, q.Explanation, q.Year, q.Number, q.SourceURL); err != nil {
 			return fmt.Errorf("%d 年第 %d 题详情入库失败，请检查迁移和字段", q.Year, q.Number)
 		}
 		for _, topic := range q.Topics {

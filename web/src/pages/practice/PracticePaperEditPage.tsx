@@ -136,7 +136,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   // 题库筛选状态
   const [pickSubject, setPickSubject] = useState('全部')
-  const [pickChapter, setPickChapter] = useState('全部')
+  const [pickTopic, setPickTopic] = useState('全部')
   const [pickYear, setPickYear] = useState('')
   const [pickDifficulty, setPickDifficulty] = useState('全部')
   const [pickFavOnly, setPickFavOnly] = useState(false)
@@ -479,8 +479,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   }
 
   // 题库选题过滤
-  const chapters = useMemo(
-    () => [...new Set(choiceCatalog.filter((q) => pickSubject === '全部' || q.subject === pickSubject).map((q) => q.chapter))],
+  const topics = useMemo(
+    () => [...new Set(choiceCatalog.filter((q) => pickSubject === '全部' || q.subject === pickSubject).flatMap((q) => q.topics ?? []))],
     [choiceCatalog, pickSubject],
   )
   const years = useMemo(
@@ -493,18 +493,18 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     return choiceCatalog.filter((q) => {
       if (pickFavOnly && !favorites.includes(q.id)) return false
       if (pickSubject !== '全部' && q.subject !== pickSubject) return false
-      if (pickChapter !== '全部' && q.chapter !== pickChapter) return false
+      if (pickTopic !== '全部' && !q.topics?.includes(pickTopic)) return false
       if (pickYear && q.year !== Number(pickYear)) return false
       if (pickDifficulty !== '全部' && q.level !== pickDifficulty) return false
       if (matchCode) return libraryQuestionCode(q) === kw
-      if (kw && ![q.stem, q.subject, q.chapter, q.ai].some((t) => t.toLowerCase().includes(kw))) return false
+      if (kw && ![q.stem, q.subject, ...(q.topics ?? []), q.ai].some((t) => t.toLowerCase().includes(kw))) return false
       return true
     })
-  }, [choiceCatalog, pickSubject, pickChapter, pickYear, pickDifficulty, pickFavOnly, favorites, pickKeyword])
+  }, [choiceCatalog, pickSubject, pickTopic, pickYear, pickDifficulty, pickFavOnly, favorites, pickKeyword])
 
   const pickerPagination = useListPagination(
     filteredCatalog,
-    JSON.stringify([pickSubject, pickChapter, pickYear, pickDifficulty, pickFavOnly, pickKeyword]),
+    JSON.stringify([pickSubject, pickTopic, pickYear, pickDifficulty, pickFavOnly, pickKeyword]),
   )
 
   const busy = saveMutation.isPending || duplicateMutation.isPending || deleteMutation.isPending
@@ -739,7 +739,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         {['全部', ...SUBJECT_LIST].map((s) => (
                           <button key={s} type="button" aria-pressed={pickSubject === s} onClick={() => {
                             setPickSubject(s)
-                            setPickChapter('全部')
+                            setPickTopic('全部')
                           }}>{s}</button>
                         ))}
                       </SegmentedSlider>
@@ -754,10 +754,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         placeholder="搜索 7 位题号或题干关键词"
                         aria-label="搜索题库"
                       />
-                      <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选章节" value={pickChapter}
-                        onChange={(e) => setPickChapter(e.target.value)}>
-                        <option value="全部">全部章节</option>
-                        {chapters.map((c) => <option key={c} value={c}>{c}</option>)}
+                      <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选知识点" value={pickTopic}
+                        onChange={(e) => setPickTopic(e.target.value)}>
+                        <option value="全部">全部知识点</option>
+                        {topics.map((c) => <option key={c} value={c}>{c}</option>)}
                       </select>
                       <select className="bh-input" style={{ width: 'auto' }} aria-label="筛选年份" value={pickYear}
                         onChange={(e) => setPickYear(e.target.value)}>
@@ -808,7 +808,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                 </span>
                               )}
                               <span className={tagChipStyles.chip} data-tone="blue">{q.subject}</span>
-                              <span className={tagChipStyles.chip} data-tone="blue">{q.chapter}</span>
+                              {q.topics?.map((topic) => <span key={topic} className={tagChipStyles.chip} data-tone="blue">{topic}</span>)}
                               {q.year && <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>}
                             </div>
                           </div>

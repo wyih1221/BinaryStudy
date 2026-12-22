@@ -12,7 +12,7 @@ import (
 
 type coachTarget struct {
 	Subject   string   `json:"subject"`
-	Chapter   string   `json:"chapter"`
+	Topic     string   `json:"topic"`
 	Attempted int      `json:"attempted"`
 	Missed    int      `json:"missed"`
 	Questions []string `json:"questions"`
@@ -76,8 +76,8 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 		return nil, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO assistant_practice_coach
-		(paper_id,subject,chapter,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
-		paperID, target.Subject, target.Chapter, baseline, target.Missed, target.Attempted); err != nil {
+		(paper_id,subject,topic,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
+		paperID, target.Subject, target.Topic, baseline, target.Missed, target.Attempted); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -95,10 +95,10 @@ func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnaps
 	var baseline []byte
 	var paperID int64
 	err := tx.QueryRowContext(ctx, `
-		SELECT p.id,c.subject,c.chapter,c.baseline_question_ids,c.missed_count,c.attempted_count
+		SELECT p.id,c.subject,c.topic,c.baseline_question_ids,c.missed_count,c.attempted_count
 		FROM practice_paper p JOIN assistant_practice_coach c ON c.paper_id=p.id
 		WHERE p.user_id=? ORDER BY p.id DESC LIMIT 1`, owner).
-		Scan(&paperID, &last.Subject, &last.Chapter, &baseline, &last.Missed, &last.Attempted)
+		Scan(&paperID, &last.Subject, &last.Topic, &baseline, &last.Missed, &last.Attempted)
 	if err == nil {
 		last.PaperKey = fmt.Sprintf("mine-%d", paperID)
 		if err = json.Unmarshal(baseline, &last.Questions); err != nil {
@@ -138,31 +138,32 @@ func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnaps
 func diagnoseCoachTarget(ctx context.Context, tx *sql.Tx, owner int64) (*coachTarget, error) {
 	// Each question contributes its latest answer so a successful retry clears its earlier miss.
 	rows, err := tx.QueryContext(ctx, `
-		SELECT d.subject,d.chapter,r.question_id,r.is_correct
+		SELECT d.subject,t.topic,r.question_id,r.is_correct
 		FROM answer_record r
 		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=?
 			AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 30 DAY GROUP BY question_id) recent ON recent.id=r.id
 		JOIN practice_question_detail d ON d.question_id=r.question_id
+		JOIN practice_question_topic t ON t.question_id=d.question_id
 		WHERE d.question_type<>'综合题' AND `+catalogScope+`
-		ORDER BY r.id DESC`, owner)
+		ORDER BY r.id DESC,t.topic`, owner)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	type chapterKey struct{ subject, chapter string }
-	byChapter := make(map[chapterKey]*coachTarget)
+	type topicKey struct{ subject, topic string }
+	byTopic := make(map[topicKey]*coachTarget)
 	var ordered []*coachTarget
 	for rows.Next() {
-		var key chapterKey
+		var key topicKey
 		var id string
 		var correct bool
-		if err := rows.Scan(&key.subject, &key.chapter, &id, &correct); err != nil {
+		if err := rows.Scan(&key.subject, &key.topic, &id, &correct); err != nil {
 			return nil, err
 		}
-		target := byChapter[key]
+		target := byTopic[key]
 		if target == nil {
-			target = &coachTarget{Subject: key.subject, Chapter: key.chapter}
-			byChapter[key] = target
+			target = &coachTarget{Subject: key.subject, Topic: key.topic}
+			byTopic[key] = target
 			ordered = append(ordered, target)
 		}
 		target.Attempted++

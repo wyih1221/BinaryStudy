@@ -35,9 +35,9 @@ const TYPE_KEY_BY_LABEL = Object.fromEntries(
 
 type EditorState = { title: string; initial: CustomQuestionInput; id?: number }
 
-function draftFrom({ type, subject, chapter, difficulty, stem, topics, options, answer,
+function draftFrom({ type, subject, difficulty, stem, topics, options, answer,
   referenceAnswer, scorePoints, analysis, source }: CustomQuestion): CustomQuestionInput {
-  return { type, subject, chapter, difficulty, stem, topics, options, answer, referenceAnswer, scorePoints, analysis, source }
+  return { type, subject, difficulty, stem, topics, options, answer, referenceAnswer, scorePoints, analysis, source }
 }
 
 export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement | null } = {}) {
@@ -176,7 +176,7 @@ export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement
       }}
       keyword={filters.keyword}
       onKeywordChange={(value) => applyFilters({ ...filters, keyword: value })}
-      searchPlaceholder="搜索题干、章节或解析"
+      searchPlaceholder="搜索题干、知识点或解析"
       hasFilter={hasFilters}
       onReset={() => applyFilters(initialFilters)}
       resultCount={USE_MOCK ? 0 : (list.data?.total ?? 0)}
@@ -226,9 +226,6 @@ export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement
                         <span className={tagChipStyles.chip}>难度 {item.difficulty}</span>
                         <span className={tagChipStyles.chip} data-tone="blue">{item.subject}</span>
                         <span className={tagChipStyles.chip} data-tone="orange">{customQuestionTypes[item.type]}</span>
-                        {item.chapter && (
-                          <span className={tagChipStyles.chip} data-tone="orange">{item.chapter}</span>
-                        )}
                         {item.topics.map((topic) => (
                           <span key={topic} className={tagChipStyles.chip} data-tone="blue" title={topic}>{topic}</span>
                         ))}
@@ -265,7 +262,7 @@ export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement
           {question && <article className={styles.detail}>
             <div className={styles.meta}>
               <span>{customQuestionTypes[question.type]}</span><span>{question.subject}</span>
-              {question.chapter && <span>{question.chapter}</span>}<span>难度 {question.difficulty}</span>
+              <span>难度 {question.difficulty}</span>
             </div>
             <QuestionTags topics={question.topics} />
             <p>{question.stem}</p>

@@ -616,7 +616,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                           {levelLabel(question.level)}
                         </span>
                       )}
-                      {[...new Set([question.subject, question.chapter, ...(question.topics ?? [])])].filter(Boolean).map((tag) => (
+                      {[...new Set([question.subject, ...(question.topics ?? [])])].filter(Boolean).map((tag) => (
                         <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
                       ))}
                       {question.year !== undefined && (
@@ -630,7 +630,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   ) : customQuestion ? (
                     <>
                       <span className={tagChipStyles.chip} data-tone="amber">难度 {customQuestion.difficulty}</span>
-                      {[...new Set([customQuestion.subject, customQuestion.chapter, ...customQuestion.topics])].filter(Boolean).map((tag) => (
+                      {[...new Set([customQuestion.subject, ...customQuestion.topics])].filter(Boolean).map((tag) => (
                         <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
                       ))}
                       <span className={tagChipStyles.chip} data-tone="orange">{customQuestionTypes[customQuestion.type]}</span>
@@ -646,8 +646,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   {question && <LevelTag level={question.level} />}
                   {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
                   <span className="bh-q-sub">
-                    {customQuestion ? [customQuestion.subject, customQuestion.chapter].filter(Boolean).join(' · ')
-                      : question ? `${question.subject} · ${question.chapter}` : ''}
+                    {customQuestion ? customQuestion.subject
+                      : question?.subject ?? ''}
                     {question?.year !== undefined ? ` · ${question.year} 年` : ''}
                   </span>
                 </>

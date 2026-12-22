@@ -47,7 +47,8 @@ function topicsFor(value) {
 
 const questions = input.map((item) => {
   const id = `${item.year} 年第 ${item.num} 题`
-  const topics = topicsFor(item.tags)
+  const topics = topicsFor(item.tags).filter((topic) => topic !== '未分类' && topic !== '待分类')
+  if (topics.length === 0) throw new Error(`${id} 缺少知识点标签`)
   const figures = readFigures(item.stem_html)
   const sourceOptions = item.options.length === 0 && item.options_in_svg && figures.length
     ? [...'ABCD'].map((label) => ({ label, text: '见题图' }))
@@ -71,9 +72,8 @@ const questions = input.map((item) => {
   return {
     year: item.year,
     number: item.num,
-    chapter: topics[0] || '未分类',
     difficulty: '未标注',
-    topics: topics.length ? topics : ['待分类'],
+    topics,
     stem: plainText(item.stem_html) || String(item.stem_text ?? '').trim(),
     ...(figures.length ? { figures } : {}),
     options,

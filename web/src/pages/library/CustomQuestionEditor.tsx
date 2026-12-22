@@ -6,7 +6,7 @@ import { Modal } from '../../components/Modal'
 import styles from './CustomQuestions.module.css'
 
 export const blankCustomQuestion: CustomQuestionInput = {
-  type: 'choice', subject: '数据结构', chapter: '', difficulty: 3, stem: '', topics: [],
+  type: 'choice', subject: '数据结构', difficulty: 3, stem: '', topics: [],
   options: [{ key: 'A', text: '' }, { key: 'B', text: '' }],
   answer: 'A', analysis: '', referenceAnswer: '', scorePoints: [], source: '',
 }
@@ -82,9 +82,6 @@ export function CustomQuestionEditor({ initial, title, onClose, onSave }: Props)
             <select className="bh-input" value={draft.subject} onChange={(e) => set('subject', e.target.value)}>
               {customSubjects.map((name) => <option key={name}>{name}</option>)}
             </select>
-          </label>
-          <label className={styles.field}>章节
-            <input className="bh-input" maxLength={100} value={draft.chapter} onChange={(e) => set('chapter', e.target.value)} />
           </label>
           <label className={styles.field}>难度
             <select className="bh-input" value={draft.difficulty} onChange={(e) => set('difficulty', Number(e.target.value))}>

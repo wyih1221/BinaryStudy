@@ -55,7 +55,7 @@ func TestPracticeCoachLifecycle(t *testing.T) {
 		return result.(coachSnapshot)
 	}
 	baseline := coach(owner, "inspect")
-	if target := baseline.Target; target == nil || target.Chapter != "入栈出栈序列" || target.Missed != 2 {
+	if target := baseline.Target; target == nil || target.Topic != "入栈出栈序列" || target.Missed != 2 {
 		t.Fatalf("wrong diagnosis: %+v", target)
 	}
 	paper := coach(owner, "create").Latest
@@ -103,7 +103,7 @@ func TestPracticeCoachLifecycle(t *testing.T) {
 	if last := after.Latest; last == nil || !last.Reviewed || last.Compared != 2 || last.Correct != 2 {
 		t.Fatalf("wrong reassessment: %+v", last)
 	}
-	if target := after.Target; target == nil || target.Chapter != "OSI模型" {
+	if target := after.Target; target == nil || target.Topic != "OSI模型" {
 		t.Fatalf("recommendation did not adapt to new answers: %+v", target)
 	}
 }

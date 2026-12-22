@@ -15,8 +15,8 @@ function rows(statement) {
 export const answers = new Map(rows(inserts[0]).map(([id, , answer]) => [id, answer]))
 export const data = inserts.filter(line => line.startsWith('INSERT INTO `practice_question_detail`'))
   .flatMap(rows)
-  .map(([id, , , chapter, , , stem, options, explanation, , , source]) =>
-    ({ id, chapter, stem, ...JSON.parse(options), explanation, source }))
+  .map(([id, , , , , , stem, options, explanation, , , source]) =>
+    ({ id, stem, ...JSON.parse(options), explanation, source }))
 
 if (data.length !== 720 || answers.size !== 720 || new Set(data.map(q => q.id)).size !== 720) {
   throw new Error('历史题库的题目数量或题号不正确')

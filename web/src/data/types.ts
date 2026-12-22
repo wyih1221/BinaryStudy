@@ -14,7 +14,6 @@ export interface QuestionOption {
 export interface Question {
   id: string
   subject: Subject
-  chapter: string
   type: '单选题' | '判断题' | '综合题'
   level: QuestionLevel
   topics?: string[]

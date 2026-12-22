@@ -118,11 +118,11 @@ export function MentionPopover({
         if (!q) return null
         const stem = q.stem.replace(/\s+/g, ' ').trim()
         const title = stem.length > 36 ? `${stem.slice(0, 36)}…` : stem
-        const subtitle = `${q.subject} · ${q.chapter}`
+        const subtitle = [q.subject, ...(q.topics ?? [])].join(' · ')
         const optionsText = q.options?.map((o) => `${o.key}. ${o.text}`).join('\n') ?? ''
         const correctAnalysis = q.options?.find((o) => o.key === q.answer)?.analysis
         const content = [
-          `科目：${q.subject} · 章节：${q.chapter} · 题型：${q.type}`,
+          `科目：${q.subject} · 知识点：${(q.topics ?? []).join('、')} · 题型：${q.type}`,
           `题干：${q.stem}`,
           optionsText ? `选项：\n${optionsText}` : '',
           q.answer ? `正确答案：${Array.isArray(q.answer) ? q.answer.join(', ') : q.answer}` : '',

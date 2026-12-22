@@ -12,7 +12,6 @@ export type CustomQuestionType = keyof typeof customQuestionTypes
 export interface CustomQuestionInput {
   type: CustomQuestionType
   subject: string
-  chapter: string
   difficulty: number
   stem: string
   topics: string[]
@@ -33,7 +32,6 @@ export interface CustomQuestion extends CustomQuestionInput {
 export interface CustomQuestionFilters {
   keyword: string
   subject: string
-  chapter: string
   type: string
   difficulty: string
   topic: string
@@ -43,7 +41,7 @@ export interface CustomQuestionFilters {
 export const customQuestionPageSize = 15
 
 export const initialCustomQuestionFilters: CustomQuestionFilters = {
-  keyword: '', subject: '', chapter: '', type: '', difficulty: '', topic: '', sort: 'newest',
+  keyword: '', subject: '', type: '', difficulty: '', topic: '', sort: 'newest',
 }
 
 export const customQuestionListQuery = (

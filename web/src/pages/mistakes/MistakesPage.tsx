@@ -77,7 +77,7 @@ export function MistakesPage() {
     const list = all.filter(({ question, source }) => {
       if (sourceKey && source?.key !== sourceKey) return false
       if (type !== '全部' && question.type !== type) return false
-      if (kw && !`${question.stem}${question.subject}${question.chapter}`.toLowerCase().includes(kw)) {
+      if (kw && !`${question.stem}${question.subject}${(question.topics ?? []).join(' ')}`.toLowerCase().includes(kw)) {
         return false
       }
       return true
@@ -343,7 +343,6 @@ export function MistakesPage() {
                       <span className="bh-mis-tag">{question.subject}</span>
                       <span className="bh-mis-tag">{question.type}</span>
                       <span className="bh-mis-tag">{levelLabel(question.level)}</span>
-                      <span>{question.chapter}</span>
                     </div>
                     <QuestionMarkdown className="bh-mis-stem" text={question.stem} figures={question.figures} />
                     <div className="bh-mis-ans">

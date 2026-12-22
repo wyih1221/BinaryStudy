@@ -5,7 +5,6 @@ export const questions: Question[] = [
   {
     id: 'ds-tree-200',
     subject: '数据结构',
-    chapter: '树与二叉树',
     type: '单选题',
     level: '中等',
     stem: '设一棵二叉树中有 200 个结点，其中度为 2 的结点有 70 个，则该二叉树中的叶子结点数为（ ）。',
@@ -37,7 +36,6 @@ export const questions: Question[] = [
   {
     id: 'ds-graph-7',
     subject: '数据结构',
-    chapter: '图',
     type: '单选题',
     level: '简单',
     stem: '含有 7 个顶点的无向连通图至少有（ ）条边。',
@@ -69,7 +67,6 @@ export const questions: Question[] = [
   {
     id: 'co-comp-8bit',
     subject: '计算机组成原理',
-    chapter: '数据的表示',
     type: '单选题',
     level: '简单',
     stem: '某机器字长 8 位，含 1 位符号位，采用补码表示，则它能表示的整数范围是（ ）。',
@@ -101,7 +98,6 @@ export const questions: Question[] = [
   {
     id: 'co-cache-16',
     subject: '计算机组成原理',
-    chapter: '存储系统',
     type: '单选题',
     level: '中等',
     stem: '某 Cache 共有 16 行，采用 2 路组相联映射，则该 Cache 的组数为（ ）。',
@@ -117,7 +113,6 @@ export const questions: Question[] = [
   {
     id: 'os-schedule-hunger',
     subject: '操作系统',
-    chapter: '处理机调度',
     type: '单选题',
     level: '中等',
     stem: '下列进程调度算法中，可能导致长作业长期得不到执行（饥饿）的是（ ）。',
@@ -149,7 +144,6 @@ export const questions: Question[] = [
   {
     id: 'cn-tcp-seq',
     subject: '计算机网络',
-    chapter: '传输层',
     type: '单选题',
     level: '较难',
     stem: '主机甲收到主机乙发来的一个 TCP 段，其序号为 1913、确认序号为 2046、有效载荷为 100 字节。若甲立即向乙发送一个 TCP 段，则该段的序号和确认序号分别是（ ）。',
@@ -177,7 +171,6 @@ export const questions: Question[] = [
   {
     id: 'ds-quicksort-worst',
     subject: '数据结构',
-    chapter: '排序',
     type: '单选题',
     level: '简单',
     stem: '对 n 个元素进行快速排序，最坏情况下的时间复杂度是（ ）。',
@@ -209,7 +202,6 @@ export const questions: Question[] = [
   {
     id: 'cn-subnet-26',
     subject: '计算机网络',
-    chapter: '网络层',
     type: '单选题',
     level: '中等',
     stem: '某主机的 IP 地址为 192.168.1.130，子网掩码为 255.255.255.192，则该主机所在子网的网络地址是（ ）。',

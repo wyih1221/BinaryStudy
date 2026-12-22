@@ -1238,24 +1238,24 @@ def render_coach_practice(state: PracticeCoachState) -> dict:
     reviewed = snapshot.get("previous") or (latest if latest and latest["reviewed"] else None)
     lines = []
     if reviewed:
-        chapter = f'{reviewed["subject"]} · {reviewed["chapter"]}'
+        topic = f'{reviewed["subject"]} · {reviewed["topic"]}'
         compared = reviewed["compared"]
         if compared:
-            lines.append(f'{chapter}的复评：本次答了 {compared} 道原错题。'
+            lines.append(f'{topic}的复评：本次答了 {compared} 道原错题。'
                          f'练前正确 0/{compared}，本次正确 {reviewed["correct"]}/{compared}。')
         else:
             lines.append("这份练习已交卷，但没有已作答的原错题可用来比较。")
     if latest and not latest["reviewed"]:
-        chapter = f'{latest["subject"]} · {latest["chapter"]}'
+        topic = f'{latest["subject"]} · {latest["topic"]}'
         count = len(latest["questions"])
-        lines.append(f'建议复练 **{chapter}**。最近 30 天，这一章做过 {latest["attempted"]} 道不同的题，'
+        lines.append(f'建议复练 **{topic}**。最近 30 天，这个知识点做过 {latest["attempted"]} 道不同的题，'
                      f'其中 {latest["missed"]} 道最近一次仍答错。已准备 {count} 道原错题。')
         if latest["attempted"] < 3:
-            lines.append("这一章的样本较少，可以先通过复练确认。")
+            lines.append("这个知识点的样本较少，可以先通过复练确认。")
         lines.append(f'[打开针对性练习](/practice/papers/{latest["paperKey"]})。交卷后回来发「复评复练结果」。')
     elif target:
-        lines.append(f'接下来建议练 **{target["subject"]} · {target["chapter"]}**。'
-                     f'最近 30 天该章做过 {target["attempted"]} 道不同的题，'
+        lines.append(f'接下来建议练 **{target["subject"]} · {target["topic"]}**。'
+                     f'最近 30 天这个知识点做过 {target["attempted"]} 道不同的题，'
                      f'{target["missed"]} 道最近一次仍答错。发「根据最近错题生成复练」可以组卷。')
     elif reviewed:
         lines.append("最近 30 天的题库作答中，暂未发现最近一次仍答错的客观题。")

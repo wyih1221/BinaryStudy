@@ -347,7 +347,7 @@ export function IndexPage() {
       </div>
       <h3 className="mb-2 text-[22px] font-bold" >选一套真题</h3>
       <p className="text-[15px] leading-[1.7]" style={{ "color": "var(--ink-soft, #4338CA)" }}>
-      从题库按科目、章节挑题，历年真题直接开做</p>
+      从题库按科目、知识点挑题，历年真题直接开做</p>
       </div>
       <div className="absolute -right-4 top-1/2 z-10 hidden -translate-y-1/2 md:block">
       <div className="flex size-10 items-center justify-center rounded-full text-white"

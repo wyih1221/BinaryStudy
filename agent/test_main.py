@@ -614,7 +614,7 @@ class StreamTest(unittest.TestCase):
 
     def test_coach_stream_waits_for_created_paper(self):
         self.input["message"] = "根据最近错题生成复练"
-        evidence = {"subject": "操作系统", "chapter": "内存管理", "attempted": 3, "missed": 2,
+        evidence = {"subject": "操作系统", "topic": "内存管理", "attempted": 3, "missed": 2,
                     "questions": ["exam-2018-27", "exam-2021-28"]}
         saved = {**evidence, "paperKey": "mine-42", "reviewed": False}
         with patch("main.gateway_data", side_effect=[
@@ -629,11 +629,11 @@ class StreamTest(unittest.TestCase):
         self.assertIn("/practice/papers/mine-42", result["message"])
         self.assertIn("做过 3 道", result["message"])
 
-    def test_coach_review_uses_real_score_and_next_chapter_without_creating(self):
+    def test_coach_review_uses_real_score_and_next_topic_without_creating(self):
         self.input["message"] = "复评复练结果"
-        latest = {"subject": "操作系统", "chapter": "内存管理", "reviewed": True,
+        latest = {"subject": "操作系统", "topic": "内存管理", "reviewed": True,
                   "compared": 2, "correct": 2}
-        target = {"subject": "计算机网络", "chapter": "传输层", "attempted": 4, "missed": 1}
+        target = {"subject": "计算机网络", "topic": "传输层", "attempted": 4, "missed": 1}
         with patch("main.gateway_data", return_value={"latest": latest, "target": target}) as gateway:
             response = self.client.post("/v7/run", json=self.input)
         self.assertEqual(200, response.status_code)

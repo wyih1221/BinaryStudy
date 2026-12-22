@@ -14,7 +14,7 @@ import (
 type assistantPracticeMistake struct {
 	ID          string          `json:"id"`
 	Subject     string          `json:"subject"`
-	Chapter     string          `json:"chapter"`
+	Topics      json.RawMessage `json:"topics"`
 	Stem        string          `json:"stem"`
 	Options     json.RawMessage `json:"options"`
 	Chosen      string          `json:"chosen"`
@@ -45,7 +45,8 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 		args = append(args, start.UTC(), start.AddDate(0, 0, 1).UTC())
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT r.question_id,d.subject,d.chapter,d.stem,d.options,r.chosen,q.answer,d.explanation,r.created_at
+		SELECT r.question_id,d.subject,
+		COALESCE((SELECT JSON_ARRAYAGG(t.topic) FROM practice_question_topic t WHERE t.question_id=r.question_id),JSON_ARRAY()),d.stem,d.options,r.chosen,q.answer,d.explanation,r.created_at
 		FROM answer_record r
 		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE `+filter+` GROUP BY question_id) latest ON latest.id=r.id
 		JOIN practice_question q ON q.id=r.question_id
@@ -59,7 +60,7 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 	items := []assistantPracticeMistake{}
 	for rows.Next() {
 		var item assistantPracticeMistake
-		if err := rows.Scan(&item.ID, &item.Subject, &item.Chapter, &item.Stem, &item.Options, &item.Chosen, &item.Answer, &item.Explanation, &item.AnsweredAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Subject, &item.Topics, &item.Stem, &item.Options, &item.Chosen, &item.Answer, &item.Explanation, &item.AnsweredAt); err != nil {
 			return nil, err
 		}
 		if content, ok := exambank.Lookup(item.ID); ok {
