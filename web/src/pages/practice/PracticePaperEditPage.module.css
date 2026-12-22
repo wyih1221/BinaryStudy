@@ -68,26 +68,16 @@
   border-radius: 14px;
 }
 
-.tabCount {
-  margin-left: 4px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.editorCard :global(button[aria-selected='true']) .tabCount {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
+.pickListPanel > section > [aria-busy] {
+  margin-top: 0;
 }
 
 .selectAllBtn {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 12px;
-  font-size: 12.5px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 1;
 }
 
 .panel {

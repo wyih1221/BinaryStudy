@@ -634,9 +634,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           onClick={() => setTab(value)}
                         >
                           {label}
-                          {value === 'arrange' && flatQuestionIds.length > 0 && (
-                            <span className={styles.tabCount}>{flatQuestionIds.length}</span>
-                          )}
                         </button>
                       )
                     })}

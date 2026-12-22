@@ -16,6 +16,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
+  min-height: 49px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -198,7 +199,7 @@
 }
 
 .searchWrap {
-  flex: 1 1 200px;
+  flex: 1 1 160px;
   max-width: 280px;
   min-width: 0;
 }
@@ -254,6 +255,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 29px;
   padding-top: 4px;
   border-top: 1px dashed var(--line);
 }
