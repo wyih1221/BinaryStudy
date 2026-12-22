@@ -22,6 +22,7 @@ export interface PracticePaperSettings {
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
   gradingMode?: GradingMode
+  showQuestionTags?: boolean
 }
 
 export interface PracticePaper {
@@ -51,6 +52,17 @@ export interface PracticeAttempt {
   submitted: boolean
   deadlineAt: number | null
   answers: Record<string, AnswerRecord>
+  written?: Record<string, PracticeWrittenAnswer>
+}
+
+export interface PracticeWrittenGrade {
+  model: string
+  parts: { number: number; feedback: string; score?: number; maxScore?: number }[]
+}
+
+export interface PracticeWrittenAnswer {
+  parts: string[]
+  grade?: PracticeWrittenGrade
 }
 
 interface PracticePapers {
@@ -135,6 +147,7 @@ function demoAttempt(data: DemoPapers, id: string) {
 
 const papersPath = '/api/practice/papers'
 const attemptPath = (id: string) => '/api/practice/attempts/' + encodeURIComponent(id)
+const writtenPath = (id: string, questionId: string) => `${attemptPath(id)}/written/${encodeURIComponent(questionId)}`
 
 export const practicePapersApi = {
   async list(): Promise<PracticePapers> {
@@ -293,6 +306,12 @@ export const practicePapersApi = {
     attempt.submitted = true
     attempt.submittedAt = attempt.submittedAt ?? Date.now()
     saveDemo(data)
+  },
+  saveWritten(id: string, questionId: string, parts: string[]) {
+    return request<PracticeWrittenAnswer | null>('PUT', writtenPath(id, questionId), { parts })
+  },
+  gradeWritten(id: string, questionId: string) {
+    return request<PracticeWrittenGrade>('POST', writtenPath(id, questionId) + '/grade')
   },
   async removeResult(id: string): Promise<void> {
     if (!USE_MOCK) return request('DELETE', attemptPath(id))

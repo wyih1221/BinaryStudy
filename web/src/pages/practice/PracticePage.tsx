@@ -9,7 +9,7 @@ import { USE_MOCK } from '../../api/http'
 import { practiceApi } from '../../api/practice'
 import type { QuestionHistoryItem } from '../../api/practice'
 import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
-import type { PracticeAttempt } from '../../api/practicePapers'
+import type { PracticeAttempt, PracticeWrittenAnswer as SavedWrittenAnswer } from '../../api/practicePapers'
 import { customQuestionTypes } from '../../api/customQuestions'
 import type { CustomQuestion } from '../../api/customQuestions'
 import { Modal } from '../../components/Modal'
@@ -21,6 +21,7 @@ import { summarize, usePracticeStore, useQuestionsWithHistory } from '../../stor
 import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
+import { PracticeWrittenAnswer, useWrittenGrades } from './PracticeWrittenAnswer'
 import historyStyles from './LibraryHistoryCard.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
@@ -51,6 +52,7 @@ function shuffleWithSeed<T>(items: T[], seed: string): T[] {
 interface AnswerSheetProps {
   items: Question[]
   answers: Record<string, AnswerRecord>
+  written?: Record<string, SavedWrittenAnswer>
   cur: number
   page: number
   pageCount: number
@@ -65,7 +67,7 @@ interface AnswerSheetProps {
   onSubmit: () => void
 }
 
-function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
   return (
     <div className="bh-sheet">
@@ -90,14 +92,15 @@ function AnswerSheet({ items, answers, cur, page, pageCount, stats, officialNumb
           const i = start + index
           const number = officialNumbers ? item.number ?? i + 1 : i + 1
           const record = answers[item.id]
-          const state = record ? (hideFeedback ? ' is-picked' : (record.ok ? ' is-done' : ' is-wrong')) : ''
+          const answered = Boolean(written?.[item.id] || record)
+          const state = answered ? (hideFeedback ? ' is-picked' : (record?.ok ? ' is-done' : ' is-wrong')) : ''
           return (
             <button
               key={item.id}
               type="button"
               className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
               aria-current={i === cur ? 'true' : undefined}
-              aria-label={`第 ${number} 题${record ? (hideFeedback ? '（已答）' : (record.ok ? '（答对）' : '（答错）')) : '（未做）'}`}
+              aria-label={`第 ${number} 题${answered ? (hideFeedback ? '（已答）' : (record?.ok ? '（答对）' : '（答错）')) : '（未做）'}`}
               disabled={busy}
               onClick={() => onSelect(i)}
             >
@@ -228,16 +231,15 @@ export function PracticePage() {
   return <PracticeOverview section={mine ? 'mine' : 'official'} kind={comprehensive ? 'comprehensive' : 'choice'} />
 }
 
-export function PracticeQuestions({ attempt, questionId, updateAttempt, library, comprehensivePaper }: {
+export function PracticeQuestions({ attempt, questionId, updateAttempt, library }: {
   attempt?: PracticeAttempt & { questions: Question[] }
   questionId?: string
   updateAttempt?: (changes: Partial<PracticeAttempt>) => void
   library?: { code: string } | { customQuestion: CustomQuestion }
-  comprehensivePaper?: { title: string; questions: Question[] }
 }) {
   const customQuestion = library && 'customQuestion' in library ? library.customQuestion : undefined
   const libraryCode = library && 'code' in library ? library.code : undefined
-  const isComprehensivePaper = Boolean(comprehensivePaper)
+  const isComprehensivePaper = Boolean(attempt?.paper.key.startsWith('comprehensive-'))
   const allCatalog = usePracticeStore((state) => state.questions)
   const catalog = useMemo(
     () => (library ? allCatalog : allCatalog.filter((q) => q.type !== '综合题')),
@@ -251,8 +253,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     ? undefined
     : historicalQuestions.find((question) => question.id === questionId)
   const questions = useMemo(
-    () => comprehensivePaper?.questions ?? attempt?.questions ?? (legacyQuestion ? [...catalog, legacyQuestion] : catalog),
-    [comprehensivePaper?.questions, attempt?.questions, catalog, legacyQuestion],
+    () => attempt?.questions ?? (legacyQuestion ? [...catalog, legacyQuestion] : catalog),
+    [attempt?.questions, catalog, legacyQuestion],
   )
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const contentRef = useReveal<HTMLDivElement>()
@@ -285,7 +287,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const autoSubmitRequested = useRef(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
   const [savingWrong, setSavingWrong] = useState(false)
-  const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted))
+  const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted && !isComprehensivePaper))
+  const [writtenDraft, setWrittenDraft] = useState<{ questionId: string; parts: string[] }>()
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
   const [customRecord, setCustomRecord] = useState<AnswerRecord>()
@@ -311,12 +314,15 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [cur, subject])
 
   const question = customQuestion ? undefined : list[cur]
+  const draft = writtenDraft?.questionId === question?.id ? writtenDraft : undefined
+  const { requests: writtenGrades, retry: retryWrittenGrade } = useWrittenGrades(attempt, questions, question?.id)
   const rawOptions: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
     ? customQuestion.type === 'judge'
       ? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]
       : customQuestion.options ?? []
     : question?.options ?? []
   const paperSettings = attempt?.paper.settings ?? null
+  const showQuestionTags = paperSettings?.showQuestionTags !== false
   const mockPending = Boolean(attempt && !attempt.submitted && paperSettings?.gradingMode === 'after_submit')
   const options = useMemo(() => {
     if (paperSettings?.shuffleOptions && attempt && question && !customQuestion) {
@@ -330,7 +336,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     return idx >= 0 ? (DISPLAY_OPTION_KEYS[idx] ?? key) : key
   }
   const correctAnswer = customQuestion ? customQuestion.answer : question?.answer
-  const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-'))
+  const officialNumbers = Boolean(attempt?.paper.key.startsWith('year-') || attempt?.paper.key.startsWith('comprehensive-year-'))
   const number = officialNumbers ? question?.number ?? cur + 1 : cur + 1
   const busy = savingAnswer || savingPosition || submitting
   const attemptId = attempt?.id
@@ -338,7 +344,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const deadlineAt = attempt?.deadlineAt
   const remaining = deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
   const expired = remaining === 0
-  const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
+  const practiceHome = isComprehensivePaper ? practiceOfficialComprehensivePath
+    : attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
   const record = customQuestion ? customRecord : question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 
@@ -366,7 +373,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     return () => window.clearInterval(timer)
   }, [questions, aiFor])
 
-  const stats = summarize(list, answers)
+  const objectiveStats = summarize(list, answers)
+  const stats = isComprehensivePaper ? {
+    ...objectiveStats,
+    done: Object.keys(attempt?.written ?? {}).length +
+      (draft ? Number(draft.parts.some((part) => part.trim())) - Number(Boolean(attempt?.written?.[draft.questionId])) : 0),
+  } : objectiveStats
   const scoreSummary = useMemo(() => {
     if (!paperSettings) return null
     const hasCustomScoring = Boolean(
@@ -463,11 +475,22 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     else toast('已经是最后一题')
   }
 
+  const persistWritten = useCallback(async () => {
+    if (!attemptId || !draft) return
+    const saved = await practicePapersApi.saveWritten(attemptId, draft.questionId, draft.parts)
+    const next = { ...attempt?.written }
+    if (saved) next[draft.questionId] = saved
+    else delete next[draft.questionId]
+    updateAttempt?.({ written: next })
+    setWrittenDraft(undefined)
+  }, [attemptId, attempt?.written, draft, updateAttempt])
+
   async function selectQuestion(index: number, scroll = false) {
     if (busy || index === cur) return
     if (attempt && !attempt.submitted) {
       setSavingPosition(true)
       try {
+        await persistWritten()
         await practicePapersApi.move(attempt.id, index)
         updateAttempt?.({ position: index })
       } catch (error) {
@@ -494,14 +517,16 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     if (!attemptId || busy || submitted) return
     setSubmitting(true)
     try {
+      await persistWritten()
       await practicePapersApi.submit(attemptId)
       updateAttempt?.({ submitted: true })
+      if (isComprehensivePaper) setSubmitOpen(false)
     } catch (error) {
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
     }
-  }, [attemptId, busy, submitted, updateAttempt])
+  }, [attemptId, busy, isComprehensivePaper, persistWritten, submitted, updateAttempt])
 
   useEffect(() => {
     if (deadlineAt == null || submitted) return
@@ -557,7 +582,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             <h1 className="flex items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
               <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {comprehensivePaper?.title ?? attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
+                {attempt?.paper.title ?? (library ? (libraryCode ?? String(customQuestion?.id ?? '')) : questionId ? '单题练习' : '练习')}
               </span>
             </h1>
             {!library && !isComprehensivePaper && (!attempt || attempt.submitted) && <p className="bh-prac-sub">
@@ -565,6 +590,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 ? `本轮已交卷 · 答对 ${stats.ok} / ${stats.done} 题${scoreSummary ? ` · 得分 ${scoreSummary.earnedPoints} / ${scoreSummary.totalPoints} 分${scoreSummary.passed === null ? '' : scoreSummary.passed ? '（已及格）' : '（未及格）'}` : ''}`
                 : redoAll ? '本轮重做 · 交卷后统一看结果' : '按科目专项突破，选中即判分，答错自动进错题本'}
             </p>}
+            {isComprehensivePaper && submitted && <p className="bh-prac-sub">本轮已交卷 · 已答 {stats.done} / {stats.total} 题</p>}
             {mockPending && (
               <p className="bh-prac-sub">模考模式 · 交卷后统一判分与查看解析</p>
             )}
@@ -573,8 +599,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
             )}
           </div>
-          <Link className="bh-btn bh-btn-ghost" to={comprehensivePaper ? practiceOfficialComprehensivePath : library ? (customQuestion ? libraryMinePath : libraryOfficialPath) : attempt ? practiceHome : '/mistakes'}>
-            {comprehensivePaper ? '返回综合题' : library ? '返回题库' : attempt ? '返回练习' : '错题本 →'}
+          <Link className="bh-btn bh-btn-ghost" to={library ? (customQuestion ? libraryMinePath : libraryOfficialPath) : attempt ? practiceHome : '/mistakes'}>
+            {isComprehensivePaper ? '返回综合题' : library ? '返回题库' : attempt ? '返回练习' : '错题本 →'}
           </Link>
         </div>
 
@@ -642,14 +668,18 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   <span className="bh-q-idx">
                     第 <b>{number}</b> 题<em> / 共 {list.length}</em>
                   </span>
-                  <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
-                  {question && <LevelTag level={question.level} />}
-                  {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
-                  <span className="bh-q-sub">
-                    {customQuestion ? customQuestion.subject
-                      : question?.subject ?? ''}
-                    {question?.year !== undefined ? ` · ${question.year} 年` : ''}
-                  </span>
+                  {showQuestionTags && (
+                    <>
+                      <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
+                      {question && <LevelTag level={question.level} />}
+                      {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
+                      <span className="bh-q-sub">
+                        {customQuestion ? customQuestion.subject
+                          : question?.subject ?? ''}
+                        {question?.year !== undefined ? ` · ${question.year} 年` : ''}
+                      </span>
+                    </>
+                  )}
                 </>
               )}
               {!customQuestion && <button
@@ -747,7 +777,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               </div>
             ) : null)}
 
-            {isComprehensivePaper && (
+            {isComprehensivePaper && question && <PracticeWrittenAnswer
+              question={question} parts={draft?.parts} saved={attempt?.written?.[question.id]}
+              request={writtenGrades[question.id]} submitted={Boolean(submitted)} busy={busy}
+              onChange={(parts) => setWrittenDraft({ questionId: question.id, parts })}
+              onRetry={() => retryWrittenGrade(question.id)}
+            />}
+
+            {isComprehensivePaper && submitted && (
               <details key={question?.id} className="bh-q-result">
                 <summary className="cursor-pointer">答案解析</summary>
                 {answerAnalysis}
@@ -822,6 +859,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             ) : <AnswerSheet
               items={list}
               answers={answers}
+              written={attempt?.written}
               cur={cur}
               page={Math.min(cardPage, cardPageCount)}
               pageCount={cardPageCount}
@@ -829,8 +867,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               officialNumbers={officialNumbers}
               submitted={Boolean(attempt?.submitted)}
               busy={busy}
-              hideSubmit={isComprehensivePaper}
-              hideFeedback={mockPending}
+              hideFeedback={mockPending || isComprehensivePaper}
               onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
               onSubmit={() => setSubmitOpen(true)}
@@ -839,7 +876,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
         </div>
       </div>
 
-      {!library && !isComprehensivePaper && <Modal
+      {!library && <Modal
         open={submitOpen}
         title={attempt && !attempt.submitted ? '确认交卷' : '交卷结果'}
         onClose={() => !submitting && setSubmitOpen(false)}
@@ -864,7 +901,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
           {autoSubmitRequested.current && <p role="status">
             {submitted ? '练习时间已到，已自动交卷。' : submitting ? '练习时间已到，正在自动交卷…' : '练习时间已到，请重试交卷。'}
           </p>}
-          {mockPending ? (
+          {isComprehensivePaper ? (
+            <>
+              <p>已答 {stats.done} / {stats.total} 题</p>
+              <p className="bh-hint">
+                {submitted ? '判题结果显示在对应题目下方。' : '确认交卷后，已作答的题目将开始 AI 判题。'}
+              </p>
+            </>
+          ) : mockPending ? (
             <>
               <div className="bh-result-num">
                 {stats.done} / {stats.total}

@@ -2,17 +2,6 @@
   display: grid;
 }
 
-.relatedLink {
-  width: fit-content;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
-.relatedLink:hover {
-  color: var(--grape-deep);
-  text-decoration: underline;
-}
-
 .topbarActions {
   display: flex;
   flex-wrap: wrap;
@@ -56,6 +45,10 @@
   margin-top: 0;
 }
 
+.editorTabsSlider {
+  margin-left: auto;
+}
+
 .pickListPanel {
   min-width: 0;
 }
@@ -73,10 +66,14 @@
 }
 
 .selectAllBtn {
-  height: 24px;
-  min-height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-height: 32px;
+  margin-block: -4px;
+  padding: 0 16px;
+  font-size: 13px;
   line-height: 1;
 }
 
@@ -92,6 +89,17 @@
 }
 
 /* 题目编排工具条 */
+.arrangeHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.arrangeHeaderRow > button {
+  flex: none;
+}
+
 .arrangeTools {
   display: flex;
   flex-wrap: wrap;
@@ -121,28 +129,6 @@
 .batchPointsInput {
   width: 60px;
   text-align: center;
-}
-
-/* 随机补题展开条 */
-.fillBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--grape-soft);
-  font-size: 13px;
-}
-
-.fillBar input,
-.fillBar select {
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
 }
 
 /* 分节区块 */
@@ -313,6 +299,9 @@
 }
 
 .toolsDetails > summary {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
@@ -320,7 +309,9 @@
 }
 
 .toolsDetails {
-  padding: 10px 12px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
@@ -375,41 +366,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-}
-
-.tagEditor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--paper);
-}
-
-.tagChipBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tagInputInline {
-  border: 0;
-  outline: 0;
-  min-width: 120px;
-  flex: 1;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
 }
 
 .modeCards {

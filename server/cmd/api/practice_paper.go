@@ -32,6 +32,7 @@ type practicePaperSettings struct {
 	ShuffleQuestions bool                   `json:"shuffleQuestions,omitempty"`
 	ShuffleOptions   bool                   `json:"shuffleOptions,omitempty"`
 	GradingMode      string                 `json:"gradingMode,omitempty"`
+	ShowQuestionTags *bool                  `json:"showQuestionTags,omitempty"`
 }
 
 type practicePaper struct {
@@ -55,11 +56,12 @@ type practiceAttemptSummary struct {
 
 type practiceAttempt struct {
 	practiceRound
-	Paper       practicePaper `json:"paper"`
-	QuestionIDs []string      `json:"questionIds"`
-	Position    int           `json:"position"`
-	Submitted   bool          `json:"submitted"`
-	DeadlineAt  *int64        `json:"deadlineAt"`
+	Paper       practicePaper                    `json:"paper"`
+	QuestionIDs []string                         `json:"questionIds"`
+	Position    int                              `json:"position"`
+	Submitted   bool                             `json:"submitted"`
+	DeadlineAt  *int64                           `json:"deadlineAt"`
+	Written     map[string]practiceWrittenAnswer `json:"written,omitempty"`
 }
 
 func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -73,6 +75,7 @@ func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, getPracticeAttempt))
 	router.PATCH("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, movePracticeAttempt))
 	router.POST("/api/practice/attempts/:id/submit", studyEndpoint(db, secret, http.StatusOK, finishPracticeAttempt))
+	router.PUT("/api/practice/attempts/:id/written/:question", studyEndpoint(db, secret, http.StatusOK, savePracticeWrittenAnswer))
 	router.DELETE("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, deletePracticeResult))
 }
 
@@ -126,7 +129,8 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if err != nil {
 		return nil, err
 	}
-	err = scanPracticeRows(ctx, tx, "SELECT a.id,a.paper_key,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id),COUNT(IF(r.is_correct,1,NULL)) "+
+	err = scanPracticeRows(ctx, tx, "SELECT a.id,a.paper_key,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id)+"+
+		"(SELECT COUNT(*) FROM practice_written_answer w WHERE w.attempt_id=a.id),COUNT(IF(r.is_correct,1,NULL)) "+
 		"FROM practice_attempt a LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
 		"WHERE a.user_id=? AND a.result_deleted_at IS NULL GROUP BY a.id ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
 		var attempt practiceAttemptSummary
@@ -559,6 +563,9 @@ func personalPracticePaperID(key string) (int64, bool) {
 
 func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string) (practicePaper, []string, error) {
 	paper := practicePaper{Key: key}
+	if value, ok := strings.CutPrefix(key, "comprehensive-"); ok {
+		return loadComprehensivePaper(ctx, tx, paper, value)
+	}
 	if id, ok := personalPracticePaperID(key); ok {
 		var raw, rawSettings []byte
 		err := tx.QueryRowContext(ctx, "SELECT title,question_ids,time_limit_minutes,settings FROM practice_paper WHERE user_id=? AND id=?", userID, id).
@@ -666,6 +673,9 @@ func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		attempt.DeadlineAt = &deadline
 	}
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
+	if err == nil && strings.HasPrefix(attempt.Paper.Key, "comprehensive-") {
+		attempt.Written, err = readPracticeWrittenAnswers(ctx, tx, attempt.ID)
+	}
 	return attempt, err
 }
 

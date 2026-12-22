@@ -10,7 +10,7 @@ import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import tagChipStyles from '../../components/TagChip.module.css'
 import type { Question } from '../../data/types'
-import { libraryMinePath, libraryQuestionCode, practiceMinePath, practicePaperEditPath } from '../../lib/studyRoutes'
+import { libraryQuestionCode, practiceMinePath, practicePaperEditPath } from '../../lib/studyRoutes'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
@@ -39,7 +39,7 @@ const EDITOR_TABS = [
 
 const EMPTY_PAPER_DETAIL: PracticePaperDetail = {
   key: '',
-  title: '自定义试卷',
+  title: '',
   count: 0,
   timeLimitMinutes: null,
   editable: true,
@@ -126,23 +126,29 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [builderMode, setBuilderMode] = useState<'filtered' | 'random' | null>(null)
   const [title, setTitle] = useState(detail.title)
   const [description, setDescription] = useState(detail.settings?.description ?? '')
-  const [tags, setTags] = useState<string[]>(detail.settings?.tags ?? [])
-  const [tagDraft, setTagDraft] = useState('')
   const [timed, setTimed] = useState(detail.timeLimitMinutes !== null)
   const [minutesInput, setMinutesInput] = useState(detail.timeLimitMinutes !== null ? String(detail.timeLimitMinutes) : '60')
-  const [defaultPoints, setDefaultPoints] = useState(detail.settings?.defaultPoints && detail.settings.defaultPoints > 0 ? detail.settings.defaultPoints : 2)
+  const [defaultPointsInput, setDefaultPointsInput] = useState(
+    detail.settings?.defaultPoints && detail.settings.defaultPoints > 0
+      ? String(detail.settings.defaultPoints)
+      : '',
+  )
+  const defaultPoints = (() => {
+    const trimmed = defaultPointsInput.trim()
+    if (!trimmed) return 0
+    const n = Number(trimmed)
+    return Number.isInteger(n) && n >= 1 && n <= 100 ? n : 0
+  })()
   const [pointsMap, setPointsMap] = useState<Record<string, number>>(detail.settings?.points ?? {})
   const [passPercent, setPassPercent] = useState(detail.settings?.passPercent ?? 60)
   const [shuffleQuestions, setShuffleQuestions] = useState(Boolean(detail.settings?.shuffleQuestions))
   const [shuffleOptions, setShuffleOptions] = useState(Boolean(detail.settings?.shuffleOptions))
+  const [showQuestionTags, setShowQuestionTags] = useState(detail.settings?.showQuestionTags !== false)
   const [gradingMode, setGradingMode] = useState<GradingMode>(detail.settings?.gradingMode ?? 'instant')
   const [sections, setSections] = useState<PracticePaperSection[]>(() => buildInitialSections(detail))
 
   // UI 辅助状态
-  const [batchPoints, setBatchPoints] = useState(String(defaultPoints))
-  const [showFillBar, setShowFillBar] = useState(false)
-  const [fillCount, setFillCount] = useState(5)
-  const [fillSubject, setFillSubject] = useState('全部')
+  const [batchPoints, setBatchPoints] = useState(defaultPointsInput)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [dragInfo, setDragInfo] = useState<{ secId: string; qid: string } | null>(null)
@@ -175,16 +181,16 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     }
     return {
       ...(description.trim() ? { description: description.trim() } : {}),
-      ...(tags.length > 0 ? { tags } : {}),
       passPercent,
-      defaultPoints,
+      ...(defaultPoints > 0 ? { defaultPoints } : {}),
       ...(Object.keys(cleanPoints).length > 0 ? { points: cleanPoints } : {}),
       sections,
       shuffleQuestions,
       shuffleOptions,
+      showQuestionTags,
       gradingMode,
     }
-  }, [description, tags, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, gradingMode])
+  }, [description, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode])
 
   const currentSnapshot = useMemo(() => JSON.stringify({
     title: title.trim(),
@@ -197,14 +203,14 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const isDirty = isCreate
     ? (
       flatQuestionIds.length > 0
-      || title.trim() !== detail.title
+      || title.trim() !== ''
       || description.trim() !== ''
-      || tags.length > 0
       || timed
-      || defaultPoints !== 2
+      || defaultPointsInput.trim() !== ''
       || passPercent !== 60
       || shuffleQuestions
       || shuffleOptions
+      || !showQuestionTags
       || gradingMode !== 'instant'
     )
     : currentSnapshot !== initialSnapshot
@@ -269,6 +275,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       const mins = timed ? Number(minutesInput) : null
       if (!title.trim()) throw new Error('请填写试卷名称')
       if (flatQuestionIds.length === 0) throw new Error('请至少保留 1 道题目')
+      if (defaultPointsInput.trim() !== '' && defaultPoints === 0) {
+        throw new Error('默认每题分值必须为 1 至 100 的整数')
+      }
       if (timed && (!Number.isInteger(mins) || mins! < 1 || mins! > 300)) {
         throw new Error('限时分钟数必须为 1 至 300 的整数')
       }
@@ -370,28 +379,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     })
   }
 
-  function randomFill() {
-    const count = Math.max(1, Math.min(40, fillCount))
-    const pool = choiceCatalog.filter((q) => !selectedSet.has(q.id) && (fillSubject === '全部' || q.subject === fillSubject))
-    if (pool.length === 0) {
-      toast('当前范围内没有可补入的未选题目')
-      return
-    }
-    const shuffled = [...pool]
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
-    }
-    const addIds = shuffled.slice(0, count).map((q) => q.id)
-    setSections((prev) => {
-      if (prev.length === 0) return [{ id: 'sec-1', title: '第 1 部分', questionIds: addIds }]
-      const last = prev[prev.length - 1]
-      return [...prev.slice(0, -1), { ...last, questionIds: [...last.questionIds, ...addIds] }]
-    })
-    setShowFillBar(false)
-    toast(`已随机补入 ${addIds.length} 道题`, 'ok')
-  }
-
   function addSection() {
     const id = `sec-${Date.now()}`
     setSections((prev) => [...prev, { id, title: `第 ${prev.length + 1} 部分`, questionIds: [] }])
@@ -454,7 +441,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       toast('请输入 1 至 100 的整数分值', 'error')
       return
     }
-    setDefaultPoints(val)
+    setDefaultPointsInput(String(val))
     setPointsMap({})
     toast(`已将全卷每题统一设为 ${val} 分`, 'ok')
   }
@@ -606,23 +593,25 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               }}>
               <div className={`${filterStyles.card} ${styles.editorCard}`}>
                 <div className={filterStyles.cardHeader}>
-                  <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
-                    {([['official', '官方题库'], ['mine', '我的题库']] as const).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={librarySource === value}
-                        onClick={() => {
-                          setLibrarySource(value)
-                          setTab('pick')
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </SegmentedSlider>
-                  <SegmentedSlider variant="gray" role="tablist" aria-label="试卷编辑">
+                  {tab === 'pick' && (
+                    <SegmentedSlider variant="gray" role="tablist" aria-label="题库来源">
+                      {([['official', '官方题库'], ['mine', '我的题库']] as const).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          role="tab"
+                          aria-selected={librarySource === value}
+                          onClick={() => {
+                            setLibrarySource(value)
+                            setTab('pick')
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </SegmentedSlider>
+                  )}
+                  <SegmentedSlider variant="gray" className={styles.editorTabsSlider} role="tablist" aria-label="试卷编辑">
                     {EDITOR_TABS.map(({ value, label }) => {
                       const active = tab === value
                       return (
@@ -699,52 +688,34 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 )}
 
                 <Tabs.Panel value="arrange" className={styles.panel}>
-                <div className={styles.arrangeTools}>
+                <div className={styles.arrangeHeaderRow}>
+                  <details className={styles.toolsDetails}>
+                    <summary>批量编排</summary>
+                    <div className={styles.arrangeTools}>
+                      <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
+                      <label className={styles.inlineControl}>
+                        排序
+                        <select aria-label="一键排序" defaultValue="" onChange={(e) => {
+                          if (e.target.value) sortQuestions(e.target.value as SortKind)
+                          e.target.value = ''
+                        }}>
+                          <option value="" disabled>选择排序…</option>
+                          <option value="subject">按科目</option>
+                          <option value="year">按年份</option>
+                          <option value="difficulty">按难度</option>
+                          <option value="shuffle">随机打乱</option>
+                        </select>
+                      </label>
+                      <span className={styles.inlineControl}>
+                        统一设分
+                        <input className={styles.batchPointsInput} type="number" min={1} max={100}
+                          aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
+                        <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
+                      </span>
+                    </div>
+                  </details>
                   <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
-                  <button type="button" className="bh-btn bh-btn-ghost" aria-expanded={showFillBar}
-                    onClick={() => setShowFillBar((v) => !v)}>随机补题</button>
                 </div>
-                <details className={styles.toolsDetails}>
-                  <summary>批量编排</summary>
-                  <div className={styles.arrangeTools}>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
-                    <label className={styles.inlineControl}>
-                      排序
-                      <select aria-label="一键排序" defaultValue="" onChange={(e) => {
-                        if (e.target.value) sortQuestions(e.target.value as SortKind)
-                        e.target.value = ''
-                      }}>
-                        <option value="" disabled>选择排序…</option>
-                        <option value="subject">按科目</option>
-                        <option value="year">按年份</option>
-                        <option value="difficulty">按难度</option>
-                        <option value="shuffle">随机打乱</option>
-                      </select>
-                    </label>
-                    <span className={styles.inlineControl}>
-                      统一设分
-                      <input className={styles.batchPointsInput} type="number" min={1} max={100}
-                        aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
-                      <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
-                    </span>
-                  </div>
-                </details>
-
-                {showFillBar && (
-                  <div className={styles.fillBar}>
-                    <span>从</span>
-                    <select aria-label="补题科目" value={fillSubject} onChange={(e) => setFillSubject(e.target.value)}>
-                      <option value="全部">全部科目</option>
-                      {SUBJECT_LIST.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                    <span>随机补入</span>
-                    <input type="number" min={1} max={40} style={{ width: 64 }} aria-label="补题数量"
-                      value={fillCount} onChange={(e) => setFillCount(Number(e.target.value))} />
-                    <span>道未选题目</span>
-                    <button type="button" className="bh-btn bh-btn-grape" onClick={randomFill}>确认补入</button>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setShowFillBar(false)}>收起</button>
-                  </div>
-                )}
 
                 {flatQuestionIds.length === 0 && (
                   <div className="bh-empty">
@@ -833,10 +804,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                     min={1}
                                     max={100}
                                     aria-label={`第 ${globalSeq} 题分值`}
-                                    value={pts}
+                                    placeholder="分"
+                                    value={pts > 0 ? pts : ''}
                                     onChange={(e) => {
-                                      const v = Math.max(1, Math.min(100, Number(e.target.value) || 1))
-                                      setPointsMap((prev) => ({ ...prev, [qid]: v }))
+                                      const raw = e.target.value.trim()
+                                      setPointsMap((prev) => {
+                                        if (!raw) {
+                                          const next = { ...prev }
+                                          delete next[qid]
+                                          return next
+                                        }
+                                        const v = Math.max(1, Math.min(100, Number(raw) || 1))
+                                        return { ...prev, [qid]: v }
+                                      })
                                     }}
                                   />
                                   分
@@ -868,41 +848,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         onChange={(e) => setTitle(e.target.value)} />
                     </div>
                     <div className="bh-field">
-                      <label htmlFor="edit-paper-desc">试卷说明 / 备注</label>
+                      <label htmlFor="edit-paper-desc">试卷说明</label>
                       <textarea id="edit-paper-desc" className="bh-input" rows={3} maxLength={500}
                         placeholder="写给自己的考试说明或复习目标（选填，最多 500 字）"
                         value={description} onChange={(e) => setDescription(e.target.value)} />
-                    </div>
-
-                    <div className="bh-field">
-                      <label htmlFor="edit-paper-tag">试卷标签（最多 10 个，回车添加）</label>
-                      <div className={styles.tagEditor}>
-                        {tags.map((t) => (
-                          <button key={t} type="button" className={styles.tagChipBtn}
-                            onClick={() => setTags((prev) => prev.filter((item) => item !== t))}>
-                            {t} ×
-                          </button>
-                        ))}
-                        <input
-                          id="edit-paper-tag"
-                          className={styles.tagInputInline}
-                          maxLength={24}
-                          placeholder={tags.length >= 10 ? '已达上限' : '输入标签后按回车'}
-                          disabled={tags.length >= 10}
-                          value={tagDraft}
-                          onChange={(e) => setTagDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault()
-                              const next = tagDraft.trim()
-                              if (next && !tags.includes(next) && tags.length < 10) {
-                                setTags((prev) => [...prev, next])
-                                setTagDraft('')
-                              }
-                            }
-                          }}
-                        />
-                      </div>
                     </div>
                   </fieldset>
                   <fieldset className={styles.settingGroup}>
@@ -911,7 +860,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <div className="bh-field">
                         <label htmlFor="edit-default-pts">默认每题分值</label>
                         <input id="edit-default-pts" className="bh-input" type="number" min={1} max={100}
-                          value={defaultPoints} onChange={(e) => setDefaultPoints(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
+                          placeholder="留空则不设默认分值"
+                          value={defaultPointsInput} onChange={(e) => setDefaultPointsInput(e.target.value)} />
                       </div>
                       <div className="bh-field">
                         <label htmlFor="edit-pass-pct">及格线百分比（{passPercent}% · {passPoints} 分）</label>
@@ -968,6 +918,14 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         </div>
                         <input type="checkbox" role="switch" checked={shuffleOptions}
                           onChange={(e) => setShuffleOptions(e.target.checked)} />
+                      </label>
+                      <label className={styles.switchRow}>
+                        <div>
+                          <b>显示题目标签</b>
+                          <span>开启后做题时显示题型、难度、科目与年份标签</span>
+                        </div>
+                        <input type="checkbox" role="switch" checked={showQuestionTags}
+                          onChange={(e) => setShowQuestionTags(e.target.checked)} />
                       </label>
                     </div>
                   </fieldset>
@@ -1087,8 +1045,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 <div><dt>{timed ? '整卷限时' : '预计耗时'}</dt><dd>{flatQuestionIds.length || timed ? `${estimatedMinutes} 分钟` : '—'}</dd></div>
                 <div><dt>判分时机</dt><dd>{gradingMode === 'after_submit' ? '交卷后判分' : '即时判分'}</dd></div>
                 <div><dt>乱序</dt><dd>{shuffleQuestions ? '题目乱序' : '固定题序'} · {shuffleOptions ? '选项乱序' : '固定选项'}</dd></div>
+                <div><dt>题目标签</dt><dd>{showQuestionTags ? '显示' : '隐藏'}</dd></div>
               </dl>
-              <Link className={styles.relatedLink} to={libraryMinePath}>前往自建题库 ↗</Link>
             </aside>
           </div>
         </div>
