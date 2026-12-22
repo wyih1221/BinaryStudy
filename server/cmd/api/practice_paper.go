@@ -78,6 +78,9 @@ func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 
 func yearPracticeTitle(year int, choicesOnly bool) string {
 	title := fmt.Sprintf("%d 年真题", year)
+	if year == 2027 {
+		title += " · 新东方回忆版"
+	}
 	if choicesOnly {
 		title += " · 选择题"
 	}

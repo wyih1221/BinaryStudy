@@ -260,7 +260,7 @@ export function LibraryPage() {
                                 <span key={tag} className={tagChipStyles.chip} data-tone="blue" title={tag}>{tag}</span>
                               ))}
                               {q.year !== undefined && (
-                                <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年</span>
+                                <span className={tagChipStyles.chip} data-tone="orange">{q.year} 年{q.year === 2027 && ' · 新东方回忆版'}</span>
                               )}
                               <span className={tagChipStyles.chip} data-tone="orange">{q.type === '综合题' ? '综合题' : '选择题'}</span>
                               {q.number !== undefined && (

@@ -131,7 +131,7 @@ func listCatalogQuestions(db *sql.DB) gin.HandlerFunc {
 		}
 		if year := strings.TrimSpace(c.Query("year")); year != "" {
 			examYear, err := strconv.Atoi(year)
-			if err != nil || examYear < 2009 || examYear > 2026 {
+			if err != nil || examYear < exambank.FirstYear || examYear > exambank.LastYear {
 				c.JSON(http.StatusBadRequest, response{Code: 40001, Message: "请选择有效的真题年份"})
 				return
 			}

@@ -28,6 +28,11 @@ type Question struct {
 	Explanation string
 }
 
+const (
+	FirstYear = 2009
+	LastYear  = 2027
+)
+
 var catalog = load()
 
 func Lookup(id string) (Question, bool) {
@@ -68,8 +73,8 @@ func ReadAsset(path string) ([]byte, error) {
 }
 
 func load() map[string]Question {
-	questions := make(map[string]Question, 846)
-	for year := 2009; year <= 2026; year++ {
+	questions := make(map[string]Question, (LastYear-FirstYear+1)*47)
+	for year := FirstYear; year <= LastYear; year++ {
 		for number := 1; number <= 47; number++ {
 			id := fmt.Sprintf("exam-%d-%02d", year, number)
 			var names []string
