@@ -10,7 +10,7 @@ import { USE_MOCK } from '../../api/http'
 import { practiceApi } from '../../api/practice'
 import type { QuestionHistoryItem } from '../../api/practice'
 import { practicePapersApi, saveDemoPracticeAnswer } from '../../api/practicePapers'
-import type { PracticeAttempt, PracticeWrittenAnswer as SavedWrittenAnswer } from '../../api/practicePapers'
+import type { PracticeAttempt, PracticePaper, PracticePaperSettings, PracticeWrittenAnswer as SavedWrittenAnswer } from '../../api/practicePapers'
 import { customQuestionTypes } from '../../api/customQuestions'
 import type { CustomQuestion } from '../../api/customQuestions'
 import { Modal } from '../../components/Modal'
@@ -24,8 +24,30 @@ import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 import { PracticeWrittenAnswer, useWrittenGrades } from './PracticeWrittenAnswer'
 import historyStyles from './LibraryHistoryCard.module.css'
+import sheetStyles from './PracticeAnswerSheet.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
+
+function paperQuestionPoints(settings: PracticePaperSettings | null | undefined, questionId: string) {
+  return settings?.points?.[questionId] ?? settings?.defaultPoints ?? 0
+}
+
+function getAnswerSheetGroups(items: Question[], paper?: PracticePaper) {
+  const sectionByQuestion = new Map<string, number>()
+  const sections = (paper?.settings?.sections ?? []).map(({ title, questionIds }, section) => {
+    for (const id of questionIds) {
+      if (!sectionByQuestion.has(id)) sectionByQuestion.set(id, section)
+    }
+    return { title, indices: [] as number[] }
+  })
+  const remaining = { title: sections.length ? '其他题目' : '', indices: [] as number[] }
+  items.forEach(({ id }, index) => {
+    const section = sectionByQuestion.get(id)
+    const group = section === undefined ? remaining : sections[section]
+    group.indices.push(index)
+  })
+  return [...sections, remaining].filter(({ indices }) => indices.length)
+}
 
 const DISPLAY_OPTION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F']
 
@@ -59,25 +81,34 @@ interface AnswerSheetProps {
   pageCount: number
   stats: { done: number; ok: number; total: number; rate: number }
   officialNumbers: boolean
-  submitted: boolean
   busy: boolean
-  hideSubmit?: boolean
+  paper?: PracticePaper
+  groups: ReturnType<typeof getAnswerSheetGroups>
+  hideSummary?: boolean
   hideFeedback?: boolean
   onSelect: (index: number) => void
   onPage: (page: number) => void
-  onSubmit: () => void
+  onSubmit?: () => void
 }
 
-function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, officialNumbers, submitted, busy, hideSubmit, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, officialNumbers, busy, paper, groups, hideSummary, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
+  const settings = paper?.settings
+  const showPoints = Boolean(settings?.defaultPoints || settings?.points || settings?.passPercent)
+  const pointsFor = (index: number) => paperQuestionPoints(settings, items[index].id)
+  const totalPoints = showPoints ? items.reduce((sum, _, index) => sum + pointsFor(index), 0) : null
+  const passPoints = totalPoints !== null && settings?.passPercent
+    ? Math.ceil(totalPoints * settings.passPercent / 100) : null
+  const hasPaperInfo = settings?.description || settings?.tags?.length || showPoints || paper?.timeLimitMinutes != null
+  let offset = 0
   return (
-    <div className="bh-sheet">
+    <div className={`bh-sheet${paper ? ` ${sheetStyles.paperSheet}` : ''}`}>
       <div className="bh-sheet-head">
         <b>答题卡</b>
-        {!hideSubmit && <span>{stats.done} / {stats.total} 已答</span>}
+        {!hideSummary && <span>{stats.done} / {stats.total} 已答</span>}
       </div>
 
-      {!hideSubmit && <div className="bh-sheet-legend">
+      {!hideSummary && <div className="bh-sheet-legend">
         <span><i className="is-cur" />当前</span>
         {hideFeedback
           ? <span><i className="is-picked" />已答</span>
@@ -89,30 +120,58 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
         <span><i />未做</span>
       </div>}
 
-      <div className="bh-sheet-grid">
-        {items.slice(start, start + ANSWER_CARD_PAGE_SIZE).map((item, index) => {
-          const i = start + index
-          const number = officialNumbers ? item.number ?? i + 1 : i + 1
-          const record = answers[item.id]
-          const writtenAnswered = Boolean(written?.[item.id])
-          const answered = writtenAnswered || Boolean(record)
-          const showAnswered = hideFeedback || writtenAnswered
-          const state = answered ? (showAnswered ? ' is-picked' : (record?.ok ? ' is-done' : ' is-wrong')) : ''
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
-              aria-current={i === cur ? 'true' : undefined}
-              aria-label={`第 ${number} 题${answered ? (showAnswered ? '（已答）' : (record?.ok ? '（答对）' : '（答错）')) : '（未做）'}`}
-              disabled={busy}
-              onClick={() => onSelect(i)}
-            >
-              {number}
-            </button>
-          )
-        })}
-      </div>
+      {hasPaperInfo && <div className={sheetStyles.paperInfo}>
+        <div className={sheetStyles.paperMeta}>
+          {totalPoints !== null && <span>总分 {totalPoints} 分</span>}
+          {passPoints !== null && <span>及格线 {passPoints} 分</span>}
+          {paper?.timeLimitMinutes != null && <span>限时 {paper.timeLimitMinutes} 分钟</span>}
+          {settings?.tags?.map((tag) => <span key={tag} className={tagChipStyles.chip}>{tag}</span>)}
+        </div>
+        {settings?.description && <p>{settings.description}</p>}
+      </div>}
+
+      {groups.map(({ title, indices }, groupIndex) => {
+        const visible = indices.slice(Math.max(0, start - offset), Math.max(0, start + ANSWER_CARD_PAGE_SIZE - offset))
+        offset += indices.length
+        if (!visible.length) return null
+        return (
+          <div key={groupIndex} className={paper ? sheetStyles.group : undefined}>
+            {title && (
+              <h2 className={sheetStyles.groupTitle}>
+                {title}{showPoints && <span>（{indices.reduce((sum, index) => sum + pointsFor(index), 0)} 分）</span>}
+              </h2>
+            )}
+            <div className="bh-sheet-grid">
+              {visible.map((i) => {
+                const item = items[i]
+                const number = officialNumbers ? item.number ?? i + 1 : i + 1
+                const record = answers[item.id]
+                const writtenAnswered = Boolean(written?.[item.id])
+                const answered = writtenAnswered || Boolean(record)
+                const showAnswered = hideFeedback || writtenAnswered
+                const state = answered ? (showAnswered ? ' is-picked' : (record?.ok ? ' is-done' : ' is-wrong')) : ''
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`bh-sheet-num${state}${i === cur ? ' is-cur' : ''}`}
+                    aria-current={i === cur ? 'true' : undefined}
+                    aria-label={`第 ${number} 题${answered ? (showAnswered ? '（已答）' : (record?.ok ? '（答对）' : '（答错）')) : '（未做）'}${showPoints ? `，${pointsFor(i)} 分` : ''}`}
+                    title={showPoints ? `${pointsFor(i)} 分` : undefined}
+                    disabled={busy}
+                    onClick={() => onSelect(i)}
+                  >
+                    {number}
+                    {paper && answered && <span aria-hidden="true" className={sheetStyles.status}>
+                      {showAnswered ? '•' : record?.ok ? '✓' : '×'}
+                    </span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
 
       {pageCount > 1 && (
         <div className="bh-sheet-pager">
@@ -120,7 +179,8 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
           <label>
             <DropdownSelect label="答题卡页码" value={page}
               items={Array.from({ length: pageCount }, (_, index) => (
-                ({ value: index + 1, label: `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
+                ({ value: index + 1, label: settings?.shuffleQuestions && settings.sections?.length
+                  ? `第 ${index + 1} 组` : `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
               ))}
               onValueChange={(nextValue) => onPage(nextValue)} />
             <span>/ {pageCount} 组</span>
@@ -129,7 +189,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
         </div>
       )}
 
-      {!hideSubmit && (
+      {!hideSummary && (
         <>
           <div className="bh-sheet-stats">
             {hideFeedback ? (
@@ -147,9 +207,9 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
             )}
           </div>
 
-          <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
-            {submitted ? '查看本轮结果' : '交卷看结果'}
-          </button>
+          {onSubmit && <button type="button" className="bh-btn bh-btn-grape bh-btn-block" disabled={busy} onClick={onSubmit}>
+            交卷看结果
+          </button>}
         </>
       )}
     </div>
@@ -319,18 +379,21 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const list = useMemo(() => (mistakesPaper || attempt || subject === '全部' ? questions : questions.filter((q) => q.subject === subject)),
     [mistakesPaper, attempt, questions, subject])
   const cur = questionId ? list.findIndex((question) => question.id === questionId) : localCur
+  const groups = useMemo(() => getAnswerSheetGroups(list, attempt?.paper), [list, attempt?.paper])
+  const sheetIndex = groups.flatMap(({ indices }) => indices).indexOf(cur)
+  const currentPage = Math.floor(Math.max(sheetIndex, 0) / ANSWER_CARD_PAGE_SIZE) + 1
 
   // 换科目后把当前题号收进范围内
   useEffect(() => {
     setCur((prev) => Math.min(prev, Math.max(0, list.length - 1)))
   }, [list.length])
 
-  const [cardPage, setCardPage] = useState(() => Math.floor(Math.max(cur, 0) / ANSWER_CARD_PAGE_SIZE) + 1)
+  const [cardPage, setCardPage] = useState(currentPage)
   const cardPageCount = Math.max(1, Math.ceil(list.length / ANSWER_CARD_PAGE_SIZE))
 
   useEffect(() => {
-    setCardPage(Math.floor(Math.max(cur, 0) / ANSWER_CARD_PAGE_SIZE) + 1)
-  }, [cur, subject])
+    setCardPage(currentPage)
+  }, [cur, currentPage, subject])
 
   const question = customQuestion ? undefined : list[cur]
   const isWrittenQuestion = Boolean(attempt && question?.type === '综合题')
@@ -407,12 +470,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       || (paperSettings.passPercent ?? 0) > 0,
     )
     if (!hasCustomScoring) return null
-    const defaultPts = paperSettings.defaultPoints ?? 1
     let totalPoints = 0
     let earnedPoints = 0
     for (const q of list) {
       if (q.type === '综合题') continue
-      const pts = paperSettings.points?.[q.id] ?? defaultPts
+      const pts = paperQuestionPoints(paperSettings, q.id)
       totalPoints += pts
       if (answers[q.id]?.ok) earnedPoints += pts
     }
@@ -637,9 +699,18 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
             )}
           </div>
-          <Link className="bh-btn bh-btn-ghost" to={mistakesPaper ? mistakesPaper.backTo : library ? (libraryMeta?.backTo ?? (customQuestion ? libraryMinePath : libraryOfficialPath)) : attempt ? practiceHome : '/mistakes'}>
-            {mistakesPaper ? '返回错题本' : isComprehensivePaper ? '返回综合题' : library ? (libraryMeta?.backLabel ?? '返回题库') : attempt ? '返回练习' : '错题本 →'}
-          </Link>
+          {attempt ? (
+            <div className={sheetStyles.headerActions}>
+              {submitted && <Link className="bh-btn bh-btn-ghost" to={practiceHome}>
+                {isComprehensivePaper ? '返回综合题' : '返回练习'}
+              </Link>}
+              <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => setSubmitOpen(true)}>
+                {submitted ? '查看本轮结果' : '交卷'}
+              </button>
+            </div>
+          ) : <Link className="bh-btn bh-btn-ghost" to={mistakesPaper ? mistakesPaper.backTo : library ? (libraryMeta?.backTo ?? (customQuestion ? libraryMinePath : libraryOfficialPath)) : '/mistakes'}>
+            {mistakesPaper ? '返回错题本' : library ? (libraryMeta?.backLabel ?? '返回题库') : '错题本 →'}
+          </Link>}
         </div>
 
         {!library && !mistakesPaper && !isComprehensivePaper && !attempt && <div className="bh-prac-bar">
@@ -912,13 +983,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               pageCount={cardPageCount}
               stats={stats}
               officialNumbers={officialNumbers}
-              submitted={Boolean(attempt?.submitted)}
               busy={busy}
-              hideSubmit={Boolean(mistakesPaper)}
+              paper={attempt?.paper}
+              groups={groups}
+              hideSummary={Boolean(mistakesPaper)}
               hideFeedback={mockPending || (hasWrittenQuestions && !objectiveStats.done)}
               onSelect={(index) => void selectQuestion(index, true)}
               onPage={setCardPage}
-              onSubmit={() => setSubmitOpen(true)}
+              onSubmit={attempt ? undefined : () => setSubmitOpen(true)}
             />}
           </aside>
         </div>

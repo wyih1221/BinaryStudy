@@ -17,6 +17,7 @@ import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
 import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { GradingMode, PracticePaperDetail, PracticePaperSection, PracticePaperSettings } from '../../api/practicePapers'
+import { useReveal } from '../../lib/useReveal'
 import { CustomQuestionLibrary } from '../library/CustomQuestionLibrary'
 import { LibraryFilterPanel } from '../library/LibraryFilterPanel'
 import filterStyles from '../library/LibraryFilterPanel.module.css'
@@ -125,6 +126,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [customFilterSlot, setCustomFilterSlot] = useState<HTMLDivElement | null>(null)
   const [builderMode, setBuilderMode] = useState<'filtered' | 'random' | null>(null)
   const [title, setTitle] = useState(detail.title)
+  const contentRef = useReveal()
   const [description, setDescription] = useState(detail.settings?.description ?? '')
   const [timed, setTimed] = useState(detail.timeLimitMinutes !== null)
   const [minutesInput, setMinutesInput] = useState(detail.timeLimitMinutes !== null ? String(detail.timeLimitMinutes) : '60')
@@ -557,9 +559,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
-      <div className="app-page-content">
+      <div className="app-page-content" ref={contentRef}>
         <div className={styles.shell}>
-          <header className="v3-page-head">
+          <header className="v3-page-head" data-reveal="off">
             <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
               <PageTitleIcon route="/practice" />
               {isCreate ? '新建试卷' : '编辑试卷'}
@@ -734,7 +736,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => handleDropOnSection(sec.id)}
                     >
-                      <div className={styles.sectionHead}>
+                      <div className={styles.sectionHead} data-reveal="item">
                         <input
                           className={'bs-text-input ' + (styles.sectionTitleInput)}
                           value={sec.title}
@@ -762,7 +764,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         </div>
                       </div>
 
-                      <div className={styles.qList}>
+                      <div className={styles.qList} data-reveal="split">
                         {sec.questionIds.map((qid, qIdx) => {
                           const q = questionsById.get(qid)
                           globalSeq += 1
@@ -839,7 +841,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               </Tabs.Panel>
 
               <Tabs.Panel value="settings" className={styles.panel}>
-                <div className={styles.settingsGrid}>
+                <div className={styles.settingsGrid} data-reveal="split">
                   <fieldset className={styles.settingGroup}>
                     <legend>试卷信息</legend>
                     <div className="bh-field">
@@ -938,7 +940,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 {librarySource === 'mine' ? (
                   <CustomQuestionLibrary filterSlot={customFilterSlot} />
                 ) : pickerPagination.items.length === 0 ? (
-                  <div className={`bh-empty ${styles.pickEmptyCard}`}>
+                  <div className={`bh-empty ${styles.pickEmptyCard}`} data-reveal="item">
                     <b>没有匹配的题目</b>
                     换个关键词或科目试试
                     {hasPickFilter && (
@@ -1002,7 +1004,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               </Tabs.Panel>
             </Tabs.Root>
 
-            <aside className={styles.statCard} aria-label="试卷蓝图">
+            <aside className={styles.statCard} aria-label="试卷蓝图" data-reveal="off">
               <div className={styles.blueprintRingWrap}>
                 <div
                   className={styles.blueprintRing}

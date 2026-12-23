@@ -1,0 +1,91 @@
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.paperInfo {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.paperMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.paperMeta:empty {
+  display: none;
+}
+
+.paperInfo p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.group + .group {
+  margin-top: 22px;
+}
+
+.groupTitle {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.groupTitle span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.paperSheet :global(.bh-sheet-grid) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px 8px;
+  justify-items: center;
+}
+
+.paperSheet :global(.bh-sheet-num) {
+  position: relative;
+  width: min(100%, 34px);
+  height: 34px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--grape-soft2);
+}
+
+.paperSheet :global(.bh-sheet-num.is-cur) {
+  box-shadow: inset 0 0 0 2px var(--grape);
+}
+
+.status {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--paper);
+  border-radius: 50%;
+  background: var(--grape);
+  color: white;
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+:global(.is-done) > .status {
+  background: var(--mint-deep);
+}
+
+:global(.is-wrong) > .status {
+  background: var(--err);
+}
