@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -93,35 +93,35 @@ export function ThinkingProcess({
   onToggle: () => void
 }) {
   let runningTool: ProcessEntry | undefined
-  let reasoningStart: number | undefined
-  let reasoningMs = 0
+  let firstReasoningStart: number | undefined
+  let reasoningInProgress = false
   let toolCount = 0
   let entriesMs = 0
   for (const entry of entries) {
     if (entry.kind === 'tool') {
       toolCount += 1
       if (entry.status === 'running') runningTool = entry
-    } else if (entry.durationMs == null) {
-      reasoningStart = entry.startedAt
-    } else {
-      reasoningMs += entry.durationMs
+    } else if (entry.startedAt != null) {
+      firstReasoningStart ??= entry.startedAt
+      reasoningInProgress ||= entry.durationMs == null
     }
     if (entry.durationMs && entry.durationMs > 0) {
       entriesMs += entry.durationMs
     }
   }
+  const reasoningStart = reasoningInProgress ? firstReasoningStart : undefined
   const [timer, setTimer] = useState<{ start: number; seconds: number }>()
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reasoningStart == null) return
     const start = reasoningStart
     const tick = () => {
-      const seconds = Math.floor((reasoningMs + Math.max(0, performance.now() - start)) / 1000)
+      const seconds = Math.floor(Math.max(0, performance.now() - start) / 1000)
       setTimer(previous => previous?.start === start && previous.seconds === seconds ? previous : { start, seconds })
     }
     tick()
     const id = window.setInterval(tick, 100)
     return () => window.clearInterval(id)
-  }, [reasoningStart, reasoningMs])
+  }, [reasoningStart])
   if (entries.length === 0) return null
 
   const hasTools = toolCount > 0
@@ -130,7 +130,7 @@ export function ThinkingProcess({
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')
     : reasoningStart != null
-      ? `正在思考 ${timer?.start === reasoningStart ? timer.seconds : Math.floor(reasoningMs / 1000)} 秒`
+      ? `正在思考 ${timer?.start === reasoningStart ? timer.seconds : 0} 秒`
       : streaming
         ? stripEllipsis(waitingStatus || '正在生成回复')
         : totalMs > 0
