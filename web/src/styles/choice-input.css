@@ -38,7 +38,8 @@ input:is([type='checkbox']:not([role='switch']), [type='radio'])::after {
 input:is([type='checkbox']:not([role='switch']), [type='radio'])::before {
   content: '';
   position: absolute;
-  top: 40%;
+  /* Center the visible strokes after rotation and scaling. */
+  top: calc(50% - 0.85px);
   left: 50%;
   width: 4px;
   height: 7px;
