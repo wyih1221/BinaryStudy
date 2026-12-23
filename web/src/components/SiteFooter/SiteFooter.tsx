@@ -6,7 +6,7 @@ export function SiteFooter() {
         ·
       </span>
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
-        鲁ICP备2026075431号-1
+        鲁ICP备2026075431号
       </a>
     </footer>
   )
