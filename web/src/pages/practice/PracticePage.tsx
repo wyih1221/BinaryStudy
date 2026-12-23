@@ -27,6 +27,7 @@ import historyStyles from './LibraryHistoryCard.module.css'
 import sheetStyles from './PracticeAnswerSheet.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
+const PAPER_ANSWER_CARD_PAGE_SIZE = 45
 
 function paperQuestionPoints(settings: PracticePaperSettings | null | undefined, questionId: string) {
   return settings?.points?.[questionId] ?? settings?.defaultPoints ?? 0
@@ -78,6 +79,7 @@ interface AnswerSheetProps {
   written?: Record<string, SavedWrittenAnswer>
   cur: number
   page: number
+  pageSize: number
   pageCount: number
   stats: { done: number; ok: number; total: number; rate: number }
   officialNumbers: boolean
@@ -91,8 +93,8 @@ interface AnswerSheetProps {
   onSubmit?: () => void
 }
 
-function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, officialNumbers, busy, paper, groups, hideSummary, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
-  const start = (page - 1) * ANSWER_CARD_PAGE_SIZE
+function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, stats, officialNumbers, busy, paper, groups, hideSummary, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+  const start = (page - 1) * pageSize
   const settings = paper?.settings
   const showPoints = Boolean(settings?.defaultPoints || settings?.points || settings?.passPercent)
   const pointsFor = (index: number) => paperQuestionPoints(settings, items[index].id)
@@ -126,7 +128,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
       </div>}
 
       {groups.map(({ title, indices }, groupIndex) => {
-        const visible = indices.slice(Math.max(0, start - offset), Math.max(0, start + ANSWER_CARD_PAGE_SIZE - offset))
+        const visible = indices.slice(Math.max(0, start - offset), Math.max(0, start + pageSize - offset))
         offset += indices.length
         if (!visible.length) return null
         return (
@@ -176,7 +178,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
               items={Array.from({ length: pageCount }, (_, index) => (
                 ({ value: index + 1, label: paper
                   ? `第 ${index + 1} 组`
-                  : `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
+                  : `${index * pageSize + 1}–${Math.min((index + 1) * pageSize, items.length)}题` })
               ))}
               onValueChange={(nextValue) => onPage(nextValue)} />
             <span>/ {pageCount} 组</span>
@@ -377,7 +379,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const cur = questionId ? list.findIndex((question) => question.id === questionId) : localCur
   const groups = useMemo(() => getAnswerSheetGroups(list, attempt?.paper), [list, attempt?.paper])
   const sheetIndex = groups.flatMap(({ indices }) => indices).indexOf(cur)
-  const currentPage = Math.floor(Math.max(sheetIndex, 0) / ANSWER_CARD_PAGE_SIZE) + 1
+  const cardPageSize = attempt ? PAPER_ANSWER_CARD_PAGE_SIZE : ANSWER_CARD_PAGE_SIZE
+  const currentPage = Math.floor(Math.max(sheetIndex, 0) / cardPageSize) + 1
 
   // 换科目后把当前题号收进范围内
   useEffect(() => {
@@ -385,7 +388,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [list.length])
 
   const [cardPage, setCardPage] = useState(currentPage)
-  const cardPageCount = Math.max(1, Math.ceil(list.length / ANSWER_CARD_PAGE_SIZE))
+  const cardPageCount = Math.max(1, Math.ceil(list.length / cardPageSize))
 
   useEffect(() => {
     setCardPage(currentPage)
@@ -483,16 +486,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   function choiceClass(key: string): string {
     if (library) return 'bh-opt'
-    let cls = 'bh-opt'
     if (mockPending) {
-      if (record?.pick === key) cls += ' is-pick'
-      return cls
+      return record?.pick === key ? 'bh-opt is-pick' : 'bh-opt'
     }
-    if (record) {
-      if (key === correctAnswer) cls += ' is-right'
-      else if (key === record.pick) cls += ' is-wrong'
-    }
-    return cls
+    if ((record || submitted) && key === correctAnswer) return 'bh-opt is-right'
+    if (key === record?.pick) return 'bh-opt is-wrong'
+    return 'bh-opt'
   }
 
   async function handlePick(key: string) {
@@ -973,6 +972,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               written={attempt?.written}
               cur={cur}
               page={Math.min(cardPage, cardPageCount)}
+              pageSize={cardPageSize}
               pageCount={cardPageCount}
               stats={stats}
               officialNumbers={officialNumbers}
