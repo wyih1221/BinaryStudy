@@ -47,16 +47,20 @@
   font-weight: 400;
 }
 
+.paperSheet {
+  padding-block: 19px;
+}
+
 .paperSheet :global(.bh-sheet-grid) {
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px 8px;
+  gap: 30px 8px;
   justify-items: center;
 }
 
 .paperSheet :global(.bh-sheet-num) {
   position: relative;
   width: min(100%, 34px);
-  height: 34px;
+  height: 54px;
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--grape-soft2);
 }
