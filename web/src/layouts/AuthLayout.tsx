@@ -19,6 +19,7 @@ interface AuthLayoutProps {
   showPassword?: boolean
   showThemeToggle?: boolean
   formCard?: boolean
+  cardClassName?: string
   brandInCard?: boolean
 }
 
@@ -31,6 +32,7 @@ export function AuthLayout({
   showPassword = false,
   showThemeToggle = true,
   formCard = false,
+  cardClassName,
   brandInCard = false,
 }: AuthLayoutProps) {
   const [isTyping, setIsTyping] = useState(false)
@@ -53,7 +55,7 @@ export function AuthLayout({
       </div>
       {!brandInCard && brand}
       <section className={clsx(styles.content, formCard && styles.formContent)} onFocus={updateFocus} onBlur={updateFocus}>
-        <div className={clsx(styles.card, formCard && styles.formCard)}>
+        <div className={clsx(styles.card, formCard && styles.formCard, cardClassName)}>
           {brandInCard && brand}
           <h1 className={`v41-page-title ${styles.title}`}>{title}</h1>
           {subtitle ? <p className={styles.sub}>{subtitle}</p> : null}

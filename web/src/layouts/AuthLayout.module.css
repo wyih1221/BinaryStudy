@@ -133,7 +133,7 @@
   padding: 30px;
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: var(--paper);
+  background: var(--auth-card-background, var(--paper));
 }
 
 .form {
@@ -161,8 +161,8 @@
   height: 50px;
   margin-top: 10px;
   border-radius: 10px;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--auth-submit-background, var(--ink));
+  color: var(--auth-submit-color, var(--paper));
   font-size: 14px;
   font-weight: 600;
 }

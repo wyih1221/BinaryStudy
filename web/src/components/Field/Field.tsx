@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { forwardRef, useId } from 'react'
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import type { CSSProperties, InputHTMLAttributes, ReactNode } from 'react'
 import styles from './Field.module.css'
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -9,10 +9,11 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string
   leading?: ReactNode
   trailing?: ReactNode
+  wave?: boolean
 }
 
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
-  { label, error, hint, leading, trailing, className, id, ...rest },
+  { label, error, hint, leading, trailing, wave = false, className, id, ...rest },
   ref,
 ) {
   const autoId = useId()
@@ -23,11 +24,38 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
       {...rest}
       id={inputId}
       ref={ref}
+      placeholder={wave ? ' ' : rest.placeholder}
+      aria-label={wave ? label : rest['aria-label']}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
-      className={clsx(!leading && 'bs-text-input', styles.input, !leading && trailing && styles.withTrailing, className)}
+      className={clsx(styles.input, wave ? styles.waveInput : !leading && 'bs-text-input',
+        !leading && trailing && styles.withTrailing, className)}
     />
   )
+
+  const message = error ? (
+    <p className={styles.error} id={`${inputId}-err`}>{error}</p>
+  ) : hint ? (
+    <p className={styles.hint} id={`${inputId}-hint`}>{hint}</p>
+  ) : null
+
+  if (wave) {
+    return (
+      <div className={clsx(styles.field, styles.waveField)}>
+        <div className={styles.waveControl}>
+          {input}
+          <span className={styles.waveBar} aria-hidden="true" />
+          <label className={styles.waveLabel} htmlFor={inputId} aria-hidden="true">
+            {Array.from(label, (char, index) => (
+              <span className={styles.waveChar} key={index} style={{ '--index': index } as CSSProperties}>{char}</span>
+            ))}
+          </label>
+          {trailing && <div className={styles.trailing}>{trailing}</div>}
+        </div>
+        {message}
+      </div>
+    )
+  }
 
   return (
     <div className={clsx(styles.field, leading && styles.fieldWithLeading)}>
@@ -46,15 +74,7 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
           <div className={styles.trailing}>{trailing}</div>
         </div>
       ) : input}
-      {error ? (
-        <p className={styles.error} id={`${inputId}-err`}>
-          {error}
-        </p>
-      ) : hint ? (
-        <p className={styles.hint} id={`${inputId}-hint`}>
-          {hint}
-        </p>
-      ) : null}
+      {message}
     </div>
   )
 })

@@ -8,7 +8,7 @@ import { authApi } from '../../api/auth'
 import { ApiError, USE_MOCK } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthFieldIcon, AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
 import authStyles from '../../layouts/AuthLayout.module.css'
 import { useAuth } from '../../stores/auth'
 import styles from './Login.module.css'
@@ -53,6 +53,7 @@ export function LoginPage() {
     <AuthLayout
       title="欢迎回来"
       formCard
+      cardClassName={styles.loginCard}
       brandInCard
       showThemeToggle={false}
       passwordLength={watch('password').length}
@@ -67,18 +68,16 @@ export function LoginPage() {
       <form className={authStyles.form} onSubmit={handleSubmit((values) => login.mutate(values))} noValidate>
         <Field
           label="邮箱或用户名"
-          leading={<AuthFieldIcon kind="email" />}
-          placeholder="miyan@example.com"
+          wave
           autoComplete="username"
           error={errors.identifier?.message}
           {...register('identifier')}
         />
         <Field
           label="密码"
-          leading={<AuthFieldIcon kind="password" />}
+          wave
           type={showPassword ? 'text' : 'password'}
           trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
-          placeholder="至少 6 位"
           autoComplete="current-password"
           error={errors.password?.message}
           {...register('password')}
