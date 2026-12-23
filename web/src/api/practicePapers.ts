@@ -162,9 +162,16 @@ const papersPath = '/api/practice/papers'
 const attemptPath = (id: string) => '/api/practice/attempts/' + encodeURIComponent(id)
 const writtenPath = (id: string, questionId: string) => `${attemptPath(id)}/written/${encodeURIComponent(questionId)}`
 
+function paperTitle({ key, title }: Pick<PracticePaper, 'key' | 'title'>) {
+  return key.startsWith('mixed-year-') ? title.replace(/ · 全部$/, '') : title
+}
+
 export const practicePapersApi = {
   async list(): Promise<PracticePapers> {
-    if (!USE_MOCK) return request('GET', papersPath)
+    if (!USE_MOCK) {
+      const papers = await request<PracticePapers>('GET', papersPath)
+      return { ...papers, mixedYears: papers.mixedYears.map((paper) => ({ ...paper, title: paperTitle(paper) })) }
+    }
     const { mine, attempts } = loadDemo()
     const rounds = new Map<string, number>()
     const history = attempts.slice().reverse().map(({ id, paper, answers, written, startedAt, submittedAt, resultDeleted }) => {
@@ -303,15 +310,15 @@ export const practicePapersApi = {
     return { id }
   },
   async get(id: string): Promise<PracticeAttempt> {
-    if (!USE_MOCK) return request('GET', attemptPath(id))
+    if (!USE_MOCK) {
+      const attempt = await request<PracticeAttempt>('GET', attemptPath(id))
+      return { ...attempt, paper: { ...attempt.paper, title: paperTitle(attempt.paper) } }
+    }
     const attempt = demoAttempt(loadDemo(), id)
     const timeLimitMinutes = attempt.paper.timeLimitMinutes ?? null
-    const title = attempt.paper.key.startsWith('mixed-year-')
-      ? attempt.paper.title.replace(/ · 全部$/, '')
-      : attempt.paper.title
     return {
       ...attempt,
-      paper: { ...attempt.paper, title, timeLimitMinutes, editable: false },
+      paper: { ...attempt.paper, title: paperTitle(attempt.paper), timeLimitMinutes, editable: false },
       deadlineAt: timeLimitMinutes === null ? null : attempt.startedAt + timeLimitMinutes * 60_000,
     }
   },
