@@ -58,6 +58,13 @@ func readAccount(ctx context.Context, db *sql.DB, id, version int64) (registered
 
 type accountAction func(*gin.Context, context.Context, int64, int64) error
 
+func checkAccountSession(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, owner, version int64) error {
+	var active int
+	return db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active)
+}
+
 func accountEndpoint(db *sql.DB, secret []byte, action accountAction) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, version, ok := authenticate(c, secret)
@@ -68,8 +75,7 @@ func accountEndpoint(db *sql.DB, secret []byte, action accountAction) gin.Handle
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()
 		if action != nil {
-			var active int
-			err := db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", id, version).Scan(&active)
+			err := checkAccountSession(ctx, db, id, version)
 			if err == nil {
 				err = action(c, ctx, id, version)
 			}
