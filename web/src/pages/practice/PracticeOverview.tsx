@@ -109,15 +109,6 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
     },
     onError: (error) => toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'error'),
   })
-  const duplicatePaper = useMutation({
-    mutationFn: practicePapersApi.duplicate,
-    onSuccess: async (copy) => {
-      await client.invalidateQueries({ queryKey: papersKey })
-      toast('已复制试卷，可继续编辑', 'ok')
-      navigate(practicePaperEditPath(copy.key))
-    },
-    onError: (error) => toast(error instanceof Error ? error.message : '复制失败，请稍后重试', 'error'),
-  })
   const deletePaper = useMutation({
     mutationFn: practicePapersApi.remove,
     onSuccess: async () => {
@@ -201,8 +192,6 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
           <div className={styles.mineBannerRight}>
             {renderActivePaperActions(paper, inProgress.id, `bh-btn bh-btn-grape ${styles.paperAction}`)}
             <div className={styles.mineSecondaryActions}>
-              <button type="button" className={styles.mineTextBtn} disabled={duplicatePaper.isPending}
-                onClick={() => duplicatePaper.mutate(paper.key)}>复制</button>
               <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
                 onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除</button>
             </div>
@@ -264,8 +253,6 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
             </button>
           </div>
           <div className={styles.mineSecondaryActions}>
-            <button type="button" className={styles.mineTextBtn} disabled={duplicatePaper.isPending}
-              onClick={() => duplicatePaper.mutate(paper.key)}>复制一份</button>
             <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
               onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除试卷</button>
           </div>

@@ -11,7 +11,7 @@ import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import tagChipStyles from '../../components/TagChip.module.css'
 import type { Question } from '../../data/types'
-import { libraryQuestionCode, practiceMinePath, practicePaperEditPath } from '../../lib/studyRoutes'
+import { libraryQuestionCode, practiceMinePath } from '../../lib/studyRoutes'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
@@ -86,7 +86,7 @@ export function PracticePaperEditPage() {
   if (query.isError || (query.data && !query.data.editable)) {
     const message = query.isError
       ? query.error.message
-      : '此试卷已有练习记录，无法直接编辑，可返回「我的试卷」复制为新卷后编辑。'
+      : '此试卷已有练习记录，无法编辑。'
     return (
       <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
         <div className="app-page-content">
@@ -306,17 +306,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       navigate(practiceMinePath)
     },
     onError: (err) => toast(err instanceof Error ? err.message : '保存失败', 'error'),
-  })
-
-  const duplicateMutation = useMutation({
-    mutationFn: () => practicePapersApi.duplicate(detail.key),
-    onSuccess: (copy) => {
-      savedRef.current = true
-      void client.invalidateQueries({ queryKey: practicePapersKey })
-      toast(`已复制为「${copy.title}」`, 'ok')
-      navigate(practicePaperEditPath(copy.key))
-    },
-    onError: (err) => toast(err instanceof Error ? err.message : '复制失败', 'error'),
   })
 
   const deleteMutation = useMutation({
@@ -553,7 +542,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     })
   }
 
-  const busy = saveMutation.isPending || duplicateMutation.isPending || deleteMutation.isPending
+  const busy = saveMutation.isPending || deleteMutation.isPending
 
   let globalSeq = 0
 
@@ -575,12 +564,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={() => setPreviewOpen(true)}>预览</button>
               {!isCreate && (
-                <>
-                  <button type="button" className="bh-btn bh-btn-ghost" disabled={busy}
-                    onClick={() => duplicateMutation.mutate()}>复制为新卷</button>
-                  <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} disabled={busy}
-                    onClick={() => setDeleteOpen(true)}>删除</button>
-                </>
+                <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} disabled={busy}
+                  onClick={() => setDeleteOpen(true)}>删除</button>
               )}
               <button type="button" className="bh-btn bh-btn-grape" disabled={busy || flatQuestionIds.length === 0 || !title.trim()}
                 onClick={() => saveMutation.mutate()}>

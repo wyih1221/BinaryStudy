@@ -72,7 +72,6 @@ func practicePaperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.POST("/api/practice/papers", studyEndpoint(db, secret, http.StatusCreated, createPracticePaper))
 	router.GET("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, getPracticePaper))
 	router.PATCH("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, updatePracticePaper))
-	router.POST("/api/practice/papers/:key/duplicate", studyEndpoint(db, secret, http.StatusCreated, duplicatePracticePaper))
 	router.DELETE("/api/practice/papers/:key", studyEndpoint(db, secret, http.StatusOK, deletePracticePaper))
 	router.POST("/api/practice/papers/:key/attempts", studyEndpoint(db, secret, http.StatusOK, openPracticeAttempt))
 	router.GET("/api/practice/attempts/:id", studyEndpoint(db, secret, http.StatusOK, getPracticeAttempt))
@@ -394,17 +393,6 @@ func validatePaperSettings(s *practicePaperSettings) error {
 	return nil
 }
 
-func duplicateTitle(src string) string {
-	suffix := "（副本）"
-	src = strings.TrimSpace(src)
-	maxPrefix := 100 - utf8.RuneCountInString(suffix)
-	runes := []rune(src)
-	if len(runes) > maxPrefix {
-		src = string(runes[:maxPrefix])
-	}
-	return src + suffix
-}
-
 func getPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	return readPersonalPracticePaper(ctx, tx, userID, c.Param("key"))
 }
@@ -431,49 +419,6 @@ func readPersonalPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, ke
 		"editable":         paper.Editable,
 		"settings":         paper.Settings,
 		"questionIds":      ids,
-	}, nil
-}
-
-func duplicatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	key := c.Param("key")
-	if _, ok := personalPracticePaperID(key); !ok {
-		return nil, sql.ErrNoRows
-	}
-	paper, ids, err := loadPracticePaper(ctx, tx, userID, key)
-	if err != nil {
-		return nil, err
-	}
-	rawIDs, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	var rawSettings any
-	if paper.Settings != nil {
-		b, err := json.Marshal(paper.Settings)
-		if err != nil {
-			return nil, err
-		}
-		rawSettings = b
-	}
-	nextTitle := duplicateTitle(paper.Title)
-	result, err := tx.ExecContext(ctx,
-		"INSERT INTO practice_paper (user_id,title,question_ids,time_limit_minutes,settings) VALUES (?,?,?,?,?)",
-		userID, nextTitle, rawIDs, paper.TimeLimitMinutes, rawSettings,
-	)
-	if err != nil {
-		return nil, err
-	}
-	newID, err := result.LastInsertId()
-	if err != nil {
-		return nil, err
-	}
-	return practicePaper{
-		Key:              fmt.Sprintf("mine-%d", newID),
-		Title:            nextTitle,
-		Count:            len(ids),
-		TimeLimitMinutes: paper.TimeLimitMinutes,
-		Editable:         true,
-		Settings:         paper.Settings,
 	}, nil
 }
 

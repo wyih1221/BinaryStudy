@@ -260,24 +260,6 @@ export const practicePapersApi = {
     saveDemo(data)
     return { ...paper, timeLimitMinutes: paper.timeLimitMinutes ?? null, editable: true }
   },
-  async duplicate(key: string): Promise<PracticePaper> {
-    if (!USE_MOCK) return request('POST', `${papersPath}/${encodeURIComponent(key)}/duplicate`)
-    const data = loadDemo()
-    const source = data.mine.find((item) => item.key === key)
-    if (!source) throw new Error('资源不存在')
-    const suffix = '（副本）'
-    const base = source.title.trim().slice(0, 100 - suffix.length)
-    const copy: DemoPaper = {
-      ...source,
-      key: nextDemoPaperKey(data),
-      title: base + suffix,
-      questionIds: [...source.questionIds],
-      settings: source.settings ? structuredClone(source.settings) : undefined,
-    }
-    data.mine.unshift(copy)
-    saveDemo(data)
-    return { ...copy, timeLimitMinutes: copy.timeLimitMinutes ?? null, editable: true }
-  },
   async remove(key: string): Promise<void> {
     if (!USE_MOCK) return request('DELETE', `${papersPath}/${encodeURIComponent(key)}`)
     const data = loadDemo()

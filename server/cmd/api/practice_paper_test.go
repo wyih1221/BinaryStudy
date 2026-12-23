@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestValidatePaperSettings(t *testing.T) {
@@ -44,16 +43,5 @@ func TestValidatePaperSettings(t *testing.T) {
 		if err := validatePaperSettings(tc); err == nil {
 			t.Fatalf("case %d: expected validation error", i)
 		}
-	}
-}
-
-func TestDuplicateTitle(t *testing.T) {
-	if got := duplicateTitle("我的试卷"); got != "我的试卷（副本）" {
-		t.Fatalf("got %q", got)
-	}
-	longTitle := strings.Repeat("测", 100)
-	got := duplicateTitle(longTitle)
-	if utf8.RuneCountInString(got) != 100 || !strings.HasSuffix(got, "（副本）") {
-		t.Fatalf("unexpected truncated duplicate title: len=%d, title=%q", utf8.RuneCountInString(got), got)
 	}
 }

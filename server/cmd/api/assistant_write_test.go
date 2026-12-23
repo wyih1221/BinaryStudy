@@ -78,13 +78,13 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 			}
 		}
 	}
-	message := func(who actor, reply assistantReply) assistantMessage {
+	messageWithMode := func(who actor, reply assistantReply, autoExecute bool) assistantMessage {
 		t.Helper()
 		conversation, revision, err := readAssistantConversation(ctx, db, who.owner, who.conversation)
 		if err != nil {
 			t.Fatal(err)
 		}
-		prep := &assistantPreparedRun{owner: who.owner, conversation: conversation, revision: revision, autoExecute: true, message: "验收写操作"}
+		prep := &assistantPreparedRun{owner: who.owner, conversation: conversation, revision: revision, autoExecute: autoExecute, message: "验收写操作"}
 		prep.activity.Date = "2026-12-23"
 		reply.Message = "已准备写操作"
 		data, problem, err := validateAndSaveAssistantReply(ctx, db, prep, reply)
@@ -93,6 +93,10 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 		}
 		messages := data["messages"].([]assistantMessage)
 		return messages[len(messages)-1]
+	}
+	message := func(who actor, reply assistantReply) assistantMessage {
+		t.Helper()
+		return messageWithMode(who, reply, true)
 	}
 	confirm := func(who, owner actor, pending assistantMessage, action string, status int) assistantMessage {
 		t.Helper()
@@ -173,11 +177,12 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 		t.Fatalf("assistant note did not persist once: %+v", active.Items)
 	}
 	paperTitle := "Fixture practice paper"
-	paperPlan := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{{Operation: "create", practicePaperUpdate: practicePaperUpdate{
+	createPaper := assistantPaperRequest{Operation: "create", practicePaperUpdate: practicePaperUpdate{
 		Title: &paperTitle, QuestionIDs: []string{"exam-2009-01", "exam-2009-02"}, TimeLimitMinutes: json.RawMessage("25"),
-	}}}})
-	if paperPlan.ScheduleChanges.Status != "pending" || paperPlan.ScheduleChanges.canAutoExecute() {
-		t.Fatal("paper creation should wait for confirmation")
+	}}
+	paperPlan := messageWithMode(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper}}, false)
+	if paperPlan.ScheduleChanges.Status != "pending" {
+		t.Fatal("paper creation should wait for confirmation with automatic execution off")
 	}
 	confirm(outsider, owner, paperPlan, "confirm", http.StatusNotFound)
 	paperResult := confirm(owner, owner, paperPlan, "confirm", http.StatusOK)
@@ -200,21 +205,32 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	edit := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{{Operation: "edit", Key: key, practicePaperUpdate: practicePaperUpdate{
 		Title: &updatedTitle, Count: json.RawMessage("1"), TimeLimitMinutes: json.RawMessage("null"),
 	}}}})
-	confirm(owner, owner, edit, "confirm", http.StatusOK)
+	if edit.ScheduleChanges.Status != "applied" || edit.ScheduleChanges.Items[0].Status != "succeeded" {
+		t.Fatal("single-paper edit should execute automatically")
+	}
 	var updated practicePaper
 	call(owner, "GET", "/api/practice/papers/"+key, "", http.StatusOK, &updated)
 	if updated.Title != updatedTitle || updated.Count != 1 || updated.TimeLimitMinutes != nil {
 		t.Fatalf("web did not observe paper edit: %+v", updated)
 	}
-	copyPlan := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{{Operation: "duplicate", Key: key}}})
-	confirm(owner, owner, copyPlan, "confirm", http.StatusOK)
-	confirm(owner, owner, copyPlan, "confirm", http.StatusOK)
+	call(owner, "POST", "/api/practice/papers/"+key+"/duplicate", "", http.StatusNotFound, nil)
+	batch := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper, createPaper}})
+	if batch.ScheduleChanges.Status != "pending" || batch.ScheduleChanges.canAutoExecute() {
+		t.Fatal("batch creation should wait for confirmation")
+	}
 	deletePlan := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{{Operation: "delete", Key: key}}})
+	if deletePlan.ScheduleChanges.Status != "pending" || deletePlan.ScheduleChanges.canAutoExecute() {
+		t.Fatal("paper deletion should wait for confirmation")
+	}
 	confirm(owner, owner, deletePlan, "confirm", http.StatusOK)
 	call(owner, "GET", "/api/practice/papers/"+key, "", http.StatusNotFound, nil)
 	call(owner, "GET", "/api/practice/papers", "", http.StatusOK, &papers)
-	if len(papers.Mine) != 1 || papers.Mine[0].Title != duplicateTitle(updatedTitle) {
-		t.Fatalf("paper copy or deletion did not persist once: %+v", papers.Mine)
+	if len(papers.Mine) != 0 {
+		t.Fatalf("unexpected papers after deletion: %+v", papers.Mine)
+	}
+	autoPaper := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper}})
+	if autoPaper.ScheduleChanges.Status != "applied" || autoPaper.ScheduleChanges.Items[0].Status != "succeeded" {
+		t.Fatal("single-paper creation should execute automatically")
 	}
 	events, rawAudit := readAudit()
 	var denied, appliedAudit, replayAudit, foreignPreview bool

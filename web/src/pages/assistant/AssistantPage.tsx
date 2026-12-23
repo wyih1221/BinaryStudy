@@ -955,7 +955,10 @@ export function AssistantPage() {
             if (turn.schedulePlan && !autoSchedule) {
               setSchedulePlan(turn.schedulePlan)
             }
-            if (turn.scheduleMutated || lastMsg?.scheduleChanges?.status === 'applied') {
+            if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'papers') {
+              void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
+              void queryClient.invalidateQueries({ queryKey: ['practice-paper-detail', owner] })
+            } else if (turn.scheduleMutated || lastMsg?.scheduleChanges?.status === 'applied') {
               void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
             }
             if (lastMsg?.scheduleChanges?.creation && lastMsg.scheduleChanges.status === 'applied') {
@@ -1610,7 +1613,7 @@ export function AssistantPage() {
               {permissionMenuOpen && (
                 <div id="assistant-permissions" className={`${styles.composerMenu} ${styles.permissionMenu}`}>
                   <p>{autoExecute
-                    ? '支持自动执行的操作会直接运行。笔记删除、批量改动、练习组卷及需要选择文件的操作会先请你确认。'
+                    ? '支持自动执行的操作会直接运行。删除笔记或试卷、批量改动以及需要选择文件的操作仍需确认。'
                     : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行

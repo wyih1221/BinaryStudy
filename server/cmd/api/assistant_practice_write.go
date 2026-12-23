@@ -44,7 +44,8 @@ func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key s
 }
 
 func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, requests []assistantPaperRequest) (*assistantScheduleChanges, error) {
-	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers", RequiresConfirmation: true}
+	requiresConfirmation := len(requests) != 1 || (requests[0].Operation != "create" && requests[0].Operation != "edit")
+	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers", RequiresConfirmation: requiresConfirmation}
 	seen := make(map[string]bool)
 	for _, request := range requests {
 		item := assistantScheduleItem{Index: len(plan.Items), Label: "试卷 · " + request.Key}
@@ -70,6 +71,11 @@ func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, r
 }
 
 func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, request assistantPaperRequest, item *assistantScheduleItem) error {
+	switch request.Operation {
+	case "create", "edit", "delete":
+	default:
+		return invalidStudy("该试卷操作不可用")
+	}
 	target := &assistantPaperWriteTarget{Operation: request.Operation}
 	if request.Operation != "create" && request.RandomCount != 0 {
 		return invalidStudy("抽题数量只用于新建试卷")
@@ -110,17 +116,9 @@ func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, re
 		}
 		target.After = &assistantPaperState{Paper: paper, QuestionIDs: ids}
 		item.Label = "编辑试卷 · " + target.Before.Paper.Title
-	case "duplicate":
-		copy := *target.Before
-		copy.Paper.Title = duplicateTitle(copy.Paper.Title)
-		copy.Paper.Key, copy.Attempts = "", 0
-		target.After = &copy
-		item.Label = "复制试卷 · " + target.Before.Paper.Title
 	case "delete":
 		item.Label = "删除试卷 · " + target.Before.Paper.Title
 		item.After = "从我的试卷移除，已存在的作答记录保留"
-	default:
-		return invalidStudy("未知试卷操作")
 	}
 	if target.After != nil {
 		paper := target.After.Paper
@@ -192,6 +190,13 @@ func samePaperTimeLimit(a, b *int) bool {
 
 func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item *assistantScheduleItem) error {
 	target := item.PaperTarget
+	switch target.Operation {
+	case "create", "edit", "delete":
+	default:
+		// Old conversations can still contain previews of retired operations.
+		item.Status, item.Reason = "failed", "该试卷操作不可用"
+		return nil
+	}
 	if previous := target.Before; previous != nil {
 		id, ok := personalPracticePaperID(previous.Paper.Key)
 		if !ok {
@@ -233,15 +238,13 @@ func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item
 		key = target.After.Paper.Key
 	} else {
 		p := target.After.Paper
-		if target.Operation == "create" {
-			if err := validateCatalogQuestionIDs(ctx, tx, target.After.QuestionIDs); err != nil {
-				var validation studyError
-				if errors.As(err, &validation) {
-					item.Status, item.Reason = "failed", validation.message
-					return nil
-				}
-				return err
+		if err := validateCatalogQuestionIDs(ctx, tx, target.After.QuestionIDs); err != nil {
+			var validation studyError
+			if errors.As(err, &validation) {
+				item.Status, item.Reason = "failed", validation.message
+				return nil
 			}
+			return err
 		}
 		saved, err := insertPracticePaperWithOptions(ctx, tx, owner, p.Title, target.After.QuestionIDs, p.TimeLimitMinutes, p.Settings)
 		if err != nil {
