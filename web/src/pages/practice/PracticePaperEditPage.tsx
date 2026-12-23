@@ -1,6 +1,5 @@
 import { DropdownSelect } from '../../components/DropdownSelect'
-import { DeleteIconButton } from '../../components/DeleteIconButton'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -127,7 +126,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const favorites = usePracticeStore((s) => s.favorites)
   const questionsById = useMemo(() => new Map(allCatalog.map((q) => [q.id, q])), [allCatalog])
 
-  const [tab, setTab] = useState<EditorTab>(isCreate ? 'pick' : 'arrange')
+  const [tab, setTab] = useState<EditorTab>('pick')
   const [librarySource, setLibrarySource] = useState<'official' | 'mine'>('official')
   const [customFilterSlot, setCustomFilterSlot] = useState<HTMLDivElement | null>(null)
   const [builderMode, setBuilderMode] = useState<'filtered' | 'random' | null>(null)
@@ -162,6 +161,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [draggedId, setDraggedId] = useState<string | null>(null)
   const drag = useRef<{ qid: string; pointerId: number; original: PracticePaperSection[] } | null>(null)
+  const arrangePanelRef = useRef<HTMLDivElement>(null)
+  const dragRowTops = useRef<Map<string, number> | null>(null)
   const pickerResultsRef = useRef<HTMLDivElement>(null)
 
   // 题库筛选状态（复用官方题库 LibraryFilterPanel）
@@ -175,13 +176,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   const flatQuestionIds = useMemo(() => sections.flatMap((s) => s.questionIds), [sections])
   const selectedSet = useMemo(() => new Set(flatQuestionIds), [flatQuestionIds])
-
-  const initialSnapshot = useMemo(() => JSON.stringify({
-    title: detail.title,
-    timeLimitMinutes: detail.timeLimitMinutes,
-    questionIds: detail.questionIds,
-    settings: detail.settings ?? null,
-  }), [detail])
 
   const currentSettings: PracticePaperSettings = useMemo(() => {
     const cleanPoints: Record<string, number> = {}
@@ -208,6 +202,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     questionIds: flatQuestionIds,
     settings: currentSettings,
   }), [title, timed, minutesInput, flatQuestionIds, currentSettings])
+  const initialSnapshot = useRef(currentSnapshot)
 
   const savedRef = useRef(false)
   const isDirty = isCreate
@@ -223,7 +218,25 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       || !showQuestionTags
       || gradingMode !== 'instant'
     )
-    : currentSnapshot !== initialSnapshot
+    : currentSnapshot !== initialSnapshot.current
+
+  useLayoutEffect(() => {
+    const before = dragRowTops.current
+    dragRowTops.current = null
+    if (!before) return
+    arrangePanelRef.current?.querySelectorAll<HTMLElement>('[data-question-id]').forEach((row) => {
+      const id = row.dataset.questionId
+      const previousTop = id === undefined ? undefined : before.get(id)
+      if (previousTop === undefined) return
+      row.getAnimations().find((animation) => animation.id === 'question-reorder')?.cancel()
+      const delta = previousTop - row.getBoundingClientRect().top
+      if (Math.abs(delta) < 1) return
+      const animation = row.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration: 150, easing: 'ease-out',
+      })
+      animation.id = 'question-reorder'
+    })
+  }, [sections])
 
   useBeforeUnload((event) => {
     if (!isDirty || savedRef.current) return
@@ -497,9 +510,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   }
 
   function startQuestionDrag(event: PointerEvent<HTMLDivElement>, qid: string) {
-    if (event.button !== 0 || drag.current) return
+    const panel = arrangePanelRef.current
+    if (event.button !== 0 || drag.current || !panel) return
     event.preventDefault()
-    event.currentTarget.closest('[role="tabpanel"]')?.setPointerCapture(event.pointerId)
+    panel.setPointerCapture(event.pointerId)
     drag.current = { qid, pointerId: event.pointerId, original: sections }
     setDraggedId(qid)
   }
@@ -508,18 +522,32 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     const active = drag.current
     if (!active || event.pointerId !== active.pointerId) return
     const hit = document.elementFromPoint(event.clientX, event.clientY)
-    const sectionId = hit?.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId
-    const row = hit?.closest<HTMLElement>('[data-question-id]')
-    const targetId = row?.dataset.questionId
-    if (!sectionId || targetId === active.qid) return
-    if (!targetId && !hit?.closest('[data-section-drop]')) return
-    const rect = row?.getBoundingClientRect()
-    const after = rect ? event.clientY >= rect.top + rect.height / 2 : false
-    const targetSection = sections.find((section) => section.id === sectionId)
-    if (!targetSection) return
+    const block = hit?.closest<HTMLElement>('[data-section-id]')
+    const list = block?.querySelector<HTMLElement>('[data-question-list]')
+    const targetSection = sections.find((section) => section.id === block?.dataset.sectionId)
+    if (!targetSection || !list) return
+
+    // Use layout positions so ongoing row animations do not shift the insertion threshold.
     const destination = targetSection.questionIds.filter((id) => id !== active.qid)
-    const index = targetId ? destination.indexOf(targetId) + Number(after) : destination.length
-    if (targetSection.questionIds.indexOf(active.qid) === index) return
+    const listY = event.clientY - list.getBoundingClientRect().top
+    const nextRow = hit?.closest('[data-section-drop]') ? undefined : Array.from(list.querySelectorAll<HTMLElement>('[data-question-id]')).find(
+      (row) => row.dataset.questionId !== active.qid && listY < row.offsetTop + row.offsetHeight / 2,
+    )
+    const nextId = nextRow?.dataset.questionId
+    const index = nextId === undefined ? destination.length : destination.indexOf(nextId)
+    if (index < 0 || targetSection.questionIds.indexOf(active.qid) === index) return
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const before = new Map<string, number>()
+      arrangePanelRef.current?.querySelectorAll<HTMLElement>('[data-question-id]').forEach((row) => {
+        const id = row.dataset.questionId
+        const rect = row.getBoundingClientRect()
+        if (id !== undefined && rect.bottom > 0 && rect.top < window.innerHeight) {
+          before.set(id, rect.top)
+        }
+      })
+      dragRowTops.current = before
+    }
     destination.splice(index, 0, active.qid)
     setSections(sections.map((section) => section === targetSection
       ? { ...section, questionIds: destination }
@@ -619,7 +647,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               {isCreate ? '新建试卷' : '编辑试卷'}
             </h1>
             <div className={styles.topbarActions}>
-              {isDirty && <span className={styles.draftStatus}>未保存</span>}
               {isCreate && (
                 <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || !allCatalog.length}
                   onClick={() => setBuilderMode('random')}>随机组卷</button>
@@ -627,12 +654,14 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
                 onClick={openPreview}>预览</button>
               {!isCreate && (
-                <DeleteIconButton title="删除试卷" aria-label="删除试卷" disabled={busy}
-                  onClick={() => setDeleteOpen(true)} />
+                <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} aria-label="删除试卷" disabled={busy}
+                  onClick={() => setDeleteOpen(true)}>删除</button>
               )}
               <button type="button" className="bh-btn bh-btn-grape" disabled={busy}
+                aria-description={!saveMutation.isPending && isDirty ? '有未保存的修改' : undefined}
                 onClick={savePaper}>
                 {saveMutation.isPending ? '正在保存…' : '保存试卷'}
+                {!saveMutation.isPending && isDirty && <span aria-hidden="true">*</span>}
               </button>
             </div>
           </header>
@@ -739,7 +768,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   )
                 )}
 
-                <Tabs.Panel value="arrange" className={styles.panel}
+                <Tabs.Panel ref={arrangePanelRef} value="arrange" className={styles.panel} data-dragging={draggedId !== null || undefined}
                   onPointerMove={moveDraggedQuestion} onPointerUp={endQuestionDrag}
                   onPointerCancel={(event) => endQuestionDrag(event, true)}
                   onLostPointerCapture={(event) => endQuestionDrag(event, true)}>
@@ -815,7 +844,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         </div>
                       </div>
 
-                      <div className={styles.qList} data-reveal="off">
+                      <div className={styles.qList} data-reveal="off" data-question-list="">
                         {sec.questionIds.map((qid, qIdx) => {
                           const q = questionsById.get(qid)
                           globalSeq += 1

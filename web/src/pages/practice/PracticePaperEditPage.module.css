@@ -9,11 +9,6 @@
   gap: 8px;
 }
 
-.draftStatus {
-  color: var(--ink-faint);
-  font-size: 12px;
-}
-
 .dangerBtn {
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 35%, var(--line));
@@ -195,6 +190,7 @@
 }
 
 .qList {
+  position: relative;
   display: grid;
   gap: 8px;
 }
@@ -216,8 +212,17 @@
 }
 
 .qRowDragging {
-  opacity: 0.55;
   border-color: var(--grape);
+  background: color-mix(in srgb, var(--grape) 7%, var(--paper));
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--grape) 16%, transparent);
+}
+
+.panel[data-dragging] {
+  cursor: grabbing;
+}
+
+.panel[data-dragging] .qRow {
+  pointer-events: none;
 }
 
 .qDragHandle {
