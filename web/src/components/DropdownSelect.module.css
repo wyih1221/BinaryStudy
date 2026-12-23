@@ -61,11 +61,11 @@
 }
 
 .comboMenu > .comboOpt:first-child {
-  padding-top: 11px;
+  padding-top: 9px;
 }
 
 .comboMenu > .comboOpt:last-child {
-  padding-bottom: 11px;
+  padding-bottom: 9px;
 }
 
 .comboOpt:hover,
