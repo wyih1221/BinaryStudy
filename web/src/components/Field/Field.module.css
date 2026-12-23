@@ -125,6 +125,10 @@
   inset-block-start: 14px;
 }
 
+.waveInput:is([autocomplete='current-password'], [autocomplete='new-password']):placeholder-shown:not(:autofill) ~ .trailing {
+  display: none;
+}
+
 html .waveControl .waveInput:focus {
   outline: none;
 }
