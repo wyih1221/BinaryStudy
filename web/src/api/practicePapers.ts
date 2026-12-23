@@ -188,7 +188,7 @@ export const practicePapersApi = {
       mine: mine.map((paper) => ({
         ...paper,
         timeLimitMinutes: paper.timeLimitMinutes ?? null,
-        editable: !attempts.some((attempt) => attempt.paper.key === paper.key),
+        editable: !attempts.some((attempt) => attempt.paper.key === paper.key && !attempt.resultDeleted),
       })),
       attempts: history.reverse().filter((attempt) => !attempt.resultDeleted),
     }
@@ -201,7 +201,7 @@ export const practicePapersApi = {
     return {
       ...paper,
       timeLimitMinutes: paper.timeLimitMinutes ?? null,
-      editable: !attempts.some((attempt) => attempt.paper.key === key),
+      editable: !attempts.some((attempt) => attempt.paper.key === key && !attempt.resultDeleted),
     }
   },
   async create(input: PaperInput): Promise<PracticePaper> {
@@ -234,7 +234,7 @@ export const practicePapersApi = {
     const data = loadDemo()
     const paper = data.mine.find((item) => item.key === key)
     if (!paper) throw new Error('资源不存在')
-    if (data.attempts.some((attempt) => attempt.paper.key === key)) throw new Error('此试卷已有练习记录，无法编辑')
+    if (data.attempts.some((attempt) => attempt.paper.key === key && !attempt.resultDeleted)) throw new Error('此试卷已有练习记录，无法编辑')
     const { title, questionIds, count, timeLimitMinutes, settings } = input
     if (title !== undefined) paper.title = title.trim()
     if (questionIds !== undefined) {

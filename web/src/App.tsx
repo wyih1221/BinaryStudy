@@ -17,7 +17,7 @@ import {
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, mistakesQuestionPattern, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
   practiceMinePaperPattern, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPaperPattern, practiceOfficialPath,
-  practicePaperEditPattern, practicePaperNewPath, recordsQuestionPattern,
+  practicePaperEditPattern, practicePaperNewPath, practicePaperPreviewPath, recordsQuestionPattern,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -53,6 +53,7 @@ const PracticeAttemptPage = lazyPage(() => import('./pages/practice/PracticeAtte
 const PracticeQuestionPage = lazyPage(() => import('./pages/practice/PracticeQuestionPage').then((module) => ({ default: module.PracticeQuestionPage })))
 const PracticePaperPage = lazyPage(() => import('./pages/practice/PracticePaperPage').then((module) => ({ default: module.PracticePaperPage })))
 const PracticePaperEditPage = lazyPage(() => import('./pages/practice/PracticePaperEditPage').then((module) => ({ default: module.PracticePaperEditPage })))
+const PracticePaperPreviewPage = lazyPage(() => import('./pages/practice/PracticePaperPreviewPage').then((module) => ({ default: module.PracticePaperPreviewPage })))
 const PracticeComprehensivePage = lazyPage(() => import('./pages/practice/PracticeComprehensivePage').then((module) => ({ default: module.PracticeComprehensivePage })))
 const RecordsPage = lazyPage(() => import('./pages/records/RecordsPage').then((module) => ({ default: module.RecordsPage })))
 const RegisterPage = lazyPage(() => import('./pages/register/Register').then((module) => ({ default: module.RegisterPage })))
@@ -93,6 +94,9 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: practiceMinePaperPattern, Page: PracticePaperPage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
   { path: practicePaperNewPath, Page: PracticePaperEditPage, practice: true },
+  { path: practicePaperPreviewPath, Page: PracticePaperPreviewPage, practice: true },
+  { path: '/practice/papers/new', Page: PracticePaperEditPage, practice: true },
+  { path: '/practice/papers/:legacyPaperKey/edit', Page: PracticePaperEditPage, practice: true },
   { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },
   { path: practicePaperEditPattern, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/attempts/:attemptId', Page: PracticeAttemptPage, practice: true },

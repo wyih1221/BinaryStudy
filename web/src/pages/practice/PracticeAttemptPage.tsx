@@ -28,6 +28,11 @@ export function PracticePaperState({ error, backTo = practiceOfficialPath }: { e
   </main>
 }
 
+export function loadAttemptQuestions(questionIds: string[], catalog: Question[]) {
+  const byID = new Map(catalog.map((question) => [question.id, question]))
+  return Promise.all(questionIds.map((id) => byID.get(id) ?? request<Question>('GET', '/api/questions/' + encodeURIComponent(id))))
+}
+
 export function AttemptContent({ attempt: { id, paperKey, round } }: { attempt: PracticeAttemptSummary }) {
   const userId = useAuth((state) => state.user?.id)
   const catalog = usePracticeStore((state) => state.questions)
@@ -38,9 +43,7 @@ export function AttemptContent({ attempt: { id, paperKey, round } }: { attempt: 
     queryKey: key,
     queryFn: async () => {
       const attempt = await practicePapersApi.get(id)
-      const byID = new Map(catalog.map((question) => [question.id, question]))
-      const questions = await Promise.all(attempt.questionIds.map((questionID) =>
-        byID.get(questionID) ?? request<Question>('GET', '/api/questions/' + encodeURIComponent(questionID))))
+      const questions = await loadAttemptQuestions(attempt.questionIds, catalog)
       return { ...attempt, questions }
     },
   })

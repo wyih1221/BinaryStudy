@@ -192,8 +192,8 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
           <div className={styles.mineBannerRight}>
             {renderActivePaperActions(paper, inProgress.id, `bh-btn bh-btn-grape ${styles.paperAction}`)}
             <div className={styles.mineSecondaryActions}>
-              <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
-                onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除</button>
+              <DeleteIconButton title="删除试卷" aria-label={`删除试卷 ${paper.title}`}
+                onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })} />
             </div>
           </div>
         </div>
@@ -253,8 +253,8 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
             </button>
           </div>
           <div className={styles.mineSecondaryActions}>
-            <button type="button" className={`${styles.mineTextBtn} ${styles.mineTextDanger}`}
-              onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })}>删除试卷</button>
+            <DeleteIconButton title="删除试卷" aria-label={`删除试卷 ${paper.title}`}
+              onClick={() => setPendingDeletePaper({ key: paper.key, title: paper.title })} />
           </div>
         </div>
         {renderMineFooter(paper, history)}

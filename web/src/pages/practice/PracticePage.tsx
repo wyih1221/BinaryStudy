@@ -27,7 +27,6 @@ import historyStyles from './LibraryHistoryCard.module.css'
 import sheetStyles from './PracticeAnswerSheet.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
-const PAPER_ANSWER_CARD_PAGE_SIZE = 40
 
 function paperQuestionPoints(settings: PracticePaperSettings | null | undefined, questionId: string) {
   return settings?.points?.[questionId] ?? settings?.defaultPoints ?? 0
@@ -61,7 +60,7 @@ function hashSeed(seed: string): number {
   return h >>> 0
 }
 
-function shuffleWithSeed<T>(items: T[], seed: string): T[] {
+export function shuffleWithSeed<T>(items: T[], seed: string): T[] {
   if (items.length <= 1) return items
   const copy = [...items]
   let state = hashSeed(seed) || 1
@@ -293,8 +292,9 @@ export function PracticePage() {
     kind={comprehensive || kind === 'comprehensive' ? 'comprehensive' : kind === 'choice' ? 'choice' : 'all'} />
 }
 
-export function PracticeQuestions({ attempt, questionId, updateAttempt, library, mistakesPaper }: {
+export function PracticeQuestions({ attempt, questionId, updateAttempt, library, mistakesPaper, preview = false }: {
   attempt?: PracticeAttempt & { questions: Question[] }
+  preview?: boolean
   questionId?: string
   updateAttempt?: (changes: Partial<PracticeAttempt>) => void
   library?: {
@@ -379,7 +379,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const cur = questionId ? list.findIndex((question) => question.id === questionId) : localCur
   const groups = useMemo(() => getAnswerSheetGroups(list, attempt?.paper), [list, attempt?.paper])
   const sheetIndex = groups.flatMap(({ indices }) => indices).indexOf(cur)
-  const cardPageSize = attempt ? PAPER_ANSWER_CARD_PAGE_SIZE : ANSWER_CARD_PAGE_SIZE
+  const cardPageSize = ANSWER_CARD_PAGE_SIZE
   const currentPage = Math.floor(Math.max(sheetIndex, 0) / cardPageSize) + 1
 
   // 换科目后把当前题号收进范围内
@@ -397,7 +397,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const question = customQuestion ? undefined : list[cur]
   const isWrittenQuestion = Boolean(attempt && question?.type === '综合题')
   const draft = writtenDraft?.questionId === question?.id ? writtenDraft : undefined
-  const { requests: writtenGrades, retry: retryWrittenGrade } = useWrittenGrades(attempt, questions, question?.id)
+  const { requests: writtenGrades, retry: retryWrittenGrade } = useWrittenGrades(preview ? undefined : attempt, questions, question?.id)
   const rawOptions: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
     ? customQuestion.type === 'judge'
       ? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]
@@ -424,12 +424,16 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const attemptId = attempt?.id
   const submitted = attempt?.submitted
   const deadlineAt = attempt?.deadlineAt
-  const remaining = deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
+  const timeLimitMinutes = attempt?.paper.timeLimitMinutes
+  const remaining = preview && timeLimitMinutes != null ? timeLimitMinutes * 60
+    : deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
   const expired = remaining === 0
   const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath
     : attempt ? practiceOfficialListPath(practicePaperKind(attempt.paper.key)) : practiceOfficialPath
   const record = customQuestion ? customRecord : question && redoId !== question.id ? answers[question.id] : undefined
-  const isFavorite = question ? favorites.includes(question.id) : false
+  const [previewFavorites, setPreviewFavorites] = useState<Record<string, boolean>>({})
+  const [previewWrong, setPreviewWrong] = useState<string[]>([])
+  const isFavorite = question ? (previewFavorites[question.id] ?? favorites.includes(question.id)) : false
 
   // 切题时清掉 AI 讲题内容
   useEffect(() => {
@@ -501,6 +505,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       return
     }
     if (!question) return
+    if (preview) {
+      const answer = { pick: key, ok: key === correctAnswer, at: Date.now() }
+      updateAttempt?.({ answers: { ...answers, [question.id]: answer } })
+      setRedoId(null)
+      return
+    }
     setSavingAnswer(true)
     try {
       const result = await answerQuestion(question, key, attempt?.id ?? (redoAll ? round?.id : undefined))
@@ -522,6 +532,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   async function handleFavorite() {
     if (!question || savingFavorite) return
+    if (preview) {
+      setPreviewFavorites((previous) => ({ ...previous, [question.id]: !isFavorite }))
+      toast(isFavorite ? '已取消收藏' : '已收藏')
+      return
+    }
     setSavingFavorite(true)
     try {
       const nowFavorite = await toggleFavorite(question.id)
@@ -535,6 +550,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   async function handleAddWrong() {
     if (!question || !record || savingWrong) return
+    if (preview) {
+      setPreviewWrong((previous) => [...previous, question.id])
+      toast('已加入错题本', 'ok')
+      return
+    }
     setSavingWrong(true)
     try {
       await addWrong(question.id)
@@ -558,13 +578,15 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   const persistWritten = useCallback(async () => {
     if (!attemptId || !draft) return
-    const saved = await practicePapersApi.saveWritten(attemptId, draft.questionId, draft.parts)
+    const saved = preview
+      ? (draft.parts.some((part) => part.trim()) ? { parts: draft.parts } : undefined)
+      : await practicePapersApi.saveWritten(attemptId, draft.questionId, draft.parts)
     const next = { ...attempt?.written }
     if (saved) next[draft.questionId] = saved
     else delete next[draft.questionId]
     updateAttempt?.({ written: next })
     setWrittenDraft(undefined)
-  }, [attemptId, attempt?.written, draft, updateAttempt])
+  }, [attemptId, attempt?.written, draft, preview, updateAttempt])
 
   async function selectQuestion(index: number, scroll = false) {
     if (busy || index === cur) return
@@ -572,7 +594,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       setSavingPosition(true)
       try {
         await persistWritten()
-        await practicePapersApi.move(attempt.id, index)
+        if (!preview) await practicePapersApi.move(attempt.id, index)
         updateAttempt?.({ position: index })
       } catch (error) {
         toast(error instanceof Error ? error.message : '进度保存失败，请重试', 'error')
@@ -604,17 +626,17 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     setSubmitting(true)
     try {
       await persistWritten()
-      await practicePapersApi.submit(attemptId)
+      if (!preview) await practicePapersApi.submit(attemptId)
       updateAttempt?.({ submitted: true })
       const token = useAuth.getState().token
-      if (!USE_MOCK && token) void loadPractice(token).catch(() => undefined)
+      if (!preview && !USE_MOCK && token) void loadPractice(token).catch(() => undefined)
       if (hasWrittenQuestions) setSubmitOpen(false)
     } catch (error) {
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
     }
-  }, [attemptId, busy, hasWrittenQuestions, persistWritten, submitted, updateAttempt])
+  }, [attemptId, busy, hasWrittenQuestions, persistWritten, preview, submitted, updateAttempt])
 
   useEffect(() => {
     if (deadlineAt == null || submitted) return
@@ -648,7 +670,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     ) : !answerOption?.analysis ? <p className="bh-q-result-text">暂无解析</p> : null}
   </>
   const showingAi = question !== undefined && aiFor === question.id
-  const inWrong = question ? wrong.some((item) => item.id === question.id) : false
+  const inWrong = question ? previewWrong.includes(question.id) || wrong.some((item) => item.id === question.id) : false
 
   if (redoAll && !round) return <Navigate to="/library" replace />
   if (questionId && !routeQuestion) return (
@@ -880,7 +902,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
             {isWrittenQuestion && question && <PracticeWrittenAnswer
               question={question} parts={draft?.parts} saved={attempt?.written?.[question.id]}
-              request={writtenGrades[question.id]} submitted={Boolean(submitted)} busy={busy || expired}
+              request={writtenGrades[question.id]} submitted={Boolean(submitted)} busy={busy || expired} preview={preview}
               onChange={(parts) => setWrittenDraft({ questionId: question.id, parts })}
               onRetry={() => retryWrittenGrade(question.id)}
             />}
@@ -1018,7 +1040,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             <>
               <p>已答 {stats.done} / {stats.total} 题</p>
               <p className="bh-hint">
-                {submitted ? '判题结果显示在对应题目下方。' : '确认交卷后，已作答的题目将开始 AI 判题。'}
+                {preview ? '交卷后可对照综合题答案解析。'
+                  : submitted ? '判题结果显示在对应题目下方。' : '确认交卷后，已作答的题目将开始 AI 判题。'}
               </p>
             </>
           ) : mockPending ? (

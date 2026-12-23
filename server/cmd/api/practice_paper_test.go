@@ -11,7 +11,7 @@ func TestValidatePaperSettings(t *testing.T) {
 		Tags:          []string{"408", "408", "数据结构", " "},
 		PassPercent:   60,
 		DefaultPoints: 2,
-		Points:        map[string]int{"exam-2009-01": 5},
+		Points:        map[string]int{"exam-2009-01": 5, "exam-2009-02": 0},
 		Sections: []practicePaperSection{
 			{ID: "sec-1", Title: " ", QuestionIDs: []string{"exam-2009-01"}},
 		},
@@ -35,7 +35,7 @@ func TestValidatePaperSettings(t *testing.T) {
 	invalidCases := []*practicePaperSettings{
 		{PassPercent: 101},
 		{DefaultPoints: -1},
-		{Points: map[string]int{"exam-2009-01": 0}},
+		{Points: map[string]int{"exam-2009-01": -1}},
 		{GradingMode: "invalid"},
 		{Description: strings.Repeat("字", 501)},
 	}

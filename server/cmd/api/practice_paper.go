@@ -154,7 +154,7 @@ func readPracticePapers(ctx context.Context, tx *sql.Tx, userID int64) (any, err
 		slices.SortFunc(papers, func(a, b practicePaper) int { return strings.Compare(b.Key, a.Key) })
 	}
 	err = scanPracticeRows(ctx, tx, "SELECT p.id,p.title,JSON_LENGTH(p.question_ids),p.time_limit_minutes,p.settings,"+
-		"NOT EXISTS(SELECT 1 FROM practice_attempt a WHERE a.user_id=p.user_id AND a.paper_key=CONCAT('mine-',p.id)) "+
+		"NOT EXISTS(SELECT 1 FROM practice_attempt a WHERE a.user_id=p.user_id AND a.paper_key=CONCAT('mine-',p.id) AND a.result_deleted_at IS NULL) "+
 		"FROM practice_paper p WHERE p.user_id=? ORDER BY p.id DESC", func(rows *sql.Rows) error {
 		var id int64
 		var rawSettings []byte
@@ -375,8 +375,8 @@ func validatePaperSettings(s *practicePaperSettings) error {
 		return invalidStudy("默认分值必须为 0 至 100 的整数")
 	}
 	for qid, pts := range s.Points {
-		if pts < 1 || pts > 100 {
-			return invalidStudy(fmt.Sprintf("题目 %s 分值必须为 1 至 100 的整数", qid))
+		if pts < 0 || pts > 100 {
+			return invalidStudy(fmt.Sprintf("题目 %s 分值必须为 0 至 100 的整数", qid))
 		}
 	}
 	if s.GradingMode != "" && s.GradingMode != "instant" && s.GradingMode != "after_submit" {
@@ -406,7 +406,7 @@ func readPersonalPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, ke
 		return nil, err
 	}
 	var practiced bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=?)",
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=? AND result_deleted_at IS NULL)",
 		userID, key).Scan(&practiced); err != nil {
 		return nil, err
 	}
@@ -519,7 +519,7 @@ func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, k
 		return practicePaper{}, nil, err
 	}
 	var practiced bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=?)",
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=? AND result_deleted_at IS NULL)",
 		userID, key).Scan(&practiced); err != nil {
 		return practicePaper{}, nil, err
 	}

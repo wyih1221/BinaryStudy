@@ -55,13 +55,14 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
   }
 }
 
-export function PracticeWrittenAnswer({ question, parts, saved, request, submitted, busy, onChange, onRetry }: {
+export function PracticeWrittenAnswer({ question, parts, saved, request, submitted, busy, onChange, onRetry, preview }: {
   question: Question
   parts?: string[]
   saved?: SavedAnswer
   request?: GradeRequest
   submitted: boolean
   busy: boolean
+  preview?: boolean
   onChange: (parts: string[]) => void
   onRetry: () => void
 }) {
@@ -90,13 +91,14 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
   )
 
   return (
-    <section className={`bh-q-result ${styles.parts}`} aria-label="AI 判题结果">
+    <section className={`bh-q-result ${styles.parts}`} aria-label={preview ? '本题作答' : 'AI 判题结果'}>
       <div className="bh-q-result-head">
-        <strong>AI 判题结果</strong>
+        <strong>{preview ? '本题作答' : 'AI 判题结果'}</strong>
         {max ? <strong>建议得分 {score} / {max} 分</strong> : null}
       </div>
       {!saved ? <p className="bh-hint">本题未作答</p>
-        : !question.writtenGradeable ? <p className="bh-hint">本题涉及附图或关联题干，请对照答案解析自评。</p>
+        : preview ? null
+          : !question.writtenGradeable ? <p className="bh-hint">本题涉及附图或关联题干，请对照答案解析自评。</p>
           : error ? <div className={styles.parts}>
             <p role="alert">{error}</p>
             <div className={styles.actions}>

@@ -8,8 +8,9 @@ export const practiceOfficialPaperPattern = practiceOfficialPath + '/:paperCode'
 export const practiceMinePaperPattern = practiceMinePath + '/:paperNumber'
 export const practiceOfficialComprehensivePath = '/practice/official/comprehensive'
 export const practiceComprehensivePaperPattern = practiceOfficialComprehensivePath + '/:paperKey'
-export const practicePaperNewPath = '/practice/papers/new'
-export const practicePaperEditPattern = '/practice/papers/:paperKey/edit'
+export const practicePaperNewPath = practiceMinePath + '/new'
+export const practicePaperEditPattern = practiceMinePaperPattern + '/edit'
+export const practicePaperPreviewPath = practiceMinePath + '/preview'
 export const libraryOfficialPath = '/library/official'
 export const mindMapOfficialPath = '/mind-map/official'
 export const notesDraftsPath = '/notes/drafts'
@@ -73,7 +74,7 @@ export function officialPracticePaperKey(code: string) {
   const prefix = kind === '1' ? 'mixed-' : kind === '3' ? 'comprehensive-' : ''
   return `${prefix}year-${year}`
 }
-export const practicePaperEditPath = (key: string) => '/practice/papers/' + encodeURIComponent(key) + '/edit'
+export const practicePaperEditPath = (key: string) => practicePaperPath(key) + '/edit'
 export const classPath = (id: number) => '/classes/' + id
 export const classSectionPath = (id: number, section: ClassSection) => `${classPath(id)}/${section}`
 export const calendarPath = (mode: CalendarMode) => '/calendar/' + mode

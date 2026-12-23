@@ -1,8 +1,10 @@
 import { DropdownSelect } from '../../components/DropdownSelect'
+import { DeleteIconButton } from '../../components/DeleteIconButton'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useBeforeUnload, useBlocker, useNavigate, useParams, useMatch } from 'react-router-dom'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { levelLabel } from '../../components/LevelTag'
 import { Modal } from '../../components/Modal'
@@ -11,7 +13,7 @@ import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import tagChipStyles from '../../components/TagChip.module.css'
 import type { Question } from '../../data/types'
-import { libraryQuestionCode, practiceMinePath } from '../../lib/studyRoutes'
+import { libraryQuestionCode, practiceMinePath, practicePaperEditPath, practicePaperNewPath, practicePaperPreviewPath } from '../../lib/studyRoutes'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
@@ -24,7 +26,7 @@ import filterStyles from '../library/LibraryFilterPanel.module.css'
 import { buildOrderedTagGroups } from '../library/libraryTagOrder'
 import { PracticePaperBuilder } from '../library/PracticePaperBuilder'
 import libStyles from '../library/PracticePaperBuilder.module.css'
-import { PracticePaperPreviewModal } from './PracticePaperPreviewModal'
+import { previewStorageKey } from './practicePaperPreview'
 import styles from './PracticePaperEditPage.module.css'
 
 type EditorTab = 'arrange' | 'pick' | 'settings'
@@ -69,7 +71,9 @@ function buildInitialSections(detail: PracticePaperDetail): PracticePaperSection
 }
 
 export function PracticePaperEditPage() {
-  const { paperKey } = useParams()
+  const { paperNumber, legacyPaperKey } = useParams()
+  const legacyNew = useMatch('/practice/papers/new')
+  const paperKey = paperNumber ? `mine-${paperNumber}` : undefined
   const isCreate = !paperKey
   const userId = useAuth((state) => state.user?.id)
   const query = useQuery({
@@ -79,6 +83,8 @@ export function PracticePaperEditPage() {
     refetchOnMount: 'always',
   })
 
+  if (legacyNew) return <Navigate replace to={practicePaperNewPath} />
+  if (legacyPaperKey) return <Navigate replace to={legacyPaperKey.startsWith('mine-') ? practicePaperEditPath(legacyPaperKey) : practiceMinePath} />
   if (isCreate) {
     return <PaperEditorWorkbench key="create" mode="create" detail={EMPTY_PAPER_DETAIL} />
   }
@@ -151,9 +157,11 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
   // UI 辅助状态
   const [batchPoints, setBatchPoints] = useState(defaultPointsInput)
-  const [previewOpen, setPreviewOpen] = useState(false)
+  const [titleError, setTitleError] = useState(false)
+  const titleRef = useRef<HTMLInputElement>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [dragInfo, setDragInfo] = useState<{ secId: string; qid: string } | null>(null)
+  const [draggedId, setDraggedId] = useState<string | null>(null)
+  const drag = useRef<{ qid: string; pointerId: number; original: PracticePaperSection[] } | null>(null)
   const pickerResultsRef = useRef<HTMLDivElement>(null)
 
   // 题库筛选状态（复用官方题库 LibraryFilterPanel）
@@ -231,6 +239,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     savedRef.current = false
   }, [detail.key])
 
+  useEffect(() => {
+    if (tab === 'settings' && titleError) titleRef.current?.focus()
+  }, [tab, titleError])
+
   // 统计指标
   const totalPoints = useMemo(
     () => flatQuestionIds.reduce((sum, id) => sum + (pointsMap[id] ?? defaultPoints), 0),
@@ -307,6 +319,41 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     },
     onError: (err) => toast(err instanceof Error ? err.message : '保存失败', 'error'),
   })
+
+  function savePaper() {
+    if (!title.trim()) {
+      setTitleError(true)
+      setTab('settings')
+      titleRef.current?.focus()
+      return
+    }
+    if (flatQuestionIds.length === 0) {
+      setTab('pick')
+      toast('请至少选择 1 道题目', 'error')
+      return
+    }
+    saveMutation.mutate()
+  }
+
+  function openPreview() {
+    const preview = window.open('', '_blank')
+    if (!preview) {
+      toast('浏览器阻止了预览窗口，请允许弹出窗口后重试', 'error')
+      return
+    }
+    const minutes = Number(minutesInput)
+    preview.sessionStorage.setItem(previewStorageKey, JSON.stringify({
+      key: 'mine-preview',
+      title: (title.trim() || '未命名试卷') + '（预览）',
+      count: flatQuestionIds.length,
+      timeLimitMinutes: timed && Number.isInteger(minutes) && minutes >= 1 && minutes <= 300 ? minutes : null,
+      editable: false,
+      settings: currentSettings,
+      questionIds: flatQuestionIds,
+    } satisfies PracticePaperDetail))
+    preview.opener = null
+    preview.location.replace(practicePaperPreviewPath)
+  }
 
   const deleteMutation = useMutation({
     mutationFn: () => practicePapersApi.remove(detail.key),
@@ -427,7 +474,18 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     }))
   }
 
+  function clearPoints() {
+    setBatchPoints('')
+    setDefaultPointsInput('')
+    setPointsMap({})
+    toast('已清除全卷分值', 'ok')
+  }
+
   function applyUniformPoints() {
+    if (!batchPoints.trim()) {
+      clearPoints()
+      return
+    }
     const val = Number(batchPoints)
     if (!Number.isInteger(val) || val < 1 || val > 100) {
       toast('请输入 1 至 100 的整数分值', 'error')
@@ -438,38 +496,43 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     toast(`已将全卷每题统一设为 ${val} 分`, 'ok')
   }
 
-  function handleDropOnQuestion(targetSecId: string, targetQid: string) {
-    if (!dragInfo || dragInfo.qid === targetQid) return
-    setSections((prev) => {
-      const withoutSource = prev.map((sec) => ({
-        ...sec,
-        questionIds: sec.questionIds.filter((id) => id !== dragInfo.qid),
-      }))
-      return withoutSource.map((sec) => {
-        if (sec.id !== targetSecId) return sec
-        const idx = sec.questionIds.indexOf(targetQid)
-        const next = [...sec.questionIds]
-        next.splice(idx === -1 ? next.length : idx, 0, dragInfo.qid)
-        return { ...sec, questionIds: next }
-      })
-    })
-    setDragInfo(null)
+  function startQuestionDrag(event: PointerEvent<HTMLDivElement>, qid: string) {
+    if (event.button !== 0 || drag.current) return
+    event.preventDefault()
+    event.currentTarget.closest('[role="tabpanel"]')?.setPointerCapture(event.pointerId)
+    drag.current = { qid, pointerId: event.pointerId, original: sections }
+    setDraggedId(qid)
   }
 
-  function handleDropOnSection(targetSecId: string) {
-    if (!dragInfo) return
-    setSections((prev) => {
-      const withoutSource = prev.map((sec) => ({
-        ...sec,
-        questionIds: sec.questionIds.filter((id) => id !== dragInfo.qid),
-      }))
-      return withoutSource.map((sec) => (
-        sec.id === targetSecId
-          ? { ...sec, questionIds: [...sec.questionIds, dragInfo.qid] }
-          : sec
-      ))
-    })
-    setDragInfo(null)
+  function moveDraggedQuestion(event: PointerEvent<HTMLDivElement>) {
+    const active = drag.current
+    if (!active || event.pointerId !== active.pointerId) return
+    const hit = document.elementFromPoint(event.clientX, event.clientY)
+    const sectionId = hit?.closest<HTMLElement>('[data-section-id]')?.dataset.sectionId
+    const row = hit?.closest<HTMLElement>('[data-question-id]')
+    const targetId = row?.dataset.questionId
+    if (!sectionId || targetId === active.qid) return
+    if (!targetId && !hit?.closest('[data-section-drop]')) return
+    const rect = row?.getBoundingClientRect()
+    const after = rect ? event.clientY >= rect.top + rect.height / 2 : false
+    const targetSection = sections.find((section) => section.id === sectionId)
+    if (!targetSection) return
+    const destination = targetSection.questionIds.filter((id) => id !== active.qid)
+    const index = targetId ? destination.indexOf(targetId) + Number(after) : destination.length
+    if (targetSection.questionIds.indexOf(active.qid) === index) return
+    destination.splice(index, 0, active.qid)
+    setSections(sections.map((section) => section === targetSection
+      ? { ...section, questionIds: destination }
+      : section.questionIds.includes(active.qid)
+        ? { ...section, questionIds: section.questionIds.filter((id) => id !== active.qid) }
+        : section))
+  }
+
+  function endQuestionDrag(event: PointerEvent<HTMLDivElement>, cancel = false) {
+    if (drag.current?.pointerId !== event.pointerId) return
+    if (cancel) setSections(drag.current.original)
+    drag.current = null
+    setDraggedId(null)
   }
 
   // 题库选题过滤
@@ -562,13 +625,13 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   onClick={() => setBuilderMode('random')}>随机组卷</button>
               )}
               <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || flatQuestionIds.length === 0}
-                onClick={() => setPreviewOpen(true)}>预览</button>
+                onClick={openPreview}>预览</button>
               {!isCreate && (
-                <button type="button" className={`bh-btn bh-btn-ghost ${styles.dangerBtn}`} disabled={busy}
-                  onClick={() => setDeleteOpen(true)}>删除</button>
+                <DeleteIconButton title="删除试卷" aria-label="删除试卷" disabled={busy}
+                  onClick={() => setDeleteOpen(true)} />
               )}
-              <button type="button" className="bh-btn bh-btn-grape" disabled={busy || flatQuestionIds.length === 0 || !title.trim()}
-                onClick={() => saveMutation.mutate()}>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={busy}
+                onClick={savePaper}>
                 {saveMutation.isPending ? '正在保存…' : '保存试卷'}
               </button>
             </div>
@@ -676,10 +739,13 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   )
                 )}
 
-                <Tabs.Panel value="arrange" className={styles.panel}>
+                <Tabs.Panel value="arrange" className={styles.panel}
+                  onPointerMove={moveDraggedQuestion} onPointerUp={endQuestionDrag}
+                  onPointerCancel={(event) => endQuestionDrag(event, true)}
+                  onLostPointerCapture={(event) => endQuestionDrag(event, true)}>
                 <div className={styles.arrangeHeaderRow}>
                   <details className={styles.toolsDetails}>
-                    <summary>批量编排</summary>
+                    <summary>批量编排<span className={styles.toolsChevron} aria-hidden="true" /></summary>
                     <div className={styles.arrangeTools}>
                       <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
                       <label className={styles.inlineControl}>
@@ -696,9 +762,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       </label>
                       <span className={styles.inlineControl}>
                         统一设分
-                        <input className={'bs-text-input ' + (styles.batchPointsInput)} type="number" min={1} max={100}
+                        <input className={'bs-text-input ' + (styles.batchPointsInput)} type="number" min={1} max={100} placeholder="分"
                           aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
                         <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
+                        <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
                       </span>
                     </div>
                   </details>
@@ -718,10 +785,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     <div
                       key={sec.id}
                       className={styles.sectionBlock}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => handleDropOnSection(sec.id)}
+                      data-section-id={sec.id}
                     >
-                      <div className={styles.sectionHead} data-reveal="item">
+                      <div className={styles.sectionHead} data-reveal="item" data-section-drop="">
                         <input
                           className={'bs-text-input ' + (styles.sectionTitleInput)}
                           value={sec.title}
@@ -749,7 +815,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         </div>
                       </div>
 
-                      <div className={styles.qList} data-reveal="split">
+                      <div className={styles.qList} data-reveal="off">
                         {sec.questionIds.map((qid, qIdx) => {
                           const q = questionsById.get(qid)
                           globalSeq += 1
@@ -758,17 +824,11 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           return (
                             <div
                               key={qid}
-                              className={`${styles.qRow}${dragInfo?.qid === qid ? ` ${styles.qRowDragging}` : ''}`}
-                              draggable
-                              onDragStart={() => setDragInfo({ secId: sec.id, qid })}
-                              onDragEnd={() => setDragInfo(null)}
-                              onDragOver={(e) => e.preventDefault()}
-                              onDrop={(e) => {
-                                e.stopPropagation()
-                                handleDropOnQuestion(sec.id, qid)
-                              }}
+                              className={`${styles.qRow}${draggedId === qid ? ` ${styles.qRowDragging}` : ''}`}
+                              data-question-id={qid}
                             >
-                              <div className={styles.qDragHandle} title="拖拽调整顺序">
+                              <div className={styles.qDragHandle} title="拖拽调整顺序"
+                                onPointerDown={(event) => startQuestionDrag(event, qid)}>
                                 <span>⋮⋮</span>
                                 <span className={styles.qSeq}>{globalSeq}</span>
                               </div>
@@ -789,7 +849,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                   <input
                                     className={'bs-text-input ' + (styles.ptsInput)}
                                     type="number"
-                                    min={1}
+                                    min={0}
                                     max={100}
                                     aria-label={`第 ${globalSeq} 题分值`}
                                     placeholder="分"
@@ -797,12 +857,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                     onChange={(e) => {
                                       const raw = e.target.value.trim()
                                       setPointsMap((prev) => {
-                                        if (!raw) {
-                                          const next = { ...prev }
-                                          delete next[qid]
-                                          return next
-                                        }
-                                        const v = Math.max(1, Math.min(100, Number(raw) || 1))
+                                        const v = Math.max(0, Math.min(100, Math.trunc(Number(raw))))
                                         return { ...prev, [qid]: v }
                                       })
                                     }}
@@ -830,10 +885,15 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   <fieldset className={styles.settingGroup}>
                     <legend>试卷信息</legend>
                     <div className="bh-field">
-                      <label htmlFor="edit-paper-title">试卷名称</label>
-                      <input id="edit-paper-title" className="bh-input" maxLength={100}
+                      <label htmlFor="edit-paper-title">试卷名称 <span className={styles.fieldError} aria-hidden="true">*</span></label>
+                      <input ref={titleRef} id="edit-paper-title" className="bh-input" maxLength={100} required
+                        aria-invalid={titleError || undefined} aria-describedby={titleError ? 'edit-paper-title-error' : undefined}
                         placeholder="输入试卷名称…" value={title}
-                        onChange={(e) => setTitle(e.target.value)} />
+                        onChange={(e) => {
+                          setTitle(e.target.value)
+                          if (e.target.value.trim()) setTitleError(false)
+                        }} />
+                      {titleError && <span id="edit-paper-title-error" className={styles.fieldError} role="alert">请填写试卷名称</span>}
                     </div>
                     <div className="bh-field">
                       <label htmlFor="edit-paper-desc">试卷说明</label>
@@ -849,7 +909,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         <label htmlFor="edit-default-pts">默认每题分值</label>
                         <input id="edit-default-pts" className="bh-input" type="number" min={1} max={100}
                           placeholder="留空则不设默认分值"
-                          value={defaultPointsInput} onChange={(e) => setDefaultPointsInput(e.target.value)} />
+                          value={defaultPointsInput} onChange={(e) => {
+                            setDefaultPointsInput(e.target.value)
+                            setBatchPoints(e.target.value)
+                          }} />
                       </div>
                       <div className="bh-field">
                         <label htmlFor="edit-pass-pct">及格线百分比（{passPercent}% · {passPoints} 分）</label>
@@ -909,11 +972,11 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       </label>
                       <label className={styles.switchRow}>
                         <div>
-                          <b>显示题目标签</b>
-                          <span>开启后做题时显示题型、难度、科目与年份标签</span>
+                          <b>隐藏题目标签</b>
+                          <span>开启后，答题时隐藏题型、难度、科目和年份标签</span>
                         </div>
-                        <input type="checkbox" role="switch" checked={showQuestionTags}
-                          onChange={(e) => setShowQuestionTags(e.target.checked)} />
+                        <input type="checkbox" role="switch" checked={!showQuestionTags}
+                          onChange={(e) => setShowQuestionTags(!e.target.checked)} />
                       </label>
                     </div>
                   </fieldset>
@@ -1038,20 +1101,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
           </div>
         </div>
       </div>
-
-      <PracticePaperPreviewModal
-        open={previewOpen}
-        title={title}
-        description={description}
-        totalPoints={totalPoints}
-        passPoints={passPoints}
-        timeLimitMinutes={timed ? Number(minutesInput) || null : null}
-        sections={sections}
-        questionsById={questionsById}
-        pointsMap={pointsMap}
-        defaultPoints={defaultPoints}
-        onClose={() => setPreviewOpen(false)}
-      />
 
       <Modal open={deleteOpen} compact title="删除试卷？" onClose={() => !deleteMutation.isPending && setDeleteOpen(false)} footer={
         <>
