@@ -232,7 +232,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       const delta = previousTop - row.getBoundingClientRect().top
       if (Math.abs(delta) < 1) return
       const animation = row.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
-        duration: 150, easing: 'ease-out',
+        duration: 120, easing: 'ease-out',
       })
       animation.id = 'question-reorder'
     })
@@ -528,14 +528,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     if (!targetSection || !list) return
 
     // Use layout positions so ongoing row animations do not shift the insertion threshold.
+    const activeIndex = targetSection.questionIds.indexOf(active.qid)
     const destination = targetSection.questionIds.filter((id) => id !== active.qid)
     const listY = event.clientY - list.getBoundingClientRect().top
     const nextRow = hit?.closest('[data-section-drop]') ? undefined : Array.from(list.querySelectorAll<HTMLElement>('[data-question-id]')).find(
-      (row) => row.dataset.questionId !== active.qid && listY < row.offsetTop + row.offsetHeight / 2,
+      (row, rowIndex) => {
+        if (rowIndex === activeIndex) return false
+        const threshold = activeIndex === -1 ? 0.5 : 0.5 + Math.sign(activeIndex - rowIndex) * 0.18
+        return listY < row.offsetTop + row.offsetHeight * threshold
+      },
     )
     const nextId = nextRow?.dataset.questionId
     const index = nextId === undefined ? destination.length : destination.indexOf(nextId)
-    if (index < 0 || targetSection.questionIds.indexOf(active.qid) === index) return
+    if (index < 0 || activeIndex === index) return
 
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const before = new Map<string, number>()
@@ -801,9 +806,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
                       <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
                     </div>
+                    <button type="button" className={`bh-btn bh-btn-ghost ${styles.addSectionBtn}`} onClick={addSection}>新建分节</button>
                   </div>
                 </section>
-                <button type="button" className="bh-btn bh-btn-ghost justify-self-start" onClick={addSection}>新建分节</button>
 
                 {flatQuestionIds.length === 0 && (
                   <div className="bh-empty">

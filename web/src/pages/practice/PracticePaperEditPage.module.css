@@ -104,6 +104,10 @@
   gap: 8px;
 }
 
+.addSectionBtn {
+  margin-inline-start: auto;
+}
+
 .inlineControl {
   display: inline-flex;
   align-items: center;
