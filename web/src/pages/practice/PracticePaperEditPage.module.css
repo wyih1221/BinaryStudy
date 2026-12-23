@@ -85,10 +85,6 @@
 
 /* 题目编排工具条 */
 .toolsHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }

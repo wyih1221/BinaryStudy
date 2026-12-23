@@ -775,7 +775,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 <section className={styles.toolsGroup} aria-labelledby="paper-arrange-tools">
                   <header className={styles.toolsHeader}>
                     <h2 className={styles.toolsHeading} id="paper-arrange-tools">批量编排</h2>
-                    <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
                   </header>
                   <div className={styles.arrangeTools}>
                     <div className={styles.arrangeToolGroup}>
@@ -804,6 +803,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     </div>
                   </div>
                 </section>
+                <button type="button" className="bh-btn bh-btn-ghost justify-self-start" onClick={addSection}>新建分节</button>
 
                 {flatQuestionIds.length === 0 && (
                   <div className="bh-empty">
