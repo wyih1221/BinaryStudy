@@ -30,34 +30,39 @@ type schedulePatch struct {
 }
 
 type assistantScheduleItem struct {
-	Index   int                      `json:"index"`
-	Request assistantScheduleRequest `json:"request"`
-	Label   string                   `json:"label"`
-	Before  string                   `json:"before,omitempty"`
-	After   string                   `json:"after,omitempty"`
-	Status  string                   `json:"status,omitempty"`
-	Reason  string                   `json:"reason,omitempty"`
-	Patches []schedulePatch          `json:"patches,omitempty"`
-	Note    *diaryInput              `json:"newNote,omitempty"`
-	NewMap  *assistantMapDraft       `json:"newMap,omitempty"`
-	Detail  string                   `json:"detail,omitempty"`
-	URL     string                   `json:"url,omitempty"`
+	Index       int                        `json:"index"`
+	Request     assistantScheduleRequest   `json:"request"`
+	Label       string                     `json:"label"`
+	Before      string                     `json:"before,omitempty"`
+	After       string                     `json:"after,omitempty"`
+	Status      string                     `json:"status,omitempty"`
+	Reason      string                     `json:"reason,omitempty"`
+	Patches     []schedulePatch            `json:"patches,omitempty"`
+	Note        *diaryInput                `json:"newNote,omitempty"`
+	NewMap      *assistantMapDraft         `json:"newMap,omitempty"`
+	NoteTarget  *assistantNoteWriteTarget  `json:"noteTarget,omitempty"`
+	PaperTarget *assistantPaperWriteTarget `json:"paperTarget,omitempty"`
+	Detail      string                     `json:"detail,omitempty"`
+	URL         string                     `json:"url,omitempty"`
 }
 
 type assistantScheduleChanges struct {
-	Kind       string                  `json:"kind"`
-	Status     string                  `json:"status"`
-	Revision   int                     `json:"revision"`
-	Items      []assistantScheduleItem `json:"items"`
-	Retry      []assistantScheduleItem `json:"retry,omitempty"`
-	Creation   bool                    `json:"creation,omitempty"`
-	SingleNote bool                    `json:"singleNote,omitempty"`
+	Kind                 string                   `json:"kind"`
+	Status               string                   `json:"status"`
+	Revision             int                      `json:"revision"`
+	Items                []assistantScheduleItem  `json:"items"`
+	Retry                []assistantScheduleItem  `json:"retry,omitempty"`
+	Creation             bool                     `json:"creation,omitempty"`
+	SingleNote           bool                     `json:"singleNote,omitempty"`
+	WriteKind            string                   `json:"writeKind,omitempty"`
+	NoteWrite            *assistantNoteWriteInput `json:"noteWrite,omitempty"`
+	RequiresConfirmation bool                     `json:"requiresConfirmation,omitempty"`
 }
 
 const scheduleChangesKind = "schedule"
 
 func (plan *assistantScheduleChanges) canAutoExecute() bool {
-	return len(plan.Items) > 0
+	return len(plan.Items) > 0 && !plan.RequiresConfirmation
 }
 
 func scheduleValueEqual(a, b json.RawMessage) bool {
@@ -585,23 +590,37 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		if len(plan.Retry) != 0 {
 			plan.Retry = nil
 		} else {
-			plan.Status, message.Content = "cancelled", "已取消课表修改。"
+			plan.Status, message.Content = "cancelled", "已取消"+plan.operationLabel()+"。"
 			if plan.Creation {
 				message.Content = "已取消批量创建。"
 			}
 		}
 		return true, nil
 	case pending && action == "confirm":
-		current, err := readAssistantSchedule(ctx, tx, owner, true)
-		if err != nil {
-			return false, err
+		var current schedulePayload
+		var err error
+		if plan.WriteKind == "" {
+			current, err = readAssistantSchedule(ctx, tx, owner, true)
+			if err != nil {
+				return false, err
+			}
 		}
 		items := plan.Items
 		if len(plan.Retry) != 0 {
 			items = plan.Retry
 		}
 		for _, item := range items {
-			current, err = applyScheduleItem(ctx, tx, owner, current, &item)
+			if item.Status != "" && plan.WriteKind != "" {
+				continue
+			}
+			switch {
+			case item.NoteTarget != nil:
+				err = applyAssistantNoteWrite(ctx, tx, owner, plan.NoteWrite, &item)
+			case item.PaperTarget != nil:
+				err = applyAssistantPaperWrite(ctx, tx, owner, &item)
+			default:
+				current, err = applyScheduleItem(ctx, tx, owner, current, &item)
+			}
 			if err != nil {
 				return false, err
 			}
@@ -621,7 +640,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 				deferred++
 			}
 		}
-		message.Content = fmt.Sprintf("课表已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
+		message.Content = fmt.Sprintf("%s已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", plan.operationLabel(), success, failure, skipped)
 		if plan.Creation {
 			message.Content = fmt.Sprintf("创建结果已逐项回读。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
 			if noteMessage := deferredLearningNoteMessage(plan); noteMessage != "" {
@@ -629,7 +648,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			}
 		}
 		return true, nil
-	case !pending && plan.Status == "applied" && action == "retry":
+	case !pending && plan.Status == "applied" && action == "retry" && plan.WriteKind == "":
 		base, err := readAssistantSchedule(ctx, tx, owner, false)
 		if err != nil {
 			return false, err
@@ -649,4 +668,15 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		return len(plan.Retry) > 0, nil
 	}
 	return false, nil
+}
+
+func (plan *assistantScheduleChanges) operationLabel() string {
+	switch plan.WriteKind {
+	case "notes":
+		return "笔记改动"
+	case "papers":
+		return "练习组卷"
+	default:
+		return "课表修改"
+	}
 }

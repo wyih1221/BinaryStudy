@@ -40,6 +40,7 @@ NOTE_SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答�
 NOTE_SYSTEM_PROMPT += "\n用户要求批量移除已指定笔记和个人思维导图的标题前缀时，先定位目标并单独调用 plan_title_rename。即使用户在对话里回复了肯定，也要展示同一个待确认预览；仅在用户点击确认后执行。"
 NOTE_SYSTEM_PROMPT += "\n查询我的班级、班级成员或待审核入班申请时使用 query_class。先从我的班级定位真实班级 ID；只按工具返回的信息回答。"
 NOTE_SYSTEM_PROMPT += "\n题库检索与详情用 query_questions；错题本收录、最近一次作答、单题历次、试卷和做卷结果用 query_practice。查询单题历次时使用题库返回的真实 id。区分错题本收录与实际答错记录。用户问学习面板、历史打卡、薄弱知识点或榜单时用 query_learning_stats，按返回口径回答。查正式笔记或最近删除的列表、总数、标签或日期筛选用 query_notes，读指定正文才用 read_note；本机草稿继续用草稿流程。"
+NOTE_SYSTEM_PROMPT += "\n正式笔记的删除、恢复、永久删除和批量编辑用 plan_notes。用检索得到的真实 ID；仅当用户明确要求对所有匹配项操作时才使用范围条件。新建、编辑、复制、删除个人练习卷用 plan_practice_papers；新建前查题库或错题本取得真实 questionIds，编辑和删除前查本人试卷取得真实 key。用户须在前端确认卡核对范围，聊天中的肯定答复只用于准备预览。"
 NOTE_SYSTEM_PROMPT += "\n需要画流程图、时序图、状态图或结构图时，必须使用三个反引号 ```mermaid 与 ``` 包裹标准 Mermaid 图表（禁止使用单引号 '''）。"
 MATH_FORMAT_INSTRUCTION = (
     "\n所有数学公式和表达式都必须使用 LaTeX 分隔符："
@@ -625,6 +626,30 @@ LEARNING_TOOLS = [tool(name, description, schema.model_json_schema()["properties
                   for name, (_, schema, description, required) in LEARNING_QUERIES.items()]
 
 
+class PracticePaperWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["create", "edit", "duplicate", "delete"]
+    key: str | None = None
+    title: str | None = Field(default=None, max_length=100)
+    questionIds: list[str] | None = Field(default=None, min_length=1)
+    count: int | None = Field(default=None, ge=1)
+    randomCount: int | None = Field(default=None, ge=1)
+    timeLimitMinutes: int | None = Field(default=None, ge=1, le=300)
+    settings: dict | None = Field(default=None, description="按 query_practice 返回的设置结构填写完整对象；这里的对象会替换整套设置， null 清空设置")
+
+
+class PracticePaperWritePlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operations: list[PracticePaperWrite] = Field(min_length=1, max_length=30)
+
+
+PLAN_PRACTICE_PAPERS = {"type": "function", "function": {
+    "name": "plan_practice_papers",
+    "description": "预览新建、编辑、复制或删除个人练习卷，确认前不写入。编辑、复制和删除用真实 key；创建用真实 questionIds，可用 randomCount 抽选。timeLimitMinutes 设为 null 表示不限时。",
+    "parameters": PracticePaperWritePlan.model_json_schema(),
+}}
+
+
 class QueryMindMapArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation: Literal["list", "detail", "search_nodes"]
@@ -995,6 +1020,7 @@ TOOL_STATUS_TEXT = {
     "query_practice": "正在查询做题记录或错题本",
     "query_notes": "正在查询笔记列表",
     "query_learning_stats": "正在查询学习统计",
+    "plan_practice_papers": "正在准备练习组卷预览",
     "mutate_mindmap": "正在更新思维导图",
     "plan_mindmap": "正在准备导图操作",
     "query_fortune": "正在查询抽签记录",
@@ -1754,7 +1780,7 @@ def _build_tools_and_force(state: RunState):
         tools.extend([
             REVIEW_MISTAKES, SEARCH, READ_NOTE, RECENT, PLAN, PLAN_TITLE_RENAME, PLAN_LEARNING_CREATION,
             QUERY_SCHEDULE, PLAN_SCHEDULE_CHANGES, PLAN_SCHEDULE, QUERY_CALENDAR, QUERY_CLASS,
-            *LEARNING_TOOLS,
+            *LEARNING_TOOLS, PLAN_PRACTICE_PAPERS,
             QUERY_MINDMAP, MUTATE_MINDMAP, PLAN_MINDMAP,
             QUERY_FORTUNE, DRAW_FORTUNE, QUERY_FOCUS, MUTATE_FOCUS, PLAN_UTILITY,
         ])
@@ -1781,6 +1807,10 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             args = schema.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, path, args.model_dump(exclude_none=True))
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
+        if access and name == "plan_practice_papers":
+            plan = PracticePaperWritePlan.model_validate_json(call["function"]["arguments"])
+            return {"result": {"message": "请核对练习组卷预览。",
+                               "paperWrites": [item.model_dump(exclude_unset=True) for item in plan.operations]}}
         if access and name == "plan_learning_creation":
             return {"result": learning_creation_reply(LearningCreationArgs.model_validate_json(call["function"]["arguments"]))}
         if access and name == "plan_title_rename":

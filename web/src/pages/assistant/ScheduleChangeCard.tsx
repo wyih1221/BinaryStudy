@@ -123,11 +123,12 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
   const canConfirm = visible.some(item => !item.status)
   const failedCount = visible.filter(item => item.status === 'failed').length
   const succeededCount = visible.filter(item => item.status === 'succeeded').length
-  const canRetry = plan.status === 'applied' && !retry && plan.items.some(item => item.status === 'failed' &&
+  const canRetry = !plan.writeKind && plan.status === 'applied' && !retry && plan.items.some(item => item.status === 'failed' &&
     (!plan.creation || item.request?.operation))
   const canReduceTags = plan.creation && plan.status !== 'cancelled' && !retry && plan.items.some(item => item.status === 'deferred')
   const noteRetry = retry?.some(item => !item.request?.operation)
-  const subject = plan.creation ? '创建' : '课表修改'
+  const subject = plan.writeKind === 'notes' ? '笔记改动' : plan.writeKind === 'papers' ? '练习组卷' : plan.creation ? '创建' : '课表修改'
+  const groupLabel = plan.creation ? '批量创建' : subject
   const submit = (action: ScheduleChangeAction) => onAction(action, plan.revision)
 
   const headerState: 'ok' | 'pending' | 'err' | 'cancelled' = pending
@@ -159,7 +160,7 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
   }
 
   return (
-    <details className={styles.resultCard} open aria-label={plan.creation ? '批量创建' : '课表修改'}>
+    <details className={styles.resultCard} open aria-label={groupLabel}>
       <summary className={styles.resultSummary}>
         <span className={styles.resultSummaryLeft}>
           <span className={styles.resultStatusIcon} data-state={headerState}>
@@ -177,7 +178,7 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
         </span>
       </summary>
 
-      <ul className={styles.resultList} aria-label={(plan.creation ? '批量创建' : '课表修改') + '明细'}>
+      <ul className={styles.resultList} aria-label={groupLabel + '明细'}>
         {visible.map(item => {
           const { tag, title } = splitLabel(item.label)
           const showBefore = item.before && item.before !== '无' && !plan.creation
@@ -214,6 +215,12 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
                   <div className={item.status === 'failed' ? styles.resultReasonErr : styles.resultRowSub}>
                     {item.status === 'failed' ? `失败：${item.reason}` : item.reason}
                   </div>
+                )}
+                {plan.writeKind && item.detail && (
+                  <details className={styles.resultRowSub}>
+                    <summary>查看改动内容</summary>
+                    <span className={styles.resultDetailText}>{item.detail}</span>
+                  </details>
                 )}
               </div>
               <div className={styles.resultRowActions}>
@@ -262,7 +269,7 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
           )}
           {pending && visible.length > 0 && (
             <button type="button" className="bh-btn bh-btn-grape" disabled={disabled} onClick={() => submit('confirm')}>
-              {!canConfirm ? '保存核对结果' : noteRetry ? '确认补建笔记' : retry ? '确认重试课表失败项' : plan.creation ? '确认批量创建' : '确认修改课表'}
+              {!canConfirm ? '保存核对结果' : plan.writeKind ? `确认${subject}` : noteRetry ? '确认补建笔记' : retry ? '确认重试课表失败项' : plan.creation ? '确认批量创建' : '确认修改课表'}
             </button>
           )}
           {canRetry && (

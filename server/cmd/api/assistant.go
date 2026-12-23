@@ -49,6 +49,8 @@ type assistantReply struct {
 	Rename           *assistantRenameInput      `json:"rename,omitempty"`
 	ScheduleChanges  []assistantScheduleRequest `json:"scheduleChanges,omitempty"`
 	LearningCreation *assistantLearningCreation `json:"learningCreation,omitempty"`
+	PaperWrites      []assistantPaperRequest    `json:"paperWrites,omitempty"`
+	NoteWrite        *assistantNoteWriteInput   `json:"-"`
 }
 
 type assistantPreparedRun struct {
@@ -336,6 +338,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
 	planCount := 0
+	if len(reply.PaperWrites) > 0 {
+		if len(reply.PaperWrites) > 30 {
+			return nil, "一次组卷预览最多包含 30 个项目", nil
+		}
+		planCount++
+	}
 	if reply.Rename != nil {
 		if strings.TrimSpace(reply.Rename.Prefix) == "" || len(reply.Rename.NoteIDs)+len(reply.Rename.MindMapIDs) == 0 {
 			return nil, "批量改名缺少有效前缀或目标", nil
@@ -364,6 +372,13 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	}
 	if planCount > 1 || (planCount > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0)) {
 		return nil, "笔记、课表、导图或专注抽签操作冲突", nil
+	}
+	noteWrite, err := parseAssistantNoteWrite(reply.Plan)
+	if err != nil {
+		return nil, "助手返回了无效的笔记操作", nil
+	}
+	if noteWrite != nil {
+		reply.NoteWrite, reply.Plan = noteWrite, nil
 	}
 	var note *diaryInput
 	if reply.Note != nil {

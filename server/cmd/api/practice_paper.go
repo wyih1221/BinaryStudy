@@ -242,29 +242,11 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		return nil, err
 	}
 	input.Title = strings.TrimSpace(input.Title)
-	if n := utf8.RuneCountInString(input.Title); n == 0 || n > 100 {
-		return nil, invalidStudy("请填写 1 至 100 字的试卷名称")
+	if err := validateNewPracticePaper(ctx, tx, input.Title, input.QuestionIDs, input.RandomCount); err != nil {
+		return nil, err
 	}
-	if len(input.QuestionIDs) == 0 || input.RandomCount < 0 || input.RandomCount > len(input.QuestionIDs) {
-		return nil, invalidStudy("请检查组卷题量")
-	}
-	var minutes *int
-	if input.TimeLimitMinutes != nil && (json.Unmarshal(input.TimeLimitMinutes, &minutes) != nil ||
-		(minutes != nil && (*minutes < 1 || *minutes > 300))) {
-		return nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
-	}
-	var settings *practicePaperSettings
-	if input.Settings != nil {
-		parsed, err := unmarshalPaperSettings(input.Settings)
-		if err != nil {
-			return nil, invalidStudy("试卷设置格式无效")
-		}
-		if err := validatePaperSettings(parsed); err != nil {
-			return nil, err
-		}
-		settings = parsed
-	}
-	if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
+	minutes, settings, err := practicePaperOptions(input.TimeLimitMinutes, input.Settings)
+	if err != nil {
 		return nil, err
 	}
 	ids := input.QuestionIDs
@@ -277,6 +259,31 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 
 func insertPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, title string, ids []string) (practicePaper, error) {
 	return insertPracticePaperWithOptions(ctx, tx, userID, title, ids, nil, nil)
+}
+
+func validateNewPracticePaper(ctx context.Context, tx *sql.Tx, title string, ids []string, randomCount int) error {
+	if n := utf8.RuneCountInString(title); n == 0 || n > 100 {
+		return invalidStudy("请填写 1 至 100 字的试卷名称")
+	}
+	if len(ids) == 0 || randomCount < 0 || randomCount > len(ids) {
+		return invalidStudy("请检查组卷题量")
+	}
+	return validateCatalogQuestionIDs(ctx, tx, ids)
+}
+
+func practicePaperOptions(timeInput, settingsInput json.RawMessage) (*int, *practicePaperSettings, error) {
+	var minutes *int
+	if timeInput != nil && (json.Unmarshal(timeInput, &minutes) != nil || (minutes != nil && (*minutes < 1 || *minutes > 300))) {
+		return nil, nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
+	}
+	settings, err := unmarshalPaperSettings(settingsInput)
+	if err != nil {
+		return nil, nil, invalidStudy("试卷设置格式无效")
+	}
+	if err := validatePaperSettings(settings); err != nil {
+		return nil, nil, err
+	}
+	return minutes, settings, nil
 }
 
 func insertPracticePaperWithOptions(ctx context.Context, tx *sql.Tx, userID int64, title string, ids []string, minutes *int, settings *practicePaperSettings) (practicePaper, error) {
@@ -471,57 +478,74 @@ func duplicatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, use
 }
 
 func deletePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	key := c.Param("key")
+	return gin.H{"deleted": true}, removePersonalPracticePaper(ctx, tx, userID, c.Param("key"))
+}
+
+func removePersonalPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string) error {
 	id, ok := personalPracticePaperID(key)
 	if !ok {
-		return nil, sql.ErrNoRows
+		return sql.ErrNoRows
 	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM practice_paper WHERE id=? AND user_id=?", id, userID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if affected == 0 {
-		return nil, sql.ErrNoRows
+		return sql.ErrNoRows
 	}
-	return gin.H{"deleted": true}, nil
+	return nil
+}
+
+type practicePaperUpdate struct {
+	Title            *string         `json:"title"`
+	QuestionIDs      []string        `json:"questionIds"`
+	Count            json.RawMessage `json:"count"`
+	TimeLimitMinutes json.RawMessage `json:"timeLimitMinutes"`
+	Settings         json.RawMessage `json:"settings"`
 }
 
 func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	key := c.Param("key")
-	id, ok := personalPracticePaperID(key)
-	if !ok {
+	if _, ok := personalPracticePaperID(key); !ok {
 		return nil, sql.ErrNoRows
 	}
-	var input struct {
-		Title            *string
-		QuestionIDs      []string
-		Count            json.RawMessage
-		TimeLimitMinutes json.RawMessage
-		Settings         json.RawMessage
-	}
+	var input practicePaperUpdate
 	if err := readStudyJSON(c, &input, false); err != nil {
 		return nil, err
 	}
+	// Match the lock order in openPracticeAttempt so a concurrent start sees the saved paper.
+	var active int64
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE id=? FOR UPDATE", userID).Scan(&active); err != nil {
+		return nil, err
+	}
+	paper, ids, err := resolvePracticePaperUpdate(ctx, tx, userID, key, input)
+	if err != nil {
+		return nil, err
+	}
+	return paper, storePracticePaperUpdate(ctx, tx, userID, paper, ids)
+}
+
+func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, key string, input practicePaperUpdate) (practicePaper, []string, error) {
 	if input.Title == nil && input.QuestionIDs == nil && input.Count == nil && input.TimeLimitMinutes == nil && input.Settings == nil {
-		return nil, invalidStudy("请选择要修改的试卷设置")
+		return practicePaper{}, nil, invalidStudy("请选择要修改的试卷设置")
 	}
 	var nextTitle string
 	if input.Title != nil {
 		nextTitle = strings.TrimSpace(*input.Title)
 		if n := utf8.RuneCountInString(nextTitle); n == 0 || n > 100 {
-			return nil, invalidStudy("请填写 1 至 100 字的试卷名称")
+			return practicePaper{}, nil, invalidStudy("请填写 1 至 100 字的试卷名称")
 		}
 	}
 	if input.QuestionIDs != nil {
 		if len(input.QuestionIDs) == 0 {
-			return nil, invalidStudy("请至少保留 1 道题目")
+			return practicePaper{}, nil, invalidStudy("请至少保留 1 道题目")
 		}
 		if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
-			return nil, err
+			return practicePaper{}, nil, err
 		}
 	}
 	var nextSettings *practicePaperSettings
@@ -529,38 +553,33 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if hasSettings {
 		parsed, err := unmarshalPaperSettings(input.Settings)
 		if err != nil {
-			return nil, invalidStudy("试卷设置格式无效")
+			return practicePaper{}, nil, invalidStudy("试卷设置格式无效")
 		}
 		if err := validatePaperSettings(parsed); err != nil {
-			return nil, err
+			return practicePaper{}, nil, err
 		}
 		nextSettings = parsed
 	}
 	var count *int
 	if input.Count != nil && (json.Unmarshal(input.Count, &count) != nil || count == nil || *count < 1) {
-		return nil, invalidStudy("题目数量必须为正整数")
+		return practicePaper{}, nil, invalidStudy("题目数量必须为正整数")
 	}
 	var minutes *int
 	if input.TimeLimitMinutes != nil && (json.Unmarshal(input.TimeLimitMinutes, &minutes) != nil ||
 		(minutes != nil && (*minutes < 1 || *minutes > 300))) {
-		return nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
-	}
-	// Match the lock order in openPracticeAttempt so a concurrent start sees the saved paper.
-	var active int64
-	if err := tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE id=? FOR UPDATE", userID).Scan(&active); err != nil {
-		return nil, err
+		return practicePaper{}, nil, invalidStudy("限时分钟数必须为 1 至 300 的整数")
 	}
 	paper, ids, err := loadPracticePaper(ctx, tx, userID, key)
 	if err != nil {
-		return nil, err
+		return practicePaper{}, nil, err
 	}
 	var practiced bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM practice_attempt WHERE user_id=? AND paper_key=?)",
 		userID, key).Scan(&practiced); err != nil {
-		return nil, err
+		return practicePaper{}, nil, err
 	}
 	if practiced {
-		return nil, conflictStudy("此试卷已有练习记录，无法编辑")
+		return practicePaper{}, nil, conflictStudy("此试卷已有练习记录，无法编辑")
 	}
 	if input.Title != nil {
 		paper.Title = nextTitle
@@ -571,10 +590,10 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		if *count > len(ids) {
 			catalog, _, err := practiceCatalogIDs(ctx, tx, 0, true)
 			if err != nil {
-				return nil, err
+				return practicePaper{}, nil, err
 			}
 			if *count > len(catalog) {
-				return nil, invalidStudy(fmt.Sprintf("题目数量不能超过 %d 题", max(len(ids), len(catalog))))
+				return practicePaper{}, nil, invalidStudy(fmt.Sprintf("题目数量不能超过 %d 题", max(len(ids), len(catalog))))
 			}
 			seen := make(map[string]bool, len(ids))
 			for _, id := range ids {
@@ -597,22 +616,30 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if hasSettings {
 		paper.Settings = nextSettings
 	}
+	paper.Count, paper.Editable = len(ids), true
+	return paper, ids, nil
+}
+
+func storePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, paper practicePaper, ids []string) error {
+	id, ok := personalPracticePaperID(paper.Key)
+	if !ok {
+		return sql.ErrNoRows
+	}
 	raw, err := json.Marshal(ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var rawSettings any
 	if paper.Settings != nil {
 		b, err := json.Marshal(paper.Settings)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		rawSettings = b
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE practice_paper SET title=?,question_ids=?,time_limit_minutes=?,settings=? WHERE id=? AND user_id=?",
 		paper.Title, raw, paper.TimeLimitMinutes, rawSettings, id, userID)
-	paper.Count, paper.Editable = len(ids), true
-	return paper, err
+	return err
 }
 
 func personalPracticePaperID(key string) (int64, bool) {

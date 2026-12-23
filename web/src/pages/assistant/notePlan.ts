@@ -260,9 +260,11 @@ async function transform(photo: Photo, plan: NotePlan) {
   return canvas.toDataURL('image/webp', 0.9)
 }
 
-async function upload(photo: Photo): Promise<Photo> {
+async function upload(photo: Photo, checkOwner: () => void): Promise<Photo> {
   if (!photo.src?.startsWith('data:image/')) throw new Error('无法读取图片')
-  const result = await diaryApi.uploadPhoto(await (await fetch(photo.src)).blob())
+  const file = await (await fetch(photo.src)).blob()
+  checkOwner()
+  const result = await diaryApi.uploadPhoto(file)
   const { src, ...rest } = photo
   return { ...rest, id: result.id, url: result.url }
 }
@@ -276,7 +278,7 @@ function styled(photo: Photo, plan: NotePlan): Photo {
   return { ...photo, width: plan.width ?? photo.width, ratio: plan.ratio ?? photo.ratio, style }
 }
 
-async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, files: File[], index: number) {
+async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, files: File[], index: number, checkOwner: () => void) {
   if (!plan.photo && plan.action !== 'publish') return
   const photos: Photo[] = item.photos.map(p => 'savedAt' in item ? { ...p } : { ...p, url: photoUrl(p.id) })
   await ensurePhotos(photos)
@@ -287,7 +289,7 @@ async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, fil
     if (anchor && (pos < 0 || input.body.indexOf(anchor, pos + 1) >= 0)) throw new Error('请指定唯一的插入位置')
     let offset = anchor ? pos + anchor.length : pos
     for (const file of files) {
-      const photo = styled(await upload({ ...await preparePhoto(file), inline: true }), plan)
+      const photo = styled(await upload({ ...await preparePhoto(file), inline: true }, checkOwner), plan)
       photos.push(photo)
       const token = '\n\n![图片](photo:' + photo.id + ')\n\n'
       input.body = input.body.slice(0, offset) + token + input.body.slice(offset)
@@ -303,7 +305,7 @@ async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, fil
       photos[index] = styled(photo, plan)
     } else {
       const next = plan.photo === 'replace' ? await preparePhoto(files[0]) : { ...photo, src: await transform(photo, plan) }
-      const saved = await upload({ ...photo, ...next, ratio: undefined })
+      const saved = await upload({ ...photo, ...next, ratio: undefined }, checkOwner)
       photos[index] = styled(saved, plan)
       input.body = input.body.replaceAll('(photo:' + photo.id + ')', '(photo:' + saved.id + ')')
     }
@@ -311,7 +313,7 @@ async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, fil
   if (plan.action === 'publish') {
     for (const [i, photo] of photos.entries()) {
       if (photo.url) continue
-      const saved = await upload({ ...photo, src: photoSrc(photo) })
+      const saved = await upload({ ...photo, src: photoSrc(photo) }, checkOwner)
       input.body = input.body.replaceAll('(photo:' + photo.id + ')', '(photo:' + saved.id + ')')
       photos[i] = saved
     }
@@ -320,9 +322,8 @@ async function updatePhotos(input: DiaryInput, item: Target, plan: NotePlan, fil
     : photos.map(({ id, name, width, ratio, inline, style }) => ({ id, name, width, ratio, inline, style }))
 }
 
-export async function executePlan(item: Target, plan: NotePlan, files: File[], index: number) {
+export async function executePlan(item: Target, plan: NotePlan, files: File[], index: number, owner = useAuth.getState().user?.id) {
   const draft = 'savedAt' in item
-  const owner = useAuth.getState().user?.id
   const checkDraft = () => {
     if (owner === undefined || owner !== useAuth.getState().user?.id || (draft && plan.action !== 'create' && item.ownerId !== owner)) throw new Error('登录状态已变化')
     if (draft && plan.action !== 'create' && !readDrafts().some(d => d.id === item.id && d.savedAt === item.savedAt)) {
@@ -344,7 +345,7 @@ export async function executePlan(item: Target, plan: NotePlan, files: File[], i
   const input = applyFields(item, plan)
   if (!input.title.trim() && !input.body.trim() && !input.photos.length && plan.photo !== 'add') throw new Error('请提供标题或正文')
   if (plan.photo === 'replace' && !files.length) throw new Error('请选择替换图片')
-  await updatePhotos(input, item, plan, files, index)
+  await updatePhotos(input, item, plan, files, index, checkDraft)
   checkDraft()
   if (plan.scope === 'draft' && draft && plan.action !== 'publish') {
     if (!writeDraft({ ...item, ...input, savedAt: Date.now() }, plan.action === 'create' ? undefined : { expectedSavedAt: item.savedAt })) throw new Error('本机草稿保存失败')

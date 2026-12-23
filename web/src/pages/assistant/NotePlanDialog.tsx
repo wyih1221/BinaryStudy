@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
@@ -25,6 +25,8 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
   const [files, setFiles] = useState<File[]>([])
   const [results, setResults] = useState<Record<number, { error?: string; href?: string }>>({})
   const [busy, setBusy] = useState(false)
+  const confirming = useRef(false)
+  const previewOwner = useRef(owner).current
   const [error, setError] = useState('')
   const create = plan.action === 'create'
   const list = plan.action === 'list'
@@ -48,11 +50,12 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
   }, [plan, list, pickPhoto])
 
   async function confirm() {
-    if (!rows || busy) return
+    if (!rows || confirming.current || owner !== previewOwner) return
+    confirming.current = true
     setBusy(true)
     for (const i of selected) {
       try {
-        const href = await executePlan(rows[i], plan, files, indices[i] ?? (plan.photo_index ?? 1) - 1)
+        const href = await executePlan(rows[i], plan, files, indices[i] ?? (plan.photo_index ?? 1) - 1, previewOwner)
         setResults(prev => ({ ...prev, [i]: { href } }))
       } catch (failure) {
         const reason = failure instanceof Error ? failure.message : '操作失败'
@@ -61,6 +64,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
       setSelected(prev => prev.filter(id => id !== i))
     }
     void client.invalidateQueries({ queryKey: ['diary', owner] })
+    confirming.current = false
     setBusy(false)
   }
 
@@ -70,7 +74,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
       footer={<>
         <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={close}>关闭</button>
         {!list && <button className="bh-btn bh-btn-grape"
-          disabled={busy || !selected.length || (fileNeeded && !files.length) ||
+          disabled={busy || owner !== previewOwner || !selected.length || (fileNeeded && !files.length) ||
             Boolean(pickPhoto && selected.some(i => !rows?.[i].photos[indices[i] ?? (plan.photo_index ?? 1) - 1]))}
           onClick={() => void confirm()}>
           {busy ? '处理中…' : '确认' + label + (create ? '' : '（' + selected.length + '）')}

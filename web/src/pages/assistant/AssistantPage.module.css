@@ -1048,6 +1048,11 @@
   gap: 5px;
 }
 
+.resultDetailText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .resultColorDot {
   display: inline-block;
   width: 8px;
