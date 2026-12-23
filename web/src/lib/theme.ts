@@ -23,7 +23,16 @@ function resolveDark(mode: ThemeMode): boolean {
 }
 
 function apply(dark: boolean) {
-  document.documentElement.classList.toggle('dark', dark)
+  const root = document.documentElement
+  if (root.classList.contains('dark') === dark) return
+
+  root.classList.add('theme-changing')
+  root.classList.toggle('dark', dark)
+  window.setTimeout(() => {
+    // Commit the new styles before restoring interactive transitions.
+    void root.offsetHeight
+    root.classList.remove('theme-changing')
+  })
 }
 
 function readStored(key: string): ThemeMode | null {

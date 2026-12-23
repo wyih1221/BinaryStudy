@@ -11,7 +11,7 @@ export function SidebarThemeSwitch() {
   const setMode = useTheme((state) => state.setMode)
 
   return (
-    <label className={styles.switch} title={dark ? '切换到浅色' : '切换到深色'}>
+    <label className={styles.switch} data-theme-switch title={dark ? '切换到浅色' : '切换到深色'}>
       <input
         className={styles.checkbox}
         type="checkbox"

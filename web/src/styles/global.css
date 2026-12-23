@@ -6,6 +6,13 @@
   box-sizing: border-box;
 }
 
+html.theme-changing,
+html.theme-changing :not([data-theme-switch], [data-theme-switch] *),
+html.theme-changing :not([data-theme-switch], [data-theme-switch] *)::before,
+html.theme-changing :not([data-theme-switch], [data-theme-switch] *)::after {
+  transition: none !important;
+}
+
 html,
 body,
 #root {
