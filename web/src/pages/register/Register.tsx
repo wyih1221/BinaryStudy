@@ -8,7 +8,7 @@ import { authApi } from '../../api/auth'
 import { ApiError } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthFieldIcon, AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
 import authStyles from '../../layouts/AuthLayout.module.css'
 import { useAuth } from '../../stores/auth'
 import styles from './Register.module.css'
@@ -68,8 +68,9 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="创建账号"
-      subtitle="开始记录你的复习进度"
       formCard
+      loginLayout
+      showThemeToggle={false}
       passwordLength={Math.max(watch('password').length, watch('confirm').length)}
       showPassword={showPassword}
       footer={
@@ -82,36 +83,32 @@ export function RegisterPage() {
       <form className={authStyles.form} onSubmit={handleSubmit((values) => signup.mutate(values))} noValidate>
         <Field
           label="用户名"
-          leading={<AuthFieldIcon kind="user" />}
-          placeholder="2～20 个字符"
+          wave
           autoComplete="username"
           error={errors.username?.message}
           {...register('username')}
         />
         <Field
           label="邮箱"
-          leading={<AuthFieldIcon kind="email" />}
+          wave
           type="email"
-          placeholder="用于找回密码"
           autoComplete="email"
           error={errors.email?.message}
           {...register('email')}
         />
         <Field
           label="密码"
-          leading={<AuthFieldIcon kind="password" />}
+          wave
           type={showPassword ? 'text' : 'password'}
           trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
-          placeholder="至少 6 位"
           autoComplete="new-password"
           error={errors.password?.message}
           {...register('password')}
         />
         <Field
           label="确认密码"
-          leading={<AuthFieldIcon kind="password" />}
+          wave
           type={showPassword ? 'text' : 'password'}
-          placeholder="再输入一次"
           autoComplete="new-password"
           error={errors.confirm?.message}
           {...register('confirm')}
