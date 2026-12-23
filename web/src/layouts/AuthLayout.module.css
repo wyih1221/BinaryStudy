@@ -10,6 +10,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: 1fr auto;
   background: var(--paper);
+  font-family: var(--font-body);
 }
 
 .wrap > :global(.bh-site-foot) {
@@ -63,14 +64,17 @@
   margin: 0 auto 12px;
 }
 
+.brand > div,
+.cardBrand > div {
+  font-size: 14px;
+}
+
 .title, .sub {
   text-align: center;
 }
 
 .title {
   margin: 0;
-  font: 800 30px/1.3 var(--font-cn);
-  color: var(--ink);
 }
 
 .sub {
@@ -159,7 +163,7 @@
   border-radius: 10px;
   background: var(--ink);
   color: var(--paper);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 

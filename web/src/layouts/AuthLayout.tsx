@@ -55,7 +55,7 @@ export function AuthLayout({
       <section className={clsx(styles.content, formCard && styles.formContent)} onFocus={updateFocus} onBlur={updateFocus}>
         <div className={clsx(styles.card, formCard && styles.formCard)}>
           {brandInCard && brand}
-          <h1 className={styles.title}>{title}</h1>
+          <h1 className={`v41-page-title ${styles.title}`}>{title}</h1>
           {subtitle ? <p className={styles.sub}>{subtitle}</p> : null}
           {children}
           {footer ? <div className={styles.foot}>{footer}</div> : null}
