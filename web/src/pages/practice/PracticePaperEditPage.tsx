@@ -468,9 +468,15 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     const cmp = (aId: string, bId: string) => {
       const a = questionsById.get(aId)
       const b = questionsById.get(bId)
+      if (kind === 'year') {
+        const aCode = a && libraryQuestionCode(a)
+        const bCode = b && libraryQuestionCode(b)
+        if (aCode === undefined) return bCode === undefined ? 0 : 1
+        if (bCode === undefined) return -1
+        return Number(aCode) - Number(bCode)
+      }
       if (!a || !b) return 0
       if (kind === 'subject') return a.subject.localeCompare(b.subject, 'zh-CN')
-      if (kind === 'year') return (a.year ?? 0) - (b.year ?? 0) || (a.number ?? 0) - (b.number ?? 0)
       return (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9)
     }
     setSections((prev) => prev.map((sec) => {
