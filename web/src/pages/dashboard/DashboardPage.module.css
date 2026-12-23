@@ -176,6 +176,10 @@
   gap: 10px;
 }
 
+.noticeList {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .courseList {
   gap: 8px;
 }
