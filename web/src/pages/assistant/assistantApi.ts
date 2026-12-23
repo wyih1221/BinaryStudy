@@ -91,7 +91,6 @@ export interface ScheduleChangePlan {
   retry?: ScheduleChangeItem[]
   creation?: boolean
   writeKind?: 'notes' | 'papers'
-  requiresConfirmation?: boolean
 }
 
 interface ScheduleChangeItem {

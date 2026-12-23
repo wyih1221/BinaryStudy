@@ -6,6 +6,7 @@ import { ensurePhotos, photoSrc } from '../diary/photoDb'
 
 export interface NotePlan {
   attached?: Draft
+  selectedDrafts?: Draft[]
   scope: 'active' | 'deleted' | 'draft'
   action: 'list' | 'create' | 'edit' | 'delete' | 'restore' | 'purge' | 'publish'
   ids: number[]
@@ -39,10 +40,10 @@ export type DraftContextPlan =
   | { kind: 'none' }
   | { kind: 'local-count'; count: number }
   | { kind: 'local-list'; count: number; drafts: Draft[] }
-  | { kind: 'local-clear'; count: number }
+  | { kind: 'local-clear'; count: number; resolved: boolean }
   | { kind: 'send'; mode: 'single'; drafts: Draft[]; payload: string }
   | { kind: 'disambiguate'; matches: Draft[] }
-  | { kind: 'confirm-scope'; candidates: Draft[] }
+  | { kind: 'confirm-scope'; candidates: Draft[]; resolved: boolean }
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -140,9 +141,13 @@ export function planDraftContext(
   }
 
   const normalized = text.replace(/[\s，,。！？!?]/g, '')
-  const isClear = /(?:清空|清除|全删|全部删除|全部清除).*草稿|草稿.*(?:清空|清除|全删|全部删除|全部清除)/.test(normalized)
+  const command = text.replace(/[\s，,。！!]/g, '').replace(/^(?:请|帮我|给我|把|直接)+/, '').replace(/(?:吧|掉|了)$/, '')
+  const clearAll = /^(?:清空|清除|全删|全部删除|全部清除)(?:我的|本机|当前|全部|所有|的)*草稿(?:箱)?$/.test(command)
+    || /^(?:删除|删掉)(?:我的|本机|当前|的)*(?:全部|所有)草稿$/.test(command)
+    || /^(?:我的|本机|当前|全部|所有|的)*草稿(?:箱)?(?:全部删除|全部清除|清空|全删)$/.test(command)
+  const isClear = clearAll || /(?:清空|清除|全删|全部删除|全部清除).*草稿|草稿.*(?:清空|清除|全删|全部删除|全部清除)/.test(normalized)
     || (followUp && /(?:清空|清除|删除|删掉|全删|全部删)/.test(normalized))
-  if (isClear) return { kind: 'local-clear', count: drafts.length }
+  if (isClear) return { kind: 'local-clear', count: drafts.length, resolved: clearAll }
 
   const isCount = /(?:多少|几篇|数量)/.test(normalized)
     && !/(?:总结|分析|对比|比较|修改|改|编辑|发布|删除|清空)/.test(normalized)
@@ -160,7 +165,7 @@ export function planDraftContext(
   if (matches.length > 1) {
     return duplicateTitle
       ? { kind: 'disambiguate', matches }
-      : { kind: 'confirm-scope', candidates: matches }
+      : { kind: 'confirm-scope', candidates: matches, resolved: true }
   }
 
   const isList = /(?:看看|看一下|查看|列出|有哪些|有什么|列表|是什么)/.test(normalized)
@@ -187,7 +192,7 @@ export function planDraftContext(
   }
 
   if (/(?:全部|所有|多篇|几篇|这些|对比|比较|汇总|总结|分析|整理)/.test(normalized)) {
-    return { kind: 'confirm-scope', candidates: drafts }
+    return { kind: 'confirm-scope', candidates: drafts, resolved: /(?:全部|所有)/.test(normalized) }
   }
   return { kind: 'disambiguate', matches: drafts }
 }
@@ -211,7 +216,7 @@ export async function targets(plan: NotePlan): Promise<Target[]> {
       paper: 'cream', photos: [], mood: '', tags: [], savedAt: Date.now() }]
   }
   if (plan.attached) return [plan.attached]
-  const list = plan.scope === 'draft' ? readDrafts() : plan.ids.length
+  const list = plan.scope === 'draft' ? (plan.selectedDrafts ?? readDrafts()) : plan.ids.length
     ? await Promise.all([...new Set(plan.ids)].map(id => diaryApi.detail(id)))
     : (await diaryApi.list(plan.scope)).items
   const query = plan.query.trim().toLowerCase()

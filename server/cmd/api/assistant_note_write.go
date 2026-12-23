@@ -83,7 +83,7 @@ func matchesAssistantNoteInput(note diaryEntry, input diaryInput) bool {
 }
 
 func previewAssistantNoteWrite(ctx context.Context, tx *sql.Tx, owner int64, request assistantNoteWriteInput, today string) (*assistantScheduleChanges, error) {
-	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "notes", RequiresConfirmation: true, NoteWrite: &request}
+	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "notes", NoteWrite: &request}
 	if request.Action == "create" {
 		input, err := request.proposed(diaryEntry{Date: today, Paper: "cream"})
 		if err != nil {

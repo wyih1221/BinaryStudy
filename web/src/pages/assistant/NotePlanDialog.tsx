@@ -17,7 +17,9 @@ const fields = { after_text: '插入位置（此文本后）', title: '标题', 
   tags: '替换标签', add_tags: '添加标签', remove_tags: '移除标签', paper: '纸色', width: '宽度（%）', ratio: '高宽比',
   shape: '形状', radius: '圆角', borderWidth: '边框宽度', borderColor: '边框颜色', crop: '裁剪范围（%）' }
 
-export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan; owner: number; attach: (draft: Draft) => void; close: () => void }) {
+export function NotePlanDialog({ plan, owner, autoExecute, attach, close }: {
+  plan: NotePlan; owner: number; autoExecute: boolean; attach: (draft: Draft) => void; close: () => void
+}) {
   const client = useQueryClient()
   const [rows, setRows] = useState<Target[]>()
   const [selected, setSelected] = useState<number[]>([])
@@ -32,6 +34,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
   const list = plan.action === 'list'
   const destructive = plan.action === 'purge' || (plan.action === 'delete' && plan.scope === 'draft')
   const fileNeeded = plan.photo === 'add' || plan.photo === 'replace'
+  const executeOnFileSelection = autoExecute && fileNeeded
   const pickPhoto = plan.photo && plan.photo !== 'add'
   const available = rows?.flatMap((row, i) => !results[i] && (!pickPhoto || row.photos.length) ? [i] : [])
   const label = plan.photo ? (create ? '新建并' : '') + photos[plan.photo] : actions[plan.action]
@@ -49,13 +52,13 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
     return () => { active = false }
   }, [plan, list, pickPhoto])
 
-  async function confirm() {
+  async function confirm(selection = selected, pickedFiles = files) {
     if (!rows || confirming.current || owner !== previewOwner) return
     confirming.current = true
     setBusy(true)
-    for (const i of selected) {
+    for (const i of selection) {
       try {
-        const href = await executePlan(rows[i], plan, files, indices[i] ?? (plan.photo_index ?? 1) - 1, previewOwner)
+        const href = await executePlan(rows[i], plan, pickedFiles, indices[i] ?? (plan.photo_index ?? 1) - 1, previewOwner)
         setResults(prev => ({ ...prev, [i]: { href } }))
       } catch (failure) {
         const reason = failure instanceof Error ? failure.message : '操作失败'
@@ -73,7 +76,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
       onClose={() => { if (!busy) close() }}
       footer={<>
         <button className="bh-btn bh-btn-ghost" disabled={busy} onClick={close}>关闭</button>
-        {!list && <button className="bh-btn bh-btn-grape"
+        {!list && !executeOnFileSelection && <button className="bh-btn bh-btn-grape"
           disabled={busy || owner !== previewOwner || !selected.length || (fileNeeded && !files.length) ||
             Boolean(pickPhoto && selected.some(i => !rows?.[i].photos[indices[i] ?? (plan.photo_index ?? 1) - 1]))}
           onClick={() => void confirm()}>
@@ -91,12 +94,20 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
         return <p key={key} className="my-2 whitespace-pre-wrap break-words text-[13px]"><strong>{title}　</strong>
           {value === '' || (Array.isArray(value) && !value.length) ? '清空' : Array.isArray(value) ? value.join('、') : value}</p>
       })}
-      {fileNeeded && <label className="bh-field">选择图片（确认后上传）
-        <input className="bh-input" type="file" accept="image/*" multiple={plan.photo === 'add'} disabled={busy}
-          onChange={e => setFiles(Array.from(e.target.files ?? []))} />
+      {fileNeeded && <label className="bh-field">{executeOnFileSelection ? '选择图片后上传' : '选择图片（确认后上传）'}
+        <input className="bh-input" type="file" accept="image/*" multiple={plan.photo === 'add'}
+          disabled={busy || (executeOnFileSelection && !available?.length)}
+          onChange={e => {
+            const pickedFiles = Array.from(e.target.files ?? [])
+            if (!executeOnFileSelection) {
+              setFiles(pickedFiles)
+            } else if (pickedFiles.length && available?.length) {
+              void confirm(available, pickedFiles)
+            }
+          }} />
       </label>}
       {error ? <p role="alert">{error}</p> : !rows ? <p role="status">正在读取…</p> : !rows.length && <p>没有匹配的内容。</p>}
-      {!list && available && available.length > 1 && (
+      {!list && !executeOnFileSelection && available && available.length > 1 && (
         <label className="my-3 flex items-center gap-2 text-[13px]">
           <input type="checkbox" disabled={busy} checked={selected.length === available.length}
             onChange={e => setSelected(e.target.checked ? available : [])} />全选匹配项
@@ -110,7 +121,7 @@ export function NotePlanDialog({ plan, owner, attach, close }: { plan: NotePlan;
         return (
           <div key={item.id} className={styles.editCard} style={{ marginTop: 10 }}>
             {!create && <div className="flex items-center gap-2 text-[13px]">
-              {!list && !result && <input type="checkbox" aria-label={'选择' + title} disabled={busy || !available?.includes(i)}
+              {!list && !executeOnFileSelection && !result && <input type="checkbox" aria-label={'选择' + title} disabled={busy || !available?.includes(i)}
                 checked={selected.includes(i)} onChange={e => setSelected(e.target.checked ? [...selected, i] : selected.filter(id => id !== i))} />}
               <span className="min-w-0 break-words font-bold">{title}</span>
               <span className="shrink-0">{item.date} {item.time}</span>

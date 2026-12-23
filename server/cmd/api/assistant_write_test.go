@@ -112,12 +112,12 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	}
 	a, b := makeNote("Fixture note A"), makeNote("Fixture note B")
 	notePlan := func(who actor, scope, action string, ids string, fields string) assistantMessage {
-		return message(who, assistantReply{Plan: json.RawMessage(fmt.Sprintf(`{"scope":%q,"action":%q,"ids":[%s]%s}`, scope, action, ids, fields))})
+		return messageWithMode(who, assistantReply{Plan: json.RawMessage(fmt.Sprintf(`{"scope":%q,"action":%q,"ids":[%s]%s}`, scope, action, ids, fields))}, false)
 	}
 	ids := fmt.Sprintf("%d,%d", a.ID, b.ID)
 	pending := notePlan(owner, "active", "edit", ids, `,"append":"fixture append","add_tags":["review"]`)
-	if pending.ScheduleChanges.Status != "pending" || len(pending.ScheduleChanges.Items) != 2 || pending.ScheduleChanges.canAutoExecute() {
-		t.Fatalf("wanted a two-target preview even in automatic mode: %+v", pending.ScheduleChanges)
+	if pending.ScheduleChanges.Status != "pending" || len(pending.ScheduleChanges.Items) != 2 {
+		t.Fatalf("wanted a two-target preview with automatic execution off: %+v", pending.ScheduleChanges)
 	}
 	confirm(outsider, owner, pending, "confirm", http.StatusNotFound)
 	if forbidden := notePlan(outsider, "active", "delete", fmt.Sprint(a.ID), ""); forbidden.ScheduleChanges != nil || !strings.Contains(forbidden.Content, "不可访问") {
@@ -147,8 +147,10 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	if item := confirm(owner, owner, stale, "confirm", http.StatusOK).ScheduleChanges.Items[0]; item.Status != "failed" {
 		t.Fatalf("stale delete applied: %+v", item)
 	}
-	deletion := notePlan(owner, "active", "delete", ids, "")
-	confirm(owner, owner, deletion, "confirm", http.StatusOK)
+	deletion := message(owner, assistantReply{Plan: json.RawMessage(fmt.Sprintf(`{"scope":"active","action":"delete","ids":[%s]}`, ids))})
+	if deletion.ScheduleChanges.Status != "applied" {
+		t.Fatal("batch note deletion should execute automatically")
+	}
 	confirm(owner, owner, deletion, "confirm", http.StatusOK)
 	var deleted struct{ Items []diaryEntry }
 	call(owner, "GET", "/api/diary/entries?scope=deleted", "", http.StatusOK, &deleted)
@@ -214,13 +216,9 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 		t.Fatalf("web did not observe paper edit: %+v", updated)
 	}
 	call(owner, "POST", "/api/practice/papers/"+key+"/duplicate", "", http.StatusNotFound, nil)
-	batch := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper, createPaper}})
-	if batch.ScheduleChanges.Status != "pending" || batch.ScheduleChanges.canAutoExecute() {
-		t.Fatal("batch creation should wait for confirmation")
-	}
 	deletePlan := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{{Operation: "delete", Key: key}}})
-	if deletePlan.ScheduleChanges.Status != "pending" || deletePlan.ScheduleChanges.canAutoExecute() {
-		t.Fatal("paper deletion should wait for confirmation")
+	if deletePlan.ScheduleChanges.Status != "applied" || deletePlan.ScheduleChanges.Items[0].Status != "succeeded" {
+		t.Fatal("paper deletion should execute automatically")
 	}
 	confirm(owner, owner, deletePlan, "confirm", http.StatusOK)
 	call(owner, "GET", "/api/practice/papers/"+key, "", http.StatusNotFound, nil)
@@ -228,9 +226,9 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	if len(papers.Mine) != 0 {
 		t.Fatalf("unexpected papers after deletion: %+v", papers.Mine)
 	}
-	autoPaper := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper}})
-	if autoPaper.ScheduleChanges.Status != "applied" || autoPaper.ScheduleChanges.Items[0].Status != "succeeded" {
-		t.Fatal("single-paper creation should execute automatically")
+	batch := message(owner, assistantReply{PaperWrites: []assistantPaperRequest{createPaper, createPaper}})
+	if batch.ScheduleChanges.Status != "applied" || batch.ScheduleChanges.Items[0].Status != "succeeded" || batch.ScheduleChanges.Items[1].Status != "succeeded" {
+		t.Fatal("batch creation should execute automatically")
 	}
 	events, rawAudit := readAudit()
 	var denied, appliedAudit, replayAudit, foreignPreview bool

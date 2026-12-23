@@ -47,22 +47,21 @@ type assistantScheduleItem struct {
 }
 
 type assistantScheduleChanges struct {
-	Kind                 string                   `json:"kind"`
-	Status               string                   `json:"status"`
-	Revision             int                      `json:"revision"`
-	Items                []assistantScheduleItem  `json:"items"`
-	Retry                []assistantScheduleItem  `json:"retry,omitempty"`
-	Creation             bool                     `json:"creation,omitempty"`
-	SingleNote           bool                     `json:"singleNote,omitempty"`
-	WriteKind            string                   `json:"writeKind,omitempty"`
-	NoteWrite            *assistantNoteWriteInput `json:"noteWrite,omitempty"`
-	RequiresConfirmation bool                     `json:"requiresConfirmation,omitempty"`
+	Kind       string                   `json:"kind"`
+	Status     string                   `json:"status"`
+	Revision   int                      `json:"revision"`
+	Items      []assistantScheduleItem  `json:"items"`
+	Retry      []assistantScheduleItem  `json:"retry,omitempty"`
+	Creation   bool                     `json:"creation,omitempty"`
+	SingleNote bool                     `json:"singleNote,omitempty"`
+	WriteKind  string                   `json:"writeKind,omitempty"`
+	NoteWrite  *assistantNoteWriteInput `json:"noteWrite,omitempty"`
 }
 
 const scheduleChangesKind = "schedule"
 
 func (plan *assistantScheduleChanges) canAutoExecute() bool {
-	return len(plan.Items) > 0 && !plan.RequiresConfirmation
+	return len(plan.Items) > 0
 }
 
 func scheduleValueEqual(a, b json.RawMessage) bool {

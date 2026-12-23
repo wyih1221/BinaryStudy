@@ -7,6 +7,7 @@ import { scheduleApi, scheduleSchema } from '../schedule/schedule'
 import type { Transcript } from './assistantApi'
 import { automaticMindMapNodeIds, exportMindMapFile, loadMindMapTarget, removeMindMapNodes } from './MindMapPlanDialog'
 import { exportScheduleFile, filterCourses, resolveTable } from './SchedulePlanDialog'
+import { executePlan, targets, type NotePlan } from './notePlan'
 
 export function automaticScheduleAction(plan: Transcript['schedulePlan']) {
   return Boolean(plan && plan.action !== 'import')
@@ -20,11 +21,41 @@ export function automaticUtilityAction(plan: Transcript['utilityPlan']) {
   return Boolean(plan && (plan.action === 'end_timer' || plan.action === 'delete_fortune' || plan.action === 'delete_focus'))
 }
 
+export function automaticNoteAction(plan: Transcript['notePlan']) {
+  return Boolean(plan && plan.action !== 'list' && plan.photo !== 'add' && plan.photo !== 'replace')
+}
+
 export function summarizeAutomaticResults(results: PromiseSettledResult<unknown>[]) {
   const failures = results.filter(result => result.status === 'rejected')
   const reasons = [...new Set(failures.map(({ reason }) => reason instanceof Error ? reason.message : '操作失败'))]
   const summary = `自动执行结果：成功 ${results.length - failures.length} 项，失败 ${failures.length} 项。`
   return reasons.length ? `${summary}${reasons.join('；')}` : summary
+}
+
+export async function runAutomaticNotePlan(plan: NotePlan, owner: number, client: QueryClient, signal?: AbortSignal) {
+  try {
+    const requireOwner = () => {
+      if (signal?.aborted || useAuth.getState().user?.id !== owner) throw new Error('会话已中止或登录状态已变化')
+    }
+    requireOwner()
+    const rows = await targets(plan)
+    if (!rows.length) return '没有匹配的笔记或草稿。'
+    const results: PromiseSettledResult<unknown>[] = []
+    for (const row of rows) {
+      try {
+        requireOwner()
+        const href = await executePlan(row, plan, [], (plan.photo_index ?? 1) - 1, owner)
+        results.push({ status: 'fulfilled', value: href })
+      } catch (reason) {
+        results.push({ status: 'rejected', reason })
+      }
+    }
+    return summarizeAutomaticResults(results)
+  } catch (reason) {
+    return summarizeAutomaticResults([{ status: 'rejected', reason }])
+  } finally {
+    void client.invalidateQueries({ queryKey: ['diary', owner] })
+  }
 }
 
 export async function runAutomaticActions(

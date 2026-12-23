@@ -145,13 +145,16 @@ const draftB = {
 // 3. Clear query must NOT include any draft body
 {
   seedDrafts([draftA, draftB])
-  for (const [query, prev] of [
-    ['帮我清空草稿箱', undefined],
-    ['把草稿全删了', undefined],
-    ['清除', '当前有 2 篇草稿'],
+  for (const [query, prev, resolved] of [
+    ['帮我清空草稿箱', undefined, true],
+    ['把草稿全删了', undefined, true],
+    ['删除所有草稿', undefined, true],
+    ['清除', '当前有 2 篇草稿', false],
+    ['不要清空草稿箱', undefined, false],
+    ['清空草稿箱？', undefined, false],
   ]) {
     const plan = planDraftContext(query, prev)
-    assert.deepEqual(plan, { kind: 'local-clear', count: 2 })
+    assert.deepEqual(plan, { kind: 'local-clear', count: 2, resolved })
     const raw = draftContext(query, prev)
     const parsed = JSON.parse(raw)
     assert.equal(parsed.mode, 'clear')
@@ -217,13 +220,14 @@ const draftB = {
   assert.equal(draftContext('总结《复习》这篇草稿', undefined), undefined)
 }
 
-// 6. Multi-draft analysis must require scope confirmation
+// 6. Explicit multi-draft scopes can be used by automatic mode
 {
   seedDrafts([draftA, draftB])
   for (const query of ['分析一下我全部草稿', '对比《A》和《B》两篇草稿']) {
     const plan = planDraftContext(query, undefined)
     assert.equal(plan.kind, 'confirm-scope')
     assert.equal(plan.candidates.length, 2)
+    assert.equal(plan.resolved, true)
     assert.equal(draftContext(query, undefined), undefined)
   }
 

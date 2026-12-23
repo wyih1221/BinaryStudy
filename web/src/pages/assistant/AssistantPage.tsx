@@ -45,9 +45,11 @@ import { practicePapersKey } from '../../api/practicePapers'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
 import {
   automaticMindMapAction,
+  automaticNoteAction,
   automaticScheduleAction,
   automaticUtilityAction,
   runAutomaticActions,
+  runAutomaticNotePlan,
 } from './automaticActions'
 import { NotePlanDialog } from './NotePlanDialog'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
@@ -707,6 +709,7 @@ export function AssistantPage() {
 
     let draftPayload = options?.draftPayload
     let singleMatchedDraft = draft
+    let selectedDrafts: Draft[] | undefined
     if (!draft && draftPayload === undefined) {
       const decision = planDraftContext(raw, messages?.at(-2)?.content)
       if (decision.kind === 'local-count') {
@@ -736,6 +739,18 @@ export function AssistantPage() {
         setError('')
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
+        } else if (autoExecute && owner != null) {
+          if (!decision.resolved) {
+            setLocalDraftNotice({ text: '请指定要删除的草稿。若要删除全部草稿，请说「清空草稿箱」。', count: decision.count })
+            return
+          }
+          setPending('edit')
+          try {
+            const text = await runAutomaticNotePlan({ scope: 'draft', action: 'delete', ids: [], query: '' }, owner, queryClient)
+            if (useAuth.getState().user?.id === owner) setLocalDraftNotice({ text, count: readDrafts().length })
+          } finally {
+            setPending(undefined)
+          }
         } else {
           setLocalDraftNotice(null)
           setPlan({ scope: 'draft', action: 'delete', ids: [], query: '' })
@@ -753,7 +768,10 @@ export function AssistantPage() {
         })
         return
       }
-      if (decision.kind === 'confirm-scope') {
+      if (decision.kind === 'confirm-scope' && autoExecute && decision.resolved) {
+        selectedDrafts = decision.candidates
+        draftPayload = serializeDraftSelection(decision.candidates, readDrafts().length)
+      } else if (decision.kind === 'confirm-scope') {
         setPendingDraftScope({
           mode: 'confirm-scope',
           text: raw,
@@ -943,13 +961,15 @@ export function AssistantPage() {
             const notePlan = turn.notePlan && {
               ...turn.notePlan,
               attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
+              selectedDrafts: turn.notePlan.scope === 'draft' ? selectedDrafts : undefined,
             }
             const autoSchedule = automatic && automaticScheduleAction(turn.schedulePlan)
             const autoMap = automatic && automaticMindMapAction(turn.mindMapPlan)
             const autoUtility = automatic && automaticUtilityAction(turn.utilityPlan)
-            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' && !lastMsg.scheduleChanges.requiresConfirmation ? lastMsg.scheduleChanges : undefined
+            const autoNote = automatic && automaticNoteAction(notePlan)
+            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' ? lastMsg.scheduleChanges : undefined
             const pendingNoteEdit = automatic && lastMsg?.noteEdit?.status === 'pending'
-            if (notePlan) {
+            if (notePlan && !autoNote) {
               setPlan(notePlan)
             }
             if (turn.schedulePlan && !autoSchedule) {
@@ -958,6 +978,8 @@ export function AssistantPage() {
             if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'papers') {
               void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
               void queryClient.invalidateQueries({ queryKey: ['practice-paper-detail', owner] })
+            } else if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'notes') {
+              void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
             } else if (turn.scheduleMutated || lastMsg?.scheduleChanges?.status === 'applied') {
               void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
             }
@@ -1010,13 +1032,16 @@ export function AssistantPage() {
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
-            if (automatic && (autoSchedule || autoMap || autoUtility || pendingSchedule || pendingNoteEdit) && !automaticWork) {
+            if (automatic && (autoSchedule || autoMap || autoUtility || autoNote || pendingSchedule || pendingNoteEdit) && !automaticWork) {
               setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
               automaticWork = (async () => {
                 const messages: string[] = []
                 if (autoSchedule || autoMap || autoUtility) {
                   const result = await runAutomaticActions(turn, owner, queryClient, controller.signal, { endTimer })
                   if (result) messages.push(result)
+                }
+                if (autoNote && notePlan) {
+                  messages.push(await runAutomaticNotePlan(notePlan, owner, queryClient, controller.signal))
                 }
                 const applyServerUpdate = (updated: Transcript['messages'][number]) => {
                   queryClient.setQueryData<Transcript>(key, (previous) =>
@@ -1027,7 +1052,15 @@ export function AssistantPage() {
                   try {
                     const updated = await updateScheduleChanges(String(turn.conversation.id), lastMsg.id, 'confirm', pendingSchedule.revision)
                     applyServerUpdate(updated)
-                    void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+                    const writeKind = updated.scheduleChanges?.writeKind
+                    if (writeKind === 'papers') {
+                      void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
+                      void queryClient.invalidateQueries({ queryKey: ['practice-paper-detail', owner] })
+                    } else if (writeKind === 'notes') {
+                      void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+                    } else {
+                      void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+                    }
                     if (updated.scheduleChanges?.creation) {
                       void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
                       void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
@@ -1105,11 +1138,22 @@ export function AssistantPage() {
     setError('')
     setPending('edit')
     try {
-      const updated = edit.kind === 'note'
+      let updated = edit.kind === 'note'
         ? await updateNoteEdit(currentId, edit.id, edit.action)
         : edit.kind === 'rename'
           ? await updateTitleRename(currentId, edit.id, edit.action, edit.revision)
           : await updateScheduleChanges(currentId, edit.id, edit.action, edit.revision)
+      let applied = edit.action === 'confirm'
+      if (autoExecute && useAuth.getState().user?.id === owner) {
+        if (edit.kind === 'rename' && edit.action === 'retry' && updated.renamePlan?.retry?.length) {
+          updated = await updateTitleRename(currentId, edit.id, 'confirm', updated.renamePlan.revision)
+          applied = true
+        } else if (edit.kind === 'schedule' && (edit.action === 'retry' || edit.action === 'reduce-note-tags') &&
+            updated.scheduleChanges && (updated.scheduleChanges.status === 'pending' || updated.scheduleChanges.retry?.length)) {
+          updated = await updateScheduleChanges(currentId, edit.id, 'confirm', updated.scheduleChanges.revision)
+          applied = true
+        }
+      }
       queryClient.setQueryData<Transcript>(transcriptKey, (previous) =>
         previous
           ? {
@@ -1119,7 +1163,7 @@ export function AssistantPage() {
           : previous,
       )
       void queryClient.invalidateQueries({ queryKey: transcriptKey })
-      const renameApplied = edit.action === 'confirm' && updated.renamePlan?.status === 'applied' && !updated.renamePlan.retry
+      const renameApplied = applied && updated.renamePlan?.status === 'applied' && !updated.renamePlan.retry
       if (updated.noteEdit?.status === 'applied' || renameApplied) {
         void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
       }
@@ -1127,7 +1171,7 @@ export function AssistantPage() {
         void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
         void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
       }
-      if (edit.action === 'confirm' && updated.scheduleChanges?.status === 'applied' && !updated.scheduleChanges.retry) {
+      if (applied && updated.scheduleChanges?.status === 'applied' && !updated.scheduleChanges.retry) {
         const { writeKind } = updated.scheduleChanges
         if (writeKind === 'papers') {
           void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
@@ -1613,7 +1657,7 @@ export function AssistantPage() {
               {permissionMenuOpen && (
                 <div id="assistant-permissions" className={`${styles.composerMenu} ${styles.permissionMenu}`}>
                   <p>{autoExecute
-                    ? '支持自动执行的操作会直接运行。删除笔记或试卷、批量改动以及需要选择文件的操作仍需确认。'
+                    ? '助手操作会直接执行，包括删除和批量改动。需要本机文件时，选择文件后直接执行。'
                     : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行
@@ -2222,8 +2266,8 @@ export function AssistantPage() {
         </div>
       </div>
 
-      {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
-      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} close={() => setSchedulePlan(undefined)} />}
+      {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} autoExecute={autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
+      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} autoExecute={autoExecute} close={() => setSchedulePlan(undefined)} />}
       {mindMapPlan && owner != null && <MindMapPlanDialog plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
       {utilityPlan && owner != null && <UtilityPlanDialog plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
       <Modal

@@ -560,6 +560,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			answer.ScheduleChanges.Revision++
 		}
 	}
+	if prep.autoExecute && answer.RenamePlan != nil {
+		answer.Content, err = answer.RenamePlan.confirm(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		answer.RenamePlan.Revision++
+	}
 	if prep.autoExecute && answer.NoteID != nil && len(answer.NoteEdit) != 0 {
 		var edit assistantNoteEdit
 		if err := json.Unmarshal(answer.NoteEdit, &edit); err != nil {
@@ -660,6 +667,8 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 		case saved.ScheduleChanges != nil && saved.ScheduleChanges.Status == "applied":
 			event.Operation, result = "apply_plan", "processed"
+		case saved.RenamePlan != nil && saved.RenamePlan.Status == "applied":
+			event.Operation, result = "apply_rename", "processed"
 		case len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0:
 			event.Resource = "client_plan"
 		}

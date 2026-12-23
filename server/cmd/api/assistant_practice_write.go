@@ -44,8 +44,7 @@ func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key s
 }
 
 func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, requests []assistantPaperRequest) (*assistantScheduleChanges, error) {
-	requiresConfirmation := len(requests) != 1 || (requests[0].Operation != "create" && requests[0].Operation != "edit")
-	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers", RequiresConfirmation: requiresConfirmation}
+	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers"}
 	seen := make(map[string]bool)
 	for _, request := range requests {
 		item := assistantScheduleItem{Index: len(plan.Items), Label: "试卷 · " + request.Key}

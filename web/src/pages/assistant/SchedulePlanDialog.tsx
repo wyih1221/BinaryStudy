@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/http'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
+import { useAuth } from '../../stores/auth'
 import {
   download,
   exportCalendar,
@@ -47,8 +48,8 @@ export function resolveTable(doc: ScheduleDocument, plan: SchedulePlan): Table |
   if (plan.table_id) return doc.tables.find((t) => t.id === plan.table_id)
   if (plan.table_name?.trim()) {
     const target = plan.table_name.trim().toLowerCase()
-    const exact = doc.tables.find((t) => t.name.trim().toLowerCase() === target)
-    if (exact) return exact
+    const matches = doc.tables.filter((t) => t.name.trim().toLowerCase() === target)
+    return matches.length === 1 ? matches[0] : undefined
   }
   return doc.tables.find((t) => t.id === doc.active) ?? doc.tables[0]
 }
@@ -78,10 +79,12 @@ export async function exportScheduleFile(schedule: Schedule, table: Table, forma
 export function SchedulePlanDialog({
   plan,
   owner,
+  autoExecute,
   close,
 }: {
   plan: SchedulePlan
   owner: number
+  autoExecute: boolean
   close: () => void
 }) {
   const client = useQueryClient()
@@ -92,6 +95,7 @@ export function SchedulePlanDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
+  const importOnSelection = autoExecute && plan.action === 'import'
 
   function loadCurrent() {
     setError('')
@@ -122,7 +126,7 @@ export function SchedulePlanDialog({
   const candidates = table && plan.action === 'delete_course' ? filterCourses(table, plan) : []
 
   async function saveDocument(nextDoc: ScheduleDocument, successText: string) {
-    if (!schedule) return
+    if (!schedule || useAuth.getState().user?.id !== owner) return
     const check = scheduleSchema.safeParse(nextDoc)
     if (!check.success) {
       setError('修改后的课表不符合规范（例如现有课程引用了超出范围的节次）')
@@ -148,6 +152,19 @@ export function SchedulePlanDialog({
     }
   }
 
+  async function importDocument(document: ScheduleDocument) {
+    if (!schedule) return
+    const existingIds = new Set(schedule.document.tables.map((t) => t.id))
+    const addedTables = document.tables.map((t) => (
+      existingIds.has(t.id) ? { ...t, id: crypto.randomUUID() } : t
+    ))
+    await saveDocument({
+      active: addedTables[0]?.id ?? schedule.document.active,
+      primary: schedule.document.primary || addedTables[0]?.id,
+      tables: [...schedule.document.tables, ...addedTables],
+    }, '已导入课表')
+  }
+
   async function confirm() {
     if (!schedule || busy) return
     if (plan.action === 'export') {
@@ -169,18 +186,7 @@ export function SchedulePlanDialog({
     }
 
     if (plan.action === 'import') {
-      if (!importedDoc) return
-      const existingIds = new Set(schedule.document.tables.map((t) => t.id))
-      const addedTables = importedDoc.tables.map((t) => (
-        existingIds.has(t.id) ? { ...t, id: crypto.randomUUID() } : t
-      ))
-      const nextTables = [...schedule.document.tables, ...addedTables]
-      const nextActive = addedTables[0]?.id ?? schedule.document.active
-      const nextPrimary = schedule.document.primary || addedTables[0]?.id
-      await saveDocument(
-        { active: nextActive, primary: nextPrimary, tables: nextTables },
-        '已导入课表',
-      )
+      if (importedDoc) await importDocument(importedDoc)
       return
     }
 
@@ -239,9 +245,9 @@ export function SchedulePlanDialog({
           {conflict && (
             <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={loadCurrent}>刷新课表</button>
           )}
-          <button type="button" className="bh-btn bh-btn-grape" disabled={!canConfirm} onClick={() => void confirm()}>
+          {!importOnSelection && <button type="button" className="bh-btn bh-btn-grape" disabled={!canConfirm} onClick={() => void confirm()}>
             {busy ? '处理中…' : plan.action === 'export' ? '开始导出' : plan.action === 'import' ? '确认导入' : '确认执行'}
-          </button>
+          </button>}
         </>
       )}
     >
@@ -317,8 +323,14 @@ export function SchedulePlanDialog({
                 setImportedDoc(null)
                 setImportError('')
                 if (!file) return
-                void readScheduleImport(file, table).then(setImportedDoc, (failure) => {
+                if (importOnSelection) setBusy(true)
+                void readScheduleImport(file, table).then(async (document) => {
+                  if (importOnSelection) await importDocument(document)
+                  else setImportedDoc(document)
+                }, (failure) => {
                   setImportError(failure instanceof Error ? failure.message : '导入文件解析失败')
+                }).finally(() => {
+                  if (importOnSelection) setBusy(false)
                 })
               }}
             />
