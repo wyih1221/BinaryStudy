@@ -772,14 +772,17 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   onPointerMove={moveDraggedQuestion} onPointerUp={endQuestionDrag}
                   onPointerCancel={(event) => endQuestionDrag(event, true)}
                   onLostPointerCapture={(event) => endQuestionDrag(event, true)}>
-                <div className={styles.arrangeHeaderRow}>
-                  <section className={styles.toolsGroup} aria-labelledby="paper-arrange-tools">
+                <section className={styles.toolsGroup} aria-labelledby="paper-arrange-tools">
+                  <header className={styles.toolsHeader}>
                     <h2 className={styles.toolsHeading} id="paper-arrange-tools">批量编排</h2>
-                    <div className={styles.arrangeTools}>
+                    <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
+                  </header>
+                  <div className={styles.arrangeTools}>
+                    <div className={styles.arrangeToolGroup}>
                       <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
-                      <label className={styles.inlineControl}>
-                        排序
-                        <DropdownSelect label="一键排序" value=""
+                      <div className={styles.inlineControl}>
+                        <label htmlFor="paper-arrange-sort">排序</label>
+                        <DropdownSelect id="paper-arrange-sort" label="一键排序" value=""
                           items={[
                             { value: '', label: '选择排序…', disabled: true },
                             { value: 'subject', label: '按科目' },
@@ -788,18 +791,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                             { value: 'shuffle', label: '随机打乱' },
                           ]}
                           onValueChange={(nextValue) => { if (nextValue) sortQuestions(nextValue as SortKind) }} />
-                      </label>
-                      <span className={styles.inlineControl}>
-                        统一设分
-                        <input className={'bs-text-input ' + (styles.batchPointsInput)} type="number" min={1} max={100} placeholder="分"
-                          aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
-                        <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
-                        <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
-                      </span>
+                      </div>
                     </div>
-                  </section>
-                  <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
-                </div>
+                    <div className={styles.arrangeToolGroup}>
+                      <div className={styles.inlineControl}>
+                        <label htmlFor="paper-arrange-points">统一设分</label>
+                        <input id="paper-arrange-points" className={`bs-text-input ${styles.batchPointsInput}`} type="number" min={1} max={100} placeholder="分"
+                          aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
+                      </div>
+                      <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
+                      <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
+                    </div>
+                  </div>
+                </section>
 
                 {flatQuestionIds.length === 0 && (
                   <div className="bh-empty">

@@ -84,18 +84,24 @@
 }
 
 /* 题目编排工具条 */
-.arrangeHeaderRow {
+.toolsHeader {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-}
-
-.arrangeHeaderRow > button {
-  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .arrangeTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding-top: 10px;
+}
+
+.arrangeToolGroup {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -300,7 +306,7 @@
 }
 
 .toolsHeading {
-  margin: 0 0 10px;
+  margin: 0;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
@@ -308,9 +314,8 @@
 }
 
 .toolsGroup {
-  max-width: 100%;
   min-width: 0;
-  padding: 7px 12px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
