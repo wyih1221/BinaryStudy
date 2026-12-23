@@ -129,9 +129,10 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   })
   const official = active.key === 'official'
   const isComprehensive = official && kind === 'comprehensive'
-  const featured = official
-    ? kind === 'choice' ? papers.data?.all : isComprehensive ? papers.data?.comprehensiveAll : papers.data?.mixedAll
-    : undefined
+  const featured = !official || !papers.data ? undefined
+    : kind === 'choice' ? papers.data.all
+    : isComprehensive ? papers.data.comprehensiveAll
+    : papers.data.mixedAll ?? { ...papers.data.all, key: 'mixed-all', count: papers.data.all.count + papers.data.comprehensiveAll.count }
   const items = !papers.data ? [] : !official ? papers.data.mine
     : isComprehensive ? papers.data.comprehensiveYears : kind === 'choice' ? papers.data.years : papers.data.mixedYears
   const detail = featured?.key === paperId ? featured : items.find((item) => item.key === paperId)

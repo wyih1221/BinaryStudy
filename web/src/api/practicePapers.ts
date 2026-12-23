@@ -68,7 +68,7 @@ export interface PracticeWrittenAnswer {
 interface PracticePapers {
   all: PracticePaper
   years: PracticePaper[]
-  mixedAll: PracticePaper
+  mixedAll?: PracticePaper
   mixedYears: PracticePaper[]
   comprehensiveAll: PracticePaper
   comprehensiveYears: PracticePaper[]
