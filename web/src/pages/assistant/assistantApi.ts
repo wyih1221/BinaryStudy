@@ -121,6 +121,7 @@ export interface Transcript {
 export interface StreamCallbacks {
   onStatus?: (text: string, tool?: string) => void
   onReasoning?: (chunk: string) => void
+  onReasoningEnd?: (durationMs: number) => void
   onDelta?: (chunk: string) => void
   onDone: (turn: Transcript) => void
   onError: (message: string) => void
@@ -442,6 +443,8 @@ export async function streamConversationMessage(
         callbacks.onStatus?.(parsed.text, typeof parsed.tool === 'string' ? parsed.tool : undefined)
       } else if (eventName === 'reasoning' && typeof parsed.content === 'string') {
         callbacks.onReasoning?.(parsed.content)
+      } else if (eventName === 'reasoning_end' && typeof parsed.durationMs === 'number') {
+        callbacks.onReasoningEnd?.(parsed.durationMs)
       } else if (eventName === 'delta' && typeof parsed.content === 'string') {
         callbacks.onDelta?.(parsed.content)
       } else if (eventName === 'error') {

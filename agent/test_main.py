@@ -1054,6 +1054,11 @@ class StreamTest(unittest.TestCase):
         done = [data for name, data in events if name == "done"][-1]
         steps = done["processSteps"]
         self.assertEqual(["reasoning", "tool", "reasoning"], [s["kind"] for s in steps])
+        phases = [name for name, _ in events if name in {"reasoning", "reasoning_end", "status", "delta"}]
+        self.assertEqual(["reasoning", "reasoning_end", "status", "reasoning", "reasoning_end", "delta"], phases)
+        reasoning_durations = [data["durationMs"] for name, data in events if name == "reasoning_end"]
+        self.assertEqual([steps[0]["durationMs"], steps[2]["durationMs"]], reasoning_durations)
+        self.assertEqual(sum(reasoning_durations), done["reasoningMs"])
         self.assertEqual("先查询今天的学习记录。", steps[0]["content"])
         self.assertEqual("today_activity", steps[1]["tool"])
         self.assertEqual("再根据结果写总结。", steps[2]["content"])

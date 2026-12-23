@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -68,7 +69,6 @@ export function ThinkingIndicator({
   status,
 }: {
   status: string
-  elapsedMs?: number
 }) {
   return (
     <div className={styles.thinkingBar} role="status" aria-live="polite">
@@ -81,41 +81,63 @@ export function ThinkingProcess({
   entries,
   fallbackTotalMs,
   streaming,
+  waitingStatus,
   expanded,
   onToggle,
 }: {
   entries: ProcessEntry[]
   fallbackTotalMs?: number
   streaming?: boolean
+  waitingStatus?: string
   expanded: boolean
   onToggle: () => void
 }) {
-  if (entries.length === 0) return null
-
   let runningTool: ProcessEntry | undefined
+  let reasoningStart: number | undefined
+  let reasoningMs = 0
   let toolCount = 0
   let entriesMs = 0
   for (const entry of entries) {
     if (entry.kind === 'tool') {
       toolCount += 1
       if (entry.status === 'running') runningTool = entry
+    } else if (entry.durationMs == null) {
+      reasoningStart = entry.startedAt
+    } else {
+      reasoningMs += entry.durationMs
     }
     if (entry.durationMs && entry.durationMs > 0) {
       entriesMs += entry.durationMs
     }
   }
+  const [timer, setTimer] = useState<{ start: number; seconds: number }>()
+  useEffect(() => {
+    if (reasoningStart == null) return
+    const start = reasoningStart
+    const tick = () => {
+      const seconds = Math.floor((reasoningMs + Math.max(0, performance.now() - start)) / 1000)
+      setTimer(previous => previous?.start === start && previous.seconds === seconds ? previous : { start, seconds })
+    }
+    tick()
+    const id = window.setInterval(tick, 100)
+    return () => window.clearInterval(id)
+  }, [reasoningStart, reasoningMs])
+  if (entries.length === 0) return null
+
   const hasTools = toolCount > 0
   const totalMs = entriesMs > 0 ? entriesMs : (fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : 0)
-  const isActive = Boolean(runningTool || streaming)
+  const isActive = Boolean(runningTool || reasoningStart != null || streaming)
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')
-    : streaming
-      ? `正在思考${totalMs > 0 ? ` ${formatElapsed(totalMs)}` : ''}`
-      : totalMs > 0
-        ? `用时 ${formatElapsed(totalMs)}`
-        : hasTools
-          ? `已执行 ${toolCount} 步`
-          : '已思考'
+    : reasoningStart != null
+      ? `正在思考 ${timer?.start === reasoningStart ? timer.seconds : Math.floor(reasoningMs / 1000)} 秒`
+      : streaming
+        ? stripEllipsis(waitingStatus || '正在生成回复')
+        : totalMs > 0
+          ? `用时 ${formatElapsed(totalMs)}`
+          : hasTools
+            ? `已执行 ${toolCount} 步`
+            : '已思考'
 
   return (
     <div className={styles.processBlock} data-active={isActive ? 'true' : undefined}>

@@ -1104,6 +1104,8 @@ async def complete_stream(
                             reasoning_parts.append(r_piece)
                             yield ("reasoning", r_piece)
                         if delta.get("tool_calls"):
+                            if reasoning_parts and not tool_calls_by_index:
+                                yield ("reasoning_end", None)
                             for tc in delta["tool_calls"]:
                                 idx = tc.get("index", 0)
                                 entry = tool_calls_by_index.setdefault(
@@ -2085,7 +2087,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             }
             suggestions_filter = SuggestionsTagStreamFilter() if is_v7 else None
             reasoning_parts: list[str] = []
-            reasoning_started_at: float | None = None
             reasoning_ms = 0
             tool_steps_log: list[dict] = []
             process_steps_log: list[dict] = []
@@ -2123,17 +2124,24 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     supports_thinking=bool(state.get("supports_thinking", True)),
                     max_output_tokens=int(state.get("max_output_tokens", 8192)),
                 ):
+                    if kind != "reasoning" and step_reasoning_t0 is not None:
+                        duration_ms = max(100, int((time.monotonic() - step_reasoning_t0) * 1000))
+                        reasoning_ms += duration_ms
+                        process_steps_log.append({
+                            "kind": "reasoning",
+                            "content": "".join(step_reasoning_parts),
+                            "durationMs": duration_ms,
+                        })
+                        step_reasoning_t0 = None
+                        step_reasoning_parts.clear()
+                        yield sse_event("reasoning_end", {"durationMs": duration_ms})
                     if kind == "reasoning":
-                        if reasoning_started_at is None:
-                            reasoning_started_at = time.monotonic()
                         if step_reasoning_t0 is None:
                             step_reasoning_t0 = time.monotonic()
                         reasoning_parts.append(payload)
                         step_reasoning_parts.append(payload)
                         yield sse_event("reasoning", {"content": payload})
                     elif kind == "delta":
-                        if reasoning_started_at is not None and reasoning_ms == 0:
-                            reasoning_ms = max(100, int((time.monotonic() - reasoning_started_at) * 1000))
                         out = title_parser.feed(payload)
                         if out and suggestions_filter is not None:
                             out = suggestions_filter.feed(out)
@@ -2152,14 +2160,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         message = payload
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
-                if step_reasoning_parts:
-                    step_r_ms = max(100, int((time.monotonic() - (step_reasoning_t0 or time.monotonic())) * 1000))
-                    process_steps_log.append({
-                        "kind": "reasoning",
-                        "content": "".join(step_reasoning_parts),
-                        "durationMs": step_r_ms,
-                    })
-
                 calls = message.get("tool_calls") or []
                 if not calls:
                     if planner_streamed:
@@ -2170,8 +2170,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                             rem = (rem or "") + suggestions_filter.finish()
                         if rem:
                             yield sse_event("delta", {"content": rem})
-                    if reasoning_started_at is not None and reasoning_ms == 0:
-                        reasoning_ms = max(100, int((time.monotonic() - reasoning_started_at) * 1000))
                     content = message.get("content")
                     if not isinstance(content, str) or not content.strip():
                         raise HTTPException(422, "Empty model response")
@@ -2255,7 +2253,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         res_payload["message"] += "\n\n本轮未启动专注计时器。"
                     if reasoning_parts:
                         res_payload["reasoning"] = "".join(reasoning_parts)
-                        res_payload["reasoningMs"] = reasoning_ms or max(100, int((time.monotonic() - reasoning_started_at) * 1000)) if reasoning_started_at else 0
+                        res_payload["reasoningMs"] = reasoning_ms
                     if is_v7 and tool_steps_log:
                         res_payload["toolSteps"] = tool_steps_log
                     if is_v7 and process_steps_log:
