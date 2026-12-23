@@ -136,7 +136,9 @@ func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (an
 	return gin.H{"items": items}, err
 }
 
-func listDiaryEntries(ctx context.Context, db *sql.DB, owner int64, scope string) ([]diaryEntry, error) {
+func listDiaryEntries(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, owner int64, scope string) ([]diaryEntry, error) {
 	where := " WHERE owner_id=?"
 	switch scope {
 	case "active":
@@ -211,15 +213,19 @@ func diaryUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
+	return updateDiaryEntry(ctx, db, owner, id, input)
+}
+
+func updateDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, input diaryInput) (diaryEntry, error) {
 	tags, _ := json.Marshal(input.Tags)
 	photos, _ := json.Marshal(input.Photos)
 	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
 		input.Title, input.Body, input.Date, nullIfEmpty(input.EntryTime), input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos, id, owner)
 	if err != nil {
-		return nil, err
+		return diaryEntry{}, err
 	}
 	if changed, _ := result.RowsAffected(); changed == 0 {
-		return nil, sql.ErrNoRows
+		return diaryEntry{}, sql.ErrNoRows
 	}
 	return readDiaryEntry(ctx, db, owner, id)
 }
@@ -229,31 +235,38 @@ func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
-	if c.Query("permanent") != "1" {
+	if err := deleteDiaryEntry(ctx, db, owner, id, c.Query("permanent") == "1"); err != nil {
+		return nil, err
+	}
+	return gin.H{"id": id}, nil
+}
+
+func deleteDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, permanent bool) error {
+	if !permanent {
 		result, err := db.ExecContext(ctx, "UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL", id, owner)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if changed, _ := result.RowsAffected(); changed == 0 {
-			return nil, sql.ErrNoRows
+			return sql.ErrNoRows
 		}
-		return gin.H{"id": id}, nil
+		return nil
 	}
 	entry, err := readDiaryEntry(ctx, db, owner, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if entry.DeletedAt == nil {
-		return nil, diaryInputError("先移到最近删除，再永久删除")
+		return diaryInputError("先移到最近删除，再永久删除")
 	}
 	result, err := db.ExecContext(ctx, "DELETE FROM diary_entry WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, owner)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if changed, err := result.RowsAffected(); err != nil {
-		return nil, err
+		return err
 	} else if changed == 0 {
-		return nil, sql.ErrNoRows
+		return sql.ErrNoRows
 	}
 	ids := make([]string, 0, len(entry.Photos))
 	seen := make(map[string]bool)
@@ -275,10 +288,10 @@ func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 		}
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 		if _, err = db.ExecContext(ctx, "DELETE FROM diary_photo WHERE owner_id=? AND id IN ("+placeholders+")", args...); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return gin.H{"id": id}, nil
+	return nil
 }
 
 func diaryRestore(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
@@ -286,12 +299,16 @@ func diaryRestore(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) 
 	if err != nil {
 		return nil, err
 	}
+	return restoreDiaryEntry(ctx, db, owner, id)
+}
+
+func restoreDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64) (diaryEntry, error) {
 	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET deleted_at=NULL,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, owner)
 	if err != nil {
-		return nil, err
+		return diaryEntry{}, err
 	}
 	if changed, _ := result.RowsAffected(); changed == 0 {
-		return nil, sql.ErrNoRows
+		return diaryEntry{}, sql.ErrNoRows
 	}
 	return readDiaryEntry(ctx, db, owner, id)
 }
@@ -367,7 +384,7 @@ func diaryReadPhoto(db *sql.DB) gin.HandlerFunc {
 	}
 }
 
-func readDiaryEntry(ctx context.Context, db *sql.DB, owner, id int64) (diaryEntry, error) {
+func readDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64) (diaryEntry, error) {
 	return scanDiaryEntry(db.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=?", id, owner))
 }
 

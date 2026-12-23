@@ -6,12 +6,7 @@ import { useAuth } from '../../stores/auth'
 import { scheduleApi, scheduleSchema } from '../schedule/schedule'
 import type { Transcript } from './assistantApi'
 import { automaticMindMapNodeIds, exportMindMapFile, loadMindMapTarget, removeMindMapNodes } from './MindMapPlanDialog'
-import { executePlan, targets, type Target } from './notePlan'
 import { exportScheduleFile, filterCourses, resolveTable } from './SchedulePlanDialog'
-
-export function automaticNoteAction(plan: Transcript['notePlan']) {
-  return Boolean(plan && plan.action !== 'list' && plan.photo !== 'add' && plan.photo !== 'replace')
-}
 
 export function automaticScheduleAction(plan: Transcript['schedulePlan']) {
   return Boolean(plan && plan.action !== 'import')
@@ -43,24 +38,6 @@ export async function runAutomaticActions(
     if (signal.aborted || useAuth.getState().user?.id !== owner) throw new Error('会话已中止或登录状态已变化')
   }
   const jobs: Promise<PromiseSettledResult<unknown>[]>[] = []
-  const note = turn.notePlan
-  if (note && automaticNoteAction(note)) {
-    jobs.push((async () => {
-      requireOwner()
-      let items = await targets(note)
-      if (note.action !== 'create' && !note.attached && !note.ids.length) {
-        const query = note.query.trim().toLowerCase()
-        items = query ? items.filter(item => item.title.trim().toLowerCase() === query) : []
-        if (items.length !== 1) throw new Error('请指定唯一的笔记标题或笔记 ID')
-      }
-      if (!items.length) throw new Error('未找到可操作的笔记')
-      if (note.action !== 'create' && note.ids.some(id => !items.some(item => item.id === id))) {
-        throw new Error('部分指定笔记不可操作，本批次未执行')
-      }
-      return runNotes(items, note, requireOwner)
-    })().finally(() => { void client.invalidateQueries({ queryKey: ['diary', owner] }) }))
-  }
-
   const schedulePlan = turn.schedulePlan
   if (schedulePlan && automaticScheduleAction(schedulePlan)) {
     jobs.push(Promise.allSettled([(async () => {
@@ -155,18 +132,4 @@ export async function runAutomaticActions(
   return settled.length ? summarizeAutomaticResults(settled.flatMap(result =>
     result.status === 'fulfilled' ? result.value : [result],
   )) : undefined
-}
-
-async function runNotes(items: Target[], plan: NonNullable<Transcript['notePlan']>, requireOwner: () => void) {
-  const results: PromiseSettledResult<unknown>[] = []
-  const photoIndex = Math.max(0, (plan.photo_index ?? 1) - 1)
-  for (const item of items) {
-    try {
-      requireOwner()
-      results.push({ status: 'fulfilled', value: await executePlan(item, plan, [], photoIndex) })
-    } catch (reason) {
-      results.push({ status: 'rejected', reason })
-    }
-  }
-  return results
 }

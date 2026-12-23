@@ -57,13 +57,13 @@ type assistantImage struct {
 
 type assistantMessageMeta struct {
 	assistantMessageImages
-	Reasoning   string               `json:"reasoning,omitempty"`
-	ReasoningMs int64                `json:"reasoningMs,omitempty"`
+	Reasoning    string                 `json:"reasoning,omitempty"`
+	ReasoningMs  int64                  `json:"reasoningMs,omitempty"`
 	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
 	ProcessSteps []assistantProcessStep `json:"processSteps,omitempty"`
 	CreatedAt    string                 `json:"createdAt,omitempty"`
-	Suggestions []string             `json:"suggestions,omitempty"`
-	References  []assistantReference `json:"references,omitempty"`
+	Suggestions  []string               `json:"suggestions,omitempty"`
+	References   []assistantReference   `json:"references,omitempty"`
 }
 
 type assistantMessage struct {
@@ -459,8 +459,8 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	}
 	nowISO := time.Now().UTC().Format(time.RFC3339)
 	answer := assistantMessage{
-		Role:        "assistant",
-		Content:     reply.Message,
+		Role:         "assistant",
+		Content:      reply.Message,
 		Reasoning:    reply.Reasoning,
 		ReasoningMs:  reply.ReasoningMs,
 		ToolSteps:    reply.ToolSteps,
@@ -472,7 +472,28 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if creation == nil && reply.Note != nil && !prep.autoExecute {
 		creation = &assistantLearningCreation{Notes: []assistantLearningNote{{diaryInput: *reply.Note}}}
 	}
-	if creation != nil {
+	if reply.NoteWrite != nil {
+		answer.ScheduleChanges, err = previewAssistantNoteWrite(ctx, tx, owner, *reply.NoteWrite, prep.activity.Date)
+		var invalid diaryInputError
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			answer.Content = "有笔记不可访问，未生成写入预览。"
+		case errors.As(err, &invalid):
+			answer.Content = "无法生成预览。" + invalid.Error()
+		case err != nil:
+			return nil, err
+		case answer.ScheduleChanges == nil:
+			answer.Content = "没有符合条件的笔记。"
+		default:
+			answer.Content = "请核对笔记改动范围，确认后才会执行。"
+		}
+	} else if len(reply.PaperWrites) != 0 {
+		answer.ScheduleChanges, err = previewAssistantPaperWrites(ctx, tx, owner, reply.PaperWrites)
+		if err != nil {
+			return nil, err
+		}
+		answer.Content = "请核对试卷、题目和设置，确认后才会执行。"
+	} else if creation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
 		if err != nil {
 			return nil, err
@@ -533,14 +554,6 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			answer.ScheduleChanges.Revision++
 		}
 	}
-	if prep.autoExecute && answer.RenamePlan != nil {
-		summary, err := answer.RenamePlan.confirm(ctx, tx, owner)
-		if err != nil {
-			return nil, err
-		}
-		answer.Content = summary
-		answer.RenamePlan.Revision++
-	}
 	if prep.autoExecute && answer.NoteID != nil && len(answer.NoteEdit) != 0 {
 		var edit assistantNoteEdit
 		if err := json.Unmarshal(answer.NoteEdit, &edit); err != nil {
@@ -590,13 +603,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 			encoded, err := json.Marshal(assistantMessageMeta{
 				assistantMessageImages: imageMeta,
-				Reasoning:    message.Reasoning,
-				ReasoningMs:  message.ReasoningMs,
-				ToolSteps:    message.ToolSteps,
-				ProcessSteps: message.ProcessSteps,
-				CreatedAt:    message.CreatedAt,
-				Suggestions:  message.Suggestions,
-				References:   message.References,
+				Reasoning:              message.Reasoning,
+				ReasoningMs:            message.ReasoningMs,
+				ToolSteps:              message.ToolSteps,
+				ProcessSteps:           message.ProcessSteps,
+				CreatedAt:              message.CreatedAt,
+				Suggestions:            message.Suggestions,
+				References:             message.References,
 			})
 			if err != nil {
 				return nil, err

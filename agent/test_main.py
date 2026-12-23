@@ -714,6 +714,23 @@ class StreamTest(unittest.TestCase):
                                       [(call.args[1], call.args[2]) for call in gateway.await_args_list])
                 self.assertTrue(all(call.args[0].token == self.input["noteAccess"]["token"] for call in gateway.await_args_list))
 
+    def test_practice_paper_tool_only_returns_a_confirmation_request(self):
+        create = {"operation": "create", "title": "计网复练", "questionIds": ["exam-2009-38"], "timeLimitMinutes": 25}
+        edit = {"operation": "edit", "key": "mine-7", "timeLimitMinutes": None}
+        call = tool_call("plan_practice_papers", operations=[create, edit])
+
+        async def fake_stream(*_args, **_kwargs):
+            yield "message", call
+
+        for endpoint in ("run", "stream"):
+            with self.subTest(endpoint=endpoint), patch("main.complete", return_value=call), \
+                    patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data", new_callable=AsyncMock) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                self.assertEqual(200, response.status_code, response.text)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual([create, edit], result["paperWrites"])
+                gateway.assert_not_awaited()
+
     def test_expired_login_does_not_report_fortune_or_focus_writes(self):
         denied = {"error": "登录状态已失效，请重新登录"}
         for call in (tool_call("draw_fortune", subject="学习", wish="进步"),

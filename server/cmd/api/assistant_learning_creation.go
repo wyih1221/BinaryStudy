@@ -66,7 +66,8 @@ func prepareLearningMap(input assistantLearningMap) (assistantMapDraft, error) {
 }
 
 func previewLearningCreation(ctx context.Context, tx *sql.Tx, owner int64, input *assistantLearningCreation, today string) (*assistantScheduleChanges, error) {
-	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", Creation: true}
+	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", Creation: true,
+		RequiresConfirmation: len(input.Notes) > 0 && len(input.Notes)+len(input.MindMaps)+len(input.Courses) > 1}
 	for _, proposed := range input.Notes {
 		note := proposed.diaryInput
 		item := assistantScheduleItem{Index: len(plan.Items), Label: "新建笔记 · " + note.Title}

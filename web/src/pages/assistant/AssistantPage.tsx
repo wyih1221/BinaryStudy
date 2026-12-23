@@ -40,11 +40,11 @@ import {
   type ChatImage,
   type ChatImageSource,
 } from './assistantApi'
-import { clearDraft, readDrafts, type Draft } from '../diary/diaryStore'
+import { readDrafts, type Draft } from '../diary/diaryStore'
+import { practicePapersKey } from '../../api/practicePapers'
 import { planDraftContext, serializeDraftSelection } from './notePlan'
 import {
   automaticMindMapAction,
-  automaticNoteAction,
   automaticScheduleAction,
   automaticUtilityAction,
   runAutomaticActions,
@@ -736,10 +736,6 @@ export function AssistantPage() {
         setError('')
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
-        } else if (autoExecute) {
-          const drafts = readDrafts()
-          const removed = drafts.filter(item => clearDraft(item.id)).length
-          setLocalDraftNotice({ text: `自动删除草稿：成功 ${removed} 篇，失败 ${drafts.length - removed} 篇。`, count: drafts.length - removed })
         } else {
           setLocalDraftNotice(null)
           setPlan({ scope: 'draft', action: 'delete', ids: [], query: '' })
@@ -948,14 +944,12 @@ export function AssistantPage() {
               ...turn.notePlan,
               attached: singleMatchedDraft && turn.notePlan.scope === 'draft' ? singleMatchedDraft : undefined,
             }
-            const autoNote = automatic && automaticNoteAction(notePlan)
             const autoSchedule = automatic && automaticScheduleAction(turn.schedulePlan)
             const autoMap = automatic && automaticMindMapAction(turn.mindMapPlan)
             const autoUtility = automatic && automaticUtilityAction(turn.utilityPlan)
-            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' ? lastMsg.scheduleChanges : undefined
+            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' && !lastMsg.scheduleChanges.requiresConfirmation ? lastMsg.scheduleChanges : undefined
             const pendingNoteEdit = automatic && lastMsg?.noteEdit?.status === 'pending'
-            const pendingRename = automatic && lastMsg?.renamePlan?.status === 'pending' ? lastMsg.renamePlan : undefined
-            if (notePlan && !autoNote) {
+            if (notePlan) {
               setPlan(notePlan)
             }
             if (turn.schedulePlan && !autoSchedule) {
@@ -1013,12 +1007,12 @@ export function AssistantPage() {
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
-            if (automatic && (autoNote || autoSchedule || autoMap || autoUtility || pendingSchedule || pendingNoteEdit || pendingRename) && !automaticWork) {
+            if (automatic && (autoSchedule || autoMap || autoUtility || pendingSchedule || pendingNoteEdit) && !automaticWork) {
               setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
               automaticWork = (async () => {
                 const messages: string[] = []
-                if (autoNote || autoSchedule || autoMap || autoUtility) {
-                  const result = await runAutomaticActions({ ...turn, notePlan }, owner, queryClient, controller.signal, { endTimer })
+                if (autoSchedule || autoMap || autoUtility) {
+                  const result = await runAutomaticActions(turn, owner, queryClient, controller.signal, { endTimer })
                   if (result) messages.push(result)
                 }
                 const applyServerUpdate = (updated: Transcript['messages'][number]) => {
@@ -1046,18 +1040,6 @@ export function AssistantPage() {
                     applyServerUpdate(updated)
                     void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
                     messages.push(updated.content || '已自动更新笔记。')
-                  } catch (failure) {
-                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
-                  }
-                }
-                if (pendingRename && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
-                  try {
-                    const updated = await updateTitleRename(String(turn.conversation.id), lastMsg.id, 'confirm', pendingRename.revision)
-                    applyServerUpdate(updated)
-                    void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
-                    void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
-                    void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
-                    messages.push(updated.content || '已自动执行改名。')
                   } catch (failure) {
                     messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
                   }
@@ -1143,7 +1125,15 @@ export function AssistantPage() {
         void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
       }
       if (edit.action === 'confirm' && updated.scheduleChanges?.status === 'applied' && !updated.scheduleChanges.retry) {
-        void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+        const { writeKind } = updated.scheduleChanges
+        if (writeKind === 'papers') {
+          void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
+          void queryClient.invalidateQueries({ queryKey: ['practice-paper-detail', owner] })
+        } else if (writeKind === 'notes') {
+          void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
+        }
         if (updated.scheduleChanges.creation) {
           void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
           void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
@@ -1620,7 +1610,7 @@ export function AssistantPage() {
               {permissionMenuOpen && (
                 <div id="assistant-permissions" className={`${styles.composerMenu} ${styles.permissionMenu}`}>
                   <p>{autoExecute
-                    ? 'Agent 会直接执行当前账号有权进行的全部操作（需选择本地文件的导入/上传图片除外），并在对话中报告结果。'
+                    ? '支持自动执行的操作会直接运行。笔记删除、批量改动、练习组卷及需要选择文件的操作会先请你确认。'
                     : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行
