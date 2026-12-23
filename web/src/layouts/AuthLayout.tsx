@@ -87,8 +87,17 @@ export function AuthFieldIcon({ kind }: { kind: 'user' | 'email' | 'password' })
 
 export function PasswordVisibility({ visible, toggle }: { visible: boolean; toggle: () => void }) {
   return (
-    <button type="button" className={styles.visibility} onClick={toggle}>
-      {visible ? '隐藏密码' : '显示密码'}
+    <button type="button" className={styles.visibility} onClick={toggle}
+      aria-label={visible ? '隐藏密码' : '显示密码'}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {visible ? (
+          <path d="M10.7 5.1a10.8 10.8 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-2.1 3.1M6.2 6.2a10.8 10.8 0 0 0-4.1 5.5 1 1 0 0 0 0 .7 10.8 10.8 0 0 0 15.7 4.7M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />
+        ) : <>
+          <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+          <circle cx="12" cy="12" r="3" />
+        </>}
+      </svg>
     </button>
   )
 }

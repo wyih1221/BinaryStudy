@@ -103,14 +103,21 @@
   font-weight: 700;
 }
 
-.foot a:hover, .visibility:hover {
+.foot a:hover {
   text-decoration: underline;
 }
 
 .visibility {
-  padding: 6px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   color: var(--ink-soft);
-  font-size: 12px;
+}
+
+.visibility:hover {
+  color: var(--ink);
 }
 
 .card input {
