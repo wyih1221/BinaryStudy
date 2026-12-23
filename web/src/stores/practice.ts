@@ -63,9 +63,10 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
   async answerQuestion(question, pick, roundId) {
     if (!USE_MOCK) {
       return queuePractice(async () => {
-        const key = [roundId, question.id, pick].join(':')
-        const submissionId = retrySubmissions.get(key) ?? crypto.randomUUID()
-        retrySubmissions.set(key, submissionId)
+        const key = JSON.stringify([roundId, question.id])
+        const retry = retrySubmissions.get(key)
+        const submissionId = retry?.pick === pick ? retry.id : crypto.randomUUID()
+        retrySubmissions.set(key, { pick, id: submissionId })
         const response = await practiceApi.answer(question.id, pick, submissionId, roundId)
         return { ...response, finish: () => {
           retrySubmissions.delete(key)
@@ -152,7 +153,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
   },
 }))
 
-const retrySubmissions = new Map<string, string>()
+const retrySubmissions = new Map<string, { pick: string; id: string }>()
 let pendingPracticeWrite: Promise<unknown> = Promise.resolve()
 let pendingPracticeLoad: { token: string; promise: Promise<void> } | undefined
 
@@ -175,6 +176,19 @@ function handlePracticeError(token: string | null, error: unknown): never {
     useAuth.getState().logout()
   }
   throw error
+}
+
+export async function submitPracticePaper(id: string) {
+  const previous = USE_MOCK ? await practicePapersApi.get(id) : undefined
+  const result = await practicePapersApi.submit(id)
+  if (previous && !previous.submitted && previous.paper.settings?.gradingMode === 'after_submit') {
+    const { questions, answerQuestion } = usePracticeStore.getState()
+    for (const question of questions) {
+      const answer = result.answers[question.id]
+      if (answer) await answerQuestion(question, answer.pick, id)
+    }
+  }
+  return result
 }
 
 export function loadPractice(token: string) {

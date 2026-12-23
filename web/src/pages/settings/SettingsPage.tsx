@@ -35,8 +35,6 @@ const SECTIONS = [
   { id: 'learning', label: '学习偏好' },
   { id: 'ai-models', label: 'AI 助手' },
 ] as const
-const AVAILABLE_SECTIONS = SECTIONS.filter(({ id }) => !USE_MOCK || id !== 'learning')
-
 const PRIVACY_OPTIONS: Array<[keyof Pick<AccountSettings, 'statsPublic' | 'rankOptIn'>, string]> = [
   ['statsPublic', '公开学习统计'],
   ['rankOptIn', '参加排行榜'],
@@ -52,7 +50,7 @@ export function SettingsPage() {
   const navigate = useNavigate()
   const { hash, key } = useLocation()
   const section = hash === '#assistant-name' ? 'ai-models'
-    : AVAILABLE_SECTIONS.find(({ id }) => hash === `#${id}`)?.id ?? 'profile'
+    : SECTIONS.find(({ id }) => hash === `#${id}`)?.id ?? 'profile'
   const { mode, setMode } = useTheme()
   const resetPractice = usePracticeStore((s) => s.reset)
 
@@ -148,7 +146,7 @@ export function SettingsPage() {
 
         <div className={styles.layout}>
           <nav aria-label="设置分类" className={styles.navigation}>
-            {AVAILABLE_SECTIONS.map(({ id, label }) => (
+            {SECTIONS.map(({ id, label }) => (
               <Link key={id} to={`#${id}`} aria-current={section === id ? 'page' : undefined}>
                 {label}
               </Link>
@@ -271,37 +269,44 @@ export function SettingsPage() {
           </div>
 
           <div hidden={section !== 'learning'} className={styles.panel}>
-            {!USE_MOCK && settings && (
-              <>
-                <Card title="刷题">
+            <Card title="刷题">
+              <div className={styles.rows}>
+                <label className={styles.row}>
+                  答题后默认展开解析
+                  <input type="checkbox" checked={settings?.autoExpandAnalysis === true} disabled={busy || owner == null}
+                    onChange={(event) => savePreference({ autoExpandAnalysis: event.target.checked })} />
+                </label>
+                {!USE_MOCK && settings && (
                   <label className={styles.row}>
                     答错时自动加入错题本
                     <input type="checkbox" checked={settings.wrongbookAuto} disabled={busy}
                       onChange={(event) => savePreference({ wrongbookAuto: event.target.checked })} />
                   </label>
-                </Card>
-                <Card title="番茄钟">
-                  <form key={`${settings.focusMinutes}:${settings.breakMinutes}`} onSubmit={(event) => {
-                    event.preventDefault()
-                    const data = new FormData(event.currentTarget)
-                    savePreference({ focusMinutes: Number(data.get('focusMinutes')), breakMinutes: Number(data.get('breakMinutes')) })
-                  }}>
-                    <div className={styles.rows}>
-                      <label className={styles.row}>
-                        默认专注时长（分钟）
-                        <input name="focusMinutes" type="number" min={1} max={MAX_FOCUS_MINUTES} required
-                          defaultValue={settings.focusMinutes ?? DEFAULT_FOCUS_MINUTES} className={`bh-input ${styles.minutes}`} />
-                      </label>
-                      <label className={styles.row}>
-                        默认休息时长（分钟）
-                        <input name="breakMinutes" type="number" min={1} max={MAX_BREAK_MINUTES} required
-                          defaultValue={settings.breakMinutes ?? DEFAULT_BREAK_MINUTES} className={`bh-input ${styles.minutes}`} />
-                      </label>
-                    </div>
-                    <button type="submit" disabled={busy} className="bh-btn bh-btn-grape mt-4">保存时长</button>
-                  </form>
-                </Card>
-              </>
+                )}
+              </div>
+            </Card>
+            {!USE_MOCK && settings && (
+              <Card title="番茄钟">
+                <form key={`${settings.focusMinutes}:${settings.breakMinutes}`} onSubmit={(event) => {
+                  event.preventDefault()
+                  const data = new FormData(event.currentTarget)
+                  savePreference({ focusMinutes: Number(data.get('focusMinutes')), breakMinutes: Number(data.get('breakMinutes')) })
+                }}>
+                  <div className={styles.rows}>
+                    <label className={styles.row}>
+                      默认专注时长（分钟）
+                      <input name="focusMinutes" type="number" min={1} max={MAX_FOCUS_MINUTES} required
+                        defaultValue={settings.focusMinutes ?? DEFAULT_FOCUS_MINUTES} className={`bh-input ${styles.minutes}`} />
+                    </label>
+                    <label className={styles.row}>
+                      默认休息时长（分钟）
+                      <input name="breakMinutes" type="number" min={1} max={MAX_BREAK_MINUTES} required
+                        defaultValue={settings.breakMinutes ?? DEFAULT_BREAK_MINUTES} className={`bh-input ${styles.minutes}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={busy} className="bh-btn bh-btn-grape mt-4">保存时长</button>
+                </form>
+              </Card>
             )}
           </div>
         </div>

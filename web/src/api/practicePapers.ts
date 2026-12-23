@@ -22,6 +22,7 @@ export interface PracticePaperSettings {
   shuffleOptions?: boolean
   gradingMode?: GradingMode
   showQuestionTags?: boolean
+  autoExpandAnalysis?: boolean
 }
 
 export interface PracticePaper {
@@ -180,7 +181,8 @@ export const practicePapersApi = {
       return {
         id, paperKey: paper.key, round, count: paper.count, startedAt, submittedAt, resultDeleted,
         done: Object.keys(answers).length + Object.keys(written ?? {}).length,
-        correct: Object.values(answers).filter((answer) => answer.ok).length,
+        correct: submittedAt === null && paper.settings?.gradingMode === 'after_submit'
+          ? 0 : Object.values(answers).filter((answer) => answer.ok).length,
       }
     })
     return {
@@ -310,13 +312,20 @@ export const practicePapersApi = {
     demoAttempt(data, id).position = position
     saveDemo(data)
   },
-  async submit(id: string): Promise<void> {
+  async submit(id: string): Promise<{ submitted: true; answers: Record<string, AnswerRecord> }> {
     if (!USE_MOCK) return request('POST', attemptPath(id) + '/submit')
     const data = loadDemo()
     const attempt = demoAttempt(data, id)
+    if (!attempt.submitted && attempt.paper.settings?.gradingMode === 'after_submit') {
+      for (const question of questions) {
+        const answer = attempt.answers[question.id]
+        if (answer) answer.ok = answer.pick === question.answer
+      }
+    }
     attempt.submitted = true
     attempt.submittedAt = attempt.submittedAt ?? Date.now()
     saveDemo(data)
+    return { submitted: true, answers: attempt.answers }
   },
   async saveWritten(id: string, questionId: string, parts: string[]): Promise<PracticeWrittenAnswer | null> {
     if (!USE_MOCK) return request('PUT', writtenPath(id, questionId), { parts })

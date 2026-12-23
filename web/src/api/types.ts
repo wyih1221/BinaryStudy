@@ -9,6 +9,7 @@ export interface AccountSettings {
   activeAIModel?: string
   focusMinutes?: number
   breakMinutes?: number
+  autoExpandAnalysis?: boolean
 }
 
 export interface AIModelConfig {

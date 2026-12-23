@@ -18,14 +18,15 @@ import (
 )
 
 type accountSettings struct {
-	Theme         string `json:"theme"`
-	AssistantName string `json:"assistantName"`
-	WrongbookAuto bool   `json:"wrongbookAuto"`
-	StatsPublic   bool   `json:"statsPublic"`
-	RankOptIn     bool   `json:"rankOptIn"`
-	ActiveAIModel string `json:"activeAIModel"`
-	FocusMinutes  int    `json:"focusMinutes"`
-	BreakMinutes  int    `json:"breakMinutes"`
+	Theme              string `json:"theme"`
+	AssistantName      string `json:"assistantName"`
+	WrongbookAuto      bool   `json:"wrongbookAuto"`
+	StatsPublic        bool   `json:"statsPublic"`
+	RankOptIn          bool   `json:"rankOptIn"`
+	ActiveAIModel      string `json:"activeAIModel"`
+	FocusMinutes       int    `json:"focusMinutes"`
+	BreakMinutes       int    `json:"breakMinutes"`
+	AutoExpandAnalysis bool   `json:"autoExpandAnalysis"`
 }
 
 const avatarPrefix = "data:image/jpeg;base64,"
@@ -42,9 +43,9 @@ func readAccount(ctx context.Context, db *sql.DB, id, version int64) (registered
 	err := db.QueryRowContext(ctx, "SELECT u.id,u.username,u.email,u.created_at,u.avatar_image,"+
 		"COALESCE(s.theme,'system'),COALESCE(s.assistant_name,''),COALESCE(s.wrongbook_auto,1),"+
 		"COALESCE(s.stats_public,1),COALESCE(s.rank_opt_in,1),COALESCE(s.active_ai_model,''),"+
-		"COALESCE(s.focus_minutes,25),COALESCE(s.break_minutes,5) FROM "+userTable+
+		"COALESCE(s.focus_minutes,25),COALESCE(s.break_minutes,5),COALESCE(s.auto_expand_analysis,FALSE) FROM "+userTable+
 		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", id, version).
-		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &avatar, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.ActiveAIModel, &s.FocusMinutes, &s.BreakMinutes)
+		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &avatar, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.ActiveAIModel, &s.FocusMinutes, &s.BreakMinutes, &s.AutoExpandAnalysis)
 	if len(avatar) > 0 {
 		user.Avatar = avatarPrefix + base64.StdEncoding.EncodeToString(avatar)
 	}
@@ -194,14 +195,15 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	}))
 	router.PATCH("/api/me/settings", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, id, version int64) error {
 		var input struct {
-			Theme         *string
-			AssistantName *string
-			WrongbookAuto *bool
-			StatsPublic   *bool
-			RankOptIn     *bool
-			ActiveAIModel *string
-			FocusMinutes  *int
-			BreakMinutes  *int
+			Theme              *string
+			AssistantName      *string
+			WrongbookAuto      *bool
+			StatsPublic        *bool
+			RankOptIn          *bool
+			ActiveAIModel      *string
+			FocusMinutes       *int
+			BreakMinutes       *int
+			AutoExpandAnalysis *bool
 		}
 		if !bindAccountInput(c, &input) {
 			return nil
@@ -237,14 +239,14 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 			}
 			*input.ActiveAIModel = trimmed
 		}
-		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in,active_ai_model,focus_minutes,break_minutes) "+
-			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,''),COALESCE(?,25),COALESCE(?,5) FROM "+userTable+
+		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in,active_ai_model,focus_minutes,break_minutes,auto_expand_analysis) "+
+			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,''),COALESCE(?,25),COALESCE(?,5),COALESCE(?,FALSE) FROM "+userTable+
 			" WHERE id=? AND session_version=? AND deleted_at IS NULL ON DUPLICATE KEY UPDATE "+
 			"theme=COALESCE(?,user_setting.theme),assistant_name=COALESCE(?,assistant_name),wrongbook_auto=COALESCE(?,wrongbook_auto),"+
 			"stats_public=COALESCE(?,stats_public),rank_opt_in=COALESCE(?,rank_opt_in),active_ai_model=COALESCE(?,active_ai_model),"+
-			"focus_minutes=COALESCE(?,focus_minutes),break_minutes=COALESCE(?,break_minutes)",
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes, id, version,
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes)
+			"focus_minutes=COALESCE(?,focus_minutes),break_minutes=COALESCE(?,break_minutes),auto_expand_analysis=COALESCE(?,auto_expand_analysis)",
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes, input.AutoExpandAnalysis, id, version,
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes, input.AutoExpandAnalysis)
 		return err
 	}))
 	slots := make(chan struct{}, 2)

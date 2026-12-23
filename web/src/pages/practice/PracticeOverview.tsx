@@ -15,7 +15,7 @@ import { toast } from '../../lib/toast'
 import { practiceMinePath, practiceOfficialListPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch, type PracticePaperKind } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { loadPractice } from '../../stores/practice'
+import { loadPractice, submitPracticePaper } from '../../stores/practice'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -80,7 +80,7 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
   const papersKey = papersQuery.queryKey
   const papers = useQuery(papersQuery)
   const submitAttempt = useMutation({
-    mutationFn: practicePapersApi.submit,
+    mutationFn: submitPracticePaper,
     onSuccess: async (_, id) => {
       const token = useAuth.getState().token
       await Promise.all([

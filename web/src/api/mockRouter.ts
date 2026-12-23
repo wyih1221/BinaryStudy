@@ -1,4 +1,4 @@
-import type { AuthResult, LoginInput, RegisterInput, User } from './types'
+import type { AccountSettings, AuthResult, LoginInput, RegisterInput, User } from './types'
 import type { FortuneDraw } from './fortune'
 import type { FocusSession, FocusStats } from './focus'
 import type { MindMapDetail, MindMapInput, MindMapSummary } from './mindmap'
@@ -63,6 +63,17 @@ export async function mockRequest<T>(
     const id = parseToken(token ?? null)
     const user = id === null ? undefined : db.users.find((u) => u.id === id)
     if (!user) throw new MockError(40101, '登录状态已失效，请重新登录')
+    return toPublic(user) as T
+  }
+
+  if (method === 'PATCH' && path === '/api/me/settings') {
+    const user = db.users.find((item) => item.id === parseToken(token ?? null))
+    if (!user) throw new MockError(40101, '登录状态已失效，请重新登录')
+    user.settings = {
+      theme: 'system', assistantName: '', wrongbookAuto: true, statsPublic: true, rankOptIn: true,
+      ...user.settings, ...(body as Partial<AccountSettings>),
+    }
+    saveDb(db)
     return toPublic(user) as T
   }
 

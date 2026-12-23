@@ -152,6 +152,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [shuffleOptions, setShuffleOptions] = useState(Boolean(detail.settings?.shuffleOptions))
   const [showQuestionTags, setShowQuestionTags] = useState(detail.settings?.showQuestionTags !== false)
   const [gradingMode, setGradingMode] = useState<GradingMode>(detail.settings?.gradingMode ?? 'instant')
+  const [autoExpandAnalysis, setAutoExpandAnalysis] = useState(detail.settings?.autoExpandAnalysis)
+  const defaultExpandAnalysis = useAuth((state) => state.user?.settings?.autoExpandAnalysis === true)
   const [sections, setSections] = useState<PracticePaperSection[]>(() => buildInitialSections(detail))
 
   // UI 辅助状态
@@ -193,8 +195,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       shuffleOptions,
       showQuestionTags,
       gradingMode,
+      ...(autoExpandAnalysis !== undefined ? { autoExpandAnalysis } : {}),
     }
-  }, [description, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode])
+  }, [description, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode, autoExpandAnalysis])
 
   const currentSnapshot = useMemo(() => JSON.stringify({
     title: title.trim(),
@@ -217,6 +220,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       || shuffleOptions
       || !showQuestionTags
       || gradingMode !== 'instant'
+      || autoExpandAnalysis !== undefined
     )
     : currentSnapshot !== initialSnapshot.current
 
@@ -969,14 +973,21 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'instant'}
                         onClick={() => setGradingMode('instant')}>
                         <b>刷题模式</b>
-                        <span>答题后立即显示对错和解析</span>
+                        <span>答题后立即显示对错</span>
                       </button>
                       <button type="button" className={styles.modeCard} aria-pressed={gradingMode === 'after_submit'}
                         onClick={() => setGradingMode('after_submit')}>
                         <b>模考模式</b>
-                        <span>交卷后显示总分和解析</span>
+                        <span>交卷前可改答案，按最后一次选择计分</span>
                       </button>
                     </div>
+                    {gradingMode === 'instant' && (
+                      <label className={styles.switchRow}>
+                        <b>答题后自动展开解析</b>
+                        <input type="checkbox" checked={autoExpandAnalysis ?? defaultExpandAnalysis}
+                          onChange={(event) => setAutoExpandAnalysis(event.target.checked)} />
+                      </label>
+                    )}
                   </fieldset>
                   <fieldset className={styles.settingGroup}>
                     <legend>练习规则</legend>

@@ -43,7 +43,7 @@ function saveDb(db: MockDb) {
 }
 
 function toPublic(u: MockUser): User {
-  return { id: u.id, username: u.username, email: u.email, createdAt: u.createdAt }
+  return { id: u.id, username: u.username, email: u.email, createdAt: u.createdAt, settings: u.settings }
 }
 
 function delay(ms = 260) {

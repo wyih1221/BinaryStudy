@@ -317,19 +317,27 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 	}
 	var oldQuestion, oldPick string
 	var oldRound sql.NullString
-	err := tx.QueryRowContext(ctx, "SELECT question_id,chosen,is_correct,practice_round_id FROM answer_record WHERE user_id=? AND submission_id=?",
-		userID, input.SubmissionID).Scan(&oldQuestion, &oldPick, &change.OK, &oldRound)
+	err := tx.QueryRowContext(ctx, "SELECT question_id,chosen,is_correct,practice_round_id FROM answer_record WHERE user_id=? AND submission_id=? "+
+		"UNION ALL SELECT question_id,chosen,FALSE,attempt_id FROM practice_answer_draft WHERE user_id=? AND submission_id=? LIMIT 1",
+		userID, input.SubmissionID, userID, input.SubmissionID).Scan(&oldQuestion, &oldPick, &change.OK, &oldRound)
 	if err == nil {
 		if input.QuestionID != oldQuestion || input.Pick != oldPick || oldRound.Valid != (input.RoundID != nil) || (input.RoundID != nil && oldRound.String != *input.RoundID) {
 			c.JSON(http.StatusConflict, response{Code: 40902, Message: "提交编号已用于另一份答案"})
+			return nil
+		}
+		if change.OK && oldRound.Valid {
+			deferred, err := isDeferredGradingRound(ctx, tx, userID, oldRound.String)
+			change.OK = !deferred
+			return err
 		}
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	var deferred bool
 	if input.RoundID != nil {
-		if err = validatePracticeAnswerRound(c, ctx, tx, userID, *input.RoundID, input.QuestionID); err != nil || c.Writer.Written() {
+		if deferred, err = validatePracticeAnswerRound(c, ctx, tx, userID, *input.RoundID, input.QuestionID); err != nil || c.Writer.Written() {
 			return err
 		}
 	}
@@ -345,19 +353,15 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		return err
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
+	if deferred {
+		_, err = tx.ExecContext(ctx, "INSERT INTO practice_answer_draft (user_id,attempt_id,question_id,submission_id,chosen,created_at) VALUES (?,?,?,?,?,?)",
+			userID, *input.RoundID, input.QuestionID, input.SubmissionID, input.Pick, now)
+		return err
+	}
 	change.OK = input.Pick == answer
 	if _, err = tx.ExecContext(ctx, "INSERT INTO answer_record (user_id,question_id,submission_id,chosen,is_correct,created_at,practice_round_id) VALUES (?,?,?,?,?,?,?)",
 		userID, input.QuestionID, input.SubmissionID, input.Pick, change.OK, now, input.RoundID); err != nil {
 		return err
-	}
-	if input.RoundID != nil {
-		deferred, err := isDeferredGradingRound(ctx, tx, userID, *input.RoundID)
-		if err != nil {
-			return err
-		}
-		if deferred {
-			return nil
-		}
 	}
 	if change.OK {
 		result, err := deletePracticeWrong(ctx, tx, userID, input.QuestionID)

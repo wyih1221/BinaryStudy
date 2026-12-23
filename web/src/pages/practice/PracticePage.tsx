@@ -18,7 +18,7 @@ import { fromNow } from '../../lib/time'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { summarize, loadPractice, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+import { summarize, loadPractice, submitPracticePaper, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialListPath, practiceOfficialPath, practicePaperKind, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
@@ -404,6 +404,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       : customQuestion.options ?? []
     : question?.options ?? []
   const paperSettings = attempt?.paper.settings ?? null
+  const defaultExpandAnalysis = useAuth((state) => state.user?.settings?.autoExpandAnalysis === true)
+  const expandAnalysis = (paperSettings?.gradingMode === 'after_submit' ? undefined : paperSettings?.autoExpandAnalysis)
+    ?? defaultExpandAnalysis
   const showQuestionTags = paperSettings?.showQuestionTags !== false
   const mockPending = Boolean(attempt && !attempt.submitted && paperSettings?.gradingMode === 'after_submit')
   const options = useMemo(() => {
@@ -499,14 +502,15 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }
 
   async function handlePick(key: string) {
-    if (library || (!mockPending && record) || (mockPending && record?.pick === key) || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (library || (!mockPending && record) || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
     if (customQuestion) {
       setCustomRecord({ pick: key, ok: key === correctAnswer, at: Date.now() })
       return
     }
     if (!question) return
-    if (preview) {
-      const answer = { pick: key, ok: key === correctAnswer, at: Date.now() }
+    if (preview || (USE_MOCK && mockPending)) {
+      const answer = { pick: key, ok: !mockPending && key === correctAnswer, at: Date.now() }
+      if (!preview && attempt) saveDemoPracticeAnswer(attempt.id, question.id, answer)
       updateAttempt?.({ answers: { ...answers, [question.id]: answer } })
       setRedoId(null)
       return
@@ -626,8 +630,16 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     setSubmitting(true)
     try {
       await persistWritten()
-      if (!preview) await practicePapersApi.submit(attemptId)
-      updateAttempt?.({ submitted: true })
+      if (preview) {
+        const graded = { ...answers }
+        for (const question of questions) {
+          const answer = answers[question.id]
+          if (answer) graded[question.id] = { ...answer, ok: answer.pick === question.answer }
+        }
+        updateAttempt?.({ submitted: true, answers: graded })
+      } else {
+        updateAttempt?.(await submitPracticePaper(attemptId))
+      }
       const token = useAuth.getState().token
       if (!preview && !USE_MOCK && token) void loadPractice(token).catch(() => undefined)
       if (hasWrittenQuestions) setSubmitOpen(false)
@@ -636,7 +648,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     } finally {
       setSubmitting(false)
     }
-  }, [attemptId, busy, hasWrittenQuestions, persistWritten, preview, submitted, updateAttempt])
+  }, [answers, attemptId, busy, hasWrittenQuestions, persistWritten, preview, questions, submitted, updateAttempt])
 
   useEffect(() => {
     if (deadlineAt == null || submitted) return
@@ -838,6 +850,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                     key={o.key}
                     type="button"
                     className={choiceClass(o.key)}
+                    aria-pressed={mockPending ? record?.pick === o.key : undefined}
                     disabled={Boolean(library) || (!mockPending && Boolean(record)) || busy || attempt?.submitted || expired}
                     onClick={() => handlePick(o.key)}
                   >
@@ -893,10 +906,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   </span>
                 </div>
 
-                {!library && !record.ok && pickedOption?.analysis && (
-                  <div className="bh-q-result-note">你选了 {displayOptionKey(record.pick)}<QuestionMarkdown text={pickedOption.analysis} /></div>
-                )}
-                {!library && answerAnalysis}
+                <details key={question?.id} className="mt-3" open={expandAnalysis}>
+                  <summary className="cursor-pointer">答案解析</summary>
+                  {!record.ok && pickedOption?.analysis && (
+                    <div className="bh-q-result-note">你选了 {displayOptionKey(record.pick)}<QuestionMarkdown text={pickedOption.analysis} /></div>
+                  )}
+                  {answerAnalysis}
+                </details>
               </div>
             ) : null)}
 
@@ -908,7 +924,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             />}
 
             {isWrittenQuestion && submitted && (
-              <details key={question?.id} className="bh-q-result">
+              <details key={question?.id} className="bh-q-result" open={defaultExpandAnalysis}>
                 <summary className="cursor-pointer">答案解析</summary>
                 {answerAnalysis}
               </details>

@@ -25,16 +25,17 @@ type practicePaperSection struct {
 }
 
 type practicePaperSettings struct {
-	Description      string                 `json:"description,omitempty"`
-	Tags             []string               `json:"tags,omitempty"`
-	PassPercent      int                    `json:"passPercent,omitempty"`
-	DefaultPoints    int                    `json:"defaultPoints,omitempty"`
-	Points           map[string]int         `json:"points,omitempty"`
-	Sections         []practicePaperSection `json:"sections,omitempty"`
-	ShuffleQuestions bool                   `json:"shuffleQuestions,omitempty"`
-	ShuffleOptions   bool                   `json:"shuffleOptions,omitempty"`
-	GradingMode      string                 `json:"gradingMode,omitempty"`
-	ShowQuestionTags *bool                  `json:"showQuestionTags,omitempty"`
+	Description        string                 `json:"description,omitempty"`
+	Tags               []string               `json:"tags,omitempty"`
+	PassPercent        int                    `json:"passPercent,omitempty"`
+	DefaultPoints      int                    `json:"defaultPoints,omitempty"`
+	Points             map[string]int         `json:"points,omitempty"`
+	Sections           []practicePaperSection `json:"sections,omitempty"`
+	ShuffleQuestions   bool                   `json:"shuffleQuestions,omitempty"`
+	ShuffleOptions     bool                   `json:"shuffleOptions,omitempty"`
+	GradingMode        string                 `json:"gradingMode,omitempty"`
+	ShowQuestionTags   *bool                  `json:"showQuestionTags,omitempty"`
+	AutoExpandAnalysis *bool                  `json:"autoExpandAnalysis,omitempty"`
 }
 
 type practicePaper struct {
@@ -178,7 +179,10 @@ func readPracticePapers(ctx context.Context, tx *sql.Tx, userID int64) (any, err
 	err = scanPracticeRows(ctx, tx, "WITH rounds AS (SELECT id,ROW_NUMBER() OVER (PARTITION BY paper_key ORDER BY started_at,id) AS round_no "+
 		"FROM practice_attempt WHERE user_id=?) "+
 		"SELECT a.id,a.paper_key,rounds.round_no,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id)+"+
-		"(SELECT COUNT(*) FROM practice_written_answer w WHERE w.attempt_id=a.id),COUNT(IF(r.is_correct,1,NULL)) "+
+		"(SELECT COUNT(*) FROM practice_written_answer w WHERE w.attempt_id=a.id)+"+
+		"(SELECT COUNT(DISTINCT d.question_id) FROM practice_answer_draft d WHERE d.attempt_id=a.id "+
+		"AND NOT EXISTS (SELECT 1 FROM answer_record prev WHERE prev.user_id=d.user_id AND prev.practice_round_id=d.attempt_id AND prev.question_id=d.question_id)),"+
+		"IF(a.submitted_at IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode'))='after_submit',0,COUNT(IF(r.is_correct,1,NULL))) "+
 		"FROM rounds JOIN practice_attempt a ON a.id=rounds.id LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
 		"WHERE a.result_deleted_at IS NULL GROUP BY a.id,rounds.round_no ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
 		var attempt practiceAttemptSummary
@@ -713,6 +717,23 @@ func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 		attempt.DeadlineAt = &deadline
 	}
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
+	if err == nil && !attempt.Submitted && settings != nil && settings.GradingMode == "after_submit" {
+		for questionID, answer := range attempt.Answers {
+			answer.OK = false
+			attempt.Answers[questionID] = answer
+		}
+		err = scanPracticeRows(ctx, tx, "SELECT d.question_id,d.chosen,d.created_at FROM practice_answer_draft d "+
+			"JOIN (SELECT MAX(id) AS id FROM practice_answer_draft WHERE attempt_id=? GROUP BY question_id) latest ON latest.id=d.id",
+			func(rows *sql.Rows) error {
+				var questionID, chosen string
+				var at time.Time
+				if err := rows.Scan(&questionID, &chosen, &at); err != nil {
+					return err
+				}
+				attempt.Answers[questionID] = practiceAnswer{Pick: chosen, At: at.UTC().UnixMilli()}
+				return nil
+			}, attempt.ID)
+	}
 	if err == nil && slices.ContainsFunc(attempt.QuestionIDs, func(id string) bool {
 		return exambank.WrittenPartCount(id) > 0
 	}) {
@@ -728,36 +749,45 @@ func lockPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 	return
 }
 
-func validatePracticeAnswerRound(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, id, questionID string) error {
-	var submitted, included, expired bool
+func validatePracticeAnswerRound(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, id, questionID string) (bool, error) {
+	var submitted, included, expired, deferred bool
 	err := tx.QueryRowContext(ctx, "SELECT submitted_at IS NOT NULL,JSON_CONTAINS(question_ids,JSON_QUOTE(?)),"+
-		"COALESCE(TIMESTAMPADD(MINUTE,time_limit_minutes,started_at)<=UTC_TIMESTAMP(3),FALSE) "+
-		"FROM practice_attempt WHERE id=? AND user_id=? FOR UPDATE", questionID, id, userID).Scan(&submitted, &included, &expired)
+		"COALESCE(TIMESTAMPADD(MINUTE,time_limit_minutes,started_at)<=UTC_TIMESTAMP(3),FALSE),"+
+		"COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant')='after_submit' "+
+		"FROM practice_attempt WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE", questionID, id, userID).
+		Scan(&submitted, &included, &expired, &deferred)
 	if errors.Is(err, sql.ErrNoRows) {
 		legacy, err := readActivePracticeRound(ctx, tx, userID)
 		if err == nil && (!legacy.Valid || legacy.String != id) {
 			c.JSON(http.StatusConflict, response{Code: 40903, Message: "练习轮次不存在，请刷新后继续"})
 		}
-		return err
+		return false, err
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !included {
 		badAccountInput(c, "题目不在本轮试卷中")
-		return nil
+		return false, nil
 	}
-	if !submitted && expired {
+	if submitted {
+		c.JSON(http.StatusConflict, response{Code: 40903, Message: "本轮已交卷，请刷新查看"})
+		return false, nil
+	}
+	if expired {
 		c.JSON(http.StatusConflict, response{Code: 40903, Message: "练习时间已到，请交卷查看结果"})
-		return nil
+		return false, nil
+	}
+	if deferred {
+		return true, nil
 	}
 	var alreadyAnswered bool
 	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM answer_record WHERE user_id=? AND practice_round_id=? AND question_id=?)",
 		userID, id, questionID).Scan(&alreadyAnswered)
-	if err == nil && (submitted || alreadyAnswered) {
+	if err == nil && alreadyAnswered {
 		c.JSON(http.StatusConflict, response{Code: 40903, Message: "本轮已交卷或该题已作答，请刷新查看"})
 	}
-	return err
+	return false, err
 }
 
 func movePracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -802,6 +832,9 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 			return nil, err
 		}
 		if gradingMode == "after_submit" {
+			if err = finalizePracticeDrafts(ctx, tx, userID, id, now); err != nil {
+				return nil, err
+			}
 			var auto bool
 			if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", userID).Scan(&auto); err != nil {
 				return nil, err
@@ -839,7 +872,29 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 			}
 		}
 	}
-	return gin.H{"submitted": true}, nil
+	answers, err := readPracticeAnswers(ctx, tx, userID, &id)
+	if err != nil {
+		return nil, err
+	}
+	return gin.H{"submitted": true, "answers": answers}, nil
+}
+
+func finalizePracticeDrafts(ctx context.Context, tx *sql.Tx, userID int64, id string, at time.Time) error {
+	// In-progress papers created before the draft table may already have a recorded choice.
+	if _, err := tx.ExecContext(ctx, "DELETE r FROM answer_record r JOIN practice_answer_draft d "+
+		"ON d.attempt_id=r.practice_round_id AND d.question_id=r.question_id AND d.user_id=r.user_id "+
+		"WHERE r.user_id=? AND r.practice_round_id=?", userID, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO answer_record (user_id, question_id, submission_id, chosen, is_correct, created_at, practice_round_id) "+
+		"SELECT d.user_id,d.question_id,d.submission_id,d.chosen,d.chosen=q.answer,?,d.attempt_id "+
+		"FROM practice_answer_draft d JOIN practice_question q ON q.id=d.question_id "+
+		"JOIN (SELECT MAX(id) AS id FROM practice_answer_draft WHERE attempt_id=? GROUP BY question_id) latest ON latest.id=d.id",
+		at, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM practice_answer_draft WHERE attempt_id=?", id)
+	return err
 }
 
 func deletePracticeResult(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
