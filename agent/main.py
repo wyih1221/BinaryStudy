@@ -1,5 +1,6 @@
 from datetime import date as dt_date, timedelta
 import json
+import logging
 import re
 import time
 from typing import Annotated, Literal, TypedDict
@@ -10,9 +11,10 @@ from fastapi.responses import StreamingResponse
 from langgraph.graph import END, START, StateGraph
 from lunar_python import Solar
 from lunar_python.util import HolidayUtil
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 app = FastAPI()
+logger = logging.getLogger(__name__)
 PROTOCOL_VERSION = 7
 SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答。
 总结今天时，先调用 today_activity 获取真实记录。只描述记录提供的事实，记录为空时如实说明。
@@ -1215,6 +1217,12 @@ QUEUED_TIMER = {
 }
 
 
+def log_tool_error(state: RunState, steps: int, reason: str, names: list, validation_errors: tuple = ()):
+    tools = [name if isinstance(name, str) and name in TOOL_STATUS_TEXT else "<unknown>" for name in names]
+    logger.warning("Agent request failed status=422 model=%r step=%d reason=%s tools=%s validation_errors=%s",
+                   state.get("model"), steps, reason, tools, validation_errors)
+
+
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
     if len(calls) == 1:
         call = calls[0]
@@ -1229,6 +1237,7 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
     call_ids = [call.get("id") for call in calls]
     if (any(not isinstance(call_id, str) or not call_id for call_id in call_ids)
             or len(set(call_ids)) != len(calls)):
+        log_tool_error(state, steps, "invalid_tool_call_ids", [c.get("function", {}).get("name") for c in calls])
         raise HTTPException(422, "Only distinct read-only tool calls can share a turn")
 
     creation_calls = [call for call in calls if call.get("function", {}).get("name") not in READ_ONLY_BATCH_TOOLS]
@@ -1245,6 +1254,7 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
     if creation_calls:
         creation = combined_learning_creation(creation_calls) if state.get("note_access") else None
         if creation is None:
+            log_tool_error(state, steps, "incompatible_tool_batch", [c.get("function", {}).get("name") for c in calls])
             raise HTTPException(422, "Only distinct read-only tool calls can share a turn")
         if len(creation_calls) == len(calls):
             return {"result": learning_creation_reply(creation)}
@@ -1292,6 +1302,7 @@ async def act(state: RunState):
     if not calls:
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
+            log_tool_error(state, steps, "empty_model_response", [])
             raise HTTPException(422, "Empty model response")
         result = {"message": content}
         if "open_note_id" in state:
@@ -1802,6 +1813,7 @@ def _build_tools_and_force(state: RunState):
 
 async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: int):
     access = state.get("note_access")
+    name = None
     try:
         name = call["function"]["name"]
         if access and name in LEARNING_QUERIES:
@@ -2015,8 +2027,12 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             changes = edit.model_dump(exclude_none=True)
             if edit.id in state["saved_note_ids"] and len(changes) > 1 and not {"body", "body_replace"} <= changes.keys():
                 return {"result": {"message": "已准备笔记修改。", "editNote": changes}}
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError) as exc:
+        validation_errors = (tuple(sorted({error["type"] for error in exc.errors(include_input=False)}))
+                             if isinstance(exc, ValidationError) else (type(exc).__name__,))
+        log_tool_error(state, steps, "invalid_tool_arguments", [name], validation_errors)
         raise HTTPException(422, "Invalid tool arguments") from None
+    log_tool_error(state, steps, "unexpected_tool_call", [name])
     raise HTTPException(422, "Unexpected tool call")
 
 
@@ -2172,6 +2188,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                             yield sse_event("delta", {"content": rem})
                     content = message.get("content")
                     if not isinstance(content, str) or not content.strip():
+                        log_tool_error(state, steps, "empty_model_response", [])
                         raise HTTPException(422, "Empty model response")
                     extracted_title = None
                     if body.need_title:
@@ -2263,7 +2280,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 state.update(update)
         except HTTPException as exc:
             yield sse_event("error", {"status": exc.status_code, "detail": exc.detail})
-        except Exception:
+        except Exception as exc:
+            logger.error("Agent stream failed status=502 model=%r error=%s", body.model, type(exc).__name__)
             yield sse_event("error", {"status": 502, "detail": "Model stream failed"})
 
     return StreamingResponse(

@@ -527,6 +527,28 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("error", parse_sse(response.text)[-1][0])
         gateway.assert_not_called()
 
+    def test_practice_paper_422_logs_the_rejected_step_without_arguments(self):
+        self.input["message"] = "根据我的全部信息创建 5 套试卷，每套 20 题"
+        paper = tool_call("plan_practice_papers", operations=[{
+            "operation": "create", "title": "private-test-title", "timeLimitMinutes": 0,
+        }])["tool_calls"][0]
+        query = tool_call("query_questions")["tool_calls"][0]
+
+        for calls, reason in (([query, paper], "incompatible_tool_batch"),
+                              ([paper], "invalid_tool_arguments")):
+            async def fake_stream(*args, **kwargs):
+                yield "message", {"tool_calls": calls}
+
+            with self.subTest(reason=reason), patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.gateway_data") as gateway, self.assertLogs("main", level="WARNING") as logs:
+                response = self.client.post("/v7/stream", json=self.input)
+                event, payload = parse_sse(response.text)[-1]
+                self.assertEqual(("error", 422), (event, payload["status"]))
+                self.assertIn(f"step=1 reason={reason}", logs.output[0])
+                self.assertIn("plan_practice_papers", logs.output[0])
+                self.assertNotIn("private-test-title", logs.output[0])
+                gateway.assert_not_called()
+
     def test_learning_creation_preview_bundles_note_maps_and_courses(self):
         self.input["message"] = "都行，创建吧"
         note = {"title": "复习清单", "body": "测试内容", "paper": "cream",
