@@ -79,11 +79,11 @@ type diaryAction func(*gin.Context, context.Context, *sql.DB, int64) (any, error
 func diaryRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/diary/entries", diaryEndpoint(db, secret, http.StatusOK, diaryList))
 	router.GET("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryDetail))
-	router.POST("/api/diary/entries", diaryEndpoint(db, secret, http.StatusCreated, diaryCreate))
-	router.PATCH("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryUpdate))
-	router.DELETE("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryDelete))
-	router.POST("/api/diary/entries/:id/restore", diaryEndpoint(db, secret, http.StatusOK, diaryRestore))
-	router.POST("/api/diary/photos", diaryEndpoint(db, secret, http.StatusCreated, diaryUploadPhoto))
+	router.POST("/api/diary/entries", auditAssistantBusinessWrite("note", "create", diaryEndpoint(db, secret, http.StatusCreated, diaryCreate)))
+	router.PATCH("/api/diary/entries/:id", auditAssistantBusinessWrite("note", "update", diaryEndpoint(db, secret, http.StatusOK, diaryUpdate)))
+	router.DELETE("/api/diary/entries/:id", auditAssistantBusinessWrite("note", "delete", diaryEndpoint(db, secret, http.StatusOK, diaryDelete)))
+	router.POST("/api/diary/entries/:id/restore", auditAssistantBusinessWrite("note", "restore", diaryEndpoint(db, secret, http.StatusOK, diaryRestore)))
+	router.POST("/api/diary/photos", auditAssistantBusinessWrite("note_photo", "upload", diaryEndpoint(db, secret, http.StatusCreated, diaryUploadPhoto)))
 	// 照片要放进 <img src>，带不了 Authorization；id 是 24 位随机串，不提供列表接口
 	router.GET("/api/diary/photos/:id", diaryReadPhoto(db))
 }
@@ -181,7 +181,11 @@ func diaryCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
-	return insertDiaryEntry(ctx, db, owner, input)
+	entry, err := insertDiaryEntry(ctx, db, owner, input)
+	if event := assistantAuditFromContext(ctx); event != nil && err == nil {
+		event.targetID("note", entry.ID, "applied")
+	}
+	return entry, err
 }
 
 type diaryWriter interface {
@@ -235,7 +239,11 @@ func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
-	if err := deleteDiaryEntry(ctx, db, owner, id, c.Query("permanent") == "1"); err != nil {
+	permanent := c.Query("permanent") == "1"
+	if permanent {
+		auditAssistantOperation(ctx, "purge", "purge")
+	}
+	if err := deleteDiaryEntry(ctx, db, owner, id, permanent); err != nil {
 		return nil, err
 	}
 	return gin.H{"id": id}, nil

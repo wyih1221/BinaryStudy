@@ -116,7 +116,7 @@ func validateSchedule(doc scheduleDocument) string {
 
 func scheduleRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/schedule", diaryEndpoint(db, secret, http.StatusOK, readSchedule))
-	router.PUT("/api/schedule", diaryEndpoint(db, secret, http.StatusOK, saveSchedule))
+	router.PUT("/api/schedule", auditAssistantBusinessWrite("schedule", "save", diaryEndpoint(db, secret, http.StatusOK, saveSchedule)))
 }
 
 func readSchedule(_ *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {

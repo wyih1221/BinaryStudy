@@ -507,6 +507,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 			badAccountInput(c, "请选择确认、取消或重新预览课表修改")
 			return nil
 		}
+		auditAssistantOperation(ctx, input.Action, "confirm", "cancel", "retry", "reduce-note-tags")
 		messageID, _ := strconv.ParseInt(c.Param("messageId"), 10, 64)
 		conversationID := assistantConversationID(c)
 		tx, err := db.BeginTx(ctx, nil)
@@ -537,12 +538,14 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 			return err
 		}
 		message.ScheduleChanges = &plan
+		auditResult := "no_change"
 		if plan.Revision == input.Revision {
 			changed, err := advanceScheduleChanges(ctx, tx, owner, input.Action, &message)
 			if err != nil {
 				return err
 			}
 			if changed {
+				auditResult = "processed"
 				plan.Revision++
 				encoded, err := json.Marshal(plan)
 				if err != nil {
@@ -567,10 +570,13 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 					return err
 				}
 			}
+		} else {
+			auditResult = "stale_or_replayed"
 		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		auditAssistantPlan(assistantAuditFromContext(ctx), message, auditResult)
 		c.JSON(http.StatusOK, response{Data: message})
 		return nil
 	}

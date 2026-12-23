@@ -325,7 +325,7 @@ var fortuneCatalog = []fortuneLot{
 func fortuneRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/fortune/draws", fortuneEndpoint(db, secret, http.StatusOK, fortuneList))
 	router.POST("/api/fortune/draws", fortuneEndpoint(db, secret, http.StatusCreated, fortuneCreate))
-	router.DELETE("/api/fortune/draws/:id", fortuneEndpoint(db, secret, http.StatusOK, fortuneDelete))
+	router.DELETE("/api/fortune/draws/:id", auditAssistantBusinessWrite("fortune_draw", "delete", fortuneEndpoint(db, secret, http.StatusOK, fortuneDelete)))
 }
 
 func fortuneEndpoint(db *sql.DB, secret []byte, status int, action diaryAction) gin.HandlerFunc {

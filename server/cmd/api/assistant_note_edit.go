@@ -155,7 +155,7 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 }
 
 func assistantNoteEditAction(db *sql.DB) accountAction {
-	return func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+	return func(c *gin.Context, ctx context.Context, owner, version int64) error {
 		var input struct{ Action string }
 		if !bindAccountInput(c, &input) {
 			return nil
@@ -164,12 +164,17 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 			badAccountInput(c, "请选择确认或取消修改")
 			return nil
 		}
+		auditAssistantOperation(ctx, input.Action, "confirm", "cancel")
 		messageID, _ := strconv.ParseInt(c.Param("messageId"), 10, 64)
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL FOR UPDATE", owner, version).Scan(&active); err != nil {
+			return err
+		}
 		message := assistantMessage{ID: messageID, Role: "assistant"}
 		var noteID int64
 		var editJSON []byte
@@ -186,11 +191,15 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 			return err
 		}
 		message.NoteID, message.NoteEdit = &noteID, editJSON
+		if event := assistantAuditFromContext(ctx); event != nil {
+			event.targetID("note", noteID, "")
+		}
 		var edit assistantNoteEdit
 		if err := json.Unmarshal(editJSON, &edit); err != nil {
 			return err
 		}
-		if edit.Status == "pending" {
+		changed := edit.Status == "pending"
+		if changed {
 			if input.Action == "confirm" {
 				title, err := applyAssistantNoteEdit(ctx, tx, owner, noteID, edit.Changes)
 				if errors.Is(err, errAssistantNoteEditStale) || errors.Is(err, sql.ErrNoRows) {
@@ -216,6 +225,12 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+		if event := assistantAuditFromContext(ctx); event != nil {
+			event.Result = "replayed"
+			if changed {
+				event.Result = edit.Status
+			}
 		}
 		c.JSON(http.StatusOK, response{Data: message})
 		return nil

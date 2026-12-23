@@ -670,6 +670,10 @@ func handleAssistantSchedule(ctx context.Context, db *sql.DB, grant *assistantNo
 	if err := decoder.Decode(&req); err != nil {
 		return nil, diaryInputError("课表请求格式无效")
 	}
+	auditAssistantOperation(ctx, req.Operation, "overview", "table_detail", "slots", "search_courses", "conflicts")
+	if event := assistantAuditFromContext(ctx); event != nil {
+		event.targetKey("schedule_table", req.TableID, "")
+	}
 	payload, err := loadOwnerSchedule(ctx, db, grant.owner, grant.version)
 	if err != nil {
 		return nil, err
@@ -781,6 +785,7 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 	if err := decoder.Decode(&req); err != nil {
 		return nil, diaryInputError("日历请求格式无效")
 	}
+	auditAssistantOperation(ctx, "query", "query")
 	today := time.Now().Format(time.DateOnly)
 	from, to := req.From, req.To
 	if from == "" && to == "" {

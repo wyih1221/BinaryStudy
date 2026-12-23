@@ -1,14 +1,37 @@
 import json
+import re
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from main import app
+from main import NoteAccess, _build_tools_and_force, app
 
 
 TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
+
+
+class AssistantPermissionInventoryTest(unittest.TestCase):
+    def test_registered_tools_are_in_permissions_acceptance_matrix(self):
+        access = NoteAccess(port=12345, token="a" * 64)
+        registered = set()
+        for has_activity in (False, True):
+            tools, _ = _build_tools_and_force({"note_access": access, "has_activity": has_activity, "saved_note_ids": {1}})
+            registered.update(tool["function"]["name"] for tool in tools)
+        matrix = Path(__file__).resolve().parents[1] / "docs" / "AI助手权限验收.md"
+        documented = {name for row in matrix.read_text(encoding="utf-8").splitlines() if row.startswith("| `")
+                      for name in re.findall(r"`([a-z][a-z0-9_]*)`", row.split("|", 2)[1])}
+        self.assertSetEqual(registered, documented)
+
+    def test_production_entry_points_require_gateway_grant(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        for endpoint in ("run", "stream"):
+            with self.subTest(endpoint=endpoint), patch("main.gateway_data", new_callable=AsyncMock) as gateway:
+                response = client.post(f"/v7/{endpoint}", json={**TEST_MODEL, "message": "查看学习记录", "activity": {}})
+                self.assertEqual(422, response.status_code)
+                gateway.assert_not_awaited()
 
 
 def tool_call(name, **arguments):

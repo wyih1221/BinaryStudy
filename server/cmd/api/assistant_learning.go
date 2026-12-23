@@ -46,6 +46,7 @@ func queryAssistantLearning(ctx context.Context, db *sql.DB, grant *assistantNot
 		utf8.RuneCountInString(strings.TrimSpace(query.Keyword)) > 100 {
 		return nil, invalidStudy("查询参数无效")
 	}
+	auditLearningQuery(ctx, dataset, query)
 	if dataset == "note-list" {
 		return queryLearningNotes(ctx, db, grant, query)
 	}
@@ -70,6 +71,38 @@ func queryAssistantLearning(ctx context.Context, db *sql.DB, grant *assistantNot
 		return queryLearningStats(ctx, tx, grant.owner, query)
 	default:
 		return nil, invalidStudy("未知查询")
+	}
+}
+
+func auditLearningQuery(ctx context.Context, dataset string, query learningQuery) {
+	event := assistantAuditFromContext(ctx)
+	if event == nil {
+		return
+	}
+	switch dataset {
+	case "questions":
+		auditAssistantOperation(ctx, query.Operation, "list", "detail")
+		if query.Scope == "custom" {
+			id, _ := strconv.ParseInt(query.ID, 10, 64)
+			event.targetID("custom_question", id, "")
+		} else {
+			event.targetKey("question", query.ID, "")
+		}
+	case "practice":
+		auditAssistantOperation(ctx, query.Operation, "records", "wrongbook", "history", "papers", "paper", "attempt")
+		switch query.Operation {
+		case "history":
+			event.targetKey("question", query.ID, "")
+		case "paper", "attempt":
+			event.targetKey(query.Operation, query.ID, "")
+		}
+	case "note-list":
+		auditAssistantOperation(ctx, query.Scope, "active", "deleted")
+	case "stats":
+		auditAssistantOperation(ctx, query.Operation, "summary", "heatmap", "weak", "leaderboard")
+		if query.ClassID != nil {
+			event.targetID("class", *query.ClassID, "")
+		}
 	}
 }
 

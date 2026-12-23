@@ -94,9 +94,9 @@ type assistantContextMessage struct {
 
 func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	const path = "/api/assistant/conversations"
-	router.POST(path+"/:id/messages/:messageId/note-edit", accountEndpoint(db, secret, assistantNoteEditAction(db)))
-	router.POST(path+"/:id/messages/:messageId/title-rename", accountEndpoint(db, secret, assistantRenameAction(db)))
-	router.POST(path+"/:id/messages/:messageId/schedule-changes", accountEndpoint(db, secret, assistantScheduleChangeAction(db)))
+	router.POST(path+"/:id/messages/:messageId/note-edit", auditAssistantConfirmation("note", accountEndpoint(db, secret, assistantNoteEditAction(db))))
+	router.POST(path+"/:id/messages/:messageId/title-rename", auditAssistantConfirmation("title_rename", accountEndpoint(db, secret, assistantRenameAction(db))))
+	router.POST(path+"/:id/messages/:messageId/schedule-changes", auditAssistantConfirmation("change_plan", accountEndpoint(db, secret, assistantScheduleChangeAction(db))))
 	router.GET(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
 		rows, err := db.QueryContext(ctx, "SELECT id,title,updated_at FROM assistant_conversation WHERE owner_id=? ORDER BY updated_at DESC,id DESC", owner)
 		if err != nil {
@@ -402,6 +402,7 @@ func sanitizeConversationTitle(raw string) string {
 }
 
 func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, error) {
+	started := time.Now()
 	owner, version, revision := prep.owner, prep.version, prep.revision
 	conversation, content := prep.conversation, prep.message
 	replaceFromID, replaceIsFirst := prep.replaceFromMessageID, prep.replaceIsFirst
@@ -469,6 +470,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		Suggestions:  reply.Suggestions,
 	}
 	creation := reply.LearningCreation
+	writePreviewResult := "previewed"
 	if creation == nil && reply.Note != nil && !prep.autoExecute {
 		creation = &assistantLearningCreation{Notes: []assistantLearningNote{{diaryInput: *reply.Note}}}
 	}
@@ -478,12 +480,15 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			answer.Content = "有笔记不可访问，未生成写入预览。"
+			writePreviewResult = "not_found_or_denied"
 		case errors.As(err, &invalid):
 			answer.Content = "无法生成预览。" + invalid.Error()
+			writePreviewResult = "invalid"
 		case err != nil:
 			return nil, err
 		case answer.ScheduleChanges == nil:
 			answer.Content = "没有符合条件的笔记。"
+			writePreviewResult = "no_targets"
 		default:
 			answer.Content = "请核对笔记改动范围，确认后才会执行。"
 		}
@@ -519,6 +524,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 		if answer.RenamePlan == nil {
 			answer.Content = "没有找到可改名的匹配标题。"
+			writePreviewResult = "no_targets_or_denied"
 		} else {
 			answer.Content = fmt.Sprintf("已找到 %d 个匹配标题。查看预览并确认后才会修改。", len(answer.RenamePlan.Items))
 		}
@@ -629,6 +635,46 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
+	}
+	saved := messages[1]
+	if reply.Note != nil || reply.NoteWrite != nil || reply.EditNote != nil || reply.OpenNoteID != 0 || reply.Rename != nil || saved.ScheduleChanges != nil ||
+		len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0 {
+		event := &assistantAuditEvent{Source: "turn", Resource: "change_plan", ActorID: owner, ConversationID: conversation.ID, MessageID: saved.ID, Operation: "preview"}
+		if prep.grant != nil {
+			event.TraceID = prep.grant.traceID
+		}
+		result := writePreviewResult
+		switch {
+		case reply.Note != nil && saved.NoteID != nil:
+			event.Operation, result = "create_note", "applied"
+		case reply.OpenNoteID != 0:
+			event.Resource, event.Operation, result = "note", "open_saved_note", "succeeded"
+			if saved.NoteID == nil {
+				result = "not_found_or_denied"
+				event.targetID("note", reply.OpenNoteID, result)
+			}
+		case reply.EditNote != nil && len(saved.NoteEdit) > 0:
+			var edit assistantNoteEdit
+			if json.Unmarshal(saved.NoteEdit, &edit) == nil && edit.Status == "applied" {
+				event.Operation, result = "edit_note", "applied"
+			}
+		case saved.ScheduleChanges != nil && saved.ScheduleChanges.Status == "applied":
+			event.Operation, result = "apply_plan", "processed"
+		case len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0:
+			event.Resource = "client_plan"
+		}
+		auditAssistantPlan(event, saved, result)
+		if reply.NoteWrite != nil && saved.ScheduleChanges == nil {
+			for _, id := range reply.NoteWrite.IDs {
+				event.targetID("note", id, result)
+			}
+		}
+		for i, request := range reply.PaperWrites {
+			if saved.ScheduleChanges != nil && i < len(saved.ScheduleChanges.Items) && saved.ScheduleChanges.Items[i].PaperTarget == nil {
+				event.targetKey("paper", request.Key, saved.ScheduleChanges.Items[i].Status)
+			}
+		}
+		event.finish(http.StatusOK, started)
 	}
 	return gin.H{"conversation": conversation, "messages": messages}, nil
 }

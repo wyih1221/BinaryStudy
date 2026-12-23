@@ -15,11 +15,14 @@ import (
 )
 
 func TestPracticeCoachLifecycle(t *testing.T) {
-	password := os.Getenv("BS_COACH_FIXTURE_PASSWORD")
-	if password == "" {
+	dsn := os.Getenv("BS_ASSISTANT_AUTH_TEST_DSN")
+	if password := os.Getenv("BS_COACH_FIXTURE_PASSWORD"); dsn == "" && password != "" {
+		dsn = "root:" + password + "@tcp(127.0.0.1:3397)/coach_test?parseTime=true"
+	}
+	if dsn == "" {
 		t.Skip("requires the isolated MySQL coach fixture")
 	}
-	db, err := sql.Open("mysql", "root:"+password+"@tcp(127.0.0.1:3397)/coach_test?parseTime=true")
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

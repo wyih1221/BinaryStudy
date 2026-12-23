@@ -119,3 +119,5 @@
 ## 核对范围
 
 以 [正式路由](../web/src/App.tsx)、[Web API 封装](../web/src/api)、[Go 路由注册](../server/cmd/api/main.go) 为操作清单，以 [Python 工具注册和固定指令](../agent/main.py)、[Go 工具网关](../server/cmd/api/assistant_notes.go) 与[助手前端回执及执行入口](../web/src/pages/assistant/AssistantPage.tsx) 为接入证据。后续接入时应逐项核对对应资源条件，并用同一账号和跨账号分别验证允许与拒绝。班级操作还需覆盖未加入、成员、助教、组织者和角色变更后的请求。
+
+正式工具与回归测试的对应关系、审计字段和新增能力的维护流程见 [AI 助手权限验收与留痕](AI助手权限验收.md)。

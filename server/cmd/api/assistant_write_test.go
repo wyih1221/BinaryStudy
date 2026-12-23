@@ -19,6 +19,7 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires a migrated, isolated MySQL fixture")
 	}
+	readAudit := captureAssistantAudit(t)
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -214,5 +215,20 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 	call(owner, "GET", "/api/practice/papers", "", http.StatusOK, &papers)
 	if len(papers.Mine) != 1 || papers.Mine[0].Title != duplicateTitle(updatedTitle) {
 		t.Fatalf("paper copy or deletion did not persist once: %+v", papers.Mine)
+	}
+	events, rawAudit := readAudit()
+	var denied, appliedAudit, replayAudit, foreignPreview bool
+	for _, event := range events {
+		if event.Source == "confirmation" && event.MessageID == pending.ID && event.ConversationID == owner.conversation {
+			denied = denied || (event.ActorID == outsider.owner && event.Status == 404 && event.Result == "not_found_or_denied")
+			if event.ActorID == owner.owner && hasAssistantAuditTarget(event, "note", fmt.Sprint(a.ID), "succeeded") {
+				appliedAudit = appliedAudit || event.Result == "applied"
+				replayAudit = replayAudit || event.Result == "stale_or_replayed"
+			}
+		}
+		foreignPreview = foreignPreview || (event.Source == "turn" && event.MessageID == foreign.ID && event.ActorID == outsider.owner && hasAssistantAuditTarget(event, "paper", key, "failed"))
+	}
+	if !denied || !appliedAudit || !replayAudit || !foreignPreview || strings.Contains(rawAudit, "fixture append") || strings.Contains(rawAudit, updatedTitle) {
+		t.Fatalf("missing or unsafe write audit: denied=%t applied=%t replayed=%t foreignPreview=%t", denied, appliedAudit, replayAudit, foreignPreview)
 	}
 }
