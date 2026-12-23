@@ -111,7 +111,7 @@
   height: 44px;
   padding: 10px 5px;
   border: 0;
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--wave-accent);
   background: transparent;
   color: var(--ink);
   font-size: 14px;
@@ -130,16 +130,12 @@ html .waveControl .waveInput:focus {
 }
 
 .waveInput:is(:autofill, :-webkit-autofill) {
-  box-shadow: 0 0 0 100px var(--auth-card-background, var(--paper)) inset !important;
+  box-shadow: 0 0 0 100px var(--paper) inset !important;
   -webkit-text-fill-color: var(--ink);
 }
 
 .waveControl:has(.waveInput[aria-invalid='true']) {
   --wave-accent: var(--err);
-}
-
-.waveControl .waveInput[aria-invalid='true'] {
-  border-bottom-color: var(--err);
 }
 
 .waveLabel {
@@ -154,13 +150,12 @@ html .waveControl .waveInput:focus {
 
 .waveChar {
   white-space: pre;
-  transition: transform .2s ease, color .2s ease, font-size .2s ease;
+  transition: transform .2s ease, font-size .2s ease;
   transition-delay: calc(var(--index) * .05s);
 }
 
 .waveInput:is(:focus, :not(:placeholder-shown), :autofill) ~ .waveLabel .waveChar {
   transform: translateY(-23px);
-  color: color-mix(in srgb, var(--wave-accent) 60%, var(--ink));
   font-size: 12px;
 }
 

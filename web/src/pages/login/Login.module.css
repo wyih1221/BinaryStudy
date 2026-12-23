@@ -1,9 +1,3 @@
-.loginCard {
-  --auth-card-background: color-mix(in srgb, var(--paper) 55%, var(--sky-soft));
-  --auth-submit-background: color-mix(in srgb, var(--sky-soft) 75%, var(--sky));
-  --auth-submit-color: var(--ink);
-}
-
 .rootError {
   margin: 0 0 10px;
   font-size: 12px;
