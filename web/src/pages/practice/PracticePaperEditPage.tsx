@@ -773,8 +773,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                   onPointerCancel={(event) => endQuestionDrag(event, true)}
                   onLostPointerCapture={(event) => endQuestionDrag(event, true)}>
                 <div className={styles.arrangeHeaderRow}>
-                  <details className={styles.toolsDetails}>
-                    <summary>批量编排<span className={styles.toolsChevron} aria-hidden="true" /></summary>
+                  <section className={styles.toolsGroup} aria-labelledby="paper-arrange-tools">
+                    <h2 className={styles.toolsHeading} id="paper-arrange-tools">批量编排</h2>
                     <div className={styles.arrangeTools}>
                       <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
                       <label className={styles.inlineControl}>
@@ -797,7 +797,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
                       </span>
                     </div>
-                  </details>
+                  </section>
                   <button type="button" className="bh-btn bh-btn-ghost" onClick={addSection}>新建分节</button>
                 </div>
 
