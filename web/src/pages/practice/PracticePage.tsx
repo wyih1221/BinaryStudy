@@ -1,7 +1,7 @@
 import { DropdownSelect } from '../../components/DropdownSelect'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
-import { LevelTag, levelLabel } from '../../components/LevelTag'
+import { levelLabel } from '../../components/LevelTag'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -49,7 +49,7 @@ function getAnswerSheetGroups(items: Question[], paper?: PracticePaper) {
   return [...sections, remaining].filter(({ indices }) => indices.length)
 }
 
-const DISPLAY_OPTION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F']
+const DISPLAY_OPTION_KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 function hashSeed(seed: string): number {
   let h = 2166136261
@@ -158,8 +158,8 @@ function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, 
                     onClick={() => onSelect(i)}
                   >
                     {number}
-                    {paper && answered && <span aria-hidden="true" className={sheetStyles.status}>
-                      {showAnswered ? '•' : record?.ok ? '✓' : '×'}
+                    {paper && answered && showAnswered && <span aria-hidden="true" className={sheetStyles.status}>
+                      •
                     </span>}
                   </button>
                 )
@@ -314,6 +314,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const customQuestion = library && 'customQuestion' in library ? library.customQuestion : undefined
   const libraryCode = library && 'code' in library ? library.code : undefined
   const libraryMeta = library && 'code' in library ? library : undefined
+  const canPickInLibrary = Boolean(library && libraryMeta?.iconRoute !== '/records')
   const isComprehensivePaper = Boolean(attempt?.paper.key.startsWith('comprehensive-'))
   const allCatalog = usePracticeStore((state) => state.questions)
   const catalog = useMemo(
@@ -334,6 +335,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const hasWrittenQuestions = Boolean(attempt && questions.some((q) => q.type === '综合题'))
   const subjects = ['全部', ...new Set(questions.map((question) => question.subject))]
   const contentRef = useReveal<HTMLDivElement>()
+  const pageRef = useRef<HTMLElement>(null)
   const questionRef = useRef<HTMLElement>(null)
 
   const savedAnswers = usePracticeStore((s) => s.answers)
@@ -368,7 +370,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const [writtenDraft, setWrittenDraft] = useState<{ questionId: string; parts: string[] }>()
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
-  const [customRecord, setCustomRecord] = useState<AnswerRecord>()
+  const [libraryPick, setLibraryPick] = useState<string>()
 
   useEffect(() => {
     setRedoId(questionId && searchParams.get('redo') === '1' ? questionId : null)
@@ -433,7 +435,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const expired = remaining === 0
   const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath
     : attempt ? practiceOfficialListPath(practicePaperKind(attempt.paper.key)) : practiceOfficialPath
-  const record = customQuestion ? customRecord : question && redoId !== question.id ? answers[question.id] : undefined
+  const record = question && redoId !== question.id ? answers[question.id] : undefined
+  const optionsDisabled = library ? !canPickInLibrary : Boolean((!mockPending && record) || busy || submitted || expired)
   const [previewFavorites, setPreviewFavorites] = useState<Record<string, boolean>>({})
   const [previewWrong, setPreviewWrong] = useState<string[]>([])
   const isFavorite = question ? (previewFavorites[question.id] ?? favorites.includes(question.id)) : false
@@ -492,7 +495,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [paperSettings, list, answers, hasWrittenQuestions])
 
   function choiceClass(key: string): string {
-    if (library) return 'bh-opt'
+    if (library) return libraryPick === key ? 'bh-opt is-pick' : 'bh-opt'
     if (mockPending) {
       return record?.pick === key ? 'bh-opt is-pick' : 'bh-opt'
     }
@@ -502,9 +505,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }
 
   async function handlePick(key: string) {
-    if (library || (!mockPending && record) || busy || attempt?.submitted || (deadlineAt != null && Date.now() >= deadlineAt)) return
-    if (customQuestion) {
-      setCustomRecord({ pick: key, ok: key === correctAnswer, at: Date.now() })
+    if (optionsDisabled || (deadlineAt != null && Date.now() >= deadlineAt)) return
+    if (library) {
+      setLibraryPick(key)
       return
     }
     if (!question) return
@@ -684,6 +687,30 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const showingAi = question !== undefined && aiFor === question.id
   const inWrong = question ? previewWrong.includes(question.id) || wrong.some((item) => item.id === question.id) : false
 
+  useEffect(() => {
+    if (submitOpen) return
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
+      const page = pageRef.current
+      const target = event.target
+      if (!page || !(target instanceof Element)) return
+      if (target !== document.body && target !== document.documentElement && !page.contains(target)) return
+      if (target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], [role="menu"], [role="dialog"]')) return
+
+      const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      if (arrow ? event.shiftKey : !/^[a-z]$/i.test(event.key)) return
+      const key = arrow ? event.key : event.key.toUpperCase()
+      const button = page.querySelector<HTMLButtonElement>(`button[aria-keyshortcuts="${key}"]:not(:disabled)`)
+      if (!button) return
+      event.preventDefault()
+      button.click()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [submitOpen])
+
   if (redoAll && !round) return <Navigate to="/library" replace />
   if (questionId && !routeQuestion) return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main">
@@ -695,6 +722,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   return (
     <main
+      ref={pageRef}
       className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main"
       style={{ backgroundColor: 'var(--color-bg)' }}
     >
@@ -765,7 +793,12 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
         <div className="bh-prac">
           <section className="bh-q-card" ref={questionRef} style={{ scrollMarginTop: 76 }}>
             <div className="bh-q-top">
-              {library ? (
+              {!library && (
+                <span className="bh-q-idx">
+                  第 <b>{number}</b> 题<em> / 共 {list.length} 题</em>
+                </span>
+              )}
+              {(library || showQuestionTags) && (question || customQuestion) && (
                 <div className={historyStyles.tagsWrap}>
                   {question ? (
                     <>
@@ -783,7 +816,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                       {question.year !== undefined && (
                         <span className={tagChipStyles.chip} data-tone="orange">{question.year === 2027 ? '2027年' : `${question.year} 年`}</span>
                       )}
-                      <span className={tagChipStyles.chip} data-tone="orange">{question.type === '综合题' ? '综合题' : '选择题'}</span>
+                      <span className={tagChipStyles.chip} data-tone="orange">
+                        {library && question.type !== '综合题' ? '选择题' : question.type}
+                      </span>
                       {question.number !== undefined && (
                         <span className={tagChipStyles.chip} data-tone="orange">第 {question.number} 题</span>
                       )}
@@ -798,24 +833,6 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                     </>
                   ) : null}
                 </div>
-              ) : (
-                <>
-                  <span className="bh-q-idx">
-                    第 <b>{number}</b> 题<em> / 共 {list.length}</em>
-                  </span>
-                  {showQuestionTags && (
-                    <>
-                      <span className="bh-q-tag is-type">{customQuestion ? customQuestionTypes[customQuestion.type] : question?.type}</span>
-                      {question && <LevelTag level={question.level} />}
-                      {customQuestion && <span className="bh-q-sub">难度 {customQuestion.difficulty}</span>}
-                      <span className="bh-q-sub">
-                        {customQuestion ? customQuestion.subject
-                          : question?.subject ?? ''}
-                        {question?.year !== undefined ? ` · ${question.year} 年` : ''}
-                      </span>
-                    </>
-                  )}
-                </>
               )}
               {!customQuestion && <button
                 type="button"
@@ -845,19 +862,24 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
             {options.length > 0 && (
               <div className="bh-q-opts">
-                {options.map((o, idx) => (
-                  <button
-                    key={o.key}
-                    type="button"
-                    className={choiceClass(o.key)}
-                    aria-pressed={mockPending ? record?.pick === o.key : undefined}
-                    disabled={Boolean(library) || (!mockPending && Boolean(record)) || busy || attempt?.submitted || expired}
-                    onClick={() => handlePick(o.key)}
-                  >
-                    {customQuestion?.type !== 'judge' && <span className="bh-opt-k">{displayOptionKey(o.key) || DISPLAY_OPTION_KEYS[idx] || o.key}</span>}
-                    <QuestionMarkdown text={o.text} figures={o.figures} />
-                  </button>
-                ))}
+                {options.map((o, idx) => {
+                  const visibleKey = customQuestion?.type === 'judge' ? DISPLAY_OPTION_KEYS[idx] : displayOptionKey(o.key)
+                  const label = visibleKey || DISPLAY_OPTION_KEYS[idx] || o.key
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      className={choiceClass(o.key)}
+                      aria-keyshortcuts={!optionsDisabled && /^[a-z]$/i.test(label) ? label.toUpperCase() : undefined}
+                      aria-pressed={canPickInLibrary ? libraryPick === o.key : mockPending ? record?.pick === o.key : undefined}
+                      disabled={optionsDisabled}
+                      onClick={() => handlePick(o.key)}
+                    >
+                      <span className="bh-opt-k">{label}</span>
+                      <QuestionMarkdown text={o.text} figures={o.figures} />
+                    </button>
+                  )
+                })}
               </div>
             )}
 
@@ -899,8 +921,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                           <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
                     )}
                     {!attempt && <button type="button" onClick={() => {
-                      if (customQuestion) setCustomRecord(undefined)
-                      else if (question) setRedoId(question.id)
+                      if (question) setRedoId(question.id)
                       setAiFor(null)
                     }}>重做</button>}
                   </span>
@@ -954,7 +975,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 {answerAnalysis}
               </details>
             ) : <div className="bh-q-foot">
-              <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || cur === 0} onClick={goPrev}>← 上一题</button>
+              <button type="button" className="bh-btn bh-btn-ghost" aria-keyshortcuts="ArrowLeft" disabled={busy || cur <= 0} onClick={goPrev}>← 上一题</button>
               <div className="bh-q-foot-main">
                 {!attempt && !mistakesPaper && !isComprehensivePaper && <button
                   type="button"
@@ -963,7 +984,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 >
                   AI 讲题
                 </button>}
-                <button type="button" className="bh-btn bh-btn-grape" disabled={busy || cur >= list.length - 1} onClick={goNext}>下一题 →</button>
+                <button type="button" className="bh-btn bh-btn-grape" aria-keyshortcuts="ArrowRight" disabled={busy || cur >= list.length - 1} onClick={goNext}>下一题 →</button>
               </div>
             </div>}
           </section>
@@ -987,6 +1008,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                       <button
                         type="button"
                         className="bh-btn bh-btn-ghost"
+                        aria-keyshortcuts="ArrowLeft"
                         disabled={!prevQ}
                         onClick={() => prevQ && navigate(toPath(prevQ))}
                       >
@@ -995,6 +1017,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                       <button
                         type="button"
                         className="bh-btn bh-btn-ghost"
+                        aria-keyshortcuts="ArrowRight"
                         disabled={!nextQ}
                         onClick={() => nextQ && navigate(toPath(nextQ))}
                       >

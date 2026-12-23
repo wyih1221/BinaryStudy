@@ -81,11 +81,3 @@
   line-height: 1;
   pointer-events: none;
 }
-
-:global(.is-done) > .status {
-  background: var(--mint-deep);
-}
-
-:global(.is-wrong) > .status {
-  background: var(--err);
-}

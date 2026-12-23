@@ -6008,21 +6008,6 @@ button,
   color: var(--ink)
 }
 
-.bh-q-tag {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ink-soft);
-  background: var(--cream);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  padding: 1px 8px
-}
-
-.bh-q-sub {
-  font-size: 11.5px;
-  color: var(--ink-faint)
-}
-
 .bh-q-fav {
   margin-left: auto;
   border: 0;
@@ -7488,30 +7473,6 @@ html.dark .bh-lib-item:hover {
   color: var(--ink-faint);
 }
 
-.bh-q-tag {
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--cream);
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-.bh-q-tag.is-type {
-  background: var(--grape-soft);
-  color: var(--grape-deep);
-}
-
-.bh-q-sub {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11.5px;
-  color: var(--ink-faint);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .bh-prac .bh-q-stem {
   margin-top: 12px;
   font-size: 16px;
@@ -7534,8 +7495,13 @@ html.dark .bh-lib-item:hover {
   transition: border-color .14s ease, background-color .14s ease;
 }
 
-.bh-prac .bh-opt:hover:not(:disabled) {
+.bh-prac .bh-opt:hover:not(:disabled, .is-pick) {
   border-color: var(--grape-soft2);
+  background: var(--grape-soft);
+}
+
+.bh-prac .bh-opt.is-pick {
+  border-color: var(--grape);
   background: var(--grape-soft);
 }
 
@@ -7964,11 +7930,6 @@ html.dark .bh-lib-item:hover {
     font-size: 10px;
   }
 
-  .bh-q-sub {
-    order: 5;
-    flex: 1 1 100%;
-  }
-
   .bh-q-fav {
     order: 4;
   }
@@ -8017,36 +7978,6 @@ html.dark .bh-lib-item:hover {
   .bh-q-side {
     position: static;
   }
-}
-
-/* ---------- 难度标签（题库列表 / 刷题卡共用） ---------- */
-.bh-level {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--cream);
-  color: var(--ink-soft);
-  font-size: 10.5px;
-  font-weight: 800;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.bh-level.is-easy {
-  background: var(--mint-soft);
-  color: var(--mint-deep);
-}
-
-.bh-level.is-mid {
-  background: var(--mango-soft);
-  color: var(--mango-deep);
-}
-
-.bh-level.is-hard {
-  background: var(--peach-soft);
-  color: var(--peach-deep);
 }
 
 .bh-lib-meta {
