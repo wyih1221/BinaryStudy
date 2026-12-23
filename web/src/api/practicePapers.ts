@@ -68,6 +68,7 @@ export interface PracticeWrittenAnswer {
 interface PracticePapers {
   all: PracticePaper
   years: PracticePaper[]
+  mixedAll: PracticePaper
   mixedYears: PracticePaper[]
   comprehensiveAll: PracticePaper
   comprehensiveYears: PracticePaper[]
@@ -139,6 +140,7 @@ function demoSystemPapers() {
   return {
     all: demoPaper('all', '全部题目', choices),
     years: byYear(choices, '', '选择题'),
+    mixedAll: demoPaper('mixed-all', '全部题目', questions),
     mixedYears: byYear(questions, 'mixed-', '全部'),
     comprehensiveAll: demoPaper('comprehensive-all', '全部综合题', written),
     comprehensiveYears: byYear(written, 'comprehensive-', '综合题'),
@@ -282,8 +284,8 @@ export const practicePapersApi = {
     const data = loadDemo()
     const active = data.attempts.find((item) => item.paper.key === key && !item.submitted)
     if (active) return { id: active.id }
-    const { all, years, mixedYears, comprehensiveAll, comprehensiveYears } = demoSystemPapers()
-    const source = [all, ...years, ...mixedYears, comprehensiveAll, ...comprehensiveYears, ...data.mine].find((item) => item.key === key)
+    const { all, years, mixedAll, mixedYears, comprehensiveAll, comprehensiveYears } = demoSystemPapers()
+    const source = [all, ...years, mixedAll, ...mixedYears, comprehensiveAll, ...comprehensiveYears, ...data.mine].find((item) => item.key === key)
     if (!source?.count) throw new Error('这套试卷暂无题目')
     const { questionIds, ...paper } = source as { questionIds: string[] } & PracticePaper
     const attemptIDs = [...questionIds]

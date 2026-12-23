@@ -9,7 +9,7 @@ import { PracticeOverview } from './PracticeOverview'
 export function PracticePaperPage() {
   const { paperId, paperCode, paperNumber } = useParams()
   const [search] = useSearchParams()
-  if (paperId && /^(?:mine-.+|all|(?:mixed-|comprehensive-)?year-[1-9]\d{3}|comprehensive-all)$/.test(paperId)) {
+  if (paperId && /^(?:mine-.+|(?:mixed-|comprehensive-)?(?:all|year-[1-9]\d{3}))$/.test(paperId)) {
     return <Navigate replace to={withSearch(practicePaperPath(paperId), search)} />
   }
 

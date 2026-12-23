@@ -45,8 +45,10 @@ export const practiceQuestionPath = (id: string) => '/practice/questions/' + enc
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)
 export type PracticePaperKind = 'all' | 'choice' | 'comprehensive'
 
-export function practiceOfficialListPath(kind: PracticePaperKind) {
-  return kind === 'choice' ? practiceOfficialPath : `${practiceOfficialPath}?kind=${kind}`
+export function practiceOfficialListPath(kind: PracticePaperKind, searchParams?: URLSearchParams) {
+  const params = new URLSearchParams(searchParams)
+  params.set('kind', kind)
+  return withSearch(practiceOfficialPath, params)
 }
 
 export function practicePaperKind(key: string): PracticePaperKind {
@@ -67,7 +69,7 @@ export function officialPracticePaperKey(code: string) {
   const match = /^([1-9]\d{3}|all)([123])$/.exec(code)
   if (!match) return undefined
   const [, year, kind] = match
-  if (year === 'all') return kind === '2' ? 'all' : kind === '3' ? 'comprehensive-all' : undefined
+  if (year === 'all') return kind === '1' ? 'mixed-all' : kind === '2' ? 'all' : 'comprehensive-all'
   const prefix = kind === '1' ? 'mixed-' : kind === '3' ? 'comprehensive-' : ''
   return `${prefix}year-${year}`
 }
@@ -101,8 +103,18 @@ export function legacyStudyPath(path: string, search: string) {
       if (params.get('mode') === 'redo-all') return null
       const mine = params.get('tab') === 'mine'
       params.delete('tab')
+      if (mine) params.delete('kind')
+      else if (!params.has('kind')) params.set('kind', 'choice')
       return withSearch(mine ? practiceMinePath : practiceOfficialPath, params)
     }
+    case practiceOfficialPath:
+      return params.has('kind') || params.get('mode') === 'redo-all' ? null : practiceOfficialListPath('choice', params)
+    case practiceOfficialComprehensivePath:
+      return practiceOfficialListPath('comprehensive', params)
+    case practiceMinePath:
+      if (!params.has('kind')) return null
+      params.delete('kind')
+      return withSearch(practiceMinePath, params)
     case '/library': {
       const mine = params.get('tab') === 'mine'
       params.delete('tab')

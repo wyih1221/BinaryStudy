@@ -12,7 +12,7 @@ import { practicePapersApi, practicePapersQuery } from '../../api/practicePapers
 import type { PracticeAttemptSummary, PracticePaper } from '../../api/practicePapers'
 import { USE_MOCK } from '../../api/http'
 import { toast } from '../../lib/toast'
-import { practiceMinePath, practiceOfficialListPath, practiceOfficialPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch, type PracticePaperKind } from '../../lib/studyRoutes'
+import { practiceMinePath, practiceOfficialListPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch, type PracticePaperKind } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { loadPractice } from '../../stores/practice'
@@ -129,7 +129,9 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   })
   const official = active.key === 'official'
   const isComprehensive = official && kind === 'comprehensive'
-  const featured = official ? kind === 'choice' ? papers.data?.all : isComprehensive ? papers.data?.comprehensiveAll : undefined : undefined
+  const featured = official
+    ? kind === 'choice' ? papers.data?.all : isComprehensive ? papers.data?.comprehensiveAll : papers.data?.mixedAll
+    : undefined
   const items = !papers.data ? [] : !official ? papers.data.mine
     : isComprehensive ? papers.data.comprehensiveYears : kind === 'choice' ? papers.data.years : papers.data.mixedYears
   const detail = featured?.key === paperId ? featured : items.find((item) => item.key === paperId)
@@ -275,16 +277,16 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
   function renderPaper(paper: PracticePaper) {
     const { inProgress, history } = getPaperRounds(paper)
     const [latest, ...earlier] = history
-    const featured = paper.key === 'all' || paper.key === 'comprehensive-all'
-    const Title = featured ? 'h2' : 'h3'
+    const isFeatured = paper.key === featured?.key
+    const Title = isFeatured ? 'h2' : 'h3'
     const officialKey = paper.key.replace(/^(?:mixed|comprehensive)-/, '')
     const yearPrefix = official && officialKey.startsWith('year-') ? `${officialKey.slice(5)} 年` : null
-    const buttonStyle = featured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
+    const buttonStyle = isFeatured || !inProgress ? 'bh-btn-ghost' : 'bh-btn-grape'
     const actionClass = `bh-btn ${buttonStyle} ${styles.paperAction}`
     const targetPath = practicePaperPath(paper.key)
     return (
-      <article key={paper.key} className={featured ? styles.featured : styles.paper}
-        data-reveal={featured ? 'item' : undefined} data-in-progress={inProgress ? '' : undefined}>
+      <article key={paper.key} className={isFeatured ? styles.featured : styles.paper}
+        data-reveal={isFeatured ? 'item' : undefined} data-in-progress={inProgress ? '' : undefined}>
         <div className={styles.paperContent}>
           <div className={styles.paperHead}>
             <div className={styles.label}>
@@ -296,7 +298,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
                 </Link>
               </Title>}
               <p className={styles.paperMeta}>
-                {featured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
+                {isFeatured ? <span className={styles.total}>{paper.count} <small>题</small></span> : <span>{paper.count} 题</span>}
                 {paper.timeLimitMinutes !== null && <span>限时 {paper.timeLimitMinutes} 分钟</span>}
                 {inProgress && <strong>已答 {inProgress.done} / {inProgress.count}</strong>}
               </p>
@@ -369,17 +371,20 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
                 {sections.map(({ key, label }) => (
                   <button key={key} type="button" aria-pressed={key === active.key}
                     onClick={() => {
-                      if (key !== active.key) navigate(withSearch(key === 'official' ? practiceOfficialPath : practiceMinePath, searchParams))
+                      if (key === active.key) return
+                      if (key === 'official') {
+                        navigate(practiceOfficialListPath('choice', searchParams))
+                      } else {
+                        const params = new URLSearchParams(searchParams)
+                        params.delete('kind')
+                        navigate(withSearch(practiceMinePath, params))
+                      }
                     }}>{label}</button>
                 ))}
               </SegmentedSlider>
               {official && (
-                <DropdownSelect label="官方试卷题型" value={kind} items={paperKinds} onValueChange={(nextKind) => {
-                  const params = new URLSearchParams(searchParams)
-                  if (nextKind === 'choice') params.delete('kind')
-                  else params.set('kind', nextKind)
-                  navigate(withSearch(practiceOfficialPath, params))
-                }} />
+                <DropdownSelect label="官方试卷题型" value={kind} items={paperKinds}
+                  onValueChange={(nextKind) => navigate(practiceOfficialListPath(nextKind, searchParams))} />
               )}
             </div>
             <div className={toolbar.toolbarRight}>

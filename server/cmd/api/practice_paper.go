@@ -192,7 +192,8 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		attempts = append(attempts, attempt)
 		return nil
 	}, userID)
-	return gin.H{"all": all, "years": years, "mixedYears": mixedYears, "comprehensiveAll": comprehensiveAll,
+	mixedAll := practicePaper{Key: "mixed-all", Title: "全部题目", Count: all.Count + comprehensiveAll.Count}
+	return gin.H{"all": all, "years": years, "mixedAll": mixedAll, "mixedYears": mixedYears, "comprehensiveAll": comprehensiveAll,
 		"comprehensiveYears": comprehensiveYears, "mine": mine, "attempts": attempts}, err
 }
 
@@ -639,7 +640,7 @@ func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string
 	}
 	year := 0
 	mixed := strings.HasPrefix(key, "mixed-")
-	if key == "all" {
+	if key == "all" || key == "mixed-all" {
 		paper.Title = "全部题目"
 	} else {
 		value, ok := strings.CutPrefix(strings.TrimPrefix(key, "mixed-"), "year-")
@@ -650,7 +651,7 @@ func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string
 		}
 	}
 	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year, mixed)
-	if mixed {
+	if mixed && year != 0 {
 		paper.Title = fmt.Sprintf("%d 年真题 · 全部", year)
 	} else if year != 0 {
 		paper.Title = yearPracticeTitle(year, choicesOnly)
