@@ -53,7 +53,7 @@ export function LoginPage() {
     <AuthLayout
       title="欢迎回来"
       formCard
-      brandInCard
+      loginLayout
       showThemeToggle={false}
       passwordLength={watch('password').length}
       showPassword={showPassword}

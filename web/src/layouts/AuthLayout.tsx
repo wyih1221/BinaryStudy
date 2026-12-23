@@ -19,7 +19,7 @@ interface AuthLayoutProps {
   showPassword?: boolean
   showThemeToggle?: boolean
   formCard?: boolean
-  brandInCard?: boolean
+  loginLayout?: boolean
 }
 
 export function AuthLayout({
@@ -31,7 +31,7 @@ export function AuthLayout({
   showPassword = false,
   showThemeToggle = true,
   formCard = false,
-  brandInCard = false,
+  loginLayout = false,
 }: AuthLayoutProps) {
   const [isTyping, setIsTyping] = useState(false)
 
@@ -40,21 +40,16 @@ export function AuthLayout({
     setIsTyping(field instanceof HTMLInputElement && field.autocomplete !== 'current-password' && field.autocomplete !== 'new-password')
   }
 
-  const brand = (
-    <Link to="/" className={brandInCard ? styles.cardBrand : styles.brand} aria-label="二进制书房首页">
-      <Brand size={32} />
-    </Link>
-  )
-
   return (
-    <main className={styles.wrap}>
+    <main className={clsx(styles.wrap, loginLayout && styles.loginLayout)}>
       <div className={styles.art} aria-hidden="true">
         <AnimatedCharacters isTyping={isTyping} passwordLength={passwordLength} showPassword={showPassword} />
       </div>
-      {!brandInCard && brand}
+      <Link to="/" className={styles.brand} aria-label="二进制书房首页">
+        <Brand size={32} />
+      </Link>
       <section className={clsx(styles.content, formCard && styles.formContent)} onFocus={updateFocus} onBlur={updateFocus}>
         <div className={clsx(styles.card, formCard && styles.formCard)}>
-          {brandInCard && brand}
           <h1 className={`v41-page-title ${styles.title}`}>{title}</h1>
           {subtitle ? <p className={styles.sub}>{subtitle}</p> : null}
           {children}
