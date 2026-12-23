@@ -5,7 +5,7 @@ import { useReveal } from '../../lib/useReveal'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useEffect, useRef, useState } from 'react'
 import { SettingsCard as Card } from './SettingsCard'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 import { useTheme } from '../../lib/theme'
@@ -16,13 +16,30 @@ import { USE_MOCK } from '../../lib/token'
 import { updateAccountSettings, useAuth, writeAccount } from '../../stores/auth'
 import { ASSISTANT_NAME_LIMIT, DEFAULT_ASSISTANT_NAME, useAssistantName, useSetAssistantName } from '../../stores/assistant'
 import { usePracticeStore } from '../../stores/practice'
+import { DEFAULT_BREAK_MINUTES, DEFAULT_FOCUS_MINUTES, MAX_BREAK_MINUTES, MAX_FOCUS_MINUTES } from '../focus/FocusTimerProvider'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
+import styles from './SettingsPage.module.css'
 
 type Dialog = 'password' | 'logout' | 'destroy' | null
 
-const THEMES: Array<{ mode: ThemeMode; label: string; desc: string; preview: string }> = [
-  { mode: 'light', label: '浅色', desc: '米白纸卡', preview: 'linear-gradient(135deg, #fff, #eef2ff)' },
-  { mode: 'dark', label: '深色', desc: '深靛夜色', preview: 'linear-gradient(135deg, #262646, #161629)' },
-  { mode: 'system', label: '跟随系统', desc: '随系统切换', preview: 'linear-gradient(135deg, #fff 50%, #262646 50%)' },
+const THEMES: Array<{ value: ThemeMode; label: string }> = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' },
+]
+
+const SECTIONS = [
+  { id: 'profile', label: '个人资料' },
+  { id: 'security', label: '账号与安全' },
+  { id: 'appearance', label: '外观' },
+  { id: 'learning', label: '学习偏好' },
+  { id: 'ai-models', label: 'AI 助手' },
+] as const
+const AVAILABLE_SECTIONS = SECTIONS.filter(({ id }) => !USE_MOCK || id !== 'learning')
+
+const PRIVACY_OPTIONS: Array<[keyof Pick<AccountSettings, 'statsPublic' | 'rankOptIn'>, string]> = [
+  ['statsPublic', '公开学习统计'],
+  ['rankOptIn', '参加排行榜'],
 ]
 
 export function SettingsPage() {
@@ -34,6 +51,8 @@ export function SettingsPage() {
   const logout = useAuth((s) => s.logout)
   const navigate = useNavigate()
   const { hash, key } = useLocation()
+  const section = hash === '#assistant-name' ? 'ai-models'
+    : AVAILABLE_SECTIONS.find(({ id }) => hash === `#${id}`)?.id ?? 'profile'
   const { mode, setMode } = useTheme()
   const resetPractice = usePracticeStore((s) => s.reset)
 
@@ -44,17 +63,8 @@ export function SettingsPage() {
   const assistantInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
     if (hash === '#assistant-name') assistantInput.current?.focus()
-    if (hash === '#ai-models' || hash === '#profile') {
-      const frame = requestAnimationFrame(() => {
-        if (hash === '#profile') {
-          window.scrollTo({ top: 0, behavior: 'instant' })
-        } else {
-          document.getElementById('ai-models')?.scrollIntoView({ behavior: 'instant', block: 'start' })
-        }
-      })
-      return () => cancelAnimationFrame(frame)
-    }
   }, [hash, key])
   const [dialog, setDialog] = useState<Dialog>(null)
 
@@ -70,6 +80,10 @@ export function SettingsPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function savePreference(input: Partial<AccountSettings>) {
+    void runSave(() => updateAccountSettings(input), () => toast('设置已保存', 'ok'))
   }
 
   function savePassword() {
@@ -132,135 +146,165 @@ export function SettingsPage() {
           </h1>
         </div>
 
-        <ProfileCard key={owner} />
-
-        <Card title="账号与安全">
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setPwd({ old: '', next: '' })
-                setDialog('password')
-              }}
-              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              修改密码
-            </button>
-            <button
-              type="button"
-              onClick={() => setDialog('logout')}
-              className="rounded-full px-4 py-2 text-[12px] font-bold v41-btn-clay-ghost"
-            >
-              退出登录
-            </button>
-            <button
-              type="button"
-              onClick={() => { setConfirmation(''); setDialog('destroy') }}
-              className="rounded-full px-4 py-2 text-[12px] font-bold"
-              style={{
-                color: 'var(--err)',
-                border: '2px solid var(--err)',
-                background: 'transparent',
-              }}
-            >
-              注销账号
-            </button>
-          </div>
-        </Card>
-
-        <AIModelsCard>
-          <form style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }} onSubmit={(event) => {
-            event.preventDefault()
-            const value = assistantDraft.trim()
-            if (!USE_MOCK) {
-              void runSave(
-                () => updateAccountSettings({ assistantName: value }),
-                () => { setAssistantDraft(value || DEFAULT_ASSISTANT_NAME); toast('已保存助手名称', 'ok') },
-              )
-              return
-            }
-            setAssistantName(value)
-            setAssistantDraft(value || DEFAULT_ASSISTANT_NAME)
-            toast('已保存助手名称', 'ok')
-          }}>
-            <label htmlFor="assistant-name" className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>助手名称</label>
-            <div className="mt-2 flex flex-wrap items-center gap-3">
-              <input
-                ref={assistantInput}
-                id="assistant-name"
-                className="bh-input min-w-0 flex-1"
-                style={{ scrollMarginTop: 80 }}
-                maxLength={ASSISTANT_NAME_LIMIT}
-                placeholder={DEFAULT_ASSISTANT_NAME}
-                value={assistantDraft}
-                onChange={(event) => setAssistantDraft(event.target.value)}
-              />
-              <button type="submit" disabled={busy} className="bh-btn bh-btn-grape">保存名称</button>
-            </div>
-            <p className="bh-hint">留空并保存可恢复默认名称。</p>
-          </form>
-        </AIModelsCard>
-
-        {owner != null && (
-          <Card title="助手指令与记忆" desc="保存后从下一条消息开始生效，所有对话共用。">
-            <AssistantFiles key={owner} owner={String(owner)} />
-          </Card>
-        )}
-
-        <Card title="外观">
-          <div className="grid grid-cols-3 gap-4" role="group" aria-label="选择外观">
-            {THEMES.map((t) => {
-              const on = mode === t.mode
-              return (
-                <button
-                  key={t.mode}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setMode(t.mode)}
-                  className="min-w-0 rounded-2xl p-3 text-left"
-                  style={{
-                    background: on ? 'var(--grape-soft)' : 'var(--cream)',
-                    border: `2px solid ${on ? 'var(--grape)' : 'var(--line)'}`,
-                  }}
-                >
-                  <div
-                    className="mb-2 h-10 rounded-lg"
-                    style={{
-                      background: t.preview,
-                      border: '1px solid var(--line)',
-                    }}
-                  />
-                  <b className="block text-[12px] font-bold" style={{ color: 'var(--ink)' }}>
-                    {t.label}
-                  </b>
-                  <em className="text-[11px] not-italic" style={{ color: 'var(--ink-faint)' }}>
-                    {t.desc}
-                  </em>
-                </button>
-              )
-            })}
-          </div>
-        </Card>
-
-        {!USE_MOCK && settings && (
-          <Card title="学习与隐私">
-            {([
-              ['wrongbookAuto', '答错时自动加入错题本'],
-              ['statsPublic', '公开学习统计'],
-              ['rankOptIn', '参加排行榜'],
-            ] satisfies Array<[keyof Pick<AccountSettings, 'wrongbookAuto' | 'statsPublic' | 'rankOptIn'>, string]>).map(([key, label]) => (
-              <label key={key} className="mb-2 flex items-center gap-2">
-                <input type="checkbox" checked={settings[key]} disabled={busy}
-                  onChange={(event) => {
-                    const checked = event.target.checked
-                    void runSave(() => updateAccountSettings({ [key]: checked }), () => toast('设置已保存', 'ok'))
-                  }}
-                />
+        <div className={styles.layout}>
+          <nav aria-label="设置分类" className={styles.navigation}>
+            {AVAILABLE_SECTIONS.map(({ id, label }) => (
+              <Link key={id} to={`#${id}`} aria-current={section === id ? 'page' : undefined}>
                 {label}
-              </label>
+              </Link>
             ))}
-          </Card>
-        )}
+          </nav>
+          <div hidden={section !== 'profile'} className={styles.panel}>
+            <ProfileCard key={owner} />
+          </div>
+
+          <div hidden={section !== 'security'} className={styles.panel}>
+            <Card title="登录与安全">
+              <div className={styles.rows}>
+                <div className={styles.row}>
+                  <span>登录密码</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwd({ old: '', next: '' })
+                      setDialog('password')
+                    }}
+                    className="bh-btn bh-btn-ghost"
+                  >
+                    修改密码
+                  </button>
+                </div>
+                <div className={styles.row}>
+                  <span>当前会话</span>
+                  <button
+                    type="button"
+                    onClick={() => setDialog('logout')}
+                    className="bh-btn bh-btn-ghost"
+                  >
+                    退出登录
+                  </button>
+                </div>
+              </div>
+            </Card>
+            {!USE_MOCK && settings && (
+              <Card title="隐私">
+                <div className={styles.rows}>
+                  {PRIVACY_OPTIONS.map(([setting, label]) => (
+                    <label className={styles.row} key={setting}>
+                      {label}
+                      <input type="checkbox" checked={settings[setting]} disabled={busy}
+                        onChange={(event) => savePreference({ [setting]: event.target.checked })} />
+                    </label>
+                  ))}
+                </div>
+              </Card>
+            )}
+            <Card title={USE_MOCK ? '本机数据' : '注销账号'}>
+              <div className={styles.row}>
+                <span>{USE_MOCK ? '清除本机保存的学习数据' : '注销后此账号将无法登录'}</span>
+                <button
+                  type="button"
+                  onClick={() => { setConfirmation(''); setDialog('destroy') }}
+                  className="bh-btn bh-btn-ghost"
+                  style={{ color: 'var(--err)' }}
+                >
+                  {USE_MOCK ? '清除数据' : '注销账号'}
+                </button>
+              </div>
+            </Card>
+          </div>
+
+          <div hidden={section !== 'ai-models'} className={styles.panel}>
+            <AIModelsCard>
+              <form style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }} onSubmit={(event) => {
+                event.preventDefault()
+                const value = assistantDraft.trim()
+                if (!USE_MOCK) {
+                  void runSave(
+                    () => updateAccountSettings({ assistantName: value }),
+                    () => { setAssistantDraft(value || DEFAULT_ASSISTANT_NAME); toast('已保存助手名称', 'ok') },
+                  )
+                  return
+                }
+                setAssistantName(value)
+                setAssistantDraft(value || DEFAULT_ASSISTANT_NAME)
+                toast('已保存助手名称', 'ok')
+              }}>
+                <label htmlFor="assistant-name" className="text-[13px] font-bold" style={{ color: 'var(--ink)' }}>助手名称</label>
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <input
+                    ref={assistantInput}
+                    id="assistant-name"
+                    className="bh-input min-w-0 flex-1"
+                    style={{ scrollMarginTop: 80 }}
+                    maxLength={ASSISTANT_NAME_LIMIT}
+                    placeholder={DEFAULT_ASSISTANT_NAME}
+                    value={assistantDraft}
+                    onChange={(event) => setAssistantDraft(event.target.value)}
+                  />
+                  <button type="submit" disabled={busy} className="bh-btn bh-btn-grape">保存名称</button>
+                </div>
+                <p className="bh-hint">留空并保存可恢复默认名称。</p>
+              </form>
+            </AIModelsCard>
+
+            {owner != null && (
+              <Card title="助手指令与记忆">
+                <AssistantFiles key={owner} owner={String(owner)} />
+              </Card>
+            )}
+          </div>
+
+          <div hidden={section !== 'appearance'} className={styles.panel}>
+            <Card title="外观">
+              <div className={styles.row}>
+                <span>界面主题</span>
+                <SegmentedSlider variant="gray" role="group" aria-label="界面主题">
+                  {THEMES.map(({ value, label }) => (
+                    <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
+                      {label}
+                    </button>
+                  ))}
+                </SegmentedSlider>
+              </div>
+            </Card>
+          </div>
+
+          <div hidden={section !== 'learning'} className={styles.panel}>
+            {!USE_MOCK && settings && (
+              <>
+                <Card title="刷题">
+                  <label className={styles.row}>
+                    答错时自动加入错题本
+                    <input type="checkbox" checked={settings.wrongbookAuto} disabled={busy}
+                      onChange={(event) => savePreference({ wrongbookAuto: event.target.checked })} />
+                  </label>
+                </Card>
+                <Card title="番茄钟">
+                  <form key={`${settings.focusMinutes}:${settings.breakMinutes}`} onSubmit={(event) => {
+                    event.preventDefault()
+                    const data = new FormData(event.currentTarget)
+                    savePreference({ focusMinutes: Number(data.get('focusMinutes')), breakMinutes: Number(data.get('breakMinutes')) })
+                  }}>
+                    <div className={styles.rows}>
+                      <label className={styles.row}>
+                        默认专注时长（分钟）
+                        <input name="focusMinutes" type="number" min={1} max={MAX_FOCUS_MINUTES} required
+                          defaultValue={settings.focusMinutes ?? DEFAULT_FOCUS_MINUTES} className={`bh-input ${styles.minutes}`} />
+                      </label>
+                      <label className={styles.row}>
+                        默认休息时长（分钟）
+                        <input name="breakMinutes" type="number" min={1} max={MAX_BREAK_MINUTES} required
+                          defaultValue={settings.breakMinutes ?? DEFAULT_BREAK_MINUTES} className={`bh-input ${styles.minutes}`} />
+                      </label>
+                    </div>
+                    <button type="submit" disabled={busy} className="bh-btn bh-btn-grape mt-4">保存时长</button>
+                  </form>
+                </Card>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
       <Modal

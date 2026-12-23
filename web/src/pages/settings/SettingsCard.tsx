@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import dashboardStyles from '../dashboard/DashboardPage.module.css'
 
 export function SettingsCard({
   id,
@@ -16,24 +17,20 @@ export function SettingsCard({
   return (
     <section
       id={id}
-      className="mb-5 scroll-mt-20 rounded-2xl p-5"
-      style={{ background: 'var(--card)', border: '1px solid var(--line)' }}
+      className={`v3-card ${dashboardStyles.panelCard}`}
     >
-      <div className="flex items-center justify-between gap-3">
-        <h2
-          className="text-[15px] font-extrabold"
-          style={{ color: 'var(--ink)', fontFamily: 'var(--font-cn)' }}
-        >
-          {title}
-        </h2>
+      <header className={`${dashboardStyles.panelHeader} flex items-center justify-between gap-3`}>
+        <h2>{title}</h2>
         {action}
-      </div>
+      </header>
+      <div>
       {desc ? (
-        <p className="mt-1 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
+        <p className="mb-3 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
           {desc}
         </p>
       ) : null}
-      <div className="mt-4">{children}</div>
+        {children}
+      </div>
     </section>
   )
 }

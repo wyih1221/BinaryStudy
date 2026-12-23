@@ -29,6 +29,7 @@ type registeredUser struct {
 	Username  string          `json:"username"`
 	Email     string          `json:"email"`
 	CreatedAt time.Time       `json:"createdAt"`
+	Avatar    string          `json:"avatar,omitempty"`
 	Settings  accountSettings `json:"settings"`
 }
 

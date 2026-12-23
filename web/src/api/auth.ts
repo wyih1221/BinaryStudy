@@ -9,6 +9,8 @@ export const authApi = {
 
   updateProfile: (input: Pick<User, 'username' | 'email'>) =>
     request<User>('PATCH', '/api/me', input),
+  updateAvatar: (avatar: string) =>
+    request<User>('PUT', '/api/me/avatar', { avatar }),
 
   updateSettings: (input: Partial<AccountSettings>) =>
     request<User>('PATCH', '/api/me/settings', input),

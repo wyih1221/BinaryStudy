@@ -7,6 +7,8 @@ export interface AccountSettings {
   statsPublic: boolean
   rankOptIn: boolean
   activeAIModel?: string
+  focusMinutes?: number
+  breakMinutes?: number
 }
 
 export interface AIModelConfig {
@@ -27,6 +29,7 @@ export interface User {
   username: string
   email: string
   createdAt: string
+  avatar?: string
   settings?: AccountSettings
 }
 

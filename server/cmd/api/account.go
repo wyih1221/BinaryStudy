@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
+	"image/jpeg"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -21,20 +24,30 @@ type accountSettings struct {
 	StatsPublic   bool   `json:"statsPublic"`
 	RankOptIn     bool   `json:"rankOptIn"`
 	ActiveAIModel string `json:"activeAIModel"`
+	FocusMinutes  int    `json:"focusMinutes"`
+	BreakMinutes  int    `json:"breakMinutes"`
 }
 
+const avatarPrefix = "data:image/jpeg;base64,"
+const maxAvatarBytes = 60 * 1024
+
 func defaultSettings() accountSettings {
-	return accountSettings{Theme: "system", WrongbookAuto: true, StatsPublic: true, RankOptIn: true}
+	return accountSettings{Theme: "system", WrongbookAuto: true, StatsPublic: true, RankOptIn: true, FocusMinutes: 25, BreakMinutes: 5}
 }
 
 func readAccount(ctx context.Context, db *sql.DB, id, version int64) (registeredUser, error) {
 	var user registeredUser
+	var avatar []byte
 	s := defaultSettings()
-	err := db.QueryRowContext(ctx, "SELECT u.id,u.username,u.email,u.created_at,"+
+	err := db.QueryRowContext(ctx, "SELECT u.id,u.username,u.email,u.created_at,u.avatar_image,"+
 		"COALESCE(s.theme,'system'),COALESCE(s.assistant_name,''),COALESCE(s.wrongbook_auto,1),"+
-		"COALESCE(s.stats_public,1),COALESCE(s.rank_opt_in,1),COALESCE(s.active_ai_model,'') FROM "+userTable+
+		"COALESCE(s.stats_public,1),COALESCE(s.rank_opt_in,1),COALESCE(s.active_ai_model,''),"+
+		"COALESCE(s.focus_minutes,25),COALESCE(s.break_minutes,5) FROM "+userTable+
 		" u LEFT JOIN user_setting s ON s.user_id=u.id WHERE u.id=? AND u.session_version=? AND u.deleted_at IS NULL", id, version).
-		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.ActiveAIModel)
+		Scan(&user.ID, &user.Username, &user.Email, &user.CreatedAt, &avatar, &s.Theme, &s.AssistantName, &s.WrongbookAuto, &s.StatsPublic, &s.RankOptIn, &s.ActiveAIModel, &s.FocusMinutes, &s.BreakMinutes)
+	if len(avatar) > 0 {
+		user.Avatar = avatarPrefix + base64.StdEncoding.EncodeToString(avatar)
+	}
 	if _, ok := parseCustomAIModelID(s.ActiveAIModel); !ok {
 		s.ActiveAIModel = ""
 	}
@@ -94,7 +107,11 @@ func badAccountInput(c *gin.Context, message string) {
 }
 
 func bindAccountInput(c *gin.Context, input any) bool {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	return bindAccountInputLimit(c, input, 8192)
+}
+
+func bindAccountInputLimit(c *gin.Context, input any, limit int64) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	if c.ShouldBindJSON(input) != nil {
 		badAccountInput(c, "请检查提交内容")
 		return false
@@ -102,7 +119,45 @@ func bindAccountInput(c *gin.Context, input any) bool {
 	return true
 }
 
+func decodeAvatar(value string) ([]byte, error) {
+	if value == "" {
+		return nil, nil
+	}
+	encoded, ok := strings.CutPrefix(value, avatarPrefix)
+	if !ok || len(encoded) > base64.StdEncoding.EncodedLen(maxAvatarBytes) {
+		return nil, errors.New("invalid avatar encoding")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(data) > maxAvatarBytes {
+		return nil, errors.New("invalid avatar size")
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width != 192 || config.Height != 192 {
+		return nil, errors.New("invalid avatar dimensions")
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
+	router.PUT("/api/me/avatar", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, id, version int64) error {
+		var input struct {
+			Avatar *string `json:"avatar" binding:"required"`
+		}
+		if !bindAccountInputLimit(c, &input, int64(base64.StdEncoding.EncodedLen(maxAvatarBytes)+256)) {
+			return nil
+		}
+		avatar, err := decodeAvatar(*input.Avatar)
+		if err != nil {
+			badAccountInput(c, "头像格式无效，请重新选择图片")
+			return nil
+		}
+		_, err = db.ExecContext(ctx, "UPDATE "+userTable+
+			" SET avatar_image=? WHERE id=? AND session_version=? AND deleted_at IS NULL", avatar, id, version)
+		return err
+	}))
 	router.PATCH("/api/me", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, id, version int64) error {
 		var input struct {
 			Username *string
@@ -139,12 +194,22 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 			StatsPublic   *bool
 			RankOptIn     *bool
 			ActiveAIModel *string
+			FocusMinutes  *int
+			BreakMinutes  *int
 		}
 		if !bindAccountInput(c, &input) {
 			return nil
 		}
 		if input.Theme != nil && *input.Theme != "light" && *input.Theme != "dark" && *input.Theme != "system" {
 			badAccountInput(c, "请选择有效主题")
+			return nil
+		}
+		if input.FocusMinutes != nil && (*input.FocusMinutes < 1 || *input.FocusMinutes > 180) {
+			badAccountInput(c, "默认专注时长须为 1 至 180 分钟")
+			return nil
+		}
+		if input.BreakMinutes != nil && (*input.BreakMinutes < 1 || *input.BreakMinutes > 30) {
+			badAccountInput(c, "默认休息时长须为 1 至 30 分钟")
 			return nil
 		}
 		if input.AssistantName != nil {
@@ -166,13 +231,14 @@ func accountRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 			}
 			*input.ActiveAIModel = trimmed
 		}
-		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in,active_ai_model) "+
-			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,'') FROM "+userTable+
+		_, err := db.ExecContext(ctx, "INSERT INTO user_setting (user_id,theme,assistant_name,wrongbook_auto,stats_public,rank_opt_in,active_ai_model,focus_minutes,break_minutes) "+
+			"SELECT id,COALESCE(?,'system'),COALESCE(?,''),COALESCE(?,1),COALESCE(?,1),COALESCE(?,1),COALESCE(?,''),COALESCE(?,25),COALESCE(?,5) FROM "+userTable+
 			" WHERE id=? AND session_version=? AND deleted_at IS NULL ON DUPLICATE KEY UPDATE "+
 			"theme=COALESCE(?,user_setting.theme),assistant_name=COALESCE(?,assistant_name),wrongbook_auto=COALESCE(?,wrongbook_auto),"+
-			"stats_public=COALESCE(?,stats_public),rank_opt_in=COALESCE(?,rank_opt_in),active_ai_model=COALESCE(?,active_ai_model)",
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, id, version,
-			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel)
+			"stats_public=COALESCE(?,stats_public),rank_opt_in=COALESCE(?,rank_opt_in),active_ai_model=COALESCE(?,active_ai_model),"+
+			"focus_minutes=COALESCE(?,focus_minutes),break_minutes=COALESCE(?,break_minutes)",
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes, id, version,
+			input.Theme, input.AssistantName, input.WrongbookAuto, input.StatsPublic, input.RankOptIn, input.ActiveAIModel, input.FocusMinutes, input.BreakMinutes)
 		return err
 	}))
 	slots := make(chan struct{}, 2)
@@ -214,7 +280,7 @@ func credentialChange(db *sql.DB, slots chan struct{}, destroy bool) accountActi
 		query := "UPDATE " + userTable + " SET password_hash=?,session_version=session_version+1 WHERE id=? AND session_version=? AND deleted_at IS NULL"
 		var args []any
 		if destroy {
-			query = "UPDATE " + userTable + " SET deleted_at=UTC_TIMESTAMP(3),session_version=session_version+1 WHERE id=? AND session_version=? AND deleted_at IS NULL"
+			query = "UPDATE " + userTable + " SET deleted_at=UTC_TIMESTAMP(3),session_version=session_version+1,avatar_image=NULL WHERE id=? AND session_version=? AND deleted_at IS NULL"
 			args = []any{id, version}
 		} else {
 			args = []any{hashPassword(input.NewPassword), id, version}

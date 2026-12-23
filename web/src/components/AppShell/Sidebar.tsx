@@ -208,7 +208,7 @@ export function Sidebar({ drawerOpen, onCloseDrawer }: SidebarProps) {
                 style={{ width: 36, height: 36 }}
               >
                 <img
-                  src={sidebarAvatar}
+                  src={user?.avatar || sidebarAvatar}
                   alt=""
                   style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 9999 }}
                 />

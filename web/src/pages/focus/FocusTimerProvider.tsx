@@ -5,6 +5,7 @@ import { libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialP
 import { focusApi, type FocusStatus } from '../../api/focus'
 import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
+import { useAuth } from '../../stores/auth'
 
 const studyPageTitles: Record<string, string> = {
   [libraryOfficialPath]: '官方题库',
@@ -28,6 +29,7 @@ interface PersistedTimer {
   running: boolean
   startedAt: string
   endAt: number | null
+  defaults?: { focus: number; break: number }
 }
 
 function timerStorageKey(userId: number) {
@@ -59,6 +61,9 @@ function readPersistedTimer(userId: number | undefined): PersistedTimer | null {
       running: parsed.running,
       startedAt: parsed.startedAt,
       endAt: typeof parsed.endAt === 'number' ? parsed.endAt : null,
+      defaults: typeof parsed.defaults?.focus === 'number' && typeof parsed.defaults.break === 'number'
+        ? parsed.defaults
+        : undefined,
     }
   } catch {
     return null
@@ -75,32 +80,35 @@ function writePersistedTimer(userId: number | undefined, data: PersistedTimer | 
   }
 }
 
-const DEFAULT_FOCUS_MINUTES = 25
-const DEFAULT_BREAK_MINUTES = 5
+export const DEFAULT_FOCUS_MINUTES = 25
+export const DEFAULT_BREAK_MINUTES = 5
 export const MAX_FOCUS_MINUTES = 180
 export const MAX_BREAK_MINUTES = 30
 
 function useFocusTimerState(userId: number | undefined) {
   const { pathname } = useLocation()
   const queryClient = useQueryClient()
+  const defaultFocus = useAuth((state) => state.user?.settings?.focusMinutes ?? DEFAULT_FOCUS_MINUTES)
+  const defaultBreak = useAuth((state) => state.user?.settings?.breakMinutes ?? DEFAULT_BREAK_MINUTES)
   const restoredRef = useRef<PersistedTimer | null | undefined>(undefined)
   if (restoredRef.current === undefined) {
     restoredRef.current = readPersistedTimer(userId)
   }
   const restored = restoredRef.current
-  const restoredTotal = restored ? (restored.mode === 'focus' ? restored.focusMins : restored.breakMins) * 60 : DEFAULT_FOCUS_MINUTES * 60
+  const appliedDefaults = useRef(restored?.defaults ?? { focus: defaultFocus, break: defaultBreak })
+  const restoredTotal = restored ? (restored.mode === 'focus' ? restored.focusMins : restored.breakMins) * 60 : defaultFocus * 60
   const restoredEndAt = restored?.running && restored.endAt != null ? restored.endAt : null
   const restoredLeft = restored
     ? restoredEndAt != null
       ? Math.max(0, Math.ceil((restoredEndAt - Date.now()) / 1000))
       : Math.max(1, Math.min(restoredTotal, Math.floor(restored.left)))
-    : DEFAULT_FOCUS_MINUTES * 60
+    : defaultFocus * 60
 
   const [mode, setMode] = useState<TimerMode>(restored?.mode ?? 'focus')
-  const [focusMins, setFocusMins] = useState(restored?.focusMins ?? DEFAULT_FOCUS_MINUTES)
-  const [breakMins, setBreakMins] = useState(restored?.breakMins ?? DEFAULT_BREAK_MINUTES)
+  const [focusMins, setFocusMins] = useState(restored?.focusMins ?? defaultFocus)
+  const [breakMins, setBreakMins] = useState(restored?.breakMins ?? defaultBreak)
   const [customFocus, setCustomFocus] = useState('')
-  const [customBreak, setCustomBreak] = useState(String(restored?.breakMins ?? DEFAULT_BREAK_MINUTES))
+  const [customBreak, setCustomBreak] = useState(String(restored?.breakMins ?? defaultBreak))
   const [label, setLabel] = useState(restored?.label ?? '')
   const [left, setLeft] = useState(restoredLeft)
   const [running, setRunning] = useState(restoredEndAt != null)
@@ -113,6 +121,22 @@ function useFocusTimerState(userId: number | undefined) {
   const totalSeconds = minutes * 60
   const endAtRef = useRef<number | null>(restoredEndAt)
   const baseTitleRef = useRef('')
+
+  useEffect(() => {
+    if (configurationLocked) return
+    const previous = appliedDefaults.current
+    if (previous.focus !== defaultFocus) {
+      setFocusMins(defaultFocus)
+      setCustomFocus('')
+      if (mode === 'focus') setLeft(defaultFocus * 60)
+    }
+    if (previous.break !== defaultBreak) {
+      setBreakMins(defaultBreak)
+      setCustomBreak(String(defaultBreak))
+      if (mode === 'break') setLeft(defaultBreak * 60)
+    }
+    appliedDefaults.current = { focus: defaultFocus, break: defaultBreak }
+  }, [configurationLocked, defaultFocus, defaultBreak, mode])
 
   useEffect(() => {
     if (userId == null) return
@@ -129,6 +153,7 @@ function useFocusTimerState(userId: number | undefined) {
       running,
       startedAt,
       endAt: endAtRef.current,
+      defaults: appliedDefaults.current,
     })
   }, [userId, mode, focusMins, breakMins, label, left, running, startedAt])
 
