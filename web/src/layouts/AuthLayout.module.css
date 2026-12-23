@@ -13,10 +13,12 @@
 }
 
 .wrap > :global(.bh-site-foot) {
-  grid-column: 1 / -1;
+  grid-column: 2;
 }
 
 .art {
+  grid-column: 1;
+  grid-row: 1 / -1;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -111,7 +113,8 @@
   box-shadow: none;
 }
 
-.formContent {
+.formContent,
+.formContent + :global(.bh-site-foot) {
   background: var(--cream);
 }
 
@@ -158,6 +161,10 @@
   .wrap {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
+  }
+
+  .wrap > :global(.bh-site-foot) {
+    grid-column: 1;
   }
 
   .art {
