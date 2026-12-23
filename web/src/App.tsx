@@ -16,7 +16,8 @@ import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
   classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, mistakesQuestionPattern, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
-  practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practicePaperEditPattern, practicePaperNewPath, recordsQuestionPattern,
+  practiceMinePaperPattern, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPaperPattern, practiceOfficialPath,
+  practicePaperEditPattern, practicePaperNewPath, recordsQuestionPattern,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -88,6 +89,8 @@ const SHELL_ROUTES: Array<{ path: string; Page: ReturnType<typeof lazyPage>; pra
   { path: practiceOfficialComprehensivePath, Page: PracticePage, practice: true },
   { path: practiceComprehensivePaperPattern, Page: PracticeComprehensivePage, practice: true },
   { path: practiceMinePath, Page: PracticePage, practice: true },
+  { path: practiceOfficialPaperPattern, Page: PracticePaperPage, practice: true },
+  { path: practiceMinePaperPattern, Page: PracticePaperPage, practice: true },
   { path: '/practice/questions/:questionId', Page: PracticeQuestionPage, practice: true },
   { path: practicePaperNewPath, Page: PracticePaperEditPage, practice: true },
   { path: '/practice/papers/:paperId', Page: PracticePaperPage, practice: true },

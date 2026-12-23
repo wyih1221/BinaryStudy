@@ -49,6 +49,7 @@ type practicePaper struct {
 type practiceAttemptSummary struct {
 	ID          string `json:"id"`
 	PaperKey    string `json:"paperKey"`
+	Round       int    `json:"round"`
 	Count       int    `json:"count"`
 	StartedAt   int64  `json:"startedAt"`
 	SubmittedAt *int64 `json:"submittedAt"`
@@ -91,7 +92,10 @@ func yearPracticeTitle(year int, choicesOnly bool) string {
 
 func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	all := practicePaper{Key: "all", Title: "全部题目"}
+	comprehensiveAll := practicePaper{Key: "comprehensive-all", Title: "全部综合题"}
 	years, mine := []practicePaper{}, []practicePaper{}
+	mixedYears, comprehensiveYears := []practicePaper{}, []practicePaper{}
+	mixedCounts := make(map[int]int)
 	attempts := []practiceAttemptSummary{}
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM practice_question_detail d WHERE d.question_type<>'综合题' AND "+catalogScope).Scan(&all.Count); err != nil {
 		return nil, err
@@ -105,10 +109,46 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		}
 		paper.Key, paper.Title = fmt.Sprintf("year-%d", year), yearPracticeTitle(year, choicesOnly)
 		years = append(years, paper)
+		mixedCounts[year] = paper.Count
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	writtenByYear := make(map[int]int)
+	err = scanPracticeRows(ctx, tx, "SELECT d.exam_year,d.question_id,("+catalogScope+") FROM practice_question_detail d WHERE d.question_type='综合题'", func(rows *sql.Rows) error {
+		var year sql.NullInt64
+		var id string
+		var inCatalog bool
+		if err := rows.Scan(&year, &id, &inCatalog); err != nil {
+			return err
+		}
+		if exambank.WrittenPartCount(id) > 0 {
+			if year.Valid {
+				writtenByYear[int(year.Int64)]++
+			}
+			if inCatalog {
+				comprehensiveAll.Count++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for year, count := range writtenByYear {
+		mixedCounts[year] += count
+		comprehensiveYears = append(comprehensiveYears, practicePaper{
+			Key: fmt.Sprintf("comprehensive-year-%d", year), Title: fmt.Sprintf("%d 年真题 · 综合题", year), Count: count,
+		})
+	}
+	for year, count := range mixedCounts {
+		mixedYears = append(mixedYears, practicePaper{
+			Key: fmt.Sprintf("mixed-year-%d", year), Title: fmt.Sprintf("%d 年真题 · 全部", year), Count: count,
+		})
+	}
+	for _, papers := range [][]practicePaper{mixedYears, comprehensiveYears} {
+		slices.SortFunc(papers, func(a, b practicePaper) int { return strings.Compare(b.Key, a.Key) })
 	}
 	err = scanPracticeRows(ctx, tx, "SELECT p.id,p.title,JSON_LENGTH(p.question_ids),p.time_limit_minutes,p.settings,"+
 		"NOT EXISTS(SELECT 1 FROM practice_attempt a WHERE a.user_id=p.user_id AND a.paper_key=CONCAT('mine-',p.id)) "+
@@ -131,14 +171,17 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if err != nil {
 		return nil, err
 	}
-	err = scanPracticeRows(ctx, tx, "SELECT a.id,a.paper_key,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id)+"+
+	// Number attempts before hiding deleted results so existing result links stay stable.
+	err = scanPracticeRows(ctx, tx, "WITH rounds AS (SELECT id,ROW_NUMBER() OVER (PARTITION BY paper_key ORDER BY started_at,id) AS round_no "+
+		"FROM practice_attempt WHERE user_id=?) "+
+		"SELECT a.id,a.paper_key,rounds.round_no,JSON_LENGTH(a.question_ids),a.started_at,a.submitted_at,COUNT(r.id)+"+
 		"(SELECT COUNT(*) FROM practice_written_answer w WHERE w.attempt_id=a.id),COUNT(IF(r.is_correct,1,NULL)) "+
-		"FROM practice_attempt a LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
-		"WHERE a.user_id=? AND a.result_deleted_at IS NULL GROUP BY a.id ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
+		"FROM rounds JOIN practice_attempt a ON a.id=rounds.id LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
+		"WHERE a.result_deleted_at IS NULL GROUP BY a.id,rounds.round_no ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
 		var attempt practiceAttemptSummary
 		var started time.Time
 		var submitted sql.NullTime
-		if err := rows.Scan(&attempt.ID, &attempt.PaperKey, &attempt.Count, &started, &submitted, &attempt.Done, &attempt.Correct); err != nil {
+		if err := rows.Scan(&attempt.ID, &attempt.PaperKey, &attempt.Round, &attempt.Count, &started, &submitted, &attempt.Done, &attempt.Correct); err != nil {
 			return err
 		}
 		attempt.StartedAt = started.UnixMilli()
@@ -149,7 +192,8 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		attempts = append(attempts, attempt)
 		return nil
 	}, userID)
-	return gin.H{"all": all, "years": years, "mine": mine, "attempts": attempts}, err
+	return gin.H{"all": all, "years": years, "mixedYears": mixedYears, "comprehensiveAll": comprehensiveAll,
+		"comprehensiveYears": comprehensiveYears, "mine": mine, "attempts": attempts}, err
 }
 
 func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int, includeWritten bool) ([]string, bool, error) {
@@ -594,18 +638,21 @@ func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string
 		return paper, ids, nil
 	}
 	year := 0
+	mixed := strings.HasPrefix(key, "mixed-")
 	if key == "all" {
 		paper.Title = "全部题目"
 	} else {
-		value, ok := strings.CutPrefix(key, "year-")
+		value, ok := strings.CutPrefix(strings.TrimPrefix(key, "mixed-"), "year-")
 		var err error
 		year, err = strconv.Atoi(value)
 		if !ok || err != nil || year < 1 || year > 9999 || strconv.Itoa(year) != value {
 			return paper, nil, sql.ErrNoRows
 		}
 	}
-	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year, false)
-	if year != 0 {
+	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year, mixed)
+	if mixed {
+		paper.Title = fmt.Sprintf("%d 年真题 · 全部", year)
+	} else if year != 0 {
 		paper.Title = yearPracticeTitle(year, choicesOnly)
 	}
 	paper.Count = len(ids)

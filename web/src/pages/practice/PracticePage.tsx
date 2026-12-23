@@ -19,7 +19,7 @@ import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { summarize, loadPractice, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
-import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPath, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
+import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialListPath, practiceOfficialPath, practicePaperKind, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
 import { PracticeWrittenAnswer, useWrittenGrades } from './PracticeWrittenAnswer'
@@ -230,7 +230,9 @@ export function PracticePage() {
   const mine = useMatch(practiceMinePath) !== null
   const comprehensive = useMatch(practiceOfficialComprehensivePath) !== null
   if (!mine && params.get('mode') === 'redo-all') return <PracticeQuestions />
-  return <PracticeOverview section={mine ? 'mine' : 'official'} kind={comprehensive ? 'comprehensive' : 'choice'} />
+  const kind = params.get('kind')
+  return <PracticeOverview section={mine ? 'mine' : 'official'}
+    kind={comprehensive || kind === 'comprehensive' ? 'comprehensive' : kind === 'all' ? 'all' : 'choice'} />
 }
 
 export function PracticeQuestions({ attempt, questionId, updateAttempt, library, mistakesPaper }: {
@@ -362,8 +364,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const deadlineAt = attempt?.deadlineAt
   const remaining = deadlineAt == null ? null : Math.max(0, Math.ceil((deadlineAt - now) / 1000))
   const expired = remaining === 0
-  const practiceHome = isComprehensivePaper ? practiceOfficialComprehensivePath
-    : attempt?.paper.key.startsWith('mine-') ? practiceMinePath : practiceOfficialPath
+  const practiceHome = attempt?.paper.key.startsWith('mine-') ? practiceMinePath
+    : attempt ? practiceOfficialListPath(practicePaperKind(attempt.paper.key)) : practiceOfficialPath
   const record = customQuestion ? customRecord : question && redoId !== question.id ? answers[question.id] : undefined
   const isFavorite = question ? favorites.includes(question.id) : false
 

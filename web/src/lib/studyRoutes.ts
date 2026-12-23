@@ -4,6 +4,8 @@ export const practiceMinePath = '/practice/mine'
 export const libraryMinePath = '/library/mine'
 export const mindMapMinePath = '/mind-map/mine'
 export const practiceOfficialPath = '/practice/official'
+export const practiceOfficialPaperPattern = practiceOfficialPath + '/:paperCode'
+export const practiceMinePaperPattern = practiceMinePath + '/:paperNumber'
 export const practiceOfficialComprehensivePath = '/practice/official/comprehensive'
 export const practiceComprehensivePaperPattern = practiceOfficialComprehensivePath + '/:paperKey'
 export const practicePaperNewPath = '/practice/papers/new'
@@ -41,10 +43,35 @@ export const recordsQuestionPath = (question: Question) =>
 export const libraryCustomQuestionPath = (id: number) => libraryMinePath + '/' + id
 export const practiceQuestionPath = (id: string) => '/practice/questions/' + encodeURIComponent(id)
 export const practiceAttemptPath = (id: string) => '/practice/attempts/' + encodeURIComponent(id)
-export const practicePaperPath = (id: string) => '/practice/papers/' + encodeURIComponent(id)
+export type PracticePaperKind = 'all' | 'choice' | 'comprehensive'
+
+export function practiceOfficialListPath(kind: PracticePaperKind) {
+  return kind === 'choice' ? practiceOfficialPath : `${practiceOfficialPath}?kind=${kind}`
+}
+
+export function practicePaperKind(key: string): PracticePaperKind {
+  if (key.startsWith('mixed-')) return 'all'
+  return key.startsWith('comprehensive-') ? 'comprehensive' : 'choice'
+}
+
+export function practicePaperPath(key: string, round?: number) {
+  const kind = practicePaperKind(key)
+  const suffix = kind === 'all' ? '1' : kind === 'choice' ? '2' : '3'
+  const path = key.startsWith('mine-')
+    ? `${practiceMinePath}/${encodeURIComponent(key.slice(5))}`
+    : `${practiceOfficialPath}/${key.replace(/^(?:(?:mixed|comprehensive)-)?(?:year-)?/, '')}${suffix}`
+  return round === undefined ? path : `${path}?round=${round}`
+}
+
+export function officialPracticePaperKey(code: string) {
+  const match = /^([1-9]\d{3}|all)([123])$/.exec(code)
+  if (!match) return undefined
+  const [, year, kind] = match
+  if (year === 'all') return kind === '2' ? 'all' : kind === '3' ? 'comprehensive-all' : undefined
+  const prefix = kind === '1' ? 'mixed-' : kind === '3' ? 'comprehensive-' : ''
+  return `${prefix}year-${year}`
+}
 export const practicePaperEditPath = (key: string) => '/practice/papers/' + encodeURIComponent(key) + '/edit'
-export const practiceComprehensivePaperPath = (key: string) =>
-  practiceOfficialComprehensivePath + '/' + encodeURIComponent(key)
 export const classPath = (id: number) => '/classes/' + id
 export const classSectionPath = (id: number, section: ClassSection) => `${classPath(id)}/${section}`
 export const calendarPath = (mode: CalendarMode) => '/calendar/' + mode

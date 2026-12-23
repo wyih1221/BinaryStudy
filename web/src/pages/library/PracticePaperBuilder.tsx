@@ -2,9 +2,9 @@ import { DropdownSelect } from '../../components/DropdownSelect'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { practiceAttemptUrl, practicePapersApi, practicePapersKey } from '../../api/practicePapers'
+import { practicePapersApi, practicePapersKey } from '../../api/practicePapers'
 import type { PracticePaper, PracticePaperDetail } from '../../api/practicePapers'
-import { practiceMinePath } from '../../lib/studyRoutes'
+import { practiceMinePath, practicePaperPath } from '../../lib/studyRoutes'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../lib/toast'
 
@@ -73,9 +73,9 @@ export function PracticePaperBuilder({ mode, selectedIds, filteredIds, catalogId
     if (!saved || pending) return
     setPending(true)
     try {
-      const { id } = await practicePapersApi.start(saved.key)
-      void client.invalidateQueries({ queryKey: practicePapersKey })
-      navigate(practiceAttemptUrl(id))
+      await practicePapersApi.start(saved.key)
+      await client.invalidateQueries({ queryKey: practicePapersKey })
+      navigate(practicePaperPath(saved.key))
     } catch (error) {
       toast(error instanceof Error ? error.message : '练习开启失败', 'error')
     } finally {

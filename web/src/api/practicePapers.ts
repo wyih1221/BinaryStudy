@@ -1,7 +1,6 @@
 import { questions } from '../data/questions'
 import type { AnswerRecord } from '../data/types'
 import { useAuth } from '../stores/auth'
-import { practiceAttemptPath } from '../lib/studyRoutes'
 import { request, USE_MOCK } from './http'
 
 export type GradingMode = 'instant' | 'after_submit'
@@ -37,6 +36,7 @@ export interface PracticePaper {
 export interface PracticeAttemptSummary {
   id: string
   paperKey: string
+  round: number
   count: number
   startedAt: number
   submittedAt: number | null
@@ -68,6 +68,9 @@ export interface PracticeWrittenAnswer {
 interface PracticePapers {
   all: PracticePaper
   years: PracticePaper[]
+  mixedYears: PracticePaper[]
+  comprehensiveAll: PracticePaper
+  comprehensiveYears: PracticePaper[]
   mine: PracticePaper[]
   attempts: PracticeAttemptSummary[]
 }
@@ -99,6 +102,7 @@ type DemoPaper = Omit<PracticePaper, 'editable' | 'timeLimitMinutes'> & {
 
 interface DemoPapers {
   mine: DemoPaper[]
+  lastPaperNumber?: number
   attempts: Array<Omit<PracticeAttempt, 'deadlineAt' | 'paper'> & {
     paper: Omit<DemoPaper, 'questionIds'>
     startedAt: number
@@ -122,21 +126,28 @@ function saveDemo(data: DemoPapers) {
 
 function demoSystemPapers() {
   const years = [...new Set(questions.flatMap((q) => q.year === undefined ? [] : [q.year]))].sort((a, b) => b - a)
-  return {
-    all: { key: 'all', title: '全部题目', count: questions.length, questionIds: questions.map((q) => q.id), timeLimitMinutes: null, editable: false },
-    years: years.map((year) => {
-      const items = questions.filter((q) => q.year === year).sort((a, b) =>
-        (a.number ?? Infinity) - (b.number ?? Infinity))
-      return {
-        key: `year-${year}`,
-        title: `${year} 年真题${items.every((q) => q.type === '单选题') ? ' · 选择题' : ''}`,
-        count: items.length,
-        questionIds: items.map((q) => q.id),
-        timeLimitMinutes: null,
-        editable: false,
-      }
-    }),
+  const choices = questions.filter((question) => question.type !== '综合题')
+  const written = questions.filter((question) => question.type === '综合题')
+  function demoPaper(key: string, title: string, items: typeof questions) {
+    return { key, title, count: items.length, questionIds: items.map((question) => question.id), timeLimitMinutes: null, editable: false }
   }
+  function byYear(items: typeof questions, prefix: string, label: string) {
+    return years.map((year) => demoPaper(`${prefix}year-${year}`, `${year} 年真题 · ${label}`,
+      items.filter((question) => question.year === year).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity))))
+      .filter((paper) => paper.count > 0)
+  }
+  return {
+    all: demoPaper('all', '全部题目', choices),
+    years: byYear(choices, '', '选择题'),
+    mixedYears: byYear(questions, 'mixed-', '全部'),
+    comprehensiveAll: demoPaper('comprehensive-all', '全部综合题', written),
+    comprehensiveYears: byYear(written, 'comprehensive-', '综合题'),
+  }
+}
+
+function nextDemoPaperKey(data: DemoPapers) {
+  data.lastPaperNumber = (data.lastPaperNumber ?? 0) + 1
+  return `mine-${data.lastPaperNumber}`
 }
 
 function demoAttempt(data: DemoPapers, id: string) {
@@ -153,6 +164,16 @@ export const practicePapersApi = {
   async list(): Promise<PracticePapers> {
     if (!USE_MOCK) return request('GET', papersPath)
     const { mine, attempts } = loadDemo()
+    const rounds = new Map<string, number>()
+    const history = attempts.slice().reverse().map(({ id, paper, answers, written, startedAt, submittedAt, resultDeleted }) => {
+      const round = (rounds.get(paper.key) ?? 0) + 1
+      rounds.set(paper.key, round)
+      return {
+        id, paperKey: paper.key, round, count: paper.count, startedAt, submittedAt, resultDeleted,
+        done: Object.keys(answers).length + Object.keys(written ?? {}).length,
+        correct: Object.values(answers).filter((answer) => answer.ok).length,
+      }
+    })
     return {
       ...demoSystemPapers(),
       mine: mine.map((paper) => ({
@@ -160,11 +181,7 @@ export const practicePapersApi = {
         timeLimitMinutes: paper.timeLimitMinutes ?? null,
         editable: !attempts.some((attempt) => attempt.paper.key === paper.key),
       })),
-      attempts: attempts.filter((attempt) => !attempt.resultDeleted).map(({ id, paper, answers, startedAt, submittedAt }) => ({
-        id, paperKey: paper.key, count: paper.count, startedAt, submittedAt,
-        done: Object.keys(answers).length,
-        correct: Object.values(answers).filter((answer) => answer.ok).length,
-      })),
+      attempts: history.reverse().filter((attempt) => !attempt.resultDeleted),
     }
   },
   async getPaper(key: string): Promise<PracticePaperDetail> {
@@ -192,7 +209,7 @@ export const practicePapersApi = {
       ids.length = input.randomCount
     }
     const paper: DemoPaper = {
-      key: `mine-${crypto.randomUUID()}`,
+      key: nextDemoPaperKey(data),
       title: input.title,
       count: ids.length,
       questionIds: ids,
@@ -243,7 +260,7 @@ export const practicePapersApi = {
     const base = source.title.trim().slice(0, 100 - suffix.length)
     const copy: DemoPaper = {
       ...source,
-      key: `mine-${crypto.randomUUID()}`,
+      key: nextDemoPaperKey(data),
       title: base + suffix,
       questionIds: [...source.questionIds],
       settings: source.settings ? structuredClone(source.settings) : undefined,
@@ -265,8 +282,8 @@ export const practicePapersApi = {
     const data = loadDemo()
     const active = data.attempts.find((item) => item.paper.key === key && !item.submitted)
     if (active) return { id: active.id }
-    const { all, years } = demoSystemPapers()
-    const source = [all, ...years, ...data.mine].find((item) => item.key === key)
+    const { all, years, mixedYears, comprehensiveAll, comprehensiveYears } = demoSystemPapers()
+    const source = [all, ...years, ...mixedYears, comprehensiveAll, ...comprehensiveYears, ...data.mine].find((item) => item.key === key)
     if (!source?.count) throw new Error('这套试卷暂无题目')
     const { questionIds, ...paper } = source as { questionIds: string[] } & PracticePaper
     const attemptIDs = [...questionIds]
@@ -307,8 +324,16 @@ export const practicePapersApi = {
     attempt.submittedAt = attempt.submittedAt ?? Date.now()
     saveDemo(data)
   },
-  saveWritten(id: string, questionId: string, parts: string[]) {
-    return request<PracticeWrittenAnswer | null>('PUT', writtenPath(id, questionId), { parts })
+  async saveWritten(id: string, questionId: string, parts: string[]): Promise<PracticeWrittenAnswer | null> {
+    if (!USE_MOCK) return request('PUT', writtenPath(id, questionId), { parts })
+    const data = loadDemo()
+    const attempt = demoAttempt(data, id)
+    const written = attempt.written ??= {}
+    const answer = parts.some((part) => part.trim()) ? { parts } : null
+    if (answer) written[questionId] = answer
+    else delete written[questionId]
+    saveDemo(data)
+    return answer
   },
   gradeWritten(id: string, questionId: string) {
     return request<PracticeWrittenGrade>('POST', writtenPath(id, questionId) + '/grade')
@@ -330,5 +355,8 @@ export function saveDemoPracticeAnswer(id: string, questionId: string, answer: A
   saveDemo(data)
 }
 
-export const practiceAttemptUrl = practiceAttemptPath
 export const practicePapersKey = ['practice-papers']
+export const practicePapersQuery = (userId: number | undefined) => ({
+  queryKey: [...practicePapersKey, userId],
+  queryFn: practicePapersApi.list,
+})
