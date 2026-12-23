@@ -57,6 +57,12 @@
   max-width: 420px;
 }
 
+.cardBrand {
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 12px;
+}
+
 .title, .sub {
   text-align: center;
 }
@@ -161,6 +167,10 @@
   .wrap {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
+  }
+
+  .wrap:has(.cardBrand) {
+    grid-template-rows: 1fr auto;
   }
 
   .wrap > :global(.bh-site-foot) {
