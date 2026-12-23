@@ -83,8 +83,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		unauthorized(c)
 		return nil, false
 	}
-	var active int
-	if err := db.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active); err != nil {
+	if err := checkAccountSession(ctx, db, owner, version); err != nil {
 		accountFailure(c, err)
 		return nil, false
 	}

@@ -654,6 +654,46 @@ class StreamTest(unittest.TestCase):
             response = self.client.post("/v7/stream", json=self.input)
         self.assertEqual("error", parse_sse(response.text)[-1][0])
 
+    def test_class_tool_uses_the_authenticated_gateway_in_both_v7_modes(self):
+        self.input["message"] = "查看这个班级的入班申请"
+        arguments = {"operation": "pending_requests", "class_id": 7}
+        denied = {"error": "当前账号无权执行此操作"}
+        final = {"content": denied["error"]}
+
+        async def fake_complete(_key, messages, tools, **_kwargs):
+            if messages[-1]["role"] == "user":
+                self.assertIn("query_class", [item["function"]["name"] for item in tools])
+                return tool_call("query_class", **arguments)
+            self.assertEqual(denied, json.loads(messages[-1]["content"]))
+            return final
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", await fake_complete(*args, **kwargs)
+
+        for endpoint in ("run", "stream"):
+            with self.subTest(endpoint=endpoint), patch("main.complete", side_effect=fake_complete), \
+                    patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.gateway_data", return_value=denied) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                self.assertEqual(200, response.status_code, response.text)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual(final["content"], result["message"])
+                access, path, request = gateway.await_args.args
+                gateway.assert_awaited_once()
+                self.assertEqual(self.input["noteAccess"]["token"], access.token)
+                self.assertEqual(("/classes", arguments), (path, request))
+
+    def test_expired_login_does_not_report_fortune_or_focus_writes(self):
+        denied = {"error": "登录状态已失效，请重新登录"}
+        for call in (tool_call("draw_fortune", subject="学习", wish="进步"),
+                     tool_call("mutate_focus", planned_minutes=25, actual_seconds=1500)):
+            with patch("main.complete", side_effect=[call, {"content": denied["error"]}]), \
+                    patch("main.gateway_data", return_value=denied):
+                response = self.client.post("/v7/run", json=self.input)
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertNotIn("fortuneMutated", response.json())
+            self.assertNotIn("focusMutated", response.json())
+
     def test_schedule_query_and_preview_v7(self):
         self.input["message"] = "添加编译原理，把计网老师改成王老师"
         changes = [

@@ -41,6 +41,12 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 		return nil, err
 	}
 	tools := &assistantNoteTools{port: listener.Addr().(*net.TCPAddr).Port}
+	server := &http.Server{Handler: tools.handler(db), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
+	go server.Serve(listener)
+	return tools, nil
+}
+
+func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 	mux := http.NewServeMux()
 	handle := func(path string, fn func(context.Context, *assistantNoteGrant, *http.Request) (any, error)) {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
@@ -52,13 +58,34 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
-			data, err := fn(ctx, value.(*assistantNoteGrant), r)
+			grant := value.(*assistantNoteGrant)
+			if err := checkAccountSession(ctx, db, grant.owner, grant.version); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					w.WriteHeader(http.StatusUnauthorized)
+				} else {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+				return
+			}
+			var conversationID int64
+			if err := db.QueryRowContext(ctx, "SELECT id FROM assistant_conversation WHERE id=? AND owner_id=?", grant.conversation, grant.owner).Scan(&conversationID); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					w.WriteHeader(http.StatusNotFound)
+				} else {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+				return
+			}
+			data, err := fn(ctx, grant, r)
 			var invalid diaryInputError
 			var mmInvalid mindMapInputError
 			var mmForbidden mindMapForbiddenError
 			var fortInvalid fortuneInputError
 			var focusInvalid focusInputError
+			var studyProblem studyError
 			switch {
+			case errors.As(err, &studyProblem):
+				w.WriteHeader(studyProblem.status)
 			case errors.Is(err, errScheduleConflict):
 				w.WriteHeader(http.StatusConflict)
 			case errors.As(err, &mmForbidden):
@@ -112,9 +139,10 @@ func startAssistantNoteTools(db *sql.DB) (*assistantNoteTools, error) {
 	handle("POST /practice-coach", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		return handleAssistantPracticeCoach(ctx, db, grant, r.Body)
 	})
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second}
-	go server.Serve(listener)
-	return tools, nil
+	handle("POST /classes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		return queryAssistantClass(ctx, db, grant.owner, r.Body)
+	})
+	return mux
 }
 
 func (tools *assistantNoteTools) grant(owner, version, conversation int64) (string, *assistantNoteGrant, func()) {

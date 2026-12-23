@@ -45,8 +45,7 @@ func studyEndpoint(db *sql.DB, secret []byte, status int, action studyAction) gi
 			return
 		}
 		defer tx.Rollback()
-		var active int
-		if err = tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL", owner, version).Scan(&active); err != nil {
+		if err = checkAccountSession(ctx, tx, owner, version); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				unauthorized(c)
 			} else {
@@ -128,20 +127,24 @@ func requireClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64,
 	if err != nil {
 		return 0, "", err
 	}
-	lock := c.Request.Method != http.MethodGet
+	role, err := requireStudyRole(ctx, tx, classID, userID, manage, c.Request.Method != http.MethodGet)
+	return classID, role, err
+}
+
+func requireStudyRole(ctx context.Context, tx *sql.Tx, classID, userID int64, manage, lock bool) (string, error) {
 	if lock {
-		if err = lockStudyClass(ctx, tx, classID); err != nil {
-			return 0, "", err
+		if err := lockStudyClass(ctx, tx, classID); err != nil {
+			return "", err
 		}
 	}
 	role, err := studyRole(ctx, tx, classID, userID, lock)
 	if err != nil {
-		return 0, "", err
+		return "", err
 	}
 	if role == "" || (manage && !managesClass(role)) {
-		return 0, "", forbiddenStudy()
+		return "", forbiddenStudy()
 	}
-	return classID, role, nil
+	return role, nil
 }
 
 func classRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -187,15 +190,22 @@ func createStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 }
 
 func listStudyClasses(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	keyword := strings.TrimSpace(c.Query("name"))
 	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
-	if err != nil || page < 1 || page > 10000 || utf8.RuneCountInString(keyword) > 100 {
+	if err != nil {
+		return nil, invalidStudy("请检查搜索或分页参数")
+	}
+	return searchStudyClasses(ctx, tx, userID, c.Query("name"), page, c.Query("mine") == "true")
+}
+
+func searchStudyClasses(ctx context.Context, tx *sql.Tx, userID int64, keyword string, page int, mine bool) (any, error) {
+	keyword = strings.TrimSpace(keyword)
+	if page < 1 || page > 10000 || utf8.RuneCountInString(keyword) > 100 {
 		return nil, invalidStudy("请检查搜索或分页参数")
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT c.id,c.name,c.description,COALESCE(m.role,''),"+
 		"(SELECT COUNT(*) FROM study_class_member n JOIN "+userTable+" u ON u.id=n.user_id AND u.deleted_at IS NULL WHERE n.class_id=c.id) "+
 		"FROM study_class c LEFT JOIN study_class_member m ON m.class_id=c.id AND m.user_id=? "+
-		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) ORDER BY c.id DESC LIMIT 21 OFFSET ?", userID, keyword, c.Query("mine") == "true", (page-1)*20)
+		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) ORDER BY c.id DESC LIMIT 21 OFFSET ?", userID, keyword, mine, (page-1)*20)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +231,15 @@ func listStudyClasses(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 }
 
 func readStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	id, role, err := requireClass(c, ctx, tx, userID, false)
+	id, err := studyID(c, "classID")
+	if err != nil {
+		return nil, err
+	}
+	return studyClassDetail(ctx, tx, id, userID)
+}
+
+func studyClassDetail(ctx context.Context, tx *sql.Tx, id, userID int64) (any, error) {
+	role, err := requireStudyRole(ctx, tx, id, userID, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -293,8 +311,15 @@ func joinStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 }
 
 func listStudyRequests(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	classID, _, err := requireClass(c, ctx, tx, userID, true)
+	classID, err := studyID(c, "classID")
 	if err != nil {
+		return nil, err
+	}
+	return pendingStudyRequests(ctx, tx, classID, userID)
+}
+
+func pendingStudyRequests(ctx context.Context, tx *sql.Tx, classID, userID int64) (any, error) {
+	if _, err := requireStudyRole(ctx, tx, classID, userID, true, false); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT j.id,j.user_id,u.username,j.created_at FROM study_class_join j JOIN "+userTable+" u ON u.id=j.user_id AND u.deleted_at IS NULL WHERE j.class_id=? AND j.status='pending' ORDER BY j.id", classID)

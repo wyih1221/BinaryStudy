@@ -45,12 +45,7 @@ func newScheduleID() string {
 }
 
 func verifyAssistantOwner(ctx context.Context, db *sql.DB, owner, version int64) error {
-	var exists int
-	err := db.QueryRowContext(
-		ctx,
-		"SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL",
-		owner, version,
-	).Scan(&exists)
+	err := checkAccountSession(ctx, db, owner, version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return diaryInputError("登录状态已失效")
 	}
