@@ -40,6 +40,7 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 	if err := decoder.Decode(&req); err != nil {
 		return nil, fortuneInputError("请求格式无效")
 	}
+	auditAssistantOperation(ctx, req.Action, "list", "draw")
 	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
 		return nil, err
 	}
@@ -136,6 +137,9 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
+		if event := assistantAuditFromContext(ctx); event != nil {
+			event.targetID("fortune_draw", id, "applied")
+		}
 		var totalAll int
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM fortune_draw WHERE owner_id=?", grant.owner).Scan(&totalAll); err != nil {
 			return nil, err
@@ -157,6 +161,7 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 	if err := decoder.Decode(&req); err != nil {
 		return nil, focusInputError("请求格式无效")
 	}
+	auditAssistantOperation(ctx, req.Action, "list", "create")
 	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
 		return nil, err
 	}
@@ -283,6 +288,9 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 		id, err := result.LastInsertId()
 		if err != nil {
 			return nil, err
+		}
+		if event := assistantAuditFromContext(ctx); event != nil {
+			event.targetID("focus_session", id, "applied")
 		}
 		return map[string]any{
 			"session": focusSession{

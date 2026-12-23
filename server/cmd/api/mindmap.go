@@ -64,9 +64,9 @@ var (
 func mindMapRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/mind-maps", mindMapEndpoint(db, secret, http.StatusOK, mindMapList))
 	router.GET("/api/mind-maps/:id", mindMapEndpoint(db, secret, http.StatusOK, mindMapGet))
-	router.POST("/api/mind-maps", mindMapEndpoint(db, secret, http.StatusCreated, mindMapCreate))
-	router.PUT("/api/mind-maps/:id", mindMapEndpoint(db, secret, http.StatusOK, mindMapUpdate))
-	router.DELETE("/api/mind-maps/:id", mindMapEndpoint(db, secret, http.StatusOK, mindMapDelete))
+	router.POST("/api/mind-maps", auditAssistantBusinessWrite("mindmap", "create", mindMapEndpoint(db, secret, http.StatusCreated, mindMapCreate)))
+	router.PUT("/api/mind-maps/:id", auditAssistantBusinessWrite("mindmap", "update", mindMapEndpoint(db, secret, http.StatusOK, mindMapUpdate)))
+	router.DELETE("/api/mind-maps/:id", auditAssistantBusinessWrite("mindmap", "delete", mindMapEndpoint(db, secret, http.StatusOK, mindMapDelete)))
 }
 
 func mindMapEndpoint(db *sql.DB, secret []byte, status int, action diaryAction) gin.HandlerFunc {
@@ -351,6 +351,9 @@ func mindMapCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 	id, err := insertPersonalMindMap(ctx, db, owner, title, subject, chapter, tags, data)
 	if err != nil {
 		return nil, err
+	}
+	if event := assistantAuditFromContext(ctx); event != nil {
+		event.targetID("mindmap", id, "applied")
 	}
 	item, err := readMindMapDetail(ctx, db, owner, id)
 	if err != nil {

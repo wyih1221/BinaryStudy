@@ -258,7 +258,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	if len(compact) > 0 {
 		through = compact[len(compact)-1].ID
 	}
-	activity, err = readAssistantActivity(ctx, db, owner, time.Now())
+	activityStarted := time.Now()
+	activity, err = readAssistantActivity(ctx, db, owner, activityStarted)
 	if err != nil {
 		accountFailure(c, err)
 		return nil, false
@@ -304,6 +305,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		run["compact"] = compact
 	}
 	token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID, input.DraftEntryIDs...)
+	activityAudit := assistantAuditEvent{Source: "turn_context", Resource: "activity", Operation: "today_activity",
+		ActorID: owner, ConversationID: conversation.ID, TraceID: scope.traceID}
+	activityAudit.finish(http.StatusOK, activityStarted)
 	grant = scope
 	revoke = revokeFn
 	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}

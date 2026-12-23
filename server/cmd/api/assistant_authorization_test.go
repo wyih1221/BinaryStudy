@@ -19,6 +19,7 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires a migrated, isolated MySQL assistant authorization fixture")
 	}
+	readAudit := captureAssistantAudit(t)
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,10 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	web := gin.New()
 	classRoutes(web, db, secret)
 	diaryRoutes(web, db, secret)
+	scheduleRoutes(web, db, secret)
+	focusRoutes(web, db, secret)
+	fortuneRoutes(web, db, secret)
+	mindMapRoutes(web, db, secret)
 	assistantConversationRoutes(web, db, secret)
 	request := func(handler http.Handler, token, method, path, body string, want int) string {
 		t.Helper()
@@ -127,6 +132,13 @@ func TestAssistantToolAuthorization(t *testing.T) {
 		t.Fatalf("owner did not receive their note: %s", body)
 	}
 	request(gateway, outsider.tool, "POST", "/notes", readNote, http.StatusNotFound)
+	search := `{"operation":"search","query":"private-test-note"}`
+	if mine := request(gateway, owner.tool, "POST", "/notes", search, http.StatusOK); !strings.Contains(mine, "private-test-note") {
+		t.Fatalf("owner search did not receive its note: %s", mine)
+	}
+	if theirs := request(gateway, outsider.tool, "POST", "/notes", search, http.StatusOK); !strings.Contains(theirs, `"notes":[]`) {
+		t.Fatalf("search exposed another user's note: %s", theirs)
+	}
 	request(gateway, "", "POST", "/notes", readNote, http.StatusUnauthorized)
 	prepare(outsider.login, owner.conversation, outsider.model, http.StatusNotFound)
 	wrongConversation, _, revoke := tools.grant(outsider.id, 0, owner.conversation)
@@ -143,6 +155,50 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	mapDetail := fmt.Sprintf(`{"operation":"detail","id":%d}`, mapID)
 	if body := request(gateway, owner.tool, "POST", "/mindmaps", mapDetail, http.StatusOK); !strings.Contains(body, "updated fixture") {
 		t.Fatalf("map owner did not receive the updated map: %s", body)
+	}
+	request(gateway, outsider.tool, "POST", "/mindmaps", mapDetail, http.StatusNotFound)
+	mapURL := fmt.Sprintf("/api/mind-maps/%d", mapID)
+	request(web, outsider.login, "DELETE", mapURL, "", http.StatusNotFound)
+	request(web, owner.login, "DELETE", mapURL, "", http.StatusOK)
+
+	const tableID = "deadbeef01234567"
+	schedule := `{"revision":0,"document":{"active":"deadbeef01234567","tables":[{"id":"deadbeef01234567","name":"fixture-private-schedule","startDate":"2026-01-05","weeks":1,"periods":[{"start":"08:00","end":"08:45"}],"daysOff":[],"courses":[{"id":"deadbeef01234568","name":"fixture-private-course","color":"#334455","meetings":[{"day":6,"start":1,"end":1,"weeks":[1],"room":"fixture-private-room"}]}]}]}}`
+	request(web, owner.login, "PUT", "/api/schedule", schedule, http.StatusOK)
+	detail := fmt.Sprintf(`{"operation":"table_detail","table_id":%q}`, tableID)
+	if mine := request(gateway, owner.tool, "POST", "/schedule", detail, http.StatusOK); !strings.Contains(mine, "fixture-private-schedule") {
+		t.Fatalf("owner detail did not return schedule: %s", mine)
+	}
+	request(gateway, outsider.tool, "POST", "/schedule", detail, http.StatusBadRequest)
+	calendar := `{"date":"2026-01-10"}`
+	if mine := request(gateway, owner.tool, "POST", "/calendar", calendar, http.StatusOK); !strings.Contains(mine, "fixture-private-course") || !strings.Contains(mine, "private-test-note") {
+		t.Fatalf("owner calendar omitted data: %s", mine)
+	}
+	if theirs := request(gateway, outsider.tool, "POST", "/calendar", calendar, http.StatusOK); strings.Contains(theirs, "fixture-private-course") || strings.Contains(theirs, "private-test-note") {
+		t.Fatalf("calendar exposed another user's data: %s", theirs)
+	}
+
+	for _, tc := range []struct{ tool, body, resultKey, businessPath, marker string }{
+		{"focus", `{"action":"create","label":"fixture-private-focus","plannedMinutes":25,"actualSeconds":120,"status":"completed"}`, "session", "/api/focus/sessions", "fixture-private-focus"},
+		{"fortune", `{"action":"draw","subject":"fixture-private-fortune","wish":"fixture-private-wish"}`, "draw", "/api/fortune/draws", "fixture-private-fortune"},
+	} {
+		path := "/" + tc.tool
+		var created struct{ ID int64 }
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(request(gateway, owner.tool, "POST", path, tc.body, http.StatusOK)), &result); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(result[tc.resultKey], &created); err != nil || created.ID < 1 {
+			t.Fatalf("tool creation did not return ID: %v", err)
+		}
+		if body := request(gateway, owner.tool, "POST", path, `{"action":"list"}`, http.StatusOK); !strings.Contains(body, tc.marker) {
+			t.Fatalf("owner list did not return record: %s", body)
+		}
+		if body := request(gateway, outsider.tool, "POST", path, `{"action":"list"}`, http.StatusOK); strings.Contains(body, tc.marker) {
+			t.Fatalf("another user received a private record: %s", body)
+		}
+		url := fmt.Sprintf("%s/%d", tc.businessPath, created.ID)
+		request(web, outsider.login, "DELETE", url, "", http.StatusNotFound)
+		request(web, owner.login, "DELETE", url, "", http.StatusOK)
 	}
 
 	classID := responseID(request(web, owner.login, "POST", "/api/classes", `{"name":"Authorization fixture"}`, http.StatusCreated))
@@ -184,15 +240,33 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	request(web, owner.login, "PATCH", fmt.Sprintf("%s/members/%d", classPath, helper.id), `{"role":"member"}`, http.StatusOK)
 	classTool(helper.tool, "pending_requests", http.StatusForbidden)
 	classTool(helper.tool, "detail", http.StatusOK)
+	leaderboard := fmt.Sprintf(`{"operation":"leaderboard","scope":"class","class_id":%d}`, classID)
+	request(gateway, member.tool, "POST", "/stats", leaderboard, http.StatusOK)
+	request(gateway, outsider.tool, "POST", "/stats", leaderboard, http.StatusForbidden)
 
 	request(web, member.login, "DELETE", fmt.Sprintf("/api/assistant/conversations/%d", member.conversation), "", http.StatusOK)
 	classTool(member.tool, "detail", http.StatusNotFound)
 	outsider.revoke()
 	classTool(outsider.tool, "mine", http.StatusUnauthorized)
 	exec("UPDATE "+userTable+" SET session_version=session_version+1 WHERE id=?", owner.id)
-	for _, path := range []string{"/notes", "/schedule", "/calendar", "/mindmaps", "/fortune", "/focus", "/practice-mistakes", "/practice-coach", "/classes",
-		"/questions", "/practice", "/note-list", "/stats"} {
-		request(gateway, owner.tool, "POST", path, "{}", http.StatusUnauthorized)
+	for _, resource := range assistantGatewayResources {
+		request(gateway, owner.tool, "POST", "/"+resource, "{}", http.StatusUnauthorized)
 	}
 	request(web, owner.login, "GET", classPath, "", http.StatusUnauthorized)
+	var allow, refuse bool
+	events, rawAudit := readAudit()
+	for _, e := range events {
+		if e.Resource == "notes" && e.Operation == "read" && hasAssistantAuditTarget(e, "note", fmt.Sprint(noteID), "") {
+			allow = allow || (e.ActorID == owner.id && e.ConversationID == owner.conversation && e.Status == 200 && e.TraceID != "")
+			refuse = refuse || (e.ActorID == outsider.id && e.Status == 404 && e.Result == "not_found_or_denied")
+		}
+	}
+	if !allow || !refuse {
+		t.Fatalf("missing authorized or denied note audit: allowed=%v refused=%v", allow, refuse)
+	}
+	for _, secret := range []string{owner.login, owner.tool, "account-owned-content", "private-test-note", "fixture-private-wish", "fixture-private-focus", "fixture-private-room"} {
+		if strings.Contains(rawAudit, secret) {
+			t.Fatal("structured audit included credentials or private content")
+		}
+	}
 }

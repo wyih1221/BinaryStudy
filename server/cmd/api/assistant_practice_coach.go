@@ -41,6 +41,7 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	if err := decoder.Decode(&input); err != nil || (input.Operation != "inspect" && input.Operation != "create") {
 		return nil, diaryInputError("复练操作无效")
 	}
+	auditAssistantOperation(ctx, input.Operation, "inspect", "create")
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -59,6 +60,14 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 		return nil, err
 	}
 	if input.Operation == "inspect" || snapshot.Target == nil {
+		if event := assistantAuditFromContext(ctx); event != nil {
+			if snapshot.Latest != nil {
+				event.targetKey("paper", snapshot.Latest.PaperKey, "")
+			}
+			if input.Operation == "create" {
+				event.Result = "no_change"
+			}
+		}
 		return snapshot, nil
 	}
 
@@ -82,6 +91,9 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
+	}
+	if event := assistantAuditFromContext(ctx); event != nil {
+		event.targetKey("paper", paper.Key, "applied")
 	}
 	return coachSnapshot{
 		Latest:   &coachPractice{coachTarget: *target, PaperKey: paper.Key},

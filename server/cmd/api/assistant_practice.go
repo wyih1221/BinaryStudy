@@ -32,6 +32,7 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 	if err := decoder.Decode(&input); err != nil || (input.Period != "recent" && input.Period != "today") {
 		return nil, diaryInputError("错题查询范围无效")
 	}
+	auditAssistantOperation(ctx, input.Period, "recent", "today")
 	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
 		return nil, err
 	}

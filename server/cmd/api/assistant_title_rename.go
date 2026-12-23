@@ -275,6 +275,7 @@ func assistantRenameAction(db *sql.DB) accountAction {
 			badAccountInput(c, "请选择确认、取消或重新预览改名")
 			return nil
 		}
+		auditAssistantOperation(ctx, input.Action, "confirm", "cancel", "retry")
 		messageID, _ := strconv.ParseInt(c.Param("messageId"), 10, 64)
 		conversationID := assistantConversationID(c)
 		tx, err := db.BeginTx(ctx, nil)
@@ -345,6 +346,13 @@ func assistantRenameAction(db *sql.DB) accountAction {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		result := "no_change"
+		if changed {
+			result = "processed"
+		} else if input.Revision != plan.Revision {
+			result = "stale_or_replayed"
+		}
+		auditAssistantPlan(assistantAuditFromContext(ctx), message, result)
 		c.JSON(http.StatusOK, response{Data: message})
 		return nil
 	}

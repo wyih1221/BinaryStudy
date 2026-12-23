@@ -20,6 +20,10 @@ func queryAssistantClass(ctx context.Context, db *sql.DB, owner int64, body io.R
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, invalidStudy("请检查班级查询参数")
 	}
+	auditAssistantOperation(ctx, input.Operation, "mine", "detail", "pending_requests")
+	if event := assistantAuditFromContext(ctx); event != nil && input.Operation != "mine" {
+		event.targetID("class", input.ClassID, "")
+	}
 	if (input.Operation == "detail" || input.Operation == "pending_requests") && input.ClassID < 1 {
 		return nil, invalidStudy("请选择有效班级")
 	}

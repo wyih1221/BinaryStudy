@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -23,6 +22,7 @@ type assistantNoteTools struct {
 type assistantNoteGrant struct {
 	owner, version, conversation int64
 	draftEntryIDs                []int64
+	traceID                      string
 	reads                        sync.Map
 }
 
@@ -53,30 +53,33 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 	mux := http.NewServeMux()
 	handle := func(path string, fn func(context.Context, *assistantNoteGrant, *http.Request) (any, error)) {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			event := &assistantAuditEvent{Source: "tool", Resource: strings.TrimPrefix(path, "POST /")}
+			started, status := time.Now(), http.StatusInternalServerError
+			defer func() { event.finish(status, started) }()
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			value, granted := tools.grants.Load(token)
 			if !ok || !granted {
-				w.WriteHeader(http.StatusUnauthorized)
+				status = http.StatusUnauthorized
+				w.WriteHeader(status)
 				return
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), assistantAuditContextKey{}, event), 5*time.Second)
 			defer cancel()
 			grant := value.(*assistantNoteGrant)
+			event.ActorID, event.ConversationID, event.TraceID = grant.owner, grant.conversation, grant.traceID
 			if err := checkAccountSession(ctx, db, grant.owner, grant.version); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					w.WriteHeader(http.StatusUnauthorized)
-				} else {
-					w.WriteHeader(http.StatusInternalServerError)
+					status = http.StatusUnauthorized
 				}
+				w.WriteHeader(status)
 				return
 			}
 			var conversationID int64
 			if err := db.QueryRowContext(ctx, "SELECT id FROM assistant_conversation WHERE id=? AND owner_id=?", grant.conversation, grant.owner).Scan(&conversationID); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					w.WriteHeader(http.StatusNotFound)
-				} else {
-					w.WriteHeader(http.StatusInternalServerError)
+					status = http.StatusNotFound
 				}
+				w.WriteHeader(status)
 				return
 			}
 			data, err := fn(ctx, grant, r)
@@ -89,22 +92,24 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			var customInvalid customInputError
 			switch {
 			case errors.As(err, &studyProblem):
-				w.WriteHeader(studyProblem.status)
+				status = studyProblem.status
 			case errors.Is(err, errScheduleConflict):
-				w.WriteHeader(http.StatusConflict)
+				status = http.StatusConflict
 			case errors.As(err, &mmForbidden):
-				w.WriteHeader(http.StatusForbidden)
+				status = http.StatusForbidden
 			case errors.Is(err, sql.ErrNoRows):
-				w.WriteHeader(http.StatusNotFound)
+				status = http.StatusNotFound
 			case errors.As(err, &invalid) || errors.As(err, &mmInvalid) || errors.As(err, &fortInvalid) || errors.As(err, &focusInvalid) || errors.As(err, &customInvalid):
-				w.WriteHeader(http.StatusBadRequest)
-			case err != nil:
-				log.Printf("assistant tool %s: %v", r.URL.Path, err)
-				w.WriteHeader(http.StatusInternalServerError)
-			default:
+				status = http.StatusBadRequest
+			case err == nil:
+				status = http.StatusOK
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(data)
+				if err := json.NewEncoder(w).Encode(data); err != nil {
+					event.Result = "response_error"
+				}
+				return
 			}
+			w.WriteHeader(status)
 		})
 	}
 	handle("POST /notes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
@@ -113,6 +118,10 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&query); err != nil {
 			return nil, diaryInputError("请求格式无效")
+		}
+		auditAssistantOperation(ctx, query.Operation, "search", "read", "recent")
+		if query.Operation == "read" {
+			assistantAuditFromContext(ctx).targetID("note", query.ID, "")
 		}
 		switch query.Operation {
 		case "search":
@@ -159,7 +168,7 @@ func (tools *assistantNoteTools) grant(owner, version, conversation int64, draft
 	var random [32]byte
 	rand.Read(random[:])
 	token := hex.EncodeToString(random[:])
-	grant := &assistantNoteGrant{owner: owner, version: version, conversation: conversation, draftEntryIDs: draftEntryIDs}
+	grant := &assistantNoteGrant{owner: owner, version: version, conversation: conversation, draftEntryIDs: draftEntryIDs, traceID: rand.Text()}
 	tools.grants.Store(token, grant)
 	return token, grant, func() { tools.grants.Delete(token) }
 }
@@ -267,6 +276,9 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 		FROM diary_entry`+where, args...).Scan(&id, &title, &date, &entryTime, &updated, &body, &tags, &mood, &paper)
 	if err != nil {
 		return nil, err
+	}
+	if event := assistantAuditFromContext(ctx); event != nil && query.Operation == "recent" {
+		event.targetID("note", id, "")
 	}
 	if query.Scope != "deleted" {
 		grant.reads.LoadOrStore(id, utcWall(updated))

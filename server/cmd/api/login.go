@@ -101,7 +101,13 @@ func authenticate(c *gin.Context, secret []byte) (int64, int64, bool) {
 	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	id, idErr := strconv.ParseInt(claims.Subject, 10, 64)
-	return id, claims.Version, err == nil && idErr == nil && id > 0 && claims.Version >= 0
+	valid := err == nil && idErr == nil && id > 0 && claims.Version >= 0
+	if valid {
+		if event := assistantAuditFromContext(c.Request.Context()); event != nil {
+			event.ActorID = id
+		}
+	}
+	return id, claims.Version, valid
 }
 
 func unauthorized(c *gin.Context) {

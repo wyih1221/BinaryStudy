@@ -58,8 +58,8 @@ type focusSummaryRow struct {
 
 func focusRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/focus/sessions", focusEndpoint(db, secret, http.StatusOK, focusList))
-	router.POST("/api/focus/sessions", focusEndpoint(db, secret, http.StatusCreated, focusCreate))
-	router.DELETE("/api/focus/sessions/:id", focusEndpoint(db, secret, http.StatusOK, focusDelete))
+	router.POST("/api/focus/sessions", auditAssistantBusinessWrite("focus_session", "create", focusEndpoint(db, secret, http.StatusCreated, focusCreate)))
+	router.DELETE("/api/focus/sessions/:id", auditAssistantBusinessWrite("focus_session", "delete", focusEndpoint(db, secret, http.StatusOK, focusDelete)))
 }
 
 func focusEndpoint(db *sql.DB, secret []byte, status int, action diaryAction) gin.HandlerFunc {
@@ -325,6 +325,9 @@ func focusCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	id, err := result.LastInsertId()
 	if err != nil {
 		return nil, err
+	}
+	if event := assistantAuditFromContext(ctx); event != nil {
+		event.targetID("focus_session", id, "applied")
 	}
 
 	var session focusSession
