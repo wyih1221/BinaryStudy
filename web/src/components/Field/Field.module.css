@@ -1,3 +1,8 @@
+/*
+ * From Uiverse.io by JohnnyCSilva - https://uiverse.io/JohnnyCSilva/bad-cheetah-74
+ * MIT License, Copyright (c) JohnnyCSilva (João Silva)
+ */
+
 .field {
   display: flex;
   flex-direction: column;
@@ -36,6 +41,56 @@
   inset-block: 0;
   display: flex;
   align-items: center;
+}
+
+.fieldWithLeading {
+  margin-bottom: 0;
+}
+
+.fieldWithLeading .label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.leadingControl:global(.bs-input-shell) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding-inline: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  transition: border-color .2s ease-in-out, box-shadow .2s ease-in-out;
+}
+
+.leadingControl:focus-within {
+  border-color: var(--sky);
+}
+
+.leadingControl:has(.input[aria-invalid='true']) {
+  border-color: var(--err);
+}
+
+.leadingIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--ink);
+}
+
+.leadingControl .input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.leadingControl .trailing {
+  position: static;
+  flex: none;
 }
 
 .error {

@@ -1,3 +1,8 @@
+/*
+ * From Uiverse.io by JohnnyCSilva - https://uiverse.io/JohnnyCSilva/bad-cheetah-74
+ * MIT License, Copyright (c) JohnnyCSilva (João Silva)
+ */
+
 .wrap {
   position: relative;
   min-height: 100svh;
@@ -104,6 +109,49 @@
   box-shadow: none;
 }
 
+.formContent {
+  background: var(--cream);
+}
+
+.formCard {
+  max-width: 450px;
+  padding: 30px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--paper);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.formCard .foot a,
+.forgotLink {
+  color: var(--sky);
+  font-weight: 600;
+}
+
+.forgotLink {
+  align-self: flex-end;
+  font-size: 14px;
+}
+
+.forgotLink:hover {
+  text-decoration: underline;
+}
+
+.formCard button[type='submit'] {
+  height: 50px;
+  margin-top: 10px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @media (max-width: 1023px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
@@ -121,6 +169,12 @@
   }
 
   .content {
+    padding: 24px 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  .formCard {
     padding: 24px 20px;
   }
 }

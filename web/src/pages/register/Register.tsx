@@ -8,7 +8,8 @@ import { authApi } from '../../api/auth'
 import { ApiError } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import { AuthFieldIcon, AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import authStyles from '../../layouts/AuthLayout.module.css'
 import { useAuth } from '../../stores/auth'
 import styles from './Register.module.css'
 
@@ -68,6 +69,7 @@ export function RegisterPage() {
     <AuthLayout
       title="创建账号"
       subtitle="开始记录你的复习进度"
+      formCard
       passwordLength={Math.max(watch('password').length, watch('confirm').length)}
       showPassword={showPassword}
       footer={
@@ -77,9 +79,10 @@ export function RegisterPage() {
         </>
       }
     >
-      <form onSubmit={handleSubmit((values) => signup.mutate(values))} noValidate>
+      <form className={authStyles.form} onSubmit={handleSubmit((values) => signup.mutate(values))} noValidate>
         <Field
           label="用户名"
+          leading={<AuthFieldIcon kind="user" />}
           placeholder="2～20 个字符"
           autoComplete="username"
           error={errors.username?.message}
@@ -87,6 +90,7 @@ export function RegisterPage() {
         />
         <Field
           label="邮箱"
+          leading={<AuthFieldIcon kind="email" />}
           type="email"
           placeholder="用于找回密码"
           autoComplete="email"
@@ -95,6 +99,7 @@ export function RegisterPage() {
         />
         <Field
           label="密码"
+          leading={<AuthFieldIcon kind="password" />}
           type={showPassword ? 'text' : 'password'}
           trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
           placeholder="至少 6 位"
@@ -104,6 +109,7 @@ export function RegisterPage() {
         />
         <Field
           label="确认密码"
+          leading={<AuthFieldIcon kind="password" />}
           type={showPassword ? 'text' : 'password'}
           placeholder="再输入一次"
           autoComplete="new-password"

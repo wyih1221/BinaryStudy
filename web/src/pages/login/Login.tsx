@@ -8,7 +8,8 @@ import { authApi } from '../../api/auth'
 import { ApiError, USE_MOCK } from '../../api/http'
 import { Button } from '../../components/Button/Button'
 import { Field } from '../../components/Field/Field'
-import { AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import { AuthFieldIcon, AuthLayout, PasswordVisibility } from '../../layouts/AuthLayout'
+import authStyles from '../../layouts/AuthLayout.module.css'
 import { useAuth } from '../../stores/auth'
 import styles from './Login.module.css'
 
@@ -51,20 +52,21 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="欢迎回来"
+      formCard
       showThemeToggle={false}
       passwordLength={watch('password').length}
       showPassword={showPassword}
       footer={
         <>
-          <Link to="/forgot">忘记密码</Link>
-          <span>·</span>
-          <Link to="/register">还没有账号？去注册</Link>
+          <span>还没有账号？</span>
+          <Link to="/register">去注册</Link>
         </>
       }
     >
-      <form onSubmit={handleSubmit((values) => login.mutate(values))} noValidate>
+      <form className={authStyles.form} onSubmit={handleSubmit((values) => login.mutate(values))} noValidate>
         <Field
           label="邮箱或用户名"
+          leading={<AuthFieldIcon kind="email" />}
           placeholder="miyan@example.com"
           autoComplete="username"
           error={errors.identifier?.message}
@@ -72,6 +74,7 @@ export function LoginPage() {
         />
         <Field
           label="密码"
+          leading={<AuthFieldIcon kind="password" />}
           type={showPassword ? 'text' : 'password'}
           trailing={<PasswordVisibility visible={showPassword} toggle={() => setShowPassword(!showPassword)} />}
           placeholder="至少 6 位"
@@ -79,6 +82,7 @@ export function LoginPage() {
           error={errors.password?.message}
           {...register('password')}
         />
+        <Link className={authStyles.forgotLink} to="/forgot">忘记密码</Link>
 
         {errors.root?.message ? (
           <p className={styles.rootError} role="alert">
