@@ -143,6 +143,10 @@
   background: var(--paper);
 }
 
+.formCard:has(.cardBrand) {
+  background: transparent;
+}
+
 .form {
   display: flex;
   flex-direction: column;

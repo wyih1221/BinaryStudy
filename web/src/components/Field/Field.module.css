@@ -130,7 +130,7 @@ html .waveControl .waveInput:focus {
 }
 
 .waveInput:is(:autofill, :-webkit-autofill) {
-  box-shadow: 0 0 0 100px var(--paper) inset !important;
+  box-shadow: 0 0 0 100px var(--cream) inset !important;
   -webkit-text-fill-color: var(--ink);
 }
 
