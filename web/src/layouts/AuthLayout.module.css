@@ -8,7 +8,12 @@
   min-height: 100svh;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1fr auto;
   background: var(--paper);
+}
+
+.wrap > :global(.bh-site-foot) {
+  grid-column: 1 / -1;
 }
 
 .art {
@@ -70,15 +75,12 @@
   margin-bottom: 30px;
 }
 
-.foot, .meta {
+.foot {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.foot {
   margin-top: 20px;
   color: var(--ink-faint);
   font-size: 14px;
@@ -155,7 +157,7 @@
 @media (max-width: 1023px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto 1fr auto;
   }
 
   .art {

@@ -53,11 +53,9 @@ export function AuthLayout({
           {children}
           {footer ? <div className={styles.foot}>{footer}</div> : null}
         </div>
-        <div className={styles.meta}>
-          {showThemeToggle ? <ThemeToggle /> : null}
-          <SiteFooter />
-        </div>
+        {showThemeToggle ? <ThemeToggle /> : null}
       </section>
+      <SiteFooter />
     </main>
   )
 }
