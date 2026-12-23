@@ -35,9 +35,9 @@
 
 .comboMenu {
   min-width: 176px;
-  padding: 4px 0;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
+  overflow: hidden;
   background: var(--paper);
   box-shadow: var(--shadow-float);
   display: grid;
@@ -58,6 +58,14 @@
   gap: 8px;
   cursor: pointer;
   text-align: left;
+}
+
+.comboMenu > .comboOpt:first-child {
+  padding-top: 11px;
+}
+
+.comboMenu > .comboOpt:last-child {
+  padding-bottom: 11px;
 }
 
 .comboOpt:hover,
