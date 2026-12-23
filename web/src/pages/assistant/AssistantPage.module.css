@@ -2036,6 +2036,10 @@
     transition: opacity 0.2s ease-out, visibility 0s linear 0s;
   }
 
+  .workspace[data-drawer-open='true'] .drawerBackdrop:active {
+    transform: none;
+  }
+
   .feed {
     margin-bottom: 50px;
     padding: 12px 12px 82px;
