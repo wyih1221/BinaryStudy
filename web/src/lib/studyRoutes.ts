@@ -104,11 +104,11 @@ export function legacyStudyPath(path: string, search: string) {
       const mine = params.get('tab') === 'mine'
       params.delete('tab')
       if (mine) params.delete('kind')
-      else if (!params.has('kind')) params.set('kind', 'choice')
+      else if (!params.has('kind')) params.set('kind', 'all')
       return withSearch(mine ? practiceMinePath : practiceOfficialPath, params)
     }
     case practiceOfficialPath:
-      return params.has('kind') || params.get('mode') === 'redo-all' ? null : practiceOfficialListPath('choice', params)
+      return params.has('kind') || params.get('mode') === 'redo-all' ? null : practiceOfficialListPath('all', params)
     case practiceOfficialComprehensivePath:
       return practiceOfficialListPath('comprehensive', params)
     case practiceMinePath:

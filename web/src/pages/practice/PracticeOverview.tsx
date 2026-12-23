@@ -59,7 +59,7 @@ function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
   )
 }
 
-export function PracticeOverview({ section, paperId, kind = 'choice' }: {
+export function PracticeOverview({ section, paperId, kind = 'all' }: {
   section: string | null
   paperId?: string
   kind?: PracticePaperKind
@@ -374,7 +374,7 @@ export function PracticeOverview({ section, paperId, kind = 'choice' }: {
                     onClick={() => {
                       if (key === active.key) return
                       if (key === 'official') {
-                        navigate(practiceOfficialListPath('choice', searchParams))
+                        navigate(practiceOfficialListPath('all', searchParams))
                       } else {
                         const params = new URLSearchParams(searchParams)
                         params.delete('kind')

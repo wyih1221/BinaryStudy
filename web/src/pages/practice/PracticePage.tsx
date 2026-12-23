@@ -290,7 +290,7 @@ export function PracticePage() {
   if (!mine && params.get('mode') === 'redo-all') return <PracticeQuestions />
   const kind = params.get('kind')
   return <PracticeOverview section={mine ? 'mine' : 'official'}
-    kind={comprehensive || kind === 'comprehensive' ? 'comprehensive' : kind === 'all' ? 'all' : 'choice'} />
+    kind={comprehensive || kind === 'comprehensive' ? 'comprehensive' : kind === 'choice' ? 'choice' : 'all'} />
 }
 
 export function PracticeQuestions({ attempt, questionId, updateAttempt, library, mistakesPaper }: {
