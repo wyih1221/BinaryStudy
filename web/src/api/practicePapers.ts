@@ -132,8 +132,8 @@ function demoSystemPapers() {
   function demoPaper(key: string, title: string, items: typeof questions) {
     return { key, title, count: items.length, questionIds: items.map((question) => question.id), timeLimitMinutes: null, editable: false }
   }
-  function byYear(items: typeof questions, prefix: string, label: string) {
-    return years.map((year) => demoPaper(`${prefix}year-${year}`, `${year} 年真题 · ${label}`,
+  function byYear(items: typeof questions, prefix: string, label?: string) {
+    return years.map((year) => demoPaper(`${prefix}year-${year}`, `${year} 年真题${label ? ` · ${label}` : ''}`,
       items.filter((question) => question.year === year).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity))))
       .filter((paper) => paper.count > 0)
   }
@@ -141,7 +141,7 @@ function demoSystemPapers() {
     all: demoPaper('all', '全部题目', choices),
     years: byYear(choices, '', '选择题'),
     mixedAll: demoPaper('mixed-all', '全部题目', questions),
-    mixedYears: byYear(questions, 'mixed-', '全部'),
+    mixedYears: byYear(questions, 'mixed-'),
     comprehensiveAll: demoPaper('comprehensive-all', '全部综合题', written),
     comprehensiveYears: byYear(written, 'comprehensive-', '综合题'),
   }
@@ -306,9 +306,12 @@ export const practicePapersApi = {
     if (!USE_MOCK) return request('GET', attemptPath(id))
     const attempt = demoAttempt(loadDemo(), id)
     const timeLimitMinutes = attempt.paper.timeLimitMinutes ?? null
+    const title = attempt.paper.key.startsWith('mixed-year-')
+      ? attempt.paper.title.replace(/ · 全部$/, '')
+      : attempt.paper.title
     return {
       ...attempt,
-      paper: { ...attempt.paper, timeLimitMinutes, editable: false },
+      paper: { ...attempt.paper, title, timeLimitMinutes, editable: false },
       deadlineAt: timeLimitMinutes === null ? null : attempt.startedAt + timeLimitMinutes * 60_000,
     }
   },

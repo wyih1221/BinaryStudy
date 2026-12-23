@@ -144,7 +144,7 @@ func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	}
 	for year, count := range mixedCounts {
 		mixedYears = append(mixedYears, practicePaper{
-			Key: fmt.Sprintf("mixed-year-%d", year), Title: fmt.Sprintf("%d 年真题 · 全部", year), Count: count,
+			Key: fmt.Sprintf("mixed-year-%d", year), Title: yearPracticeTitle(year, false), Count: count,
 		})
 	}
 	for _, papers := range [][]practicePaper{mixedYears, comprehensiveYears} {
@@ -651,10 +651,8 @@ func loadPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string
 		}
 	}
 	ids, choicesOnly, err := practiceCatalogIDs(ctx, tx, year, mixed)
-	if mixed && year != 0 {
-		paper.Title = fmt.Sprintf("%d 年真题 · 全部", year)
-	} else if year != 0 {
-		paper.Title = yearPracticeTitle(year, choicesOnly)
+	if year != 0 {
+		paper.Title = yearPracticeTitle(year, !mixed && choicesOnly)
 	}
 	paper.Count = len(ids)
 	return paper, ids, err
@@ -724,6 +722,9 @@ func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	}
 	attempt.Paper.Settings = settings
 	attempt.Paper.Count = len(attempt.QuestionIDs)
+	if strings.HasPrefix(attempt.Paper.Key, "mixed-year-") {
+		attempt.Paper.Title = strings.TrimSuffix(attempt.Paper.Title, " · 全部")
+	}
 	if minutes := attempt.Paper.TimeLimitMinutes; minutes != nil {
 		deadline := started.Add(time.Duration(*minutes) * time.Minute).UnixMilli()
 		attempt.DeadlineAt = &deadline
