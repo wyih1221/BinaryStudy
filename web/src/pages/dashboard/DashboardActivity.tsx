@@ -56,18 +56,18 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
 
   return (
     <>
-      <section className={`v3-card ${styles.panelCard}`}>
+      <section className={`v3-card ${styles.panelCard}`} data-reveal="item">
         <header className={styles.panelHeader}><h2>刷题趋势</h2></header>
         {recent.isError ? (
           <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void recent.refetch()}>趋势加载失败，重试</button>
         ) : trend ? (
-          <Suspense fallback={<p role="status" className={styles.state}>正在加载图表…</p>}>
+          <Suspense fallback={<p role="status" className={`${styles.state} ${styles.trendLoading}`}>正在加载图表…</p>}>
             <TrendChart data={trend} onZoom={zoom} />
           </Suspense>
-        ) : <p role="status" className={styles.state}>正在加载刷题趋势…</p>}
+        ) : <p role="status" className={`${styles.state} ${styles.trendLoading}`}>正在加载刷题趋势…</p>}
       </section>
 
-      <section className={`v3-card ${styles.panelCard}`}>
+      <section className={`v3-card ${styles.panelCard}`} data-reveal="item">
         <header className={styles.panelHeader}>
           <h2>打卡热力图</h2>
           <DropdownSelect label="选择年份" items={yearItems} value={year}

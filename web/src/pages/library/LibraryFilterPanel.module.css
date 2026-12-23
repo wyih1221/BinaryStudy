@@ -202,6 +202,10 @@
   border-top: 1px dashed var(--line);
 }
 
+.resultRowWithActions > * {
+  translate: 0 4px;
+}
+
 .count {
   font-size: 13px;
   color: var(--ink-soft);

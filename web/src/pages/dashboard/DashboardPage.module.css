@@ -289,9 +289,18 @@
   width: 100%;
 }
 
-.trendCanvas {
+.trendCanvas,
+.trendLoading {
   height: 132px;
+}
+
+.trendCanvas {
   cursor: ns-resize;
+}
+
+.trendLoading {
+  display: grid;
+  place-items: center;
 }
 
 .heatmap {

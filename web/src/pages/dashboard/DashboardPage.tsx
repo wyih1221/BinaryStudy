@@ -146,7 +146,7 @@ export function DashboardPage() {
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className="app-page-content">
         <div className={styles.dashboard}>
-          <section className={styles.hero} aria-labelledby="dashboard-greeting">
+          <section className={styles.hero} data-reveal="item" aria-labelledby="dashboard-greeting">
             <div className={styles.heroTop}>
               <div className={styles.heroIntro}>
                 <time dateTime={todayKey}>{formatHeroDate(today)}</time>
@@ -188,7 +188,7 @@ export function DashboardPage() {
 
           <div className={styles.mainColumn}>
             <DashboardActivity key={user.id} registeredAt={user.createdAt} />
-            <div className={styles.panelPair}>
+            <div className={styles.panelPair} data-reveal="split">
               <section className={`v3-card ${styles.panelCard}`}>
                 <header className={styles.panelHeader}><h2>今日待办</h2></header>
                 <form className={styles.taskForm} onSubmit={(event) => { event.preventDefault(); addTask() }}>
@@ -217,7 +217,7 @@ export function DashboardPage() {
 
               <DashboardNotices userId={user.id} pending={tasks.filter(({ done }) => !done)} />
             </div>
-            <div className={styles.panelPair}>
+            <div className={styles.panelPair} data-reveal="split">
               <DashboardLeaderboard key={user.id + '-checkin'} userId={user.id} metric="checkin" />
               <DashboardLeaderboard key={user.id + '-count'} userId={user.id} metric="count" />
             </div>
