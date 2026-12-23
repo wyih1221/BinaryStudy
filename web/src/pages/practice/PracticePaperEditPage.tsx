@@ -981,13 +981,6 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         <span>交卷前可改答案，按最后一次选择计分</span>
                       </button>
                     </div>
-                    {gradingMode === 'instant' && (
-                      <label className={styles.switchRow}>
-                        <b>答题后自动展开解析</b>
-                        <input type="checkbox" checked={autoExpandAnalysis ?? defaultExpandAnalysis}
-                          onChange={(event) => setAutoExpandAnalysis(event.target.checked)} />
-                      </label>
-                    )}
                   </fieldset>
                   <fieldset className={styles.settingGroup}>
                     <legend>练习规则</legend>
@@ -1033,6 +1026,13 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         <input type="checkbox" role="switch" checked={!showQuestionTags}
                           onChange={(e) => setShowQuestionTags(!e.target.checked)} />
                       </label>
+                      {gradingMode === 'instant' && (
+                        <label className={styles.switchRow}>
+                          <b>答题后自动展开解析</b>
+                          <input type="checkbox" checked={autoExpandAnalysis ?? defaultExpandAnalysis}
+                            onChange={(event) => setAutoExpandAnalysis(event.target.checked)} />
+                        </label>
+                      )}
                     </div>
                   </fieldset>
                 </div>
