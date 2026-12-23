@@ -96,19 +96,16 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
   const settings = paper?.settings
   const showPoints = Boolean(settings?.defaultPoints || settings?.points || settings?.passPercent)
   const pointsFor = (index: number) => paperQuestionPoints(settings, items[index].id)
-  const totalPoints = showPoints ? items.reduce((sum, _, index) => sum + pointsFor(index), 0) : null
-  const passPoints = totalPoints !== null && settings?.passPercent
-    ? Math.ceil(totalPoints * settings.passPercent / 100) : null
-  const hasPaperInfo = settings?.description || settings?.tags?.length || showPoints || paper?.timeLimitMinutes != null
+  const hasPaperInfo = settings?.description || settings?.tags?.length || paper?.timeLimitMinutes != null
   let offset = 0
   return (
     <div className={`bh-sheet${paper ? ` ${sheetStyles.paperSheet}` : ''}`}>
-      <div className="bh-sheet-head">
+      {!paper && <div className="bh-sheet-head">
         <b>答题卡</b>
         {!hideSummary && <span>{stats.done} / {stats.total} 已答</span>}
-      </div>
+      </div>}
 
-      {!hideSummary && <div className="bh-sheet-legend">
+      {!paper && !hideSummary && <div className="bh-sheet-legend">
         <span><i className="is-cur" />当前</span>
         {hideFeedback
           ? <span><i className="is-picked" />已答</span>
@@ -122,8 +119,6 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
 
       {hasPaperInfo && <div className={sheetStyles.paperInfo}>
         <div className={sheetStyles.paperMeta}>
-          {totalPoints !== null && <span>总分 {totalPoints} 分</span>}
-          {passPoints !== null && <span>及格线 {passPoints} 分</span>}
           {paper?.timeLimitMinutes != null && <span>限时 {paper.timeLimitMinutes} 分钟</span>}
           {settings?.tags?.map((tag) => <span key={tag} className={tagChipStyles.chip}>{tag}</span>)}
         </div>
@@ -179,8 +174,9 @@ function AnswerSheet({ items, answers, written, cur, page, pageCount, stats, off
           <label>
             <DropdownSelect label="答题卡页码" value={page}
               items={Array.from({ length: pageCount }, (_, index) => (
-                ({ value: index + 1, label: settings?.shuffleQuestions && settings.sections?.length
-                  ? `第 ${index + 1} 组` : `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
+                ({ value: index + 1, label: paper
+                  ? `第 ${index + 1} 组`
+                  : `${index * ANSWER_CARD_PAGE_SIZE + 1}–${Math.min((index + 1) * ANSWER_CARD_PAGE_SIZE, items.length)}题` })
               ))}
               onValueChange={(nextValue) => onPage(nextValue)} />
             <span>/ {pageCount} 组</span>
@@ -691,9 +687,6 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               {objectiveStats.done > 0 && ` · 选择题答对 ${objectiveStats.ok} / ${objectiveStats.done} 题`}
               {scoreSummary && ` · 选择题得分 ${scoreSummary.earnedPoints} / ${scoreSummary.totalPoints} 分`}
             </p>}
-            {mockPending && (
-              <p className="bh-prac-sub">模考模式 · 交卷后统一判分与查看解析</p>
-            )}
             {!submitted && remaining !== null && (
               expired ? <p className="bh-prac-sub" role="status">练习时间已到{submitting ? '，正在自动交卷…' : '，请交卷查看结果'}</p>
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
