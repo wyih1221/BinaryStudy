@@ -60,12 +60,8 @@
   text-align: left;
 }
 
-.comboMenu > .comboOpt:first-child {
-  padding-top: 6px;
-}
-
-.comboMenu > .comboOpt:last-child {
-  padding-bottom: 6px;
+.comboMenu > .comboOpt:is(:first-child, :last-child) {
+  padding-block: 6.5px;
 }
 
 .comboOpt:hover,
