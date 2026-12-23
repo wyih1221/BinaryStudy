@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -21,11 +22,13 @@ type assistantNoteTools struct {
 
 type assistantNoteGrant struct {
 	owner, version, conversation int64
+	draftEntryIDs                []int64
 	reads                        sync.Map
 }
 
 type assistantNoteQuery struct {
 	Operation string   `json:"operation"`
+	Scope     string   `json:"scope"`
 	Query     string   `json:"query"`
 	From      string   `json:"from"`
 	To        string   `json:"to"`
@@ -83,6 +86,7 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			var fortInvalid fortuneInputError
 			var focusInvalid focusInputError
 			var studyProblem studyError
+			var customInvalid customInputError
 			switch {
 			case errors.As(err, &studyProblem):
 				w.WriteHeader(studyProblem.status)
@@ -92,9 +96,10 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 				w.WriteHeader(http.StatusForbidden)
 			case errors.Is(err, sql.ErrNoRows):
 				w.WriteHeader(http.StatusNotFound)
-			case errors.As(err, &invalid) || errors.As(err, &mmInvalid) || errors.As(err, &fortInvalid) || errors.As(err, &focusInvalid):
+			case errors.As(err, &invalid) || errors.As(err, &mmInvalid) || errors.As(err, &fortInvalid) || errors.As(err, &focusInvalid) || errors.As(err, &customInvalid):
 				w.WriteHeader(http.StatusBadRequest)
 			case err != nil:
+				log.Printf("assistant tool %s: %v", r.URL.Path, err)
 				w.WriteHeader(http.StatusInternalServerError)
 			default:
 				w.Header().Set("Content-Type", "application/json")
@@ -142,20 +147,26 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 	handle("POST /classes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		return queryAssistantClass(ctx, db, grant.owner, r.Body)
 	})
+	for _, dataset := range []string{"questions", "practice", "note-list", "stats"} {
+		handle("POST /"+dataset, func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+			return queryAssistantLearning(ctx, db, grant, dataset, r.Body)
+		})
+	}
 	return mux
 }
 
-func (tools *assistantNoteTools) grant(owner, version, conversation int64) (string, *assistantNoteGrant, func()) {
+func (tools *assistantNoteTools) grant(owner, version, conversation int64, draftEntryIDs ...int64) (string, *assistantNoteGrant, func()) {
 	var random [32]byte
 	rand.Read(random[:])
 	token := hex.EncodeToString(random[:])
-	grant := &assistantNoteGrant{owner: owner, version: version, conversation: conversation}
+	grant := &assistantNoteGrant{owner: owner, version: version, conversation: conversation, draftEntryIDs: draftEntryIDs}
 	tools.grants.Store(token, grant)
 	return token, grant, func() { tools.grants.Delete(token) }
 }
 
-const assistantNoteOwner = ` WHERE owner_id=? AND deleted_at IS NULL AND EXISTS (
+const assistantNoteSession = ` AND EXISTS (
 	SELECT 1 FROM ` + userTable + ` WHERE id=diary_entry.owner_id AND session_version=? AND deleted_at IS NULL)`
+const assistantNoteOwner = " WHERE owner_id=? AND deleted_at IS NULL" + assistantNoteSession
 
 type assistantNoteMatch struct {
 	ID    int64  `json:"id"`
@@ -230,7 +241,18 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 	var title, body, mood, paper, entryTime string
 	var date, updated time.Time
 	var tags []byte
-	where := assistantNoteOwner + " AND id=?"
+	ownerFilter := assistantNoteOwner
+	switch query.Scope {
+	case "", "active":
+	case "deleted":
+		if query.Operation != "read" {
+			return nil, diaryInputError("最近引用仅支持正式笔记")
+		}
+		ownerFilter = " WHERE owner_id=? AND deleted_at IS NOT NULL" + assistantNoteSession
+	default:
+		return nil, diaryInputError("范围不对")
+	}
+	where := ownerFilter + " AND id=?"
 	args := []any{fields["body"], query.Offset + 1, chunkSize + 1, fields["tags"], fields["mood"], fields["paper"], grant.owner, grant.version}
 	if query.Operation == "recent" {
 		where = assistantNoteOwner + ` AND id IN (
@@ -246,7 +268,9 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 	if err != nil {
 		return nil, err
 	}
-	grant.reads.LoadOrStore(id, utcWall(updated))
+	if query.Scope != "deleted" {
+		grant.reads.LoadOrStore(id, utcWall(updated))
+	}
 	result := map[string]any{"id": id, "title": title, "date": date.Format(time.DateOnly), "time": entryTime}
 	if fields["body"] {
 		runes := []rune(body)

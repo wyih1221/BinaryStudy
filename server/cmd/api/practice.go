@@ -172,16 +172,22 @@ func readPractice(ctx context.Context, tx *sql.Tx, userID int64) (practiceSnapsh
 	if err != nil {
 		return snapshot, err
 	}
-	err = scanPracticeRows(ctx, tx, "SELECT question_id FROM favorite WHERE user_id=? ORDER BY question_id",
+	snapshot.Favorites, err = practiceFavorites(ctx, tx, userID)
+	return snapshot, err
+}
+
+func practiceFavorites(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error) {
+	favorites := []string{}
+	err := scanPracticeRows(ctx, tx, "SELECT question_id FROM favorite WHERE user_id=? ORDER BY question_id",
 		func(rows *sql.Rows) error {
 			var id string
 			if err := rows.Scan(&id); err != nil {
 				return err
 			}
-			snapshot.Favorites = append(snapshot.Favorites, id)
+			favorites = append(favorites, id)
 			return nil
 		}, userID)
-	return snapshot, err
+	return favorites, err
 }
 
 func readActivePracticeRound(ctx context.Context, tx *sql.Tx, userID int64) (sql.NullString, error) {

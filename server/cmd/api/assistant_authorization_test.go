@@ -190,7 +190,8 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	outsider.revoke()
 	classTool(outsider.tool, "mine", http.StatusUnauthorized)
 	exec("UPDATE "+userTable+" SET session_version=session_version+1 WHERE id=?", owner.id)
-	for _, path := range []string{"/notes", "/schedule", "/calendar", "/mindmaps", "/fortune", "/focus", "/practice-mistakes", "/practice-coach", "/classes"} {
+	for _, path := range []string{"/notes", "/schedule", "/calendar", "/mindmaps", "/fortune", "/focus", "/practice-mistakes", "/practice-coach", "/classes",
+		"/questions", "/practice", "/note-list", "/stats"} {
 		request(gateway, owner.tool, "POST", path, "{}", http.StatusUnauthorized)
 	}
 	request(web, owner.login, "GET", classPath, "", http.StatusUnauthorized)

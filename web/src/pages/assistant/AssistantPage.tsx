@@ -836,6 +836,7 @@ export function AssistantPage() {
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
           autoExecute,
+          draftEntryIds: [...new Set(readDrafts().flatMap(item => item.at === null ? [] : [item.at]))],
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0
             ? activeImages.map(({ source, name, dataUrl }) => source ? { source } : { name, dataUrl })

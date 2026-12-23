@@ -90,6 +90,10 @@ func yearPracticeTitle(year int, choicesOnly bool) string {
 }
 
 func listPracticePapers(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	return readPracticePapers(ctx, tx, userID)
+}
+
+func readPracticePapers(ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	all := practicePaper{Key: "all", Title: "全部题目"}
 	years, mine := []practicePaper{}, []practicePaper{}
 	attempts := []practiceAttemptSummary{}
@@ -350,7 +354,10 @@ func duplicateTitle(src string) string {
 }
 
 func getPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	key := c.Param("key")
+	return readPersonalPracticePaper(ctx, tx, userID, c.Param("key"))
+}
+
+func readPersonalPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, key string) (any, error) {
 	if _, ok := personalPracticePaperID(key); !ok {
 		return nil, sql.ErrNoRows
 	}
@@ -658,7 +665,11 @@ func openPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 }
 
 func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	attempt := practiceAttempt{practiceRound: practiceRound{ID: c.Param("id")}}
+	return readPracticeAttempt(ctx, tx, userID, c.Param("id"))
+}
+
+func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (any, error) {
+	attempt := practiceAttempt{practiceRound: practiceRound{ID: id}}
 	var raw, rawSettings []byte
 	var started time.Time
 	err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title,question_ids,position,submitted_at IS NOT NULL,started_at,time_limit_minutes,settings FROM practice_attempt "+

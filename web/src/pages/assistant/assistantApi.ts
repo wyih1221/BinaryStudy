@@ -276,6 +276,7 @@ export async function streamConversationMessage(
     message: string
     replaceFromMessageId?: number
     draft?: string
+    draftEntryIds?: number[]
     model: string
     outputModel?: string
     thinkingEffort?: 'low' | 'medium' | 'high'

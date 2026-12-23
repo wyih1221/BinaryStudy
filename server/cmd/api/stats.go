@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -45,7 +46,14 @@ type dailyStats struct {
 	Count int64  `json:"count"`
 }
 
-type statsAction func(*gin.Context, context.Context, *sql.Tx, int64, time.Time) (any, error)
+type statsAction func(context.Context, *sql.Tx, int64, time.Time, url.Values) (any, error)
+
+func queryValue(query url.Values, key, fallback string) string {
+	if query.Has(key) {
+		return query.Get(key)
+	}
+	return fallback
+}
 
 func statsRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	router.GET("/api/stats/summary", statsEndpoint(db, secret, readStatsSummary))
@@ -61,15 +69,14 @@ func statsEndpoint(db *sql.DB, secret []byte, action statsAction) gin.HandlerFun
 			return err
 		}
 		defer tx.Rollback()
-		now := time.Now().In(statsLocation)
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, statsLocation)
-		data, err := action(c, ctx, tx, userID, today)
+		data, err := action(ctx, tx, userID, statsToday(), c.Request.URL.Query())
 		if err != nil {
+			if problem, ok := err.(studyError); ok {
+				writeStudyError(c, problem)
+				return nil
+			}
 			log.Printf("learning statistics: %v", err)
 			return err
-		}
-		if c.Writer.Written() {
-			return nil
 		}
 		if err := tx.Commit(); err != nil {
 			return err
@@ -79,12 +86,16 @@ func statsEndpoint(db *sql.DB, secret []byte, action statsAction) gin.HandlerFun
 	})
 }
 
-func readStatsSummary(_ *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
+func statsToday() time.Time {
+	now := time.Now().In(statsLocation)
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, statsLocation)
+}
+
+func readStatsSummary(ctx context.Context, tx *sql.Tx, userID int64, today time.Time, _ url.Values) (any, error) {
 	tomorrow := today.AddDate(0, 0, 1).UTC()
 	rows, err := tx.QueryContext(ctx,
 		"SELECT d.subject,COUNT(*),SUM(a.is_correct),SUM(a.created_at>=?) "+
 			"FROM answer_record a LEFT JOIN practice_question_detail d ON d.question_id=a.question_id "+
-			"JOIN practice_question_topic t ON t.question_id=d.question_id "+
 			"WHERE a.user_id=? AND a.created_at<? GROUP BY d.subject", today.UTC(), userID, tomorrow)
 	if err != nil {
 		return nil, err
@@ -147,19 +158,17 @@ func readStatsStreak(ctx context.Context, tx *sql.Tx, userID int64, today time.T
 	return streak, rows.Err()
 }
 
-func readStatsHeatmap(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
-	days, err := strconv.Atoi(c.DefaultQuery("days", "365"))
+func readStatsHeatmap(ctx context.Context, tx *sql.Tx, userID int64, today time.Time, query url.Values) (any, error) {
+	days, err := strconv.Atoi(queryValue(query, "days", "365"))
 	if err != nil || days < 1 || days > 366 {
-		badAccountInput(c, "热力图天数须在 1 至 366 之间")
-		return nil, nil
+		return nil, invalidStudy("热力图天数须在 1 至 366 之间")
 	}
 	start := today.AddDate(0, 0, 1-days)
 	end := today.AddDate(0, 0, 1)
-	if raw := c.Query("year"); raw != "" {
+	if raw := query.Get("year"); raw != "" {
 		year, err := strconv.Atoi(raw)
 		if err != nil || year < 1900 || year > today.Year() {
-			badAccountInput(c, "请选择有效的热力图年份")
-			return nil, nil
+			return nil, invalidStudy("请选择有效的热力图年份")
 		}
 		start = time.Date(year, time.January, 1, 0, 0, 0, 0, statsLocation)
 		if year < today.Year() {
@@ -192,15 +201,15 @@ func readStatsHeatmap(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	return gin.H{"items": items}, nil
 }
 
-func readWeakTopics(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
-	limit, err := strconv.Atoi(c.DefaultQuery("limit", "10"))
+func readWeakTopics(ctx context.Context, tx *sql.Tx, userID int64, today time.Time, query url.Values) (any, error) {
+	limit, err := strconv.Atoi(queryValue(query, "limit", "10"))
 	if err != nil || limit < 1 || limit > 50 {
-		badAccountInput(c, "知识点数量须在 1 至 50 之间")
-		return nil, nil
+		return nil, invalidStudy("知识点数量须在 1 至 50 之间")
 	}
 	rows, err := tx.QueryContext(ctx,
 		"SELECT d.subject,t.topic,COUNT(*),SUM(a.is_correct) "+
 			"FROM answer_record a JOIN practice_question_detail d ON d.question_id=a.question_id "+
+			"JOIN practice_question_topic t ON t.question_id=d.question_id "+
 			"WHERE a.user_id=? AND a.created_at<? GROUP BY d.subject,t.topic "+
 			"ORDER BY CAST(SUM(a.is_correct) AS DECIMAL(32,12))/COUNT(*),COUNT(*) DESC,d.subject,t.topic LIMIT ?",
 		userID, today.AddDate(0, 0, 1).UTC(), limit)

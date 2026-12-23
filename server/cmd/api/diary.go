@@ -132,8 +132,13 @@ func diaryFailure(c *gin.Context, err error) {
 }
 
 func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	items, err := listDiaryEntries(ctx, db, owner, c.DefaultQuery("scope", "active"))
+	return gin.H{"items": items}, err
+}
+
+func listDiaryEntries(ctx context.Context, db *sql.DB, owner int64, scope string) ([]diaryEntry, error) {
 	where := " WHERE owner_id=?"
-	switch c.DefaultQuery("scope", "active") {
+	switch scope {
 	case "active":
 		where += " AND deleted_at IS NULL"
 	case "deleted":
@@ -158,7 +163,7 @@ func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (an
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return gin.H{"items": items}, nil
+	return items, nil
 }
 
 func diaryDetail(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
