@@ -27,7 +27,7 @@ import historyStyles from './LibraryHistoryCard.module.css'
 import sheetStyles from './PracticeAnswerSheet.module.css'
 
 const ANSWER_CARD_PAGE_SIZE = 30
-const PAPER_ANSWER_CARD_PAGE_SIZE = 45
+const PAPER_ANSWER_CARD_PAGE_SIZE = 40
 
 function paperQuestionPoints(settings: PracticePaperSettings | null | undefined, questionId: string) {
   return settings?.points?.[questionId] ?? settings?.defaultPoints ?? 0
