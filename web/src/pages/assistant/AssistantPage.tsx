@@ -15,7 +15,7 @@ import {
   useAssistantName,
   useAssistantModel,
   useSetAssistantAutoExecute,
-  useSetAssistantModel,
+  useConversationModel,
   useAssistantThinkingEffort,
   useAssistantOrchestration,
   useSetAssistantThinkingEffort,
@@ -271,8 +271,10 @@ export function AssistantPage() {
   const contentRef = useReveal()
   const name = useAssistantName()
   const model = useAssistantModel()
-  const setModel = useSetAssistantModel()
-  const { config: orchestrationConfig, setActive: setUseOrchestration } = useAssistantOrchestration()
+  const [params, setParams] = useSearchParams()
+  const currentId = params.get('conversation')
+  const conversationModel = useConversationModel(currentId)
+  const { config: orchestrationConfig } = useAssistantOrchestration()
   const thinkingEffort = useAssistantThinkingEffort()
   const setThinkingEffort = useSetAssistantThinkingEffort()
   const owner = useAuth((state) => state.user?.id)
@@ -292,15 +294,16 @@ export function AssistantPage() {
   const planner = availableModels.find(item => item.id === orchestrationConfig?.planner)
   const writer = availableModels.find(item => item.id === orchestrationConfig?.writer)
   const orchestrationAvailable = planner !== undefined && writer !== undefined
-  const activeWriter = orchestrationConfig?.active && orchestrationAvailable ? writer : undefined
+  const choice = conversationModel.choice
+  const useOrchestration = choice ? 'orchestration' in choice : orchestrationConfig?.active
+  const activeWriter = useOrchestration && orchestrationAvailable ? writer : undefined
   const currentModelConfig = (activeWriter ? planner : undefined)
+    ?? availableModels.find((item) => choice && 'model' in choice && item.id === choice.model)
     ?? availableModels.find((item) => item.id === model)
     ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)
     ?? availableModels[0]
   const queryClient = useQueryClient()
   const { startSession, pauseTimer, resumeTimer, endTimer } = useFocusTimer()
-  const [params, setParams] = useSearchParams()
-  const currentId = params.get('conversation')
   const historyKey = ['assistant-conversations', owner]
   const transcriptKey = [...historyKey, currentId]
 
@@ -346,8 +349,8 @@ export function AssistantPage() {
   }, [currentId, historyKey, queryClient, transcript.data?.messages.length])
 
   const [attached, setAttached] = useState<Draft>()
-  const [plan, setPlan] = useState<Transcript['notePlan']>()
-  const [schedulePlan, setSchedulePlan] = useState<SchedulePlan>()
+  const [plan, setPlan] = useState<{ data: NonNullable<Transcript['notePlan']>; autoExecute: boolean }>()
+  const [schedulePlan, setSchedulePlan] = useState<{ data: SchedulePlan; autoExecute: boolean }>()
   const [mindMapPlan, setMindMapPlan] = useState<MindMapPlan>()
   const [utilityPlan, setUtilityPlan] = useState<UtilityPlan>()
   const [localDraftNotice, setLocalDraftNotice] = useState<{ text: string; count: number } | null>(null)
@@ -449,10 +452,7 @@ export function AssistantPage() {
   const streamSendOptionsRef = useRef<SendOptions | undefined>(undefined)
   const copyTimerRef = useRef<number>()
   const abortRef = useRef<AbortController | null>(null)
-  const sendIntentRef = useRef<{ restoreInputOnAbort: boolean; rawText: string }>({
-    restoreInputOnAbort: false,
-    rawText: '',
-  })
+  const restoreInputOnAbortRef = useRef(false)
 
   const messages = transcript.data?.messages
   const currentConversation = useMemo(
@@ -593,7 +593,7 @@ export function AssistantPage() {
 
   function abortActiveStream(silent = true) {
     if (abortRef.current) {
-      if (silent) sendIntentRef.current.restoreInputOnAbort = false
+      if (silent) restoreInputOnAbortRef.current = false
       abortRef.current.abort()
       abortRef.current = null
     }
@@ -646,7 +646,7 @@ export function AssistantPage() {
     const userText = streamUserTextRef.current
     const retryOptions = streamSendOptionsRef.current
     if (partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
-      sendIntentRef.current.restoreInputOnAbort = false
+      restoreInputOnAbortRef.current = false
       setStoppedTurn({
         userText,
         reply: partialReply,
@@ -714,7 +714,7 @@ export function AssistantPage() {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
         } else {
           setLocalDraftNotice(null)
-          setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })
+          setPlan({ data: { scope: 'draft', action: 'list', ids: [], query: '' }, autoExecute })
         }
         return
       }
@@ -737,7 +737,7 @@ export function AssistantPage() {
           }
         } else {
           setLocalDraftNotice(null)
-          setPlan({ scope: 'draft', action: 'delete', ids: [], query: '' })
+          setPlan({ data: { scope: 'draft', action: 'delete', ids: [], query: '' }, autoExecute })
         }
         return
       }
@@ -776,8 +776,7 @@ export function AssistantPage() {
     setStoppedTurn(null)
     setFailedTurn(null)
     autoScrollRef.current = true
-    const restoreOnAbort = options?.restoreInputOnAbort ?? overrideText === undefined
-    sendIntentRef.current = { restoreInputOnAbort: restoreOnAbort, rawText: raw }
+    restoreInputOnAbortRef.current = options?.restoreInputOnAbort ?? overrideText === undefined
     streamUserTextRef.current = raw
     const retryOptions: SendOptions = { ...options, images: activeImages }
     streamSendOptionsRef.current = retryOptions
@@ -815,6 +814,7 @@ export function AssistantPage() {
         id = String((await ensureNewConversation()).id)
         setParams({ conversation: id }, { replace: true })
       }
+      conversationModel.remember(id, activeWriter ? { orchestration: true } : { model: currentModelConfig.id })
       setStreamingConvId(id)
       const key = [...historyKey, id]
       const prevCount = id === currentId ? (transcript.data?.messages.length ?? 0) : 0
@@ -951,10 +951,10 @@ export function AssistantPage() {
             const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' ? lastMsg.scheduleChanges : undefined
             const pendingNoteEdit = automatic && lastMsg?.noteEdit?.status === 'pending'
             if (notePlan && !autoNote) {
-              setPlan(notePlan)
+              setPlan({ data: notePlan, autoExecute })
             }
             if (turn.schedulePlan && !autoSchedule) {
-              setSchedulePlan(turn.schedulePlan)
+              setSchedulePlan({ data: turn.schedulePlan, autoExecute })
             }
             if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'papers') {
               void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
@@ -1081,9 +1081,9 @@ export function AssistantPage() {
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
-        if (sendIntentRef.current.restoreInputOnAbort) {
-          setMessage(sendIntentRef.current.rawText)
-          setImages(activeImages)
+        if (restoreInputOnAbortRef.current) {
+          setMessage((next) => next || raw)
+          setImages((next) => next.length > 0 ? next : activeImages)
         }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
@@ -1441,7 +1441,7 @@ export function AssistantPage() {
             <span className="min-w-0 break-words">{localDraftNotice.text}</span>
             <div className="flex items-center gap-2 shrink-0">
               {localDraftNotice.count > 0 && (
-                <button type="button" className={styles.textAction} onClick={() => setPlan({ scope: 'draft', action: 'list', ids: [], query: '' })}>查看草稿</button>
+                <button type="button" className={styles.textAction} onClick={() => setPlan({ data: { scope: 'draft', action: 'list', ids: [], query: '' }, autoExecute })}>查看草稿</button>
               )}
               <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
             </div>
@@ -1544,7 +1544,7 @@ export function AssistantPage() {
                 aria-expanded={attachMenuOpen}
                 aria-haspopup="menu"
                 title="添加图片或引用资料"
-                disabled={composerDisabled || isStreaming}
+                disabled={composerDisabled}
                 onClick={() => {
                   setModelMenuOpen(false)
                   setPermissionMenuOpen(false)
@@ -1617,7 +1617,7 @@ export function AssistantPage() {
             <div ref={permissionMenuRef} className={styles.menuAnchor}>
               <button type="button" className={`${styles.composerToolBtn} ${styles.permissionButton}`}
                 aria-expanded={permissionMenuOpen} aria-controls="assistant-permissions"
-                data-automatic={autoExecute} disabled={isPendingCurrent || owner == null}
+                data-automatic={autoExecute} disabled={owner == null}
                 onClick={() => {
                   setAttachMenuOpen(false)
                   setModelMenuOpen(false)
@@ -1639,7 +1639,7 @@ export function AssistantPage() {
                     : '需要确认的操作会先请你确认。'}</p>
                   <label className={styles.autoExecuteToggle}>
                     自动执行
-                    <input type="checkbox" role="switch" checked={autoExecute} disabled={isPendingCurrent || owner == null}
+                    <input type="checkbox" role="switch" checked={autoExecute}
                       onChange={event => setAutoExecute(event.target.checked)} />
                     <span className={styles.autoExecuteTrack} aria-hidden="true" />
                   </label>
@@ -1653,17 +1653,16 @@ export function AssistantPage() {
               models={availableModels}
               model={currentModelConfig?.id}
               orchestration={orchestrationAvailable ? {
-                active: Boolean(activeWriter), plannerName: planner.name, select: () => setUseOrchestration(true),
+                active: Boolean(activeWriter), plannerName: planner.name, select: () => conversationModel.select({ orchestration: true }),
               } : undefined}
               thinkingEffort={thinkingEffort}
               open={modelMenuOpen}
-              disabled={isPendingCurrent}
               onToggle={() => {
                 setAttachMenuOpen(false)
                 setPermissionMenuOpen(false)
                 setModelMenuOpen((open) => !open)
               }}
-              onSelectModel={id => { setUseOrchestration(false); setModel(id) }}
+              onSelectModel={id => conversationModel.select({ model: id })}
               onSelectThinkingEffort={setThinkingEffort}
             />
             <button
@@ -2244,8 +2243,8 @@ export function AssistantPage() {
         </div>
       </div>
 
-      {plan && owner != null && <NotePlanDialog plan={plan} owner={owner} autoExecute={autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
-      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan} owner={owner} autoExecute={autoExecute} close={() => setSchedulePlan(undefined)} />}
+      {plan && owner != null && <NotePlanDialog plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
+      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => setSchedulePlan(undefined)} />}
       {mindMapPlan && owner != null && <MindMapPlanDialog plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
       {utilityPlan && owner != null && <UtilityPlanDialog plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
       <Modal

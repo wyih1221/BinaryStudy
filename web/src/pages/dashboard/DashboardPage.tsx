@@ -1,3 +1,4 @@
+import { ScrollArea } from '@base-ui/react/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -198,20 +199,27 @@ export function DashboardPage() {
                   <button type="button" className="bh-btn bh-btn-ghost" onClick={generateTasks}>AI生成</button>
                 </form>
                 {tasks.length > 0 ? (
-                  <ul className={styles.taskList}>
-                    {tasks.map((task, index) => (
-                      <li key={task.at + '-' + index} className={`bh-task ${styles.taskRow}${task.done ? ' is-done' : ''}`}>
-                        <input type="checkbox" aria-label={'完成 ' + task.text} checked={task.done}
-                          onChange={(event) => {
-                            const done = event.currentTarget.checked
-                            setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done } : item))
-                          }} />
-                        <span className={`bh-task-txt ${styles.taskText}`} title={task.text}>{task.text}</span>
-                        <button type="button" className="bh-task-del" aria-label={'删除 ' + task.text}
-                          onClick={() => setTasks((prev) => prev.filter((_, i) => i !== index))}>×</button>
-                      </li>
-                    ))}
-                  </ul>
+                  <ScrollArea.Root className={styles.taskScroll}>
+                    <ScrollArea.Viewport className={styles.taskViewport}>
+                      <ScrollArea.Content render={<ul className={styles.taskList} />}>
+                        {tasks.map((task, index) => (
+                          <li key={task.at + '-' + index} className={`bh-task ${styles.taskRow}${task.done ? ' is-done' : ''}`}>
+                            <input type="checkbox" aria-label={'完成 ' + task.text} checked={task.done}
+                              onChange={(event) => {
+                                const done = event.currentTarget.checked
+                                setTasks((prev) => prev.map((item, i) => i === index ? { ...item, done } : item))
+                              }} />
+                            <span className={`bh-task-txt ${styles.taskText}`} title={task.text}>{task.text}</span>
+                            <button type="button" className="bh-task-del" aria-label={'删除 ' + task.text}
+                              onClick={() => setTasks((prev) => prev.filter((_, i) => i !== index))}>×</button>
+                          </li>
+                        ))}
+                      </ScrollArea.Content>
+                    </ScrollArea.Viewport>
+                    <ScrollArea.Scrollbar className={styles.taskScrollbar}>
+                      <ScrollArea.Thumb className={styles.taskThumb} />
+                    </ScrollArea.Scrollbar>
+                  </ScrollArea.Root>
                 ) : <p className={styles.state}>还没有待办，先加一条今日计划</p>}
               </section>
 

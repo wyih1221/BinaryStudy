@@ -8,6 +8,12 @@ export const DEFAULT_ASSISTANT_NAME = '智能助手'
 export const ASSISTANT_NAME_LIMIT = 24
 
 export type AssistantModelId = string
+export type ConversationModel = { model: AssistantModelId } | { orchestration: true }
+
+interface ConversationModels {
+  latest?: ConversationModel
+  byId: Record<string, ConversationModel>
+}
 
 export const ASSISTANT_THINKING_EFFORTS = [
   { id: 'low', label: '低' },
@@ -24,11 +30,13 @@ interface AssistantPreferences {
   setOrchestrationActive: (userId: string, active: boolean) => void
   names: Record<string, string>
   models: Record<string, AssistantModelId>
+  conversationModels: Record<string, ConversationModels>
   deepThinking: Record<string, boolean>
   autoExecute: Record<string, boolean>
   thinkingEfforts: Record<string, AssistantThinkingEffort>
   setName: (userId: string, name: string) => void
   setModel: (userId: string, model: AssistantModelId) => void
+  setConversationModel: (userId: string, conversationId: string | null, choice: ConversationModel, selected: boolean) => void
   setDeepThinking: (userId: string, enabled: boolean) => void
   setAutoExecute: (userId: string, enabled: boolean) => void
   setThinkingEffort: (userId: string, effort: AssistantThinkingEffort) => void
@@ -47,11 +55,26 @@ const useAssistantPreferences = create<AssistantPreferences>()(persist(
     }),
     names: {},
     models: {},
+    conversationModels: {},
     deepThinking: {},
     autoExecute: {},
     thinkingEfforts: {},
     setName: (userId, name) => set((state) => ({ names: { ...state.names, [userId]: name } })),
     setModel: (userId, model) => set((state) => ({ models: { ...state.models, [userId]: model } })),
+    setConversationModel: (userId, conversationId, choice, selected) => set((state) => {
+      const current = state.conversationModels[userId]
+      const byId = current?.byId ?? {}
+      if (!selected && (conversationId === null || byId[conversationId])) return state
+      return {
+        conversationModels: {
+          ...state.conversationModels,
+          [userId]: {
+            latest: selected ? choice : current?.latest,
+            byId: conversationId === null ? byId : { ...byId, [conversationId]: choice },
+          },
+        },
+      }
+    }),
     setDeepThinking: (userId, enabled) => set((state) => ({ deepThinking: { ...state.deepThinking, [userId]: enabled } })),
     setAutoExecute: (userId, enabled) => set((state) => ({ autoExecute: { ...state.autoExecute, [userId]: enabled } })),
     setThinkingEffort: (userId, effort) => set((state) => ({ thinkingEfforts: { ...state.thinkingEfforts, [userId]: effort } })),
@@ -89,6 +112,23 @@ export function useAssistantModel(): AssistantModelId {
   const localModel = useAssistantPreferences((state) => state.models[userId])
   const accountModel = useAuth((state) => state.user?.settings?.activeAIModel)
   return (USE_MOCK ? localModel : accountModel) ?? ''
+}
+
+export function useConversationModel(conversationId: string | null) {
+  const userId = useAuth((state) => String(state.user?.id ?? 'guest'))
+  const choice = useAssistantPreferences((state) => {
+    const current = state.conversationModels[userId]
+    return conversationId === null ? current?.latest : current?.byId[conversationId]
+  })
+  const set = useAssistantPreferences((state) => state.setConversationModel)
+  return {
+    choice,
+    select: (model: ConversationModel) => set(userId, conversationId, model, true),
+    remember: (id: string, model: ConversationModel) => {
+      const latest = useAssistantPreferences.getState().conversationModels[userId]?.latest
+      set(userId, id, conversationId === null && latest && latest !== choice ? latest : model, false)
+    },
+  }
 }
 
 export function useSetAssistantModel() {

@@ -405,11 +405,35 @@
   white-space: nowrap;
 }
 
+.taskScroll {
+  position: relative;
+}
+
+.taskViewport {
+  max-height: 204px;
+}
+
 .taskList {
   display: grid;
   gap: 8px;
-  max-height: 204px;
-  overflow-y: auto;
+}
+
+.taskScrollbar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(100% + 4px);
+  display: flex;
+  width: 8px;
+}
+
+.taskThumb {
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--grape-soft2);
+}
+
+.taskThumb:hover {
+  background: var(--grape);
 }
 
 .taskRow {

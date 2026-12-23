@@ -24,7 +24,6 @@ interface AssistantModelMenuProps {
   orchestration?: { active: boolean; plannerName: string; select: () => void }
   thinkingEffort: AssistantThinkingEffort
   open: boolean
-  disabled: boolean
   onToggle: () => void
   onSelectModel: (model: AssistantModelId) => void
   onSelectThinkingEffort: (effort: AssistantThinkingEffort) => void
@@ -43,7 +42,6 @@ export function AssistantModelMenu({
   orchestration,
   thinkingEffort,
   open,
-  disabled,
   onToggle,
   onSelectModel,
   onSelectThinkingEffort,
@@ -164,7 +162,6 @@ export function AssistantModelMenu({
             ? `${modelLabel} · 思考强度：${currentEffortMeta.label}`
             : `${modelLabel} · 不支持思考强度调节`
         }
-        disabled={disabled}
         onClick={onToggle}
       >
         <span className={styles.modelDot} aria-hidden="true" />
