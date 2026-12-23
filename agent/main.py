@@ -42,7 +42,7 @@ NOTE_SYSTEM_PROMPT = """你是 BinaryStudy 的学习助手。请用中文回答�
 NOTE_SYSTEM_PROMPT += "\n用户要求批量移除已指定笔记和个人思维导图的标题前缀时，先定位目标并单独调用 plan_title_rename。应用按自动执行设置决定直接执行或等待确认。"
 NOTE_SYSTEM_PROMPT += "\n查询我的班级、班级成员或待审核入班申请时使用 query_class。先从我的班级定位真实班级 ID；只按工具返回的信息回答。"
 NOTE_SYSTEM_PROMPT += "\n题库检索与详情用 query_questions；错题本收录、最近一次作答、单题历次、试卷和做卷结果用 query_practice。查询单题历次时使用题库返回的真实 id。区分错题本收录与实际答错记录。用户问学习面板、历史打卡、薄弱知识点或榜单时用 query_learning_stats，按返回口径回答。查正式笔记或最近删除的列表、总数、标签或日期筛选用 query_notes，读指定正文才用 read_note；本机草稿继续用草稿流程。"
-NOTE_SYSTEM_PROMPT += "\n正式笔记的删除、恢复、永久删除和批量编辑用 plan_notes。用检索得到的真实 ID；仅当用户明确要求对所有匹配项操作时才使用范围条件。新建、编辑、删除个人练习卷用 plan_practice_papers；新建前查题库或错题本取得真实 questionIds，编辑和删除前查本人试卷取得真实 key。所有计划由应用按自动执行设置处理。关闭自动执行时，聊天中的肯定答复不能代替界面确认。"
+NOTE_SYSTEM_PROMPT += "\n正式笔记的删除、恢复、永久删除和批量编辑用 plan_notes。用检索得到的真实 ID；仅当用户明确要求对所有匹配项操作时才使用范围条件。新建、编辑、删除个人练习卷用 plan_practice_papers；新建前查官方题库或错题本取得真实题目 ID。候选不够时继续分页，可在同一轮并行查询多个科目或页码。每份卷的 questionIds 须包含足量且互不重复的题目；指定每卷 N 题时优先直接传 N 个 ID。按科目分节时在 settings.sections 中填写每节的 id、title 和 questionIds，覆盖该卷所选题目。编辑和删除前查本人试卷取得真实 key。所有计划由应用按自动执行设置处理。关闭自动执行时，聊天中的肯定答复不能代替界面确认。"
 NOTE_SYSTEM_PROMPT += "\n需要画流程图、时序图、状态图或结构图时，必须使用三个反引号 ```mermaid 与 ``` 包裹标准 Mermaid 图表（禁止使用单引号 '''）。"
 MATH_FORMAT_INSTRUCTION = (
     "\n所有数学公式和表达式都必须使用 LaTeX 分隔符："
@@ -633,7 +633,7 @@ class PracticePaperWrite(BaseModel):
     operation: Literal["create", "edit", "delete"]
     key: str | None = None
     title: str | None = Field(default=None, max_length=100)
-    questionIds: list[str] | None = Field(default=None, min_length=1)
+    questionIds: list[str] | None = Field(default=None, description="新建必填该卷的真实题目 ID；每份卷单独列出，且同卷 ID 不重复。")
     count: int | None = Field(default=None, ge=1)
     randomCount: int | None = Field(default=None, ge=1)
     timeLimitMinutes: int | None = Field(default=None, ge=1, le=300)
@@ -647,7 +647,7 @@ class PracticePaperWritePlan(BaseModel):
 
 PLAN_PRACTICE_PAPERS = {"type": "function", "function": {
     "name": "plan_practice_papers",
-    "description": "准备新建、编辑或删除个人练习卷。应用按自动执行设置处理。编辑和删除用真实 key；创建用真实 questionIds，可用 randomCount 抽选。timeLimitMinutes 设为 null 表示不限时。",
+    "description": "准备新建、编辑或删除个人练习卷。应用按自动执行设置处理。编辑和删除用真实 key；新建不要传 count。定量组卷直接传完整 questionIds；仅在需要随机抽选时用 randomCount，且不得超过该卷候选题量。timeLimitMinutes 设为 null 表示不限时。",
     "parameters": PracticePaperWritePlan.model_json_schema(),
 }}
 
@@ -1823,6 +1823,30 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name == "plan_practice_papers":
             plan = PracticePaperWritePlan.model_validate_json(call["function"]["arguments"])
+            issues = []
+            for index, paper in enumerate(plan.operations, 1):
+                if paper.operation != "create":
+                    if paper.questionIds == []:
+                        raise ValueError("Empty question list")
+                    continue
+                ids = paper.questionIds or []
+                candidate_count = len(ids)
+                if not candidate_count:
+                    reason = "missing_question_ids"
+                elif len(set(ids)) != candidate_count:
+                    reason = "duplicate_question_ids"
+                elif paper.randomCount is not None and paper.randomCount > candidate_count:
+                    reason = "insufficient_candidates"
+                else:
+                    continue
+                logger.warning("Practice paper rejected step=%d item=%d reason=%s candidate_count=%d random_count=%s",
+                               steps, index, reason, candidate_count, paper.randomCount)
+                issues.append({"item": index, "reason": reason, "candidateCount": candidate_count,
+                               "randomCount": paper.randomCount})
+            if issues:
+                feedback = {"error": "组卷题量校验失败，本批次尚未提交。", "items": issues,
+                            "next": "继续查询补齐真实且不重复的题目 ID，再单独提交完整批次。保留用户要求的每卷题量。"}
+                return {"steps": steps, "messages": tool_result(state, message, call, feedback)}
             return {"result": {"message": "已准备练习组卷。",
                                "paperWrites": [item.model_dump(exclude_unset=True) for item in plan.operations]}}
         if access and name == "plan_learning_creation":

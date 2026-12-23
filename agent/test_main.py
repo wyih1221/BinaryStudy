@@ -776,6 +776,41 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual([create, edit], result["paperWrites"])
                 gateway.assert_not_awaited()
 
+    def test_incomplete_practice_papers_are_repaired_before_submitting_a_batch(self):
+        self.input["message"] = "创建 5 套试卷，每套 20 题"
+        ids = [f"exam-2009-{number:02d}" for number in range(1, 21)]
+        ready = [{"operation": "create", "title": f"练习卷 {i}", "questionIds": ids} for i in range(1, 6)]
+        incomplete = [
+            {"operation": "create", "title": "练习卷 1"},
+            {"operation": "create", "title": "练习卷 2", "questionIds": []},
+            {**ready[2], "questionIds": ids[:15], "randomCount": 20},
+            {**ready[3], "questionIds": [ids[0]] * 20},
+            ready[4],
+        ]
+        first = tool_call("plan_practice_papers", operations=incomplete)
+        repaired = tool_call("plan_practice_papers", operations=ready)
+
+        def model_reply(_key, messages, *_args, **_kwargs):
+            if messages[-1]["role"] != "tool":
+                return first
+            issues = json.loads(messages[-1]["content"])["items"]
+            self.assertEqual([(1, "missing_question_ids", 0), (2, "missing_question_ids", 0),
+                              (3, "insufficient_candidates", 15), (4, "duplicate_question_ids", 20)],
+                             [(item["item"], item["reason"], item["candidateCount"]) for item in issues])
+            return repaired
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", model_reply(*args, **kwargs)
+
+        for endpoint in ("run", "stream"):
+            with self.subTest(endpoint=endpoint), patch("main.complete", side_effect=model_reply), \
+                    patch("main.complete_stream", side_effect=fake_stream), self.assertLogs("main") as logs:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                self.assertEqual(200, response.status_code)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual(ready, result["paperWrites"])
+                self.assertIn("reason=insufficient_candidates candidate_count=15 random_count=20", logs.output[2])
+
     def test_expired_login_does_not_report_fortune_or_focus_writes(self):
         denied = {"error": "登录状态已失效，请重新登录"}
         for call in (tool_call("draw_fortune", subject="学习", wish="进步"),
