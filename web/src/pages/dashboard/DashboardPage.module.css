@@ -484,6 +484,20 @@ a.noticeRow:hover {
   text-align: center;
 }
 
+.boardHeader {
+  flex-wrap: nowrap;
+}
+
+.boardHeader h2 {
+  white-space: nowrap;
+}
+
+.boardClassSelect {
+  width: 144px;
+  min-width: 0;
+  margin-left: auto;
+}
+
 .boardSwitch {
   display: inline-flex;
   flex: none;
@@ -500,11 +514,6 @@ a.noticeRow:hover {
 .chartDemo {
   color: var(--diy-faint);
   font-size: var(--dashboard-small);
-}
-
-.chartCardBody {
-  display: grid;
-  gap: 8px;
 }
 
 .chartSlot {
