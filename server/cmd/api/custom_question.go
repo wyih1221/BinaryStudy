@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -303,21 +304,25 @@ func deleteCustomQuestion(c *gin.Context, ctx context.Context, tx *sql.Tx, owner
 }
 
 func listCustomQuestions(c *gin.Context, ctx context.Context, tx *sql.Tx, owner int64) (any, error) {
-	page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
-	size, sizeErr := strconv.Atoi(c.DefaultQuery("pageSize", "10"))
-	keyword := strings.TrimSpace(c.Query("keyword"))
+	return searchCustomQuestions(ctx, tx, owner, c.Request.URL.Query())
+}
+
+func searchCustomQuestions(ctx context.Context, tx *sql.Tx, owner int64, query url.Values) (any, error) {
+	page, pageErr := strconv.Atoi(queryValue(query, "page", "1"))
+	size, sizeErr := strconv.Atoi(queryValue(query, "pageSize", "10"))
+	keyword := strings.TrimSpace(query.Get("keyword"))
 	if pageErr != nil || sizeErr != nil || page < 1 || page > 100000 || size < 1 || size > 100 || utf8.RuneCountInString(keyword) > 100 {
 		return nil, customInputError("请检查分页或搜索参数")
 	}
 	where := " WHERE owner_id=?"
 	args := []any{owner}
 	for _, filter := range []struct{ key, column string }{{"subject", "subject"}, {"type", "question_type"}} {
-		if value := strings.TrimSpace(c.Query(filter.key)); value != "" {
+		if value := strings.TrimSpace(query.Get(filter.key)); value != "" {
 			where += " AND " + filter.column + "=?"
 			args = append(args, value)
 		}
 	}
-	if value := c.Query("difficulty"); value != "" {
+	if value := query.Get("difficulty"); value != "" {
 		difficulty, err := strconv.Atoi(value)
 		if err != nil || difficulty < 1 || difficulty > 5 {
 			return nil, customInputError("难度须为 1 至 5")
@@ -325,7 +330,7 @@ func listCustomQuestions(c *gin.Context, ctx context.Context, tx *sql.Tx, owner 
 		where += " AND difficulty=?"
 		args = append(args, difficulty)
 	}
-	if topic := strings.TrimSpace(c.Query("topic")); topic != "" {
+	if topic := strings.TrimSpace(query.Get("topic")); topic != "" {
 		where += " AND JSON_CONTAINS(content,JSON_QUOTE(?),'$.topics')"
 		args = append(args, topic)
 	}
@@ -334,7 +339,7 @@ func listCustomQuestions(c *gin.Context, ctx context.Context, tx *sql.Tx, owner 
 		args = append(args, keyword)
 	}
 	order := "DESC"
-	switch c.DefaultQuery("sort", "newest") {
+	switch queryValue(query, "sort", "newest") {
 	case "newest":
 	case "oldest":
 		order = "ASC"

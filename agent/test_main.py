@@ -683,6 +683,37 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(self.input["noteAccess"]["token"], access.token)
                 self.assertEqual(("/classes", arguments), (path, request))
 
+    def test_learning_queries_share_the_authorized_gateway(self):
+        calls = [
+            ("query_questions", "/questions", {"operation": "list", "scope": "custom", "page": 2}),
+            ("query_practice", "/practice", {"operation": "wrongbook", "favorites_only": True}),
+            ("query_notes", "/note-list", {"scope": "deleted", "tag": "复习"}),
+            ("query_learning_stats", "/stats", {"operation": "heatmap", "days": 7}),
+        ]
+        batch = {"tool_calls": [tool_call(name, **args)["tool_calls"][0] for name, _, args in calls]}
+
+        async def fake_complete(_key, messages, tools, **_kwargs):
+            if messages[-1]["role"] == "user":
+                names = {item["function"]["name"] for item in tools}
+                self.assertTrue(all(name in names for name, _, _ in calls))
+                return batch
+            return {"content": "查询完成"}
+
+        async def fake_stream(*args, **kwargs):
+            yield "message", await fake_complete(*args, **kwargs)
+
+        for endpoint in ("run", "stream"):
+            with self.subTest(endpoint=endpoint), patch("main.complete", side_effect=fake_complete), \
+                    patch("main.complete_stream", side_effect=fake_stream), \
+                    patch("main.gateway_data", return_value={"items": []}) as gateway:
+                response = self.client.post(f"/v7/{endpoint}", json=self.input)
+                self.assertEqual(200, response.status_code, response.text)
+                result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+                self.assertEqual("查询完成", result["message"])
+                self.assertCountEqual([(path, args) for _, path, args in calls],
+                                      [(call.args[1], call.args[2]) for call in gateway.await_args_list])
+                self.assertTrue(all(call.args[0].token == self.input["noteAccess"]["token"] for call in gateway.await_args_list))
+
     def test_expired_login_does_not_report_fortune_or_focus_writes(self):
         denied = {"error": "登录状态已失效，请重新登录"}
         for call in (tool_call("draw_fortune", subject="学习", wish="进步"),

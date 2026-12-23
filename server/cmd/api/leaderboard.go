@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
-
-	"github.com/gin-gonic/gin"
 )
 
 const leaderboardPageSize = 20
@@ -19,31 +18,28 @@ type leaderboardEntry struct {
 	Rank     int64  `json:"rank"`
 }
 
-func readLeaderboard(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, today time.Time) (any, error) {
-	scope := c.DefaultQuery("scope", "all")
-	metric := c.DefaultQuery("metric", "checkin")
-	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+func readLeaderboard(ctx context.Context, tx *sql.Tx, userID int64, today time.Time, filters url.Values) (any, error) {
+	scope := queryValue(filters, "scope", "all")
+	metric := queryValue(filters, "metric", "checkin")
+	page, err := strconv.Atoi(queryValue(filters, "page", "1"))
 	if (scope != "all" && scope != "class") || (metric != "checkin" && metric != "count") ||
 		err != nil || page < 1 || page > 10000 {
-		badAccountInput(c, "请检查榜单范围、指标或页码")
-		return nil, nil
+		return nil, invalidStudy("请检查榜单范围、指标或页码")
 	}
 
 	joins := ""
 	args := []any{}
 	if scope == "class" {
-		classID, err := strconv.ParseInt(c.Query("classId"), 10, 64)
+		classID, err := strconv.ParseInt(filters.Get("classId"), 10, 64)
 		if err != nil || classID < 1 {
-			badAccountInput(c, "班级榜需要有效的班级 ID")
-			return nil, nil
+			return nil, invalidStudy("班级榜需要有效的班级 ID")
 		}
 		role, err := studyRole(ctx, tx, classID, userID, false)
 		if err != nil {
 			return nil, err
 		}
 		if role == "" {
-			c.JSON(http.StatusForbidden, response{Code: 40301, Message: "仅班级成员可查看此榜单"})
-			return nil, nil
+			return nil, studyError{http.StatusForbidden, "仅班级成员可查看此榜单"}
 		}
 		joins = "JOIN study_class_member m ON m.user_id=u.id AND m.class_id=? "
 		args = append(args, classID)
@@ -76,5 +72,5 @@ func readLeaderboard(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 		items = append(items, entry)
 	}
 	hasMore := len(items) > leaderboardPageSize
-	return gin.H{"items": items[:min(len(items), leaderboardPageSize)], "hasMore": hasMore}, rows.Err()
+	return map[string]any{"items": items[:min(len(items), leaderboardPageSize)], "hasMore": hasMore}, rows.Err()
 }

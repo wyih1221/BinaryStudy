@@ -95,6 +95,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var input struct {
 		Message              string
 		Draft                string                `json:"draft"`
+		DraftEntryIDs        []int64               `json:"draftEntryIds"`
 		Model                string                `json:"model"`
 		OutputModel          string                `json:"outputModel"`
 		ThinkingEffort       string                `json:"thinkingEffort"`
@@ -300,7 +301,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	if through > 0 {
 		run["compact"] = compact
 	}
-	token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID)
+	token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID, input.DraftEntryIDs...)
 	grant = scope
 	revoke = revokeFn
 	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}

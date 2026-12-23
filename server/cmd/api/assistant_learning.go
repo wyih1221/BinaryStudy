@@ -1,0 +1,358 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type learningQuery struct {
+	Operation     string   `json:"operation"`
+	Scope         string   `json:"scope"`
+	ID            string   `json:"id"`
+	Keyword       string   `json:"keyword"`
+	Subject       string   `json:"subject"`
+	Topics        []string `json:"topics"`
+	Years         []int    `json:"years"`
+	Difficulties  []string `json:"difficulties"`
+	Types         []string `json:"types"`
+	FavoritesOnly bool     `json:"favorites_only"`
+	Sort          string   `json:"sort"`
+	Page          int      `json:"page"`
+	Day           string   `json:"day"`
+	Tag           string   `json:"tag"`
+	Year          *int     `json:"year"`
+	Days          *int     `json:"days"`
+	Limit         *int     `json:"limit"`
+	Metric        string   `json:"metric"`
+	ClassID       *int64   `json:"class_id"`
+}
+
+func queryAssistantLearning(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, dataset string, body io.ReadCloser) (any, error) {
+	query := learningQuery{Page: 1}
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 8192))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&query) != nil || decoder.Decode(new(any)) != io.EOF || query.Page < 1 || query.Page > 10000 ||
+		utf8.RuneCountInString(strings.TrimSpace(query.Keyword)) > 100 {
+		return nil, invalidStudy("查询参数无效")
+	}
+	if dataset == "note-list" {
+		return queryLearningNotes(ctx, db, grant, query)
+	}
+	if dataset == "practice" && query.Operation == "history" {
+		if query.ID == "" {
+			return nil, invalidStudy("请选择题目")
+		}
+		items, err := readQuestionHistory(ctx, db, grant.owner, query.ID)
+		return learningPage(items, query.Page, 10), err
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	switch dataset {
+	case "questions":
+		return queryLearningQuestions(ctx, tx, grant.owner, query)
+	case "practice":
+		return queryLearningPractice(ctx, tx, grant.owner, query)
+	case "stats":
+		return queryLearningStats(ctx, tx, grant.owner, query)
+	default:
+		return nil, invalidStudy("未知查询")
+	}
+}
+
+func learningPage[T any](items []T, page, size int) map[string]any {
+	start := min(len(items), (page-1)*size)
+	end := min(len(items), start+size)
+	return map[string]any{"items": items[start:end], "total": len(items), "hasMore": end < len(items), "page": page}
+}
+
+func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (any, error) {
+	if query.Scope == "custom" {
+		switch query.Operation {
+		case "detail":
+			id, err := strconv.ParseInt(query.ID, 10, 64)
+			if err != nil || id < 1 {
+				return nil, invalidStudy("请选择我的题库中的题目")
+			}
+			return findCustomQuestion(ctx, tx, owner, id)
+		case "list":
+			values := url.Values{"page": {strconv.Itoa(query.Page)}, "pageSize": {"15"}, "keyword": {query.Keyword}}
+			if query.Subject != "全部" {
+				values.Set("subject", query.Subject)
+			}
+			for key, items := range map[string][]string{"type": query.Types, "difficulty": query.Difficulties, "topic": query.Topics} {
+				if len(items) > 1 {
+					return nil, invalidStudy("我的题库的题型、难度和知识点各只能选一项")
+				}
+				if len(items) == 1 {
+					values.Set(key, items[0])
+				}
+			}
+			if query.Sort != "" {
+				values.Set("sort", query.Sort)
+			}
+			return searchCustomQuestions(ctx, tx, owner, values)
+		}
+	}
+	if query.Scope != "" && query.Scope != "official" {
+		return nil, invalidStudy("未知题库操作")
+	}
+	switch query.Operation {
+	case "detail":
+		if year, kind, number, ok := parseLearningQuestionCode(query.ID); ok {
+			return scanCatalogQuestion(tx.QueryRowContext(ctx, catalogSelect+" WHERE d.exam_year=? AND d.exam_number=? AND (d.question_type='综合题')=?", year, number, kind == '1'))
+		}
+		return scanCatalogQuestion(tx.QueryRowContext(ctx, catalogSelect+" WHERE q.id=?", query.ID))
+	case "list":
+		favorites, err := practiceFavorites(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		return queryLearningCatalog(ctx, tx, query, "library", practiceSnapshot{Favorites: favorites})
+	default:
+		return nil, invalidStudy("未知题库操作")
+	}
+}
+
+func queryLearningPractice(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (any, error) {
+	switch query.Operation {
+	case "records", "wrongbook":
+		snapshot, err := readPractice(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		return queryLearningCatalog(ctx, tx, query, query.Operation, snapshot)
+	case "papers":
+		return readPracticePapers(ctx, tx, owner)
+	case "paper":
+		if _, ok := personalPracticePaperID(query.ID); ok {
+			return readPersonalPracticePaper(ctx, tx, owner, query.ID)
+		}
+		paper, ids, err := loadPracticePaper(ctx, tx, owner, query.ID)
+		return map[string]any{"paper": paper, "questionIds": ids}, err
+	case "attempt":
+		return readPracticeAttempt(ctx, tx, owner, query.ID)
+	default:
+		return nil, invalidStudy("未知练习查询")
+	}
+}
+
+func queryLearningStats(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (any, error) {
+	values := url.Values{"page": {strconv.Itoa(query.Page)}}
+	for key, value := range map[string]*int{"year": query.Year, "days": query.Days, "limit": query.Limit} {
+		if value != nil {
+			values.Set(key, strconv.Itoa(*value))
+		}
+	}
+	if query.Scope != "" {
+		values.Set("scope", query.Scope)
+	}
+	if query.Metric != "" {
+		values.Set("metric", query.Metric)
+	}
+	if query.ClassID != nil {
+		values.Set("classId", strconv.FormatInt(*query.ClassID, 10))
+		if query.Scope == "" {
+			values.Set("scope", "class")
+		}
+	}
+	today := statsToday()
+	switch query.Operation {
+	case "summary":
+		return readStatsSummary(ctx, tx, owner, today, values)
+	case "heatmap":
+		return readStatsHeatmap(ctx, tx, owner, today, values)
+	case "weak":
+		return readWeakTopics(ctx, tx, owner, today, values)
+	case "leaderboard":
+		return readLeaderboard(ctx, tx, owner, today, values)
+	default:
+		return nil, invalidStudy("未知统计查询")
+	}
+}
+
+func queryLearningNotes(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, query learningQuery) (any, error) {
+	if query.Scope != "active" && query.Scope != "deleted" {
+		return nil, invalidStudy("请选择正式笔记或最近删除")
+	}
+	if query.Day != "" {
+		if _, err := time.Parse(time.DateOnly, query.Day); err != nil {
+			return nil, invalidStudy("请选择有效的笔记日期")
+		}
+	}
+	entries, err := listDiaryEntries(ctx, db, grant.owner, "all")
+	if err != nil {
+		return nil, err
+	}
+	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+	items := make([]map[string]any, 0)
+	for _, entry := range entries {
+		if (entry.DeletedAt != nil) != (query.Scope == "deleted") ||
+			(query.Scope == "active" && slices.Contains(grant.draftEntryIDs, entry.ID)) ||
+			(keyword == "" && query.Day != "" && entry.Date != query.Day) ||
+			(query.Tag != "" && !slices.Contains(entry.Tags, query.Tag)) {
+			continue
+		}
+		if keyword != "" && !strings.Contains(strings.ToLower(strings.Join(append([]string{entry.Title, entry.Body, entry.Mood}, entry.Tags...), "\n")), keyword) {
+			continue
+		}
+		items = append(items, map[string]any{"id": entry.ID, "title": entry.Title, "date": entry.Date, "time": entry.EntryTime,
+			"mood": entry.Mood, "tags": entry.Tags, "deletedAt": entry.DeletedAt})
+	}
+	return learningPage(items, query.Page, 6), nil
+}
+
+func parseLearningQuestionCode(code string) (year int, kind byte, number int, ok bool) {
+	if len(code) != 7 || (code[4] != '0' && code[4] != '1') || strings.IndexFunc(code, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		return 0, 0, 0, false
+	}
+	year, yearErr := strconv.Atoi(code[:4])
+	number, numberErr := strconv.Atoi(code[5:])
+	return year, code[4], number, yearErr == nil && numberErr == nil
+}
+
+type learningQuestionRow struct {
+	sortOrder int
+	ID        string          `json:"id"`
+	Code      string          `json:"code,omitempty"`
+	URL       string          `json:"url"`
+	Subject   string          `json:"subject"`
+	Type      string          `json:"type"`
+	Level     string          `json:"level"`
+	Stem      string          `json:"stem"`
+	Topics    []string        `json:"topics"`
+	Year      *int            `json:"year,omitempty"`
+	Favorite  bool            `json:"favorite"`
+	Answer    *practiceAnswer `json:"answerRecord,omitempty"`
+	Wrong     *practiceWrong  `json:"wrongbook,omitempty"`
+}
+
+func queryLearningCatalog(ctx context.Context, tx *sql.Tx, query learningQuery, mode string, practice practiceSnapshot) (any, error) {
+	where := catalogScope
+	if mode != "library" {
+		// Historical questions can refer to legacy IDs outside the official catalogue.
+		where = "1=1"
+	}
+	rows, err := tx.QueryContext(ctx, catalogSelect+" WHERE "+where)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	wrong := make(map[string]practiceWrong, len(practice.Wrong))
+	for _, item := range practice.Wrong {
+		wrong[item.ID] = item
+	}
+	favorites := make(map[string]bool, len(practice.Favorites))
+	for _, id := range practice.Favorites {
+		favorites[id] = true
+	}
+	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+	_, _, _, isCode := parseLearningQuestionCode(keyword)
+	var codeExists bool
+	items := []learningQuestionRow{}
+	for rows.Next() {
+		q, err := scanCatalogQuestion(rows)
+		if err != nil {
+			return nil, err
+		}
+		answer, answered := practice.Answers[q.ID]
+		mistake, savedWrong := wrong[q.ID]
+		if (mode == "records" && !answered) || (mode == "wrongbook" && !savedWrong) {
+			continue
+		}
+		code, routeID, kind := "", q.ID, "选择题"
+		kindDigit := 0
+		if q.Type == "综合题" {
+			kind = "综合题"
+			kindDigit = 1
+		}
+		if q.Year != nil && q.Number != nil {
+			code = fmt.Sprintf("%d%d%02d", *q.Year, kindDigit, *q.Number)
+			routeID = code
+			codeExists = codeExists || (isCode && code == keyword)
+		}
+		var topics []string
+		if err := json.Unmarshal(q.Topics, &topics); err != nil {
+			return nil, err
+		}
+		if (query.FavoritesOnly && !favorites[q.ID]) || (query.Subject != "" && query.Subject != "全部" && query.Subject != q.Subject) ||
+			(len(query.Years) > 0 && (q.Year == nil || !slices.Contains(query.Years, *q.Year))) ||
+			(len(query.Types) > 0 && !slices.Contains(query.Types, kind)) ||
+			(len(query.Difficulties) > 0 && !slices.Contains(query.Difficulties, q.Level)) ||
+			(len(query.Topics) > 0 && !slices.ContainsFunc(topics, func(topic string) bool { return slices.Contains(query.Topics, topic) })) {
+			continue
+		}
+		if keyword != "" && (!isCode || code != keyword) {
+			matches, err := learningQuestionMatches(q, topics, keyword)
+			if err != nil {
+				return nil, err
+			}
+			if !matches {
+				continue
+			}
+		}
+		path := mode
+		if mode == "wrongbook" {
+			path = "mistakes"
+		}
+		row := learningQuestionRow{sortOrder: q.sortOrder, ID: q.ID, Code: code, URL: "/" + path + "/" + url.PathEscape(routeID), Subject: q.Subject,
+			Type: q.Type, Level: q.Level, Stem: q.Stem, Topics: topics, Year: q.Year, Favorite: favorites[q.ID]}
+		if mode == "records" {
+			row.Answer = &answer
+		} else if mode == "wrongbook" {
+			row.Wrong = &mistake
+		}
+		items = append(items, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if codeExists {
+		items = slices.DeleteFunc(items, func(item learningQuestionRow) bool { return item.Code != keyword })
+	}
+	slices.SortFunc(items, func(a, b learningQuestionRow) int {
+		var order int
+		switch mode {
+		case "library":
+			order = cmp.Compare(a.sortOrder, b.sortOrder)
+		case "records":
+			order = cmp.Compare(b.Answer.At, a.Answer.At)
+		case "wrongbook":
+			order = cmp.Compare(b.Wrong.At, a.Wrong.At)
+		}
+		if order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return learningPage(items, query.Page, 15), nil
+}
+
+func learningQuestionMatches(q catalogQuestion, topics []string, keyword string) (bool, error) {
+	fields := append([]string{q.Stem, q.Subject, q.Explanation}, topics...)
+	contains := func(value string) bool { return strings.Contains(strings.ToLower(value), keyword) }
+	if slices.ContainsFunc(fields, contains) {
+		return true, nil
+	}
+	if len(q.Options) == 0 {
+		return false, nil
+	}
+	var options []struct{ Analysis string }
+	if err := json.Unmarshal(q.Options, &options); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(options, func(option struct{ Analysis string }) bool { return contains(option.Analysis) }), nil
+}
