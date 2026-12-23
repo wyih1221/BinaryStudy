@@ -404,7 +404,7 @@ export function LibraryFilterPanel({
           </div>
         </div>
 
-        <div className={`${styles.resultRow}${resultActions ? ` ${styles.resultRowWithActions}` : ''}`}>
+        <div className={styles.resultRow}>
           <div className={styles.count}>
             共计 <b>{resultCount}</b> 条结果
           </div>

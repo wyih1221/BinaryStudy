@@ -202,7 +202,7 @@
   border-top: 1px dashed var(--line);
 }
 
-.resultRowWithActions > * {
+.resultRow > * {
   translate: 0 4px;
 }
 
