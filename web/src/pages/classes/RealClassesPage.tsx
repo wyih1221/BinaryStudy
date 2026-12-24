@@ -75,23 +75,25 @@ function ClassContent({ userId }: { userId?: number }) {
 
   if (classId !== null && token) {
     return (
-      <div ref={contentRef} className="app-page-content">
-        <div className={`v3-card ${styles.card}`}>
-          <h2>加入班级</h2>
-          <p className={styles.metaText}>点击下方按钮使用邀请链接加入该班级。</p>
-          <div className={styles.actions}>
-            <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => {
-              setBusy(true)
-              void studyApi.join(classId, token).then((res) => {
-                void client.invalidateQueries({ queryKey: ['study', userId] })
-                toast(res.status === 'member' ? '已加入班级' : '已提交入班申请', 'ok')
-                navigate(res.status === 'member' ? classSectionPath(classId, 'overview') : classesMinePath)
-              }).catch((err: unknown) => toast(err instanceof Error ? err.message : '加入失败', 'error')).finally(() => setBusy(false))
-            }}>确认加入</button>
-            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => navigate(classesMinePath)}>返回班级列表</button>
+      <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
+        <div ref={contentRef} className={`app-page-content ${styles.page}`}>
+          <div className={`v3-card ${styles.card}`}>
+            <h2>加入班级</h2>
+            <p className={styles.metaText}>点击下方按钮使用邀请链接加入该班级。</p>
+            <div className={styles.actions}>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => {
+                setBusy(true)
+                void studyApi.join(classId, token).then((res) => {
+                  void client.invalidateQueries({ queryKey: ['study', userId] })
+                  toast(res.status === 'member' ? '已加入班级' : '已提交入班申请', 'ok')
+                  navigate(res.status === 'member' ? classSectionPath(classId, 'overview') : classesMinePath)
+                }).catch((err: unknown) => toast(err instanceof Error ? err.message : '加入失败', 'error')).finally(() => setBusy(false))
+              }}>确认加入</button>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => navigate(classesMinePath)}>返回班级列表</button>
+            </div>
           </div>
         </div>
-      </div>
+      </main>
     )
   }
 
@@ -152,17 +154,18 @@ function ClassContent({ userId }: { userId?: number }) {
 
   if (classId === null) {
     return (
+      <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
       <div ref={contentRef} className={`app-page-content ${styles.page}`}>
-        <div className={styles.pageHead}>
-          <div className={styles.pageTitleRow}>
+        <header className="v3-page-head">
+          <h1 className="flex min-w-0 items-center gap-2 v41-page-title">
             <PageTitleIcon route="/classes" />
-            <h1 className={styles.pageTitle}>{mine ? '我的班级' : '班级大厅'}</h1>
-          </div>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{mine ? '我的班级' : '班级大厅'}</span>
+          </h1>
           <div className={styles.actions}>
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setJoinError(''); setJoinOpen(true) }}>加入班级</button>
             <button type="button" className="bh-btn bh-btn-grape" onClick={() => setCreate(true)}>创建班级</button>
           </div>
-        </div>
+        </header>
 
         <div className={styles.toolbar}>
           <SegmentedSlider variant="gray">
@@ -299,14 +302,17 @@ function ClassContent({ userId }: { userId?: number }) {
           </div>
         </Modal>
       </div>
+      </main>
     )
   }
 
   return (
-    <div ref={contentRef} className={`app-page-content ${styles.page}`}>
-      {detail.isError && <p className={styles.error} role="alert">{detail.error.message}</p>}
-      {detail.data && <ClassWorkspace detail={detail.data} section={section} paperId={paperId} />}
-    </div>
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
+      <div ref={contentRef} className={`app-page-content ${styles.page}`}>
+        {detail.isError && <p className={styles.error} role="alert">{detail.error.message}</p>}
+        {detail.data && <ClassWorkspace detail={detail.data} section={section} paperId={paperId} />}
+      </div>
+    </main>
   )
 }
 
