@@ -1,9 +1,47 @@
 package exambank
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+var writtenTotalMark = regexp.MustCompile(`(?m)^[ \t]*[（(]?(?:本题[ \t]*)?(?:满分|共)[ \t]*[：:]?[ \t]*([1-9][0-9]?)[ \t]*分[）)]?[ \t]*[。.]?[ \t]*\r?$`)
+var writtenPartHeading = regexp.MustCompile(`(?m)^[ \t]*[（(]([1-9][0-9]?)[）)]`)
+var writtenPartMark = regexp.MustCompile(`[（(][ \t]*([1-9][0-9]?)[ \t]*分[）)]`)
+
+// WrittenMarks uses only explicit marks in the question stem.
+func WrittenMarks(stem string, partCount int) (total int, parts []int) {
+	if mark := writtenTotalMark.FindStringSubmatch(stem); mark != nil {
+		total, _ = strconv.Atoi(mark[1])
+	}
+	headings := writtenPartHeading.FindAllStringSubmatchIndex(stem, -1)
+	if len(headings) == 0 || len(headings) != partCount {
+		return total, nil
+	}
+	var sum int
+	for i, heading := range headings {
+		number, _ := strconv.Atoi(stem[heading[2]:heading[3]])
+		if number != i+1 {
+			return total, nil
+		}
+		end := len(stem)
+		if i+1 < len(headings) {
+			end = headings[i+1][0]
+		}
+		marks := writtenPartMark.FindAllStringSubmatch(stem[heading[1]:end], 2)
+		if len(marks) != 1 {
+			return total, nil
+		}
+		score, _ := strconv.Atoi(marks[0][1])
+		parts = append(parts, score)
+		sum += score
+	}
+	if total != 0 && total != sum {
+		return total, nil
+	}
+	return sum, parts
+}
 
 // The columns correspond to questions 41 through 47 in the source papers.
 var writtenPartCounts = map[int][7]int{

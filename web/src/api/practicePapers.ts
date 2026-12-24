@@ -59,6 +59,9 @@ export interface PracticeAttempt {
 export interface PracticeWrittenGrade {
   model: string
   parts: { number: number; feedback: string; score?: number; maxScore?: number }[]
+  score?: number
+  maxScore?: number
+  scale?: 'original' | 'percentage'
 }
 
 export interface PracticeWrittenAnswer {

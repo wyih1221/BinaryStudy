@@ -13,6 +13,23 @@ from main import NoteAccess, _build_tools_and_force, app
 TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
 
 
+class PracticeGradingTest(unittest.TestCase):
+    def test_grading_without_a_rubric_sends_scoring_limits(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        grade = {"parts": [{"number": 1, "feedback": "漏写初始化", "score": 80, "maxScore": 100}]}
+        with patch("main.complete", new_callable=AsyncMock, return_value={"content": json.dumps(grade)}) as model:
+            response = client.post("/v7/practice/grade", json={
+                **TEST_MODEL, "contextWindow": 8192, "maxOutputTokens": 2048,
+                "stem": "设计一个算法", "reference": "参考解法", "answers": ["作答"], "maxScore": 100,
+            })
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(grade, response.json())
+        payload = json.loads(model.await_args.args[1][1]["content"])
+        self.assertEqual(100, payload["maxScore"])
+        self.assertIsNone(payload["partMaxScores"])
+        self.assertIsNone(payload["rubric"])
+
+
 class AssistantPermissionInventoryTest(unittest.TestCase):
     def test_registered_tools_are_in_permissions_acceptance_matrix(self):
         access = NoteAccess(port=12345, token="a" * 64)

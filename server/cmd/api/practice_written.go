@@ -25,8 +25,11 @@ type practiceWrittenAnswer struct {
 }
 
 type practiceWrittenGrade struct {
-	Model string                     `json:"model"`
-	Parts []practiceWrittenPartGrade `json:"parts"`
+	Model    string                     `json:"model"`
+	Parts    []practiceWrittenPartGrade `json:"parts"`
+	Score    *int                       `json:"score,omitempty"`
+	MaxScore int                        `json:"maxScore,omitempty"`
+	Scale    string                     `json:"scale,omitempty"`
 }
 
 type practiceWrittenPartGrade struct {
@@ -243,9 +246,23 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 
 func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolvedAIModel, question exambank.Question, answers []string, rubric []writtenRubricPart) (practiceWrittenGrade, error) {
 	var grade practiceWrittenGrade
+	maxScore, partMaxScores := exambank.WrittenMarks(question.Stem, len(answers))
+	if len(rubric) > 0 {
+		maxScore = 0
+		partMaxScores = make([]int, len(rubric))
+		for i, part := range rubric {
+			partMaxScores[i] = part.MaxScore
+			maxScore += part.MaxScore
+		}
+	}
+	scale := "original"
+	if maxScore == 0 {
+		maxScore, scale = 100, "percentage"
+	}
 	body, err := json.Marshal(gin.H{
 		"model": model.ModelID, "baseUrl": model.BaseURL, "maxOutputTokens": model.MaxOutputTokens, "contextWindow": model.ContextWindow,
 		"stem": question.Stem, "reference": question.Explanation, "answers": answers, "rubric": rubric,
+		"maxScore": maxScore, "partMaxScores": partMaxScores,
 	})
 	if err != nil {
 		return grade, err
@@ -268,7 +285,8 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 		return grade, errors.New("模型返回的判题格式无效，请重试")
 	}
 	grade.Model = model.Name
-	if err := validateWrittenGrade(grade.Parts, answers, rubric); err != nil {
+	grade.Scale = scale
+	if err := validateWrittenGrade(&grade, answers, maxScore, partMaxScores); err != nil {
 		return practiceWrittenGrade{}, err
 	}
 	return grade, nil
@@ -279,31 +297,35 @@ func canGradeWritten(id string, question exambank.Question) bool {
 		!strings.Contains(question.Stem, "](/api/exam-assets/") && !strings.Contains(question.Explanation, "](/api/exam-assets/")
 }
 
-func validateWrittenGrade(parts []practiceWrittenPartGrade, answers []string, rubric []writtenRubricPart) error {
+func validateWrittenGrade(grade *practiceWrittenGrade, answers []string, maxScore int, partMaxScores []int) error {
 	invalid := errors.New("模型返回的判题格式无效，请重试")
-	if len(parts) != len(answers) || (len(rubric) != 0 && len(rubric) != len(parts)) {
+	if len(grade.Parts) != len(answers) || (len(partMaxScores) != 0 && len(partMaxScores) != len(answers)) {
 		return invalid
 	}
-	for i := range parts {
-		part := &parts[i]
+	score, allocated := 0, 0
+	for i := range grade.Parts {
+		part := &grade.Parts[i]
 		if part.Number != i+1 || strings.TrimSpace(part.Feedback) == "" {
 			return invalid
 		}
-		if answers[i] == "" {
-			part.Feedback = "未作答"
+		if len(partMaxScores) != 0 {
+			part.MaxScore = partMaxScores[i]
 		}
-		if len(rubric) == 0 {
-			part.Score, part.MaxScore = nil, 0
-			continue
-		}
-		part.MaxScore = rubric[i].MaxScore
-		if answers[i] == "" {
+		if strings.TrimSpace(answers[i]) == "" {
 			zero := 0
 			part.Score = &zero
+			part.Feedback = "未作答"
 		}
-		if part.Score == nil || *part.Score < 0 || *part.Score > part.MaxScore {
+		if part.MaxScore <= 0 || part.MaxScore > maxScore-allocated ||
+			part.Score == nil || *part.Score < 0 || *part.Score > part.MaxScore {
 			return invalid
 		}
+		score += *part.Score
+		allocated += part.MaxScore
 	}
+	if allocated != maxScore {
+		return invalid
+	}
+	grade.Score, grade.MaxScore = &score, maxScore
 	return nil
 }

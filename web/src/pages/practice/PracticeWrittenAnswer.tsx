@@ -71,8 +71,8 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
   const values = parts ?? saved?.parts ?? Array.from({ length: count }, () => '')
   const grade = request && 'grade' in request ? request.grade : saved?.grade
   const error = request && 'error' in request ? request.error : undefined
-  const score = grade?.parts.reduce((sum, part) => sum + (part.score ?? 0), 0)
-  const max = grade?.parts.reduce((sum, part) => sum + (part.maxScore ?? 0), 0)
+  const previousScore = grade?.parts.reduce((sum, part) => sum + (part.score ?? 0), 0)
+  const previousMax = grade?.parts.reduce((sum, part) => sum + (part.maxScore ?? 0), 0)
 
   if (!submitted) return (
     <div className={styles.parts}>
@@ -94,7 +94,9 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
     <section className={`bh-q-result ${styles.parts}`} aria-label={preview ? '本题作答' : 'AI 判题结果'}>
       <div className="bh-q-result-head">
         <strong>{preview ? '本题作答' : 'AI 判题结果'}</strong>
-        {max ? <strong>建议得分 {score} / {max} 分</strong> : null}
+        {grade?.score !== undefined && grade.maxScore !== undefined
+          ? <strong>最终得分 {grade.score} / {grade.maxScore} 分{grade.scale === 'percentage' && '（百分制）'}</strong>
+          : previousMax ? <strong>建议得分 {previousScore} / {previousMax} 分</strong> : null}
       </div>
       {!saved ? <p className="bh-hint">本题未作答</p>
         : preview ? null

@@ -11,28 +11,47 @@ func TestWrittenGradeEnforcesRubricAndBlankAnswers(t *testing.T) {
 		{Number: 2, Feedback: "模型误给分", Score: &mark},
 		{Number: 3, Feedback: "复杂度正确", Score: &mark},
 	}
-	if err := validateWrittenGrade(parts, answers, rubric); err == nil {
+	grade := practiceWrittenGrade{Parts: parts}
+	maxima := []int{rubric[0].MaxScore, rubric[1].MaxScore, rubric[2].MaxScore}
+	if err := validateWrittenGrade(&grade, answers, 13, maxima); err == nil {
 		t.Fatal("accepted a score above the rubric maximum")
 	}
 	two := 2
 	parts[2].Score = &two
-	if err := validateWrittenGrade(parts, answers, rubric); err != nil {
+	if err := validateWrittenGrade(&grade, answers, 13, maxima); err != nil {
 		t.Fatal(err)
 	}
-	if parts[0].MaxScore != 4 || *parts[1].Score != 0 || parts[1].Feedback != "未作答" {
+	if parts[0].MaxScore != 4 || *parts[1].Score != 0 || parts[1].Feedback != "未作答" ||
+		grade.Score == nil || *grade.Score != 5 || grade.MaxScore != 13 {
 		t.Fatalf("failed to apply the trusted rubric and blank rule: %+v", parts)
 	}
-	if err := validateWrittenGrade(parts, answers, nil); err != nil {
+	parts[2].Number = 2
+	if err := validateWrittenGrade(&grade, answers, 13, maxima); err == nil {
+		t.Fatal("accepted a duplicate part number")
+	}
+}
+
+func TestWrittenGradeAllocatesQuestionMarks(t *testing.T) {
+	mark := 25
+	grade := practiceWrittenGrade{Parts: []practiceWrittenPartGrade{
+		{Number: 1, Feedback: "思路正确，缺少边界条件", Score: &mark, MaxScore: 40},
+		{Number: 2, Feedback: "错误给分", Score: &mark, MaxScore: 60},
+	}}
+	answers := []string{"算法思路", " "}
+	if err := validateWrittenGrade(&grade, answers, 100, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range parts {
-		if part.Score != nil || part.MaxScore != 0 {
-			t.Fatal("emitted an invented score without a rubric")
-		}
+	if grade.Score == nil || *grade.Score != 25 || grade.MaxScore != 100 || *grade.Parts[1].Score != 0 {
+		t.Fatalf("unexpected percentage grade: %+v", grade)
 	}
-	parts[2].Number = 2
-	if err := validateWrittenGrade(parts, answers, nil); err == nil {
-		t.Fatal("accepted a duplicate part number")
+	grade.Parts[1].MaxScore--
+	if err := validateWrittenGrade(&grade, answers, 100, nil); err == nil {
+		t.Fatal("accepted mismatched total marks")
+	}
+	grade.Parts[1].MaxScore++
+	grade.Parts[0].Score = nil
+	if err := validateWrittenGrade(&grade, answers, 100, nil); err == nil {
+		t.Fatal("accepted missing score for a submitted answer")
 	}
 }
 

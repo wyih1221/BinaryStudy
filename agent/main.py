@@ -1522,6 +1522,8 @@ class PracticeGradeInput(OutputModel):
     reference: str
     answers: list[str]
     rubric: list[dict] | None = None
+    max_score: int | None = Field(default=None, ge=1, alias="maxScore")
+    part_max_scores: list[int] | None = Field(default=None, alias="partMaxScores")
 
 
 @app.post(f"/v{PROTOCOL_VERSION}/practice/grade")
@@ -1529,11 +1531,22 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
     scheme, _, api_key = authorization.partition(" ")
     if scheme != "Bearer" or not api_key:
         raise HTTPException(401, "Missing model credential")
+    payload = body.model_dump(
+        include={"stem", "reference", "answers", "rubric", "max_score", "part_max_scores"},
+        by_alias=True,
+    )
+    if body.max_score is None:
+        # The deployed Agent can briefly receive requests from the previous Go API.
+        marks = [part.get("maxScore") for part in body.rubric or []]
+        if any(type(mark) is not int or mark <= 0 for mark in marks):
+            raise HTTPException(422, "Invalid rubric marks")
+        payload["maxScore"] = sum(marks) if marks else 100
+        payload["partMaxScores"] = marks or None
     reply = await complete(
         api_key,
         [
             {"role": "system", "content": PRACTICE_GRADING_PROMPT},
-            {"role": "user", "content": json.dumps(body.model_dump(include={"stem", "reference", "answers", "rubric"}), ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ],
         [],
         model=body.model,
