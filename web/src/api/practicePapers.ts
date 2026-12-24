@@ -166,6 +166,7 @@ const papersPath = '/api/practice/papers'
 const attemptPath = (id: string) => '/api/practice/attempts/' + encodeURIComponent(id)
 const writtenPath = (id: string, questionId: string) => `${attemptPath(id)}/written/${encodeURIComponent(questionId)}`
 
+const pendingWrittenGrades = new Map<string, Promise<PracticeWrittenGrade>>()
 function paperTitle({ key, title }: Pick<PracticePaper, 'key' | 'title'>) {
   return key.startsWith('mixed-year-') ? title.replace(/ · 全部$/, '') : title
 }
@@ -342,7 +343,12 @@ export const practicePapersApi = {
     return answer
   },
   gradeWritten(id: string, questionId: string) {
-    return request<PracticeWrittenGrade>('POST', writtenPath(id, questionId) + '/grade')
+    const path = writtenPath(id, questionId) + '/grade'
+    const pending = pendingWrittenGrades.get(path)
+    if (pending) return pending
+    const grade = request<PracticeWrittenGrade>('POST', path).finally(() => pendingWrittenGrades.delete(path))
+    pendingWrittenGrades.set(path, grade)
+    return grade
   },
   async removeResult(id: string): Promise<void> {
     if (!USE_MOCK) return request('DELETE', attemptPath(id))
