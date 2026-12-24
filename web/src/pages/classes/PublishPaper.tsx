@@ -19,6 +19,7 @@ const strategyOptions: { value: PaperStrategy; label: string }[] = [
   { value: 'difficulty', label: '难度梯度' },
   { value: 'weak', label: '薄弱点优先' },
 ]
+const publishSteps = ['任务信息', '选择题目', '发布规则'] as const
 
 export function PublishPaper({ classId, onClose, onPublish }: {
   classId: number; onClose: () => void; onPublish: (paper: Paper) => void
@@ -38,9 +39,10 @@ export function PublishPaper({ classId, onClose, onPublish }: {
   const [picks, setPicks] = useState<Pick[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [step, setStep] = useState(0)
   const available = useQuery({
     queryKey: ['study', userId, 'paper-picker', classId, source, search, page],
-    enabled: mode === 'manual',
+    enabled: step === 1 && mode === 'manual',
     queryFn: async () => {
       if (source === 'custom') {
         const result = await customQuestionApi.list({
@@ -56,16 +58,27 @@ export function PublishPaper({ classId, onClose, onPublish }: {
     },
   })
 
-  async function publish() {
+  function validateDetails() {
+    if (!draft.title.trim()) return '请填写任务标题'
+    const time = Date.parse(draft.due)
+    if (!Number.isFinite(time) || time <= Date.now()) return '请选择未来的截止时间'
+  }
+
+  function submitStep() {
     if (busy) return
-    if (mode === 'manual' && !picks.length) { setError('请至少选择一道题'); return }
-    const date = new Date(draft.due)
-    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) { setError('请选择未来的截止时间'); return }
-    setBusy(true)
+    const detailError = step !== 1 ? validateDetails() : undefined
+    if (detailError) { setStep(0); setError(detailError); return }
+    if (step !== 0 && mode === 'manual' && !picks.length) { setError('请至少选择一道题'); return }
     setError('')
+    if (step < 2) setStep(step + 1)
+    else void publish()
+  }
+
+  async function publish() {
+    setBusy(true)
     try {
       const paper = await studyApi.publish({
-        classId, title: draft.title.trim(), kind: draft.kind, dueAt: date.toISOString(),
+        classId, title: draft.title.trim(), kind: draft.kind, dueAt: new Date(draft.due).toISOString(),
         durationMinutes: draft.kind === 'exam' ? draft.duration : 0, attemptLimit: draft.attempts,
         releaseMode: draft.release, showAnalysis: draft.showAnalysis, totalOnly: draft.totalOnly,
         ...(mode === 'manual'
@@ -82,9 +95,16 @@ export function PublishPaper({ classId, onClose, onPublish }: {
   return <Modal open wide disablePointerDismissal title="布置作业或考试" onClose={() => { if (!busy) onClose() }}
     footer={<>
       <button className="bh-btn bh-btn-ghost" type="button" disabled={busy} onClick={onClose}>取消</button>
-      <button className="bh-btn bh-btn-grape" type="submit" disabled={busy} form="publish-paper">发布任务</button>
+      {step > 0 && <button className="bh-btn bh-btn-ghost" type="button" disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>上一步</button>}
+      <button className="bh-btn bh-btn-grape" type="submit" disabled={busy} form="publish-paper">
+        {step < 2 ? '下一步' : busy ? '发布中…' : '发布任务'}
+      </button>
     </>}>
-    <form id="publish-paper" className={styles.stack} onSubmit={(event) => { event.preventDefault(); void publish() }}>
+    <form id="publish-paper" className={styles.stack} onSubmit={(event) => { event.preventDefault(); submitStep() }}>
+      <ol className={styles.publishSteps} aria-label="发布步骤">
+        {publishSteps.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}>{label}</li>)}
+      </ol>
+      {step === 0 && <>
       <label className={styles.field}>任务标题<input className="bh-input" required maxLength={100} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
       <div className={styles.grid}>
         <label className={styles.field}>任务类型<DropdownSelect label="任务类型" className="w-full" value={draft.kind}
@@ -93,14 +113,9 @@ export function PublishPaper({ classId, onClose, onPublish }: {
         <label className={styles.field}>截止时间<input className="bh-input" type="datetime-local" required value={draft.due} onChange={e => setDraft({ ...draft, due: e.target.value })} /></label>
         {draft.kind === 'exam' && <label className={styles.field}>限时（分钟）<input className="bh-input" type="number" min="1" max="480" required value={draft.duration} onChange={e => setDraft({ ...draft, duration: Number(e.target.value) })} /></label>}
         <label className={styles.field}>提交次数<input className="bh-input" type="number" min="1" max="10" required value={draft.attempts} onChange={e => setDraft({ ...draft, attempts: Number(e.target.value) })} /></label>
-        <label className={styles.field}>出分时间<DropdownSelect label="出分时间" className="w-full" value={draft.release}
-          items={[{ value: "after_due", label: "截止后" }, { value: "immediate", label: "交卷后" }]}
-          onValueChange={(nextValue) => setDraft({ ...draft, release: nextValue as Paper['releaseMode'] })} /></label>
       </div>
-      <div className={styles.actions}>
-        <label><input type="checkbox" checked={draft.showAnalysis} disabled={draft.totalOnly} onChange={e => setDraft({ ...draft, showAnalysis: e.target.checked })} /> 显示解析</label>
-        <label><input type="checkbox" checked={draft.totalOnly} onChange={e => setDraft({ ...draft, totalOnly: e.target.checked, showAnalysis: e.target.checked ? false : draft.showAnalysis })} /> 仅显示总分</label>
-      </div>
+      </>}
+      {step === 1 && <>
       <label className={styles.field}>组题方式<DropdownSelect label="组题方式" className="w-full" value={mode}
         items={[{ value: "random", label: "随机组题" }, { value: "manual", label: "手动选题" }]}
         onValueChange={(nextValue) => setMode(nextValue === 'manual' ? 'manual' : 'random')} /></label>
@@ -155,6 +170,20 @@ export function PublishPaper({ classId, onClose, onPublish }: {
           <button type="button" className={styles.textButton} aria-label={'移除第 ' + (index + 1) + ' 题'} onClick={() => setPicks(picks.filter(x => x.key !== p.key))}>移除</button>
         </label>)}
       </div>}
+      </>}
+      {step === 2 && <>
+        <div className={styles.row}>
+          <strong>{draft.title.trim()}</strong>
+          <span>{draft.kind === 'exam' ? '考试' : '作业'} · {mode === 'manual' ? picks.length : random.count} 题</span>
+        </div>
+        <label className={styles.field}>出分时间<DropdownSelect label="出分时间" className="w-full" value={draft.release}
+          items={[{ value: "after_due", label: "截止后" }, { value: "immediate", label: "交卷后" }]}
+          onValueChange={(nextValue) => setDraft({ ...draft, release: nextValue as Paper['releaseMode'] })} /></label>
+        <div className={styles.actions}>
+          <label><input type="checkbox" checked={draft.showAnalysis} disabled={draft.totalOnly} onChange={e => setDraft({ ...draft, showAnalysis: e.target.checked })} /> 显示解析</label>
+          <label><input type="checkbox" checked={draft.totalOnly} onChange={e => setDraft({ ...draft, totalOnly: e.target.checked, showAnalysis: e.target.checked ? false : draft.showAnalysis })} /> 仅显示总分</label>
+        </div>
+      </>}
       {error && <p className={styles.error} role="alert">{error}</p>}
     </form>
   </Modal>

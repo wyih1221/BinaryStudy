@@ -80,15 +80,6 @@
   flex: 0 1 260px;
 }
 
-.invitePanel {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-}
-
 .inviteForm [role='combobox'] {
   width: auto;
 }
@@ -456,11 +447,6 @@
   font-weight: 800;
 }
 
-.emptySub {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-
 .inviteNotice {
   display: grid;
   gap: 12px;
@@ -506,16 +492,10 @@
 }
 
 .bannerTitleWrap {
+  display: grid;
+  gap: 6px;
   min-width: 0;
   flex: 1;
-}
-
-.bannerTitleWrap h2 {
-  color: var(--ink);
-  font-family: var(--font-cn);
-  font-size: 20px;
-  font-weight: 800;
-  overflow-wrap: anywhere;
 }
 
 .bannerMeta {
@@ -523,7 +503,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
 }
 
 .bannerDesc {
@@ -541,27 +520,27 @@
   padding: 8px;
 }
 
-.workspaceTab {
-  display: inline-flex;
-  align-items: center;
+.publishSteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  padding: 8px 16px;
-  border-radius: 12px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.workspaceTab:hover {
-  color: var(--ink);
-  background: var(--card);
+.publishSteps > li {
+  padding: 6px 4px;
+  border-bottom: 2px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 12px;
+  text-align: center;
 }
 
-.workspaceTab[aria-current='page'] {
+.publishSteps > li[aria-current='step'] {
+  border-color: var(--grape);
   color: var(--grape-deep);
-  background: var(--grape-soft);
+  font-weight: 700;
 }
 
 .taskList {

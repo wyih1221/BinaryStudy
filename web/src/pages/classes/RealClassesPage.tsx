@@ -4,7 +4,7 @@ import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { matchPath, Navigate, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { classPaperPath, classPath, classesLobbyPath, classesMinePath, classSectionPath, withSearch, type ClassSection } from '../../lib/studyRoutes'
 import { studyApi, roleName, type Paper, type PaperStatus } from '../../api/study'
 import { Modal } from '../../components/Modal'
@@ -45,6 +45,10 @@ function ClassContent({ userId }: { userId?: number }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [create, setCreate] = useState(false)
+  const [joinOpen, setJoinOpen] = useState(false)
+  const [joinLink, setJoinLink] = useState('')
+  const [joinError, setJoinError] = useState('')
+  const [pendingInvite, setPendingInvite] = useState<string>()
   const [dialogError, setDialogError] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -78,6 +82,8 @@ function ClassContent({ userId }: { userId?: number }) {
 
   function openClassList(path: string) {
     if (pathname === path) return
+    setKeyword('')
+    setSearch('')
     setPage(1)
     navigate(withSearch(path, params))
   }
@@ -85,15 +91,45 @@ function ClassContent({ userId }: { userId?: number }) {
     if (classId !== null) navigate(classPaperPath(classId, id))
   }
 
-  async function act(action: () => Promise<unknown>, message: string) {
+  async function act(action: () => Promise<unknown>, message?: string) {
     if (busy) return
     setBusy(true)
     try {
       await action()
       void client.invalidateQueries({ queryKey: ['study', userId] })
-      toast(message, 'ok')
+      if (message) toast(message, 'ok')
     } catch (error) { toast(error instanceof Error ? error.message : '操作失败', 'error') }
     finally { setBusy(false) }
+  }
+
+  function openJoinDialog() {
+    setJoinLink('')
+    setJoinError('')
+    setJoinOpen(true)
+  }
+
+  function openInviteLink() {
+    let url: URL | undefined
+    try { url = new URL(joinLink.trim(), window.location.origin) } catch { /* 由下方统一提示格式错误。 */ }
+    const match = url && matchPath('/classes/:classId', url.pathname)
+    const id = Number(match?.params.classId)
+    const invite = url?.searchParams.get('invite')?.trim()
+    if (!url || url.origin !== window.location.origin || !Number.isSafeInteger(id) || id < 1 || !invite) {
+      setJoinError('请粘贴有效的二进制书房班级邀请链接。')
+      return
+    }
+    setJoinOpen(false)
+    navigate(withSearch(classPath(id), new URLSearchParams({ invite })))
+  }
+
+  async function requestMembership(id: number, invite?: string) {
+    const result = await studyApi.join(id, invite)
+    if (result.status === 'member') {
+      openClass(id)
+      return
+    }
+    if (invite) setPendingInvite(invite)
+    toast('已提交入班申请，等待管理员审批', 'ok')
   }
 
   if (classId !== null && section === 'requests' && detail.data && detail.data.role !== 'owner' && detail.data.role !== 'assistant') {
@@ -119,35 +155,30 @@ function ClassContent({ userId }: { userId?: number }) {
               </button>
             )}
             {classId === null && (
-              <button
-                type="button"
-                className="bh-btn bh-btn-grape"
-                onClick={() => { setDialogError(''); setCreate(true) }}
-              >
-                + 创建班级
-              </button>
+              <>
+                <button type="button" className="bh-btn bh-btn-ghost" onClick={openJoinDialog}>加入班级</button>
+                <button type="button" className="bh-btn bh-btn-grape" onClick={() => { setDialogError(''); setCreate(true) }}>创建班级</button>
+              </>
             )}
           </div>
         </header>
 
         {classId !== null && token && (
           <section className={`v3-card ${styles.card}`}>
-            <h2>班级邀请链接</h2>
-            <p>提交入班申请后，由班级管理员审批。</p>
-            <div className={styles.actions}>
+            <h2>{pendingInvite === token ? '已提交入班申请' : '加入班级'}</h2>
+            <p>{pendingInvite === token ? '等待管理员审批。通过后，班级会出现在「我的班级」。' : '通过邀请链接申请加入，管理员审批后即可进入班级。'}</p>
+            {pendingInvite === token ? <div className={styles.actions}>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => navigate(classesMinePath)}>查看我的班级</button>
+            </div> : <div className={styles.actions}>
               <button
                 type="button"
                 className="bh-btn bh-btn-grape"
                 disabled={busy}
-                onClick={() => void act(async () => {
-                  const result = await studyApi.join(classId, token)
-                  if (result.status === 'member') openClass(classId)
-                  else navigate(classesMinePath)
-                }, '入班申请已处理')}
+                onClick={() => void act(() => requestMembership(classId, token))}
               >
                 申请加入班级
               </button>
-            </div>
+            </div>}
           </section>
         )}
 
@@ -156,7 +187,7 @@ function ClassContent({ userId }: { userId?: number }) {
             {inbox.data && inbox.data.items.length > 0 && (
               <section className={`v3-card ${styles.inviteNotice}`} aria-label="入班邀请">
                 <div className={styles.sectionHead}>
-                  <h2>📩 入班邀请</h2>
+                  <h2>入班邀请</h2>
                   <span className={styles.badge}>{inbox.data.items.length} 条待处理</span>
                 </div>
                 {inbox.data.items.map(item => (
@@ -164,7 +195,10 @@ function ClassContent({ userId }: { userId?: number }) {
                     <span><strong>{item.className}</strong> · {item.invitedBy} 邀请你加入</span>
                     <div className={styles.actions}>
                       <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void act(() => studyApi.respond(item.id, false), '已拒绝邀请')}>拒绝</button>
-                      <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void act(() => studyApi.respond(item.id, true), '已加入班级')}>接受</button>
+                      <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void act(async () => {
+                        await studyApi.respond(item.id, true)
+                        openClass(item.classId)
+                      }, '已加入班级')}>接受并进入</button>
                     </div>
                   </div>
                 ))}
@@ -202,31 +236,23 @@ function ClassContent({ userId }: { userId?: number }) {
                     maxLength={100}
                     value={keyword}
                     onChange={e => setKeyword(e.target.value)}
+                    onClear={() => { setKeyword(''); setSearch(''); setPage(1) }}
                   />
                   <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
-                  {search && (
-                    <button
-                      type="button"
-                      className="bh-btn bh-btn-ghost"
-                      onClick={() => { setKeyword(''); setSearch(''); setPage(1) }}
-                    >
-                      清空
-                    </button>
-                  )}
                 </form>
               </div>
 
+              {classes.isPending && <p role="status" className={styles.emptyTitle}>正在加载班级…</p>}
               {classes.isError && <p role="alert" className={styles.error}>{classes.error.message}</p>}
 
               {classes.data?.items.length === 0 && (
                 <div className={`v3-card ${styles.emptyState}`}>
                   <div className={styles.emptyIcon} aria-hidden="true">🏫</div>
-                  <p className={styles.emptyTitle}>{mine ? '还没有加入任何班级' : '没有找到匹配的班级'}</p>
-                  <p className={styles.emptySub}>
-                    {mine ? '创建一个教学班，或前往班级大厅申请加入' : '可以换个关键词搜索，或直接创建一个新班级'}
-                  </p>
+                  <p className={styles.emptyTitle}>{search ? '没有匹配的班级' : mine ? '还没有加入任何班级' : '暂无班级'}</p>
                   <div className={styles.actions}>
-                    {mine && (
+                    {search ? (
+                      <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { setKeyword(''); setSearch(''); setPage(1) }}>清空搜索</button>
+                    ) : mine && (
                       <button
                         type="button"
                         className="bh-btn bh-btn-ghost"
@@ -235,13 +261,6 @@ function ClassContent({ userId }: { userId?: number }) {
                         浏览班级大厅
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="bh-btn bh-btn-grape"
-                      onClick={() => { setDialogError(''); setCreate(true) }}
-                    >
-                      + 创建班级
-                    </button>
                   </div>
                 </div>
               )}
@@ -267,12 +286,12 @@ function ClassContent({ userId }: { userId?: number }) {
                             <button type="button" className="bh-btn bh-btn-grape" onClick={() => openClass(item.id)}>
                               进入班级 ›
                             </button>
-                          ) : (
+                          ) : item.joinPending ? <span className={styles.badge}>待审批</span> : (
                             <button
                               type="button"
                               className="bh-btn bh-btn-ghost"
                               disabled={busy}
-                              onClick={() => void act(() => studyApi.join(item.id), '已提交入班申请')}
+                              onClick={() => void act(() => requestMembership(item.id))}
                             >
                               申请加入
                             </button>
@@ -314,6 +333,24 @@ function ClassContent({ userId }: { userId?: number }) {
                 onLeave={() => navigate(classesMinePath)}
               />
             )
+        )}
+
+        {joinOpen && (
+          <Modal open compact title="加入班级" onClose={() => setJoinOpen(false)} footer={<>
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+              setJoinOpen(false)
+              openClassList(classesLobbyPath)
+            }}>浏览班级大厅</button>
+            <button type="submit" form="study-join-link" className="bh-btn bh-btn-grape" disabled={!joinLink.trim()}>查看邀请</button>
+          </>}>
+            <form id="study-join-link" className={styles.stack} onSubmit={event => { event.preventDefault(); openInviteLink() }}>
+              <label className={styles.field}>邀请链接
+                <input className="bh-input" value={joinLink} placeholder="粘贴班级邀请链接"
+                  autoComplete="off" aria-invalid={Boolean(joinError)} onChange={event => { setJoinLink(event.target.value); setJoinError('') }} />
+              </label>
+              {joinError && <p role="alert" className={styles.error}>{joinError}</p>}
+            </form>
+          </Modal>
         )}
 
         {create && (
@@ -368,11 +405,13 @@ function ClassContent({ userId }: { userId?: number }) {
   )
 }
 
-const classSections: { id: ClassSection; label: string; icon: string }[] = [
-  { id: 'tasks', label: '作业与考试', icon: '📝' },
-  { id: 'members', label: '班级成员', icon: '👥' },
-  { id: 'requests', label: '入班申请', icon: '📩' },
+const classSections: { id: ClassSection; label: string }[] = [
+  { id: 'tasks', label: '作业与考试' },
+  { id: 'members', label: '班级成员' },
+  { id: 'requests', label: '入班申请' },
 ]
+
+const taskKinds = [{ value: '', label: '全部' }, { value: 'homework', label: '作业' }, { value: 'exam', label: '考试' }] as const
 
 function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, onSection }: {
   data: Awaited<ReturnType<typeof studyApi.classDetail>>
@@ -392,6 +431,8 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
   const [invite, setInvite] = useState('')
   const [inviteBy, setInviteBy] = useState('username')
   const [inviteLink, setInviteLink] = useState('')
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [inviteMode, setInviteMode] = useState<'link' | 'account'>('link')
   const [remove, setRemove] = useState<{ id: number; username: string } | null>(null)
   const client = useQueryClient()
   const activeSection = section === 'requests' && !manager ? 'tasks' : section
@@ -408,56 +449,57 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
 
   return (
     <div className={styles.stack}>
-      <section className={`v3-card ${styles.classBanner}`} data-accent={data.id % 3}>
+      <section className={`v3-card ${styles.classBanner}`} data-accent={data.id % 3} aria-label="班级信息">
         <div className={styles.bannerTop}>
           <div className={styles.bannerIdentity}>
             <span className={styles.bannerMonogram} aria-hidden="true">
               {Array.from(data.name.trim())[0] || '班'}
             </span>
             <div className={styles.bannerTitleWrap}>
-              <h2>{data.name}</h2>
               <div className={styles.bannerMeta}>
                 <span className={`${styles.badge} ${styles.badgeAccent}`}>{roleName[data.role]}</span>
-                <span className={styles.badge}>👥 {data.memberCount} 人</span>
+                <span className={styles.badge}>{data.memberCount} 人</span>
               </div>
+              {data.description && <p className={styles.bannerDesc}>{data.description}</p>}
             </div>
           </div>
           <div className={styles.actions}>
             {manager && (
-              <button type="button" className="bh-btn bh-btn-grape" onClick={() => setPublish(true)}>
-                + 布置作业或考试
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setInviteOpen(true)}>
+                邀请成员
               </button>
             )}
           </div>
         </div>
-        {data.description && <p className={styles.bannerDesc}>{data.description}</p>}
       </section>
 
       <nav className={`v3-card ${styles.workspaceTabs}`} aria-label="班级功能">
+        <SegmentedSlider variant="gray" className={styles.segmented}>
         {classSections
           .filter(tab => tab.id !== 'requests' || manager)
           .map(tab => (
             <button
               type="button"
               key={tab.id}
-              className={styles.workspaceTab}
+              className={styles.segmentedBtn}
+              aria-pressed={tab.id === activeSection}
               aria-current={tab.id === activeSection ? 'page' : undefined}
               onClick={() => onSection(tab.id)}
             >
-              <span aria-hidden="true">{tab.icon}</span>
-              <span>{tab.label}</span>
+              {tab.label}
             </button>
           ))}
+        </SegmentedSlider>
       </nav>
 
-      {activeSection === 'members' && (
-        <section className={`v3-card ${styles.card}`}>
-          <div className={styles.sectionHead}>
-            <h2>班级成员</h2>
-            <span className={styles.badge}>共 {data.members.length} 人</span>
-          </div>
-          {manager && (
-            <div className={styles.invitePanel}>
+      {manager && inviteOpen && (
+        <Modal open compact title="邀请成员" onClose={() => { if (!busy) setInviteOpen(false) }}>
+          <div className={styles.stack}>
+            <SegmentedSlider variant="gray" className={styles.segmented} role="group" aria-label="邀请方式">
+              <button type="button" aria-pressed={inviteMode === 'link'} onClick={() => setInviteMode('link')}>邀请链接</button>
+              <button type="button" aria-pressed={inviteMode === 'account'} onClick={() => setInviteMode('account')}>直接邀请</button>
+            </SegmentedSlider>
+            {inviteMode === 'account' ? (
               <form
                 className={`${styles.actions} ${styles.inviteForm}`}
                 onSubmit={e => {
@@ -490,10 +532,19 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
                   pattern={inviteBy === 'userId' ? '[0-9]+' : undefined}
                   required
                 />
-                <button type="submit" className="bh-btn bh-btn-grape" disabled={busy}>直接邀请</button>
+                <button type="submit" className="bh-btn bh-btn-grape" disabled={busy}>发送邀请</button>
+              </form>
+            ) : inviteLink ? (
+              <div className={styles.inviteLinkRow}>
+                <input className="bh-input" readOnly value={inviteLink} aria-label="班级邀请链接" onFocus={e => e.target.select()} />
+                <button type="button" className="bh-btn bh-btn-grape" onClick={() => copyText(inviteLink, '邀请链接已复制')}>
+                  复制链接
+                </button>
+              </div>
+            ) : <div className={styles.actions}>
                 <button
                   type="button"
-                  className="bh-btn bh-btn-ghost"
+                  className="bh-btn bh-btn-grape"
                   disabled={busy}
                   onClick={() => void act(async () => {
                     const result = await studyApi.link(data.id)
@@ -504,17 +555,17 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
                 >
                   生成邀请链接
                 </button>
-              </form>
-              {inviteLink && (
-                <div className={styles.inviteLinkRow}>
-                  <input className="bh-input" readOnly value={inviteLink} aria-label="可复制的班级邀请链接" onFocus={e => e.target.select()} />
-                  <button type="button" className="bh-btn bh-btn-ghost" onClick={() => copyText(inviteLink, '邀请链接已复制')}>
-                    复制链接
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            </div>}
+          </div>
+        </Modal>
+      )}
+
+      {activeSection === 'members' && (
+        <section className={`v3-card ${styles.card}`}>
+          <div className={styles.sectionHead}>
+            <h2>班级成员</h2>
+            <span className={styles.badge}>共 {data.members.length} 人</span>
+          </div>
 
           {data.members.map(member => (
             <div key={member.id} className={styles.row}>
@@ -579,14 +630,16 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
         <section className={`v3-card ${styles.card}`} aria-label="作业与考试">
           <div className={styles.sectionHead} data-reveal="item">
             <h2>作业与考试</h2>
-            <div className={styles.actions}>
-              <DropdownSelect label="任务类型" className="w-full" value={kind}
-                items={[{ value: "", label: "全部类型" }, { value: "homework", label: "作业" }, { value: "exam", label: "考试" }]}
-                onValueChange={(nextValue) => { setKind(nextValue as typeof kind); setPage(1) }} />
-              <DropdownSelect label="截止状态" className="w-full" value={status}
-                items={[{ value: "", label: "全部状态" }, { value: "open", label: "未截止" }, { value: "closed", label: "已截止" }]}
-                onValueChange={(nextValue) => { setStatus(nextValue as PaperStatus); setPage(1) }} />
-            </div>
+            {manager && <button type="button" className="bh-btn bh-btn-grape" onClick={() => setPublish(true)}>布置作业或考试</button>}
+          </div>
+          <div className={styles.sectionHead}>
+            <SegmentedSlider variant="gray" className={styles.segmented} role="group" aria-label="任务类型">
+              {taskKinds.map(({ value, label }) => <button key={value} type="button" aria-pressed={kind === value}
+                onClick={() => { setKind(value); setPage(1) }}>{label}</button>)}
+            </SegmentedSlider>
+              <DropdownSelect label="截止状态" value={status || 'all'}
+                items={[{ value: 'all', label: '全部状态' }, { value: 'open', label: '未截止' }, { value: 'closed', label: '已截止' }]}
+                onValueChange={(value) => { setStatus(value === 'open' || value === 'closed' ? value : ''); setPage(1) }} />
           </div>
 
           {papers.isError && <p role="alert" className={styles.error}>{papers.error.message}</p>}
@@ -594,9 +647,9 @@ function ClassWorkspace({ data, userId, openPaper, act, busy, onLeave, section, 
             <div className={styles.emptyState}>
               <div className={styles.emptyIcon} aria-hidden="true">📝</div>
               <p className={styles.emptyTitle}>{kind || status ? '没有符合筛选条件的任务' : '还没有发布作业或考试'}</p>
-              <p className={styles.emptySub}>
-                {manager ? '点击上方「+ 布置作业或考试」即可发布第一份任务' : '等待老师或班长发布新任务'}
-              </p>
+              {(kind || status) && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+                setKind(''); setStatus(''); setPage(1)
+              }}>清除筛选</button>}
             </div>
           )}
 

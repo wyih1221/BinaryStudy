@@ -4,7 +4,7 @@ export type Role = '' | 'owner' | 'assistant' | 'member'
 export const roleName: Record<Role, string> = { '': '未加入', owner: '组织者', assistant: '助教', member: '成员' }
 interface Page<T> { items: T[]; hasMore: boolean }
 export interface Member { id: number; username: string; role: Role }
-export interface StudyClass { id: number; name: string; description: string; role: Role; memberCount: number }
+export interface StudyClass { id: number; name: string; description: string; role: Role; memberCount: number; joinPending?: boolean }
 export interface LobbyRequest { id: number; userId: number; username: string }
 interface Invitation { id: number; classId: number; className: string; invitedBy: string }
 export interface StudyQuestion {
@@ -39,7 +39,7 @@ export const studyApi = {
     request<Page<StudyClass>>('GET', '/api/classes?' + new URLSearchParams({ name, mine: String(mine), page: String(page) })),
   createClass: (name: string, description: string) => request<StudyClass>('POST', '/api/classes', { name, description }),
   classDetail: (id: number) => request<StudyClass & { members: Member[] }>('GET', '/api/classes/' + id),
-  join: (id: number, token?: string) => request<{ status: string }>('POST', '/api/classes/' + id + '/join', { token }),
+  join: (id: number, token?: string) => request<{ status: 'member' | 'pending' }>('POST', '/api/classes/' + id + '/join', { token }),
   link: (id: number) => request<{ token: string }>('POST', '/api/classes/' + id + '/invite-link'),
   invite: (id: number, field: { userId: number } | { email: string } | { username: string }) =>
     request<unknown>('POST', '/api/classes/' + id + '/invitations', field),

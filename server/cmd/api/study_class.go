@@ -203,9 +203,10 @@ func searchStudyClasses(ctx context.Context, tx *sql.Tx, userID int64, keyword s
 		return nil, invalidStudy("请检查搜索或分页参数")
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT c.id,c.name,c.description,COALESCE(m.role,''),"+
-		"(SELECT COUNT(*) FROM study_class_member n JOIN "+userTable+" u ON u.id=n.user_id AND u.deleted_at IS NULL WHERE n.class_id=c.id) "+
+		"(SELECT COUNT(*) FROM study_class_member n JOIN "+userTable+" u ON u.id=n.user_id AND u.deleted_at IS NULL WHERE n.class_id=c.id),"+
+		"(m.user_id IS NULL AND EXISTS (SELECT 1 FROM study_class_join j WHERE j.class_id=c.id AND j.user_id=? AND j.status='pending')) "+
 		"FROM study_class c LEFT JOIN study_class_member m ON m.class_id=c.id AND m.user_id=? "+
-		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) ORDER BY c.id DESC LIMIT 21 OFFSET ?", userID, keyword, mine, (page-1)*20)
+		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) ORDER BY c.id DESC LIMIT 21 OFFSET ?", userID, userID, keyword, mine, (page-1)*20)
 	if err != nil {
 		return nil, err
 	}
@@ -215,10 +216,11 @@ func searchStudyClasses(ctx context.Context, tx *sql.Tx, userID int64, keyword s
 		var id int64
 		var name, desc, role string
 		var count int
-		if err = rows.Scan(&id, &name, &desc, &role, &count); err != nil {
+		var joinPending bool
+		if err = rows.Scan(&id, &name, &desc, &role, &count, &joinPending); err != nil {
 			return nil, err
 		}
-		items = append(items, gin.H{"id": id, "name": name, "description": desc, "role": role, "memberCount": count})
+		items = append(items, gin.H{"id": id, "name": name, "description": desc, "role": role, "memberCount": count, "joinPending": joinPending})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
