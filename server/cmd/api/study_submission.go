@@ -5,24 +5,36 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"binarystudy/server/exambank"
 	"github.com/gin-gonic/gin"
 )
 
+type studyQuestionFeedback struct {
+	Comment    string `json:"comment,omitempty"`
+	AIScore    *int   `json:"aiScore,omitempty"`
+	AIFeedback string `json:"aiFeedback,omitempty"`
+	AIModel    string `json:"aiModel,omitempty"`
+}
+
 type studySubmission struct {
-	ID          int64          `json:"id"`
-	PaperID     int64          `json:"paperId"`
-	UserID      int64          `json:"userId"`
-	Attempt     int            `json:"attempt"`
-	StartedAt   time.Time      `json:"startedAt"`
-	ExpiresAt   time.Time      `json:"expiresAt"`
-	SubmittedAt *time.Time     `json:"submittedAt,omitempty"`
-	Answers     map[int]string `json:"answers"`
-	Grades      map[int]int    `json:"grades,omitempty"`
-	Score       *int           `json:"score,omitempty"`
+	ID           int64                         `json:"id"`
+	PaperID      int64                         `json:"paperId"`
+	UserID       int64                         `json:"userId"`
+	Attempt      int                           `json:"attempt"`
+	StartedAt    time.Time                     `json:"startedAt"`
+	ExpiresAt    time.Time                     `json:"expiresAt"`
+	SubmittedAt  *time.Time                    `json:"submittedAt,omitempty"`
+	ReturnedAt   *time.Time                    `json:"returnedAt,omitempty"`
+	ReturnReason string                        `json:"returnReason,omitempty"`
+	Answers      map[int]string                `json:"answers"`
+	Grades       map[int]int                   `json:"grades,omitempty"`
+	Feedbacks    map[int]studyQuestionFeedback `json:"feedbacks,omitempty"`
+	Score        *int                          `json:"score,omitempty"`
 }
 
 type studyAnswerInput struct {
@@ -30,12 +42,12 @@ type studyAnswerInput struct {
 	Answer   string
 }
 
-const studySubmissionSelect = "SELECT id,paper_id,user_id,attempt_no,started_at,expires_at,submitted_at,answers,grades,score FROM study_submission"
+const studySubmissionSelect = "SELECT id,paper_id,user_id,attempt_no,started_at,expires_at,submitted_at,answers,grades,feedbacks,returned_at,return_reason,score FROM study_submission"
 
 func scanStudySubmission(row catalogScanner) (studySubmission, error) {
 	var s studySubmission
-	var answers, grades []byte
-	err := row.Scan(&s.ID, &s.PaperID, &s.UserID, &s.Attempt, &s.StartedAt, &s.ExpiresAt, &s.SubmittedAt, &answers, &grades, &s.Score)
+	var answers, grades, feedbacks []byte
+	err := row.Scan(&s.ID, &s.PaperID, &s.UserID, &s.Attempt, &s.StartedAt, &s.ExpiresAt, &s.SubmittedAt, &answers, &grades, &feedbacks, &s.ReturnedAt, &s.ReturnReason, &s.Score)
 	if err != nil {
 		return s, err
 	}
@@ -43,7 +55,14 @@ func scanStudySubmission(row catalogScanner) (studySubmission, error) {
 		return s, err
 	}
 	if len(grades) > 0 {
-		err = json.Unmarshal(grades, &s.Grades)
+		if err = json.Unmarshal(grades, &s.Grades); err != nil {
+			return s, err
+		}
+	}
+	if len(feedbacks) > 0 {
+		if err = json.Unmarshal(feedbacks, &s.Feedbacks); err != nil {
+			return s, err
+		}
 	}
 	s.StartedAt = s.StartedAt.UTC()
 	s.ExpiresAt = s.ExpiresAt.UTC()
@@ -51,7 +70,11 @@ func scanStudySubmission(row catalogScanner) (studySubmission, error) {
 		at := s.SubmittedAt.UTC()
 		s.SubmittedAt = &at
 	}
-	return s, err
+	if s.ReturnedAt != nil {
+		at := s.ReturnedAt.UTC()
+		s.ReturnedAt = &at
+	}
+	return s, nil
 }
 
 func findStudySubmission(ctx context.Context, tx *sql.Tx, id int64, lock bool) (studySubmission, error) {
@@ -86,13 +109,20 @@ func startStudySubmission(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		if err = finishStudySubmission(ctx, tx, paper, &previous, now); err != nil {
 			return nil, err
 		}
-		// Commit the timed-out attempt and let the client explicitly start another.
 		return submissionView(previous, paper, false, now), nil
 	}
-	if !now.Before(paper.DueAt) || previous.Attempt >= paper.AttemptLimit {
+	var countedAttempts int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM study_submission WHERE paper_id=? AND user_id=? AND returned_at IS NULL", paperID, userID).Scan(&countedAttempts); err != nil {
+		return nil, err
+	}
+	hasReturned := previous.ReturnedAt != nil
+	if (!now.Before(paper.DueAt) && !hasReturned) || countedAttempts >= paper.AttemptLimit {
 		return nil, conflictStudy("已到截止时间或已用完提交次数")
 	}
 	expires := paper.DueAt
+	if !expires.After(now) {
+		expires = now.Add(7 * 24 * time.Hour)
+	}
 	if paper.Kind == "exam" {
 		limit := now.Add(time.Duration(paper.DurationMinutes) * time.Minute)
 		if limit.Before(expires) {
@@ -265,7 +295,56 @@ func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s 
 			s.Grades[number] = 0
 		}
 	}
-	return writeStudyGrades(ctx, tx, paper, s)
+	if err := writeStudyGrades(ctx, tx, paper, s); err != nil {
+		return err
+	}
+	var auto bool
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", s.UserID).Scan(&auto); err == nil && auto {
+		_, _ = upsertWrongBookFromSubmission(ctx, tx, paper, s)
+	}
+	return nil
+}
+
+func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
+	added := 0
+	for index, q := range paper.Questions {
+		if q.OfficialID == "" || q.Type != "choice" {
+			continue
+		}
+		number := index + 1
+		chosen := strings.TrimSpace(s.Answers[number])
+		if chosen == "" || chosen == q.Answer || len(chosen) > 1 {
+			continue
+		}
+		res, err := tx.ExecContext(ctx,
+			"INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE chosen=?",
+			s.UserID, q.OfficialID, chosen, chosen)
+		if err != nil {
+			continue
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			added++
+		}
+	}
+	return added, nil
+}
+
+func syncSubmissionWrongBook(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	s, paper, _, err := submissionAccess(c, ctx, tx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	if s.UserID != userID {
+		return nil, forbiddenStudy()
+	}
+	if s.SubmittedAt == nil {
+		return nil, conflictStudy("交卷后才能同步错题本")
+	}
+	added, err := upsertWrongBookFromSubmission(ctx, tx, paper, &s)
+	if err != nil {
+		return nil, err
+	}
+	return gin.H{"added": added}, nil
 }
 
 func writeStudyGrades(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) error {
@@ -280,7 +359,15 @@ func writeStudyGrades(ctx context.Context, tx *sql.Tx, paper studyPaper, s *stud
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET submitted_at=?,grades=?,score=? WHERE id=?", s.SubmittedAt, raw, s.Score, s.ID)
+	var fbRaw any
+	if len(s.Feedbacks) > 0 {
+		encoded, err := json.Marshal(s.Feedbacks)
+		if err != nil {
+			return err
+		}
+		fbRaw = encoded
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET submitted_at=?,grades=?,feedbacks=?,score=? WHERE id=?", s.SubmittedAt, raw, fbRaw, s.Score, s.ID)
 	return err
 }
 
@@ -290,20 +377,20 @@ func gradeStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID i
 		return nil, err
 	}
 	now := time.Now().UTC()
-	if now.Before(paper.DueAt) {
-		return nil, conflictStudy("截止后才能批改综合题")
-	}
 	if s.SubmittedAt == nil {
 		if err = finishStudySubmission(ctx, tx, paper, &s, now); err != nil {
 			return nil, err
 		}
 	}
-	var in struct{ Grades map[int]int }
+	var in struct {
+		Grades   map[int]int
+		Comments map[int]string
+	}
 	if err = readStudyJSON(c, &in, false); err != nil {
 		return nil, err
 	}
-	if len(in.Grades) == 0 {
-		return nil, invalidStudy("请填写至少一道综合题的分数")
+	if len(in.Grades) == 0 && len(in.Comments) == 0 {
+		return nil, invalidStudy("请填写至少一道题的分数或评语")
 	}
 	for number, grade := range in.Grades {
 		if number < 1 || number > len(paper.Questions) {
@@ -313,7 +400,27 @@ func gradeStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID i
 		if q.Type != "comprehensive" || s.Answers[number] == "" || grade < 0 || grade > q.Points {
 			return nil, invalidStudy("只能批改已作答的综合题，分数须在题目分值内")
 		}
+		if s.Grades == nil {
+			s.Grades = map[int]int{}
+		}
 		s.Grades[number] = grade
+	}
+	if len(in.Comments) > 0 {
+		if s.Feedbacks == nil {
+			s.Feedbacks = map[int]studyQuestionFeedback{}
+		}
+		for number, comment := range in.Comments {
+			if number < 1 || number > len(paper.Questions) {
+				return nil, invalidStudy("评语题号无效")
+			}
+			trimmed := strings.TrimSpace(comment)
+			if utf8.RuneCountInString(trimmed) > 1000 {
+				return nil, invalidStudy("评语最多 1000 字")
+			}
+			fb := s.Feedbacks[number]
+			fb.Comment = trimmed
+			s.Feedbacks[number] = fb
+		}
 	}
 	if err = writeStudyGrades(ctx, tx, paper, &s); err != nil {
 		return nil, err
@@ -321,22 +428,193 @@ func gradeStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID i
 	return submissionView(s, paper, true, now), nil
 }
 
+func returnStudySubmission(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	s, paper, _, err := submissionAccess(c, ctx, tx, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	if s.SubmittedAt == nil {
+		return nil, conflictStudy("只能打回已提交的答卷")
+	}
+	var in struct{ Reason string }
+	if err = readStudyJSON(c, &in, true); err != nil {
+		return nil, err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if utf8.RuneCountInString(reason) > 300 {
+		return nil, invalidStudy("打回原因最多 300 字")
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	s.ReturnedAt = &now
+	s.ReturnReason = reason
+	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET returned_at=?,return_reason=? WHERE id=?", now, reason, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	return submissionView(s, paper, true, now), nil
+}
+
+func studySubmissionAIGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) gin.HandlerFunc {
+	client := &http.Client{Timeout: 95 * time.Second}
+	return func(c *gin.Context) {
+		actor, version, ok := authenticate(c, secret)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		var in struct{ Question int }
+		if err := readStudyJSON(c, &in, false); err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		subID, err := studyID(c, "submissionID")
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 100*time.Second)
+		defer cancel()
+
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		defer tx.Rollback()
+		if err = checkAccountSession(ctx, tx, actor, version); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				unauthorized(c)
+			} else {
+				writeStudyError(c, err)
+			}
+			return
+		}
+		s, err := findStudySubmission(ctx, tx, subID, false)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		paper, role, err := paperAccess(c, ctx, tx, actor, s.PaperID, true)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		_ = role
+		if s.SubmittedAt == nil {
+			writeStudyError(c, conflictStudy("只能对已提交的答卷使用 AI 判分"))
+			return
+		}
+		if in.Question < 1 || in.Question > len(paper.Questions) {
+			writeStudyError(c, invalidStudy("题号无效"))
+			return
+		}
+		q := paper.Questions[in.Question-1]
+		studentAnswer := strings.TrimSpace(s.Answers[in.Question])
+		if q.Type != "comprehensive" || studentAnswer == "" {
+			writeStudyError(c, invalidStudy("只能对已作答的综合题使用 AI 判分"))
+			return
+		}
+		var selected string
+		_ = tx.QueryRowContext(ctx, "SELECT COALESCE(practice_grading_model,'') FROM user_setting WHERE user_id=?", actor).Scan(&selected)
+		_ = tx.Commit()
+
+		if selected == "" {
+			writeStudyError(c, invalidStudy("请先在设置中选择默认 AI 判题模型"))
+			return
+		}
+		model, ok := resolveUserAIModel(c, ctx, db, key, actor, selected, enabled)
+		if !ok {
+			return
+		}
+		ref := strings.TrimSpace(q.ReferenceAnswer)
+		if q.Analysis != "" {
+			if ref != "" {
+				ref += "\n\n解析：\n"
+			}
+			ref += q.Analysis
+		}
+		criteria := "请对照参考答案与评分要点给出得分和简洁评语。"
+		if len(q.ScorePoints) > 0 {
+			criteria = strings.Join(q.ScorePoints, "；")
+		}
+		eq := exambank.Question{Stem: q.Stem, Explanation: ref}
+		rubric := []writtenRubricPart{{MaxScore: q.Points, Criteria: criteria}}
+		grade, err := requestWrittenGrade(ctx, client, model, eq, []string{studentAnswer}, rubric)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: err.Error()})
+			return
+		}
+		part := grade.Parts[0]
+
+		tx2, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		defer tx2.Rollback()
+		s, err = findStudySubmission(ctx, tx2, subID, true)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		if s.Feedbacks == nil {
+			s.Feedbacks = map[int]studyQuestionFeedback{}
+		}
+		fb := s.Feedbacks[in.Question]
+		fb.AIScore = part.Score
+		fb.AIFeedback = part.Feedback
+		fb.AIModel = grade.Model
+		s.Feedbacks[in.Question] = fb
+		encoded, err := json.Marshal(s.Feedbacks)
+		if err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		if _, err = tx2.ExecContext(ctx, "UPDATE study_submission SET feedbacks=? WHERE id=?", encoded, s.ID); err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		if err = tx2.Commit(); err != nil {
+			writeStudyError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, response{Data: submissionView(s, paper, true, time.Now().UTC())})
+	}
+}
+
 func submissionView(s studySubmission, paper studyPaper, admin bool, now time.Time) gin.H {
 	visible := s.SubmittedAt != nil && (admin || paper.ReleaseMode == "immediate" || !now.Before(paper.DueAt))
 	state := "in_progress"
-	if s.SubmittedAt != nil {
+	if s.ReturnedAt != nil {
+		state = "returned"
+	} else if s.SubmittedAt != nil {
 		state = "submitted"
 	}
-	if visible && s.Score != nil {
+	if s.ReturnedAt == nil && visible && s.Score != nil {
 		state = "graded"
 	}
 	scorePoints := paper.TotalPoints
-	result := gin.H{"id": s.ID, "paperId": s.PaperID, "userId": s.UserID, "attempt": s.Attempt, "status": state,
-		"startedAt": s.StartedAt, "expiresAt": s.ExpiresAt, "submittedAt": s.SubmittedAt, "answers": s.Answers, "totalPoints": scorePoints}
-	if visible {
+	result := gin.H{
+		"id":           s.ID,
+		"paperId":      s.PaperID,
+		"userId":       s.UserID,
+		"attempt":      s.Attempt,
+		"status":       state,
+		"startedAt":    s.StartedAt,
+		"expiresAt":    s.ExpiresAt,
+		"submittedAt":  s.SubmittedAt,
+		"returnedAt":   s.ReturnedAt,
+		"returnReason": s.ReturnReason,
+		"answers":      s.Answers,
+		"totalPoints":  scorePoints,
+	}
+	if visible || s.ReturnedAt != nil {
 		result["score"] = s.Score
 		if admin || !paper.TotalOnly {
 			result["grades"] = s.Grades
+			if len(s.Feedbacks) > 0 {
+				result["feedbacks"] = s.Feedbacks
+			}
 			if admin || paper.ShowAnalysis {
 				analysis := map[int]gin.H{}
 				for index, q := range paper.Questions {
@@ -361,7 +639,7 @@ func listStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT s.id,s.user_id,u.username,s.attempt_no,s.started_at,s.expires_at,s.submitted_at,s.score FROM study_submission s JOIN "+userTable+" u ON u.id=s.user_id WHERE s.paper_id=? ORDER BY s.id DESC LIMIT 21 OFFSET ?", id, (page-1)*20)
+	rows, err := tx.QueryContext(ctx, "SELECT s.id,s.user_id,u.username,s.attempt_no,s.started_at,s.expires_at,s.submitted_at,s.returned_at,s.return_reason,s.score FROM study_submission s JOIN "+userTable+" u ON u.id=s.user_id WHERE s.paper_id=? ORDER BY s.id DESC LIMIT 21 OFFSET ?", id, (page-1)*20)
 	if err != nil {
 		return nil, err
 	}
@@ -371,11 +649,13 @@ func listStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 	for rows.Next() {
 		var s studySubmission
 		var username string
-		if err = rows.Scan(&s.ID, &s.UserID, &username, &s.Attempt, &s.StartedAt, &s.ExpiresAt, &s.SubmittedAt, &s.Score); err != nil {
+		if err = rows.Scan(&s.ID, &s.UserID, &username, &s.Attempt, &s.StartedAt, &s.ExpiresAt, &s.SubmittedAt, &s.ReturnedAt, &s.ReturnReason, &s.Score); err != nil {
 			return nil, err
 		}
 		status := "in_progress"
 		switch {
+		case s.ReturnedAt != nil:
+			status = "returned"
 		case s.Score != nil:
 			status = "graded"
 		case s.SubmittedAt != nil:
@@ -383,7 +663,7 @@ func listStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		case !now.Before(s.ExpiresAt):
 			status = "expired"
 		}
-		items = append(items, gin.H{"id": s.ID, "userId": s.UserID, "username": username, "attempt": s.Attempt, "status": status, "score": s.Score, "submittedAt": s.SubmittedAt})
+		items = append(items, gin.H{"id": s.ID, "userId": s.UserID, "username": username, "attempt": s.Attempt, "status": status, "score": s.Score, "submittedAt": s.SubmittedAt, "returnedAt": s.ReturnedAt, "returnReason": s.ReturnReason})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
@@ -400,7 +680,7 @@ func listMyStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, use
 	if _, _, err = paperAccess(c, ctx, tx, userID, id, false); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,attempt_no,expires_at,submitted_at FROM study_submission WHERE paper_id=? AND user_id=? ORDER BY attempt_no DESC", id, userID)
+	rows, err := tx.QueryContext(ctx, "SELECT id,attempt_no,expires_at,submitted_at,returned_at,return_reason FROM study_submission WHERE paper_id=? AND user_id=? ORDER BY attempt_no DESC", id, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -410,11 +690,16 @@ func listMyStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, use
 		var id int64
 		var attempt int
 		var expiry time.Time
-		var submitted *time.Time
-		if err = rows.Scan(&id, &attempt, &expiry, &submitted); err != nil {
+		var submitted, returned *time.Time
+		var returnReason string
+		if err = rows.Scan(&id, &attempt, &expiry, &submitted, &returned, &returnReason); err != nil {
 			return nil, err
 		}
-		items = append(items, gin.H{"id": id, "attempt": attempt, "expiresAt": expiry.UTC(), "submittedAt": submitted})
+		item := gin.H{"id": id, "attempt": attempt, "expiresAt": expiry.UTC(), "submittedAt": submitted, "returnReason": returnReason}
+		if returned != nil {
+			item["returnedAt"] = returned.UTC()
+		}
+		items = append(items, item)
 	}
 	return items, rows.Err()
 }

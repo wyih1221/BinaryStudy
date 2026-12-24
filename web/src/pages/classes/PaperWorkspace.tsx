@@ -1,30 +1,56 @@
-import { DropdownSelect } from '../../components/DropdownSelect'
-import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { studyApi } from '../../api/study'
-import type { Paper, Submission } from '../../api/study'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { studyApi, type Paper, type Submission } from '../../api/study'
 import { Modal } from '../../components/Modal'
-import { useAuth } from '../../stores/auth'
+import { QuestionMarkdown } from '../../components/QuestionMarkdown'
+import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { toast } from '../../lib/toast'
-import { classAttemptPath, classPaperPath, withSearch } from '../../lib/studyRoutes'
+import { classAttemptPath, classPaperPath, classSectionPath, withSearch } from '../../lib/studyRoutes'
+import { useAuth } from '../../stores/auth'
 import styles from './Study.module.css'
 
 export const studyDate = (value: string) => new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
+function toLocalDatetimeInput(iso: string) {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const statusLabel: Record<string, string> = {
+  in_progress: '作答中',
+  expired: '已到时',
+  submitted: '待评分',
+  graded: '已评分',
+  returned: '已打回',
+}
+
 export function PaperWorkspace({ classId, paperId, manager }: { classId: number; paperId: number; manager: boolean }) {
-  const userId = useAuth(s => s.user?.id)
+  const userId = useAuth((s) => s.user?.id)
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { attemptId } = useParams()
   const id = Number(attemptId) || null
   const client = useQueryClient()
+  const [managerTab, setManagerTab] = useState<'roster' | 'analytics'>('roster')
   const [rosterPage, setRosterPage] = useState(1)
   const [starting, setStarting] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDue, setEditDue] = useState('')
+  const [editLimit, setEditLimit] = useState('1')
+  const [editBusy, setEditBusy] = useState(false)
+  const [reminding, setReminding] = useState(false)
+
   const paper = useQuery({ queryKey: ['study', userId, 'paper', paperId], queryFn: () => studyApi.paper(paperId) })
   const attempts = useQuery({ queryKey: ['study', userId, 'attempts', paperId], queryFn: () => studyApi.attempts(paperId), enabled: !manager })
   const roster = useQuery({ queryKey: ['study', userId, 'roster', paperId, rosterPage], queryFn: () => studyApi.roster(paperId, rosterPage), enabled: manager })
+  const analytics = useQuery({
+    queryKey: ['study', userId, 'analytics', paperId],
+    queryFn: () => studyApi.paperAnalytics(paperId),
+    enabled: manager && managerTab === 'analytics',
+  })
   const submission = useQuery({ queryKey: ['study', userId, 'submission', id], queryFn: () => studyApi.submission(id!), enabled: id !== null, staleTime: 0 })
 
   function openAttempt(value: number) {
@@ -35,6 +61,7 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     client.setQueryData(['study', userId, 'submission', row.id], row)
     void client.invalidateQueries({ queryKey: ['study', userId, 'attempts', paperId] })
     void client.invalidateQueries({ queryKey: ['study', userId, 'roster', paperId] })
+    void client.invalidateQueries({ queryKey: ['study', userId, 'analytics', paperId] })
   }
 
   async function start() {
@@ -49,66 +76,308 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     } finally { setStarting(false) }
   }
 
-  if (paper.isError) return <p role="alert">{paper.error.message}</p>
+  function openEdit(p: Paper) {
+    setEditTitle(p.title)
+    setEditDue(toLocalDatetimeInput(p.dueAt))
+    setEditLimit(String(p.attemptLimit))
+    setEditOpen(true)
+  }
+
+  async function saveEdit() {
+    if (editBusy) return
+    setEditBusy(true)
+    try {
+      await studyApi.updatePaper(paperId, {
+        title: editTitle.trim(),
+        dueAt: new Date(editDue).toISOString(),
+        attemptLimit: Math.max(1, Math.min(10, Number(editLimit) || 1)),
+      })
+      toast('任务已更新', 'ok')
+      setEditOpen(false)
+      void client.invalidateQueries({ queryKey: ['study', userId, 'paper', paperId] })
+      void client.invalidateQueries({ queryKey: ['study', userId, 'papers', classId] })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '更新失败', 'error')
+    } finally { setEditBusy(false) }
+  }
+
+  async function remindUnsubmitted(userIds?: number[]) {
+    if (reminding) return
+    setReminding(true)
+    try {
+      const { remindedCount } = await studyApi.remindPaper(paperId, userIds ? { userIds } : {})
+      toast(remindedCount > 0 ? `已向 ${remindedCount} 位未交成员发送提醒` : '所有成员都已提交', 'ok')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '催交失败', 'error')
+    } finally { setReminding(false) }
+  }
+
+  function exportCSV() {
+    const rows = roster.data?.items ?? []
+    const header = ['用户名', '轮次', '状态', '得分', '提交时间', '打回原因']
+    const lines = [header, ...rows.map((r) => [
+      r.username,
+      String(r.attempt),
+      statusLabel[r.status] ?? r.status,
+      r.score != null ? String(r.score) : '',
+      r.submittedAt ? studyDate(r.submittedAt) : '',
+      r.returnReason ?? '',
+    ])]
+    const csv = '\ufeff' + lines.map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${paper.data?.title ?? '成绩'}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  if (paper.isError) return <p className={styles.error} role="alert">{paper.error.message}</p>
   if (!paper.data) return null
   const data = paper.data
-  if (data.classId !== classId) return <p role="alert">这份试卷不属于当前班级。</p>
-  const unfinished = attempts.data?.find(a => !a.submittedAt)
+  if (data.classId !== classId) return <p className={styles.error} role="alert">这份试卷不属于当前班级。</p>
+  const unfinished = attempts.data?.find((a) => !a.submittedAt)
+  const hasReturned = attempts.data?.some((a) => Boolean(a.returnedAt)) ?? false
+  const validAttempts = (attempts.data ?? []).filter((a) => !a.returnedAt).length
   const canStart = !manager && !attempts.isPending && !attempts.isError &&
-    (Boolean(unfinished) || (Date.parse(data.dueAt) > Date.now() && (attempts.data?.length ?? 0) < data.attemptLimit))
+    (Boolean(unfinished) || ((Date.parse(data.dueAt) > Date.now() || hasReturned) && validAttempts < data.attemptLimit))
 
-  return <section className={`v3-card ${styles.card}`} aria-label="任务详情">
-    <div className={styles.sectionHead}><div>
-      <h2>{data.title}</h2>
-      <p>{data.kind === 'exam' ? '考试' : '作业'} · {data.questions?.length ?? 0} 题 · 满分 {data.totalPoints} · 截止 {studyDate(data.dueAt)}</p>
-      {data.kind === 'exam' && <p>限时 {data.durationMinutes} 分钟</p>}
-    </div>{id !== null && <button type="button" className="bh-btn bh-btn-ghost"
-      onClick={() => navigate(withSearch(classPaperPath(classId, paperId), params))}>返回试卷</button>}</div>
-    {canStart && id !== unfinished?.id && <button type="button" className="bh-btn bh-btn-grape" disabled={starting} onClick={() => void start()}>
-      {unfinished ? '继续作答' : '开始作答'}
-    </button>}
-    {!manager && <div className={styles.stack}>
-      <h3>我的答卷</h3>
-      {attempts.isError && <p role="alert">{attempts.error.message}</p>}
-      {attempts.data?.length === 0 && <p>还没有答卷。</p>}
-      {attempts.data?.map(item => <div className={styles.row} key={item.id}>
-        <span>第 {item.attempt} 次 · {item.submittedAt ? '已提交' : '作答中'}</span>
-        <button type="button" className="bh-btn bh-btn-ghost" disabled={id === item.id} onClick={() => openAttempt(item.id)}>
-          {id === item.id ? '查看中' : item.submittedAt ? '查看成绩' : '打开答卷'}
-        </button>
-      </div>)}
-    </div>}
-    {manager && <div className={styles.stack}>
-      <h3>提交名单</h3>
-      {roster.isError && <p role="alert">{roster.error.message}</p>}
-      {roster.data?.items.length === 0 && <p>目前还没有答卷。</p>}
-      {roster.data?.items.map(item => <div className={styles.row} key={item.id}>
-        <span>{item.username} · 第 {item.attempt} 次 · {item.score != null ? item.score + ' 分' : item.status === 'in_progress' ? '作答中' : item.status === 'expired' ? '已到时' : '待评分'}</span>
-        <button type="button" className="bh-btn bh-btn-ghost" disabled={item.status === 'in_progress'} onClick={() => openAttempt(item.id)}>查看答卷</button>
-      </div>)}
-      {(rosterPage > 1 || roster.data?.hasMore) && <div className={styles.actions}>
-        <button type="button" className="bh-btn bh-btn-ghost" disabled={rosterPage === 1} onClick={() => setRosterPage(rosterPage - 1)}>上一页</button>
-        <span>第 {rosterPage} 页</span>
-        <button type="button" className="bh-btn bh-btn-ghost" disabled={!roster.data?.hasMore} onClick={() => setRosterPage(rosterPage + 1)}>下一页</button>
-      </div>}
-    </div>}
-    {id !== null && submission.isError && <p role="alert">{submission.error.message}</p>}
-    {submission.data && submission.data.paperId !== paperId && <p role="alert">这份答卷不属于当前任务。</p>}
-    {submission.data?.paperId === paperId && <AnswerWorkspace key={submission.data.id} paper={data} value={submission.data} manager={manager} onUpdate={update} />}
-  </section>
+  const maxBucket = Math.max(1, ...(analytics.data?.scoreBuckets.map((b) => b.count) ?? [1]))
+
+  return (
+    <section className={`v3-card ${styles.card}`} aria-label="任务详情">
+      <div className={styles.sectionHead}>
+        <div className={styles.heroInfo}>
+          <h2>{data.title}</h2>
+          <span className={styles.metaText}>
+            {data.kind === 'exam' ? '考试' : '作业'} · {data.questions?.length ?? 0} 题 · 满分 {data.totalPoints} · 截止 {studyDate(data.dueAt)}
+            {data.kind === 'exam' ? ` · 限时 ${data.durationMinutes} 分钟` : ''}
+          </span>
+        </div>
+        <div className={styles.actions}>
+          {manager && (
+            <>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openEdit(data)}>编辑 / 延期</button>
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={exportCSV}>导出成绩 CSV</button>
+            </>
+          )}
+          {id !== null && (
+            <button type="button" className="bh-btn bh-btn-ghost"
+              onClick={() => navigate(withSearch(classPaperPath(classId, paperId), params))}>返回任务</button>
+          )}
+        </div>
+      </div>
+
+      {canStart && id !== unfinished?.id && (
+        <div className={styles.actions}>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={starting} onClick={() => void start()}>
+            {unfinished ? '继续作答' : hasReturned ? '重新作答' : '开始作答'}
+          </button>
+        </div>
+      )}
+
+      {!manager && (
+        <div className={styles.stackTight}>
+          <h3>我的答卷</h3>
+          {attempts.isError && <p className={styles.error} role="alert">{attempts.error.message}</p>}
+          {attempts.data?.length === 0 && <div className={styles.empty}>还没有答卷</div>}
+          {attempts.data?.map((item) => (
+            <div className={styles.row} key={item.id}>
+              <div className={styles.rowMain}>
+                <div className={styles.badges}>
+                  <span className={styles.rowTitle}>第 {item.attempt} 次</span>
+                  <span className={`${styles.badge} ${item.returnedAt ? styles.badgeDanger : item.submittedAt ? styles.badgeOk : styles.badgeWarn}`}>
+                    {item.returnedAt ? '已打回' : item.submittedAt ? '已提交' : '作答中'}
+                  </span>
+                </div>
+                {item.returnReason && <span className={styles.smallMeta}>打回原因：{item.returnReason}</span>}
+              </div>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={id === item.id} onClick={() => openAttempt(item.id)}>
+                {id === item.id ? '查看中' : item.submittedAt ? '查看详情' : '打开答卷'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {manager && (
+        <div className={styles.stack}>
+          <div className={styles.toolbar}>
+            <SegmentedSlider variant="gray">
+              <button type="button" aria-pressed={managerTab === 'roster'} onClick={() => setManagerTab('roster')}>提交与批改</button>
+              <button type="button" aria-pressed={managerTab === 'analytics'} onClick={() => setManagerTab('analytics')}>学情与讲评</button>
+            </SegmentedSlider>
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={reminding} onClick={() => void remindUnsubmitted()}>
+              一键催交未交成员
+            </button>
+          </div>
+
+          {managerTab === 'roster' ? (
+            <div className={styles.stackTight}>
+              {roster.isError && <p className={styles.error} role="alert">{roster.error.message}</p>}
+              {roster.data?.items.length === 0 && <div className={styles.empty}>目前还没有答卷</div>}
+              {roster.data?.items.map((item) => (
+                <div className={styles.row} key={item.id}>
+                  <div className={styles.rowMain}>
+                    <div className={styles.badges}>
+                      <span className={styles.rowTitle}>{item.username}</span>
+                      <span className={`${styles.badge} ${item.status === 'returned' ? styles.badgeDanger : item.status === 'graded' ? styles.badgeOk : styles.badgeWarn}`}>
+                        {statusLabel[item.status] ?? item.status}
+                      </span>
+                      <span className={styles.smallMeta}>第 {item.attempt} 次</span>
+                    </div>
+                    {item.score != null && <span className={styles.smallMeta}>得分：{item.score} / {data.totalPoints}</span>}
+                  </div>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={item.status === 'in_progress'} onClick={() => openAttempt(item.id)}>
+                    {item.status === 'submitted' ? '去批改' : '查看答卷'}
+                  </button>
+                </div>
+              ))}
+              {(rosterPage > 1 || roster.data?.hasMore) && (
+                <div className={styles.actions}>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={rosterPage === 1} onClick={() => setRosterPage(rosterPage - 1)}>上一页</button>
+                  <span className={styles.smallMeta}>第 {rosterPage} 页</span>
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={!roster.data?.hasMore} onClick={() => setRosterPage(rosterPage + 1)}>下一页</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={styles.stack}>
+              {analytics.isError && <p className={styles.error}>{analytics.error.message}</p>}
+              {analytics.data && (
+                <>
+                  <div className={styles.kpiGrid}>
+                    <div className={styles.kpiCard}>
+                      <span className={styles.kpiLabel}>提交率</span>
+                      <span className={styles.kpiValue}>
+                        {analytics.data.submittedCount}/{analytics.data.memberCount}
+                      </span>
+                    </div>
+                    <div className={styles.kpiCard}>
+                      <span className={styles.kpiLabel}>平均分</span>
+                      <span className={styles.kpiValue}>{analytics.data.avgScore ?? '—'}</span>
+                    </div>
+                    <div className={styles.kpiCard}>
+                      <span className={styles.kpiLabel}>最高分</span>
+                      <span className={styles.kpiValue}>{analytics.data.maxScore ?? '—'}</span>
+                    </div>
+                    <div className={styles.kpiCard}>
+                      <span className={styles.kpiLabel}>最低分</span>
+                      <span className={styles.kpiValue}>{analytics.data.minScore ?? '—'}</span>
+                    </div>
+                  </div>
+
+                  <div className={styles.grid2}>
+                    <div className={styles.subCard}>
+                      <h3>分数分布</h3>
+                      {analytics.data.scoreBuckets.map((b) => (
+                        <div key={b.label} className={styles.barRow}>
+                          <span>{b.label}</span>
+                          <div className={styles.barTrack}>
+                            <div className={styles.barFill} style={{ width: `${Math.round((b.count / maxBucket) * 100)}%` }} />
+                          </div>
+                          <span>{b.count} 人</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className={styles.subCard}>
+                      <div className={styles.sectionHead}>
+                        <h3>未交名单（{analytics.data.unsubmitted.length}）</h3>
+                      </div>
+                      {analytics.data.unsubmitted.length === 0 ? (
+                        <p className={styles.metaText} style={{ margin: 0 }}>全员已提交</p>
+                      ) : (
+                        <div className={styles.badges}>
+                          {analytics.data.unsubmitted.map((u) => (
+                            <span key={u.userId} className={`${styles.badge} ${styles.badgeWarn}`}>{u.username}</span>
+                          ))}
+                        </div>
+                      )}
+                      {analytics.data.weakTopics.length > 0 && (
+                        <>
+                          <h3>薄弱知识点</h3>
+                          <div className={styles.badges}>
+                            {analytics.data.weakTopics.slice(0, 8).map((t, idx) => (
+                              <span key={idx} className={`${styles.badge} ${styles.badgeDanger}`}>
+                                {t.topic || t.subject} · 错误率 {t.errorRate}%
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className={styles.subCard}>
+                    <h3>高频错题讲评</h3>
+                    <div className={styles.stackTight}>
+                      {[...analytics.data.questionStats].sort((a, b) => b.errorRate - a.errorRate).map((q) => (
+                        <details key={q.number} className={styles.subCard}>
+                          <summary className={styles.sectionHead} style={{ cursor: 'pointer' }}>
+                            <span className={styles.rowTitle}>第 {q.number} 题 · {q.subject || '综合'} ({q.points}分)</span>
+                            <span className={`${styles.badge} ${q.errorRate >= 50 ? styles.badgeDanger : styles.badgeNeutral}`}>
+                              错误率 {q.errorRate}% ({q.wrongCount}/{q.gradedCount})
+                            </span>
+                          </summary>
+                          <QuestionMarkdown text={q.stem} />
+                          {q.answer && <p className={styles.smallMeta}>参考答案：{q.answer}</p>}
+                          {q.analysis && <QuestionMarkdown text={q.analysis} />}
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {id !== null && submission.isError && <p className={styles.error} role="alert">{submission.error.message}</p>}
+      {submission.data && submission.data.paperId !== paperId && <p className={styles.error} role="alert">这份答卷不属于当前任务。</p>}
+      {submission.data?.paperId === paperId && (
+        <AnswerWorkspace key={submission.data.id} classId={classId} paper={data} value={submission.data} manager={manager} onUpdate={update} />
+      )}
+
+      <Modal open={editOpen} title="编辑任务 / 延期" onClose={() => { if (!editBusy) setEditOpen(false) }}
+        footer={<>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={editBusy} onClick={() => setEditOpen(false)}>取消</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={editBusy || !editTitle.trim()} onClick={() => void saveEdit()}>保存</button>
+        </>}>
+        <div className={styles.stackTight}>
+          <label className={styles.field}>标题
+            <input className="bh-input" maxLength={100} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+          </label>
+          <label className={styles.field}>截止时间
+            <input className="bh-input" type="datetime-local" value={editDue} onChange={(e) => setEditDue(e.target.value)} />
+          </label>
+          <label className={styles.field}>允许提交次数
+            <input className="bh-input" type="number" min={1} max={10} value={editLimit} onChange={(e) => setEditLimit(e.target.value)} />
+          </label>
+        </div>
+      </Modal>
+    </section>
+  )
 }
 
-function AnswerWorkspace({ paper, value, manager, onUpdate }: {
-  paper: Paper; value: Submission; manager: boolean; onUpdate: (value: Submission) => void
+function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
+  classId: number; paper: Paper; value: Submission; manager: boolean; onUpdate: (value: Submission) => void
 }) {
   const questions = paper.questions ?? []
   const [index, setIndex] = useState(0)
   const [draft, setDraft] = useState(value.answers['1'] ?? '')
   const [busy, setBusy] = useState(false)
+  const [aiBusy, setAiBusy] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [confirm, setConfirm] = useState(false)
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [returnReason, setReturnReason] = useState('')
   const [grade, setGrade] = useState(String(value.grades?.['1'] ?? ''))
+  const [comment, setComment] = useState(value.feedbacks?.['1']?.comment ?? '')
   const [error, setError] = useState('')
+
   const deadline = Date.parse(value.expiresAt)
   const left = Math.max(0, Math.ceil((deadline - now) / 1000))
   const submitted = Boolean(value.submittedAt)
@@ -118,6 +387,7 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
   const answer = value.answers[number] ?? ''
   const dirty = draft !== answer
   const analysis = value.analysis?.[number]
+  const fb = value.feedbacks?.[number]
 
   useEffect(() => {
     if (!active) return
@@ -128,20 +398,23 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
   useEffect(() => {
     if (!active || left > 0 || busy || error) return
     setBusy(true)
-    studyApi.submission(value.id).then(row => {
+    studyApi.submission(value.id).then((row) => {
       onUpdate(row)
       setConfirm(false)
-    }).catch((error: unknown) => setError(error instanceof Error ? error.message : '未能更新交卷状态'))
+    }).catch((err: unknown) => setError(err instanceof Error ? err.message : '未能更新交卷状态'))
       .finally(() => setBusy(false))
   }, [active, left, busy, error, value.id, onUpdate])
 
-  async function perform(action: () => Promise<Submission>) {
+  async function perform(action: () => Promise<Submission>, msg?: string) {
     if (busy) return
     setBusy(true)
     setError('')
-    try { onUpdate(await action()) }
-    catch (error) { setError(error instanceof Error ? error.message : '操作失败，请重试') }
-    finally { setBusy(false) }
+    try {
+      onUpdate(await action())
+      if (msg) toast(msg, 'ok')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '操作失败，请重试')
+    } finally { setBusy(false) }
   }
 
   function move(next: number) {
@@ -152,66 +425,203 @@ function AnswerWorkspace({ paper, value, manager, onUpdate }: {
     setIndex(next)
     setDraft(value.answers[next + 1] ?? '')
     setGrade(String(value.grades?.[next + 1] ?? ''))
+    setComment(value.feedbacks?.[next + 1]?.comment ?? '')
     setError('')
   }
 
+  async function runAIGrade() {
+    if (aiBusy) return
+    setAiBusy(true)
+    setError('')
+    try {
+      const updated = await studyApi.aiGrade(value.id, number)
+      onUpdate(updated)
+      const aiScore = updated.feedbacks?.[number]?.aiScore
+      if (aiScore != null) setGrade(String(aiScore))
+      toast('AI 辅助判分完成', 'ok')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'AI 判分失败', 'error')
+    } finally { setAiBusy(false) }
+  }
+
+  async function syncWrong() {
+    try {
+      const { added } = await studyApi.syncWrongBook(value.id)
+      toast(added > 0 ? `已同步 ${added} 道错题到错题本` : '错题均已在错题本中', 'ok')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '同步失败', 'error')
+    }
+  }
+
   if (!question) return null
-  return <div className={styles.answer} aria-label="答卷">
-    <div className={styles.sectionHead}>
-      <h3>{submitted ? '答卷结果' : '第 ' + value.attempt + ' 次作答'}</h3>
-      {active && <span aria-label="剩余时间">剩余 {Math.floor(left / 60)} 分 {left % 60} 秒</span>}
-      {submitted && <strong>{value.score != null ? value.score + ' / ' + value.totalPoints + ' 分' : '已交卷，等待出分'}</strong>}
-    </div>
-    {questions.length > 1 && <div className={styles.questionNav}>
-      <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index === 0} onClick={() => move(index - 1)}>上一题</button>
-      <DropdownSelect label="选择题号" className="w-full" value={index} disabled={busy}
-        items={questions.map((_, i) => ({ value: i, label: `第 ${i + 1} 题${value.answers[i + 1] ? ' · 已保存' : ''}` }))}
-        onValueChange={(nextValue) => move(nextValue)} />
-      <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index >= questions.length - 1} onClick={() => move(index + 1)}>下一题</button>
-    </div>}
-    <p className={styles.stem}>第 {number} 题（{question.points} 分）</p>
-    <QuestionMarkdown text={question.stem} figures={question.figures} />
-    {question.type === 'comprehensive' ? <textarea aria-label="综合题答案" className="bh-input" maxLength={8000}
-      rows={4} readOnly={!active || left === 0 || busy} value={active ? draft : answer} onChange={e => setDraft(e.target.value)} />
-      : (question.options ?? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]).map(option =>
-        <label key={option.key} className={styles.pick}>
-          <input type="radio" name={'study-answer-' + value.id} disabled={!active || left === 0 || busy}
-            checked={(active ? draft : answer) === option.key} onChange={() => setDraft(option.key)} />
-          <div className={styles.pickText}>
-            {question.type === 'choice' && <b>{option.key}.</b>}
-            <QuestionMarkdown text={option.text} figures={'figures' in option ? option.figures : undefined} />
+  return (
+    <div className={styles.answer} aria-label="答卷">
+      <div className={styles.sectionHead}>
+        <div className={styles.badges}>
+          <h3>{submitted ? '答卷结果' : '第 ' + value.attempt + ' 次作答'}</h3>
+          {value.returnedAt && <span className={`${styles.badge} ${styles.badgeDanger}`}>已打回</span>}
+        </div>
+        <div className={styles.actions}>
+          {active && <span className={styles.badge} aria-label="剩余时间">剩余 {Math.floor(left / 60)} 分 {left % 60} 秒</span>}
+          {submitted && <strong>{value.score != null ? value.score + ' / ' + value.totalPoints + ' 分' : '已交卷，等待出分'}</strong>}
+          {manager && submitted && !value.returnedAt && (
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setReturnOpen(true)}>打回重做</button>
+          )}
+          {!manager && submitted && (
+            <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void syncWrong()}>错题同步到错题本</button>
+          )}
+        </div>
+      </div>
+
+      {value.returnReason && (
+        <div className={styles.subCard}>
+          <span className={styles.error}>打回原因：{value.returnReason}</span>
+        </div>
+      )}
+
+      {questions.length > 1 && (
+        <div className={styles.pillStrip}>
+          {questions.map((q, i) => {
+            const num = i + 1
+            const g = value.grades?.[num]
+            const cls = [styles.qPill]
+            if (i === index) cls.push(styles.qPillActive)
+            else if (submitted && g != null) cls.push(g >= q.points ? styles.qPillRight : styles.qPillWrong)
+            else if (value.answers[num]) cls.push(styles.qPillSaved)
+            return (
+              <button key={num} type="button" className={cls.join(' ')} onClick={() => move(i)}>{num}</button>
+            )
+          })}
+        </div>
+      )}
+
+      <div className={styles.sectionHead}>
+        <p className={styles.stem}>第 {number} 题（{question.points} 分）</p>
+        <Link to={`${classSectionPath(classId, 'discussions')}?paperId=${paper.id}&questionNo=${number}`} className="bh-btn bh-btn-ghost">
+          去答疑区问这题
+        </Link>
+      </div>
+
+      <QuestionMarkdown text={question.stem} figures={question.figures} />
+
+      {question.type === 'comprehensive' ? (
+        <textarea aria-label="综合题答案" className="bh-input" maxLength={8000} rows={5}
+          readOnly={!active || left === 0 || busy} value={active ? draft : answer} onChange={(e) => setDraft(e.target.value)} />
+      ) : (
+        (question.options ?? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]).map((option) => (
+          <label key={option.key} className={styles.pick}>
+            <input type="radio" name={'study-answer-' + value.id} disabled={!active || left === 0 || busy}
+              checked={(active ? draft : answer) === option.key} onChange={() => setDraft(option.key)} />
+            <div className={styles.pickText}>
+              {question.type === 'choice' && <b>{option.key}.</b>}
+              <QuestionMarkdown text={option.text} figures={'figures' in option ? option.figures : undefined} />
+            </div>
+          </label>
+        ))
+      )}
+
+      {value.grades?.[number] !== undefined && (
+        <p className={styles.stem}>本题得分：{value.grades[number]} / {question.points}</p>
+      )}
+
+      {fb?.comment && (
+        <div className={styles.analysisBox}>
+          <strong>教师评语</strong>
+          <p style={{ margin: 0 }}>{fb.comment}</p>
+        </div>
+      )}
+
+      {manager && fb?.aiFeedback && (
+        <div className={styles.aiBox}>
+          <div className={styles.sectionHead}>
+            <strong>AI 建议（{fb.aiModel || '默认模型'}）{fb.aiScore != null ? `：${fb.aiScore} / ${question.points} 分` : ''}</strong>
+            {fb.aiScore != null && (
+              <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setGrade(String(fb.aiScore))}>采纳建议分</button>
+            )}
           </div>
-        </label>)}
-    {value.grades?.[number] !== undefined && <p>本题得分 {value.grades[number]} / {question.points}</p>}
-    {analysis && <div className={styles.analysis}>
-      {analysis.answer && <p>正确答案 {analysis.answer === 'true' ? '正确' : analysis.answer === 'false' ? '错误' : analysis.answer}</p>}
-      {analysis.referenceAnswer && <p>参考答案 {analysis.referenceAnswer}</p>}
-      {analysis.analysis && <QuestionMarkdown text={analysis.analysis} />}
-      {analysis.scorePoints?.map((point, i) => <p key={i}>{i + 1}. {point}</p>)}
-    </div>}
-    {manager && submitted && Date.now() >= Date.parse(paper.dueAt) && question.type === 'comprehensive' && answer && <form className={styles.actions} onSubmit={e => {
-      e.preventDefault()
-      void perform(() => studyApi.grade(value.id, { [number]: Number(grade) }))
-    }}>
-      <label>评分<input className="bh-input" type="number" required min="0" max={question.points} value={grade} onChange={e => setGrade(e.target.value)} /></label>
-      <button type="submit" className="bh-btn bh-btn-grape" disabled={busy}>保存评分</button>
-    </form>}
-    {error && <p className={styles.error} role="alert">{error}</p>}
-    {active && <div className={styles.actions}>
-      {!dirty && answer && <span role="status">本题已保存</span>}
-      <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy} onClick={() => void perform(() => studyApi.answer(value.id, number, draft))}>保存本题</button>
-      <button type="button" className="bh-btn bh-btn-grape" disabled={busy || !left} onClick={() => setConfirm(true)}>交卷</button>
-    </div>}
-    {confirm && <Modal open title="确认交卷" onClose={() => { if (!busy) setConfirm(false) }} footer={<>
-      <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => setConfirm(false)}>继续作答</button>
-      <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void perform(async () => {
-        if (dirty) await studyApi.answer(value.id, number, draft)
-        const row = await studyApi.submit(value.id)
-        setConfirm(false)
-        return row
-      })}>确认交卷</button>
-    </>}>
-      <p>交卷后本次答案无法修改。</p>{error && <p role="alert">{error}</p>}
-    </Modal>}
-  </div>
+          <p style={{ margin: 0 }}>{fb.aiFeedback}</p>
+        </div>
+      )}
+
+      {analysis && (
+        <div className={styles.analysisBox}>
+          {analysis.answer && <p style={{ margin: 0 }}><strong>正确答案：</strong>{analysis.answer === 'true' ? '正确' : analysis.answer === 'false' ? '错误' : analysis.answer}</p>}
+          {analysis.referenceAnswer && <p style={{ margin: 0 }}><strong>参考答案：</strong>{analysis.referenceAnswer}</p>}
+          {analysis.analysis && <QuestionMarkdown text={analysis.analysis} />}
+          {analysis.scorePoints?.map((point, i) => <p key={i} style={{ margin: 0 }}>{i + 1}. {point}</p>)}
+        </div>
+      )}
+
+      {manager && submitted && question.type === 'comprehensive' && answer && (
+        <form className={styles.subCard} onSubmit={(e) => {
+          e.preventDefault()
+          void perform(() => studyApi.grade(value.id, { [number]: Number(grade) }, comment.trim() ? { [number]: comment.trim() } : undefined), '已保存评分与评语')
+        }}>
+          <div className={styles.sectionHead}>
+            <h3>批改本题</h3>
+            <button type="button" className="bh-btn bh-btn-ghost" disabled={aiBusy} onClick={() => void runAIGrade()}>
+              {aiBusy ? 'AI 判分中…' : 'AI 辅助判分'}
+            </button>
+          </div>
+          <div className={styles.grid2}>
+            <label className={styles.field}>得分（0-{question.points}）
+              <input className="bh-input" type="number" required min={0} max={question.points} value={grade} onChange={(e) => setGrade(e.target.value)} />
+            </label>
+            <label className={styles.field}>评语（可选）
+              <input className="bh-input" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
+            </label>
+          </div>
+          <div className={styles.actions}>
+            <button type="submit" className="bh-btn bh-btn-grape" disabled={busy}>保存评分与评语</button>
+          </div>
+        </form>
+      )}
+
+      {error && <p className={styles.error} role="alert">{error}</p>}
+
+      {questions.length > 1 && (
+        <div className={styles.questionNav}>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index === 0} onClick={() => move(index - 1)}>上一题</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={busy || index >= questions.length - 1} onClick={() => move(index + 1)}>下一题</button>
+        </div>
+      )}
+
+      {active && (
+        <div className={styles.actions}>
+          {!dirty && answer && <span className={styles.smallMeta} role="status">本题已保存</span>}
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy} onClick={() => void perform(() => studyApi.answer(value.id, number, draft))}>保存本题</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={busy || !left} onClick={() => setConfirm(true)}>交卷</button>
+        </div>
+      )}
+
+      {confirm && (
+        <Modal open title="确认交卷" onClose={() => { if (!busy) setConfirm(false) }} footer={<>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => setConfirm(false)}>继续作答</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void perform(async () => {
+            if (dirty) await studyApi.answer(value.id, number, draft)
+            const row = await studyApi.submit(value.id)
+            setConfirm(false)
+            return row
+          })}>确认交卷</button>
+        </>}>
+          <p className={styles.metaText}>交卷后本次答案无法修改。</p>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+        </Modal>
+      )}
+
+      <Modal open={returnOpen} title="打回重做" onClose={() => { if (!busy) setReturnOpen(false) }} footer={<>
+        <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => setReturnOpen(false)}>取消</button>
+        <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void perform(async () => {
+          const row = await studyApi.returnSubmission(value.id, returnReason.trim())
+          setReturnOpen(false)
+          setReturnReason('')
+          return row
+        }, '已打回该答卷，成员可重新作答')}>确认打回</button>
+      </>}>
+        <label className={styles.field}>打回原因（可选）
+          <textarea className="bh-input" maxLength={300} rows={3} placeholder="说明需要修正的地方" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} />
+        </label>
+      </Modal>
+    </div>
+  )
 }

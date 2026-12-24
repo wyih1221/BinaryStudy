@@ -3,17 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
-import { useStatsSummary } from '../../api/stats'
-import { studyApi } from '../../api/study'
+import { leaderboardQuery, useStatsSummary } from '../../api/stats'
+import { studyApi, type StudyClass } from '../../api/study'
 import { assignments } from '../../data/demo'
+import { queryClient } from '../../lib/queryClient'
 import { toast } from '../../lib/toast'
 import { useLocalList } from '../../lib/useLocalList'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { usePracticeStore } from '../../stores/practice'
-import { classesMinePath, classPaperPath, libraryOfficialPath, schedulePath, withSearch } from '../../lib/studyRoutes'
+import { classesMinePath, classPaperPath, classSectionPath, libraryOfficialPath, schedulePath, withSearch } from '../../lib/studyRoutes'
 import { dateKey, slots, useActiveSchedule, weekAt } from '../schedule/schedule'
-import { DashboardActivity } from './DashboardActivity'
+import { DashboardActivity, dashboardRecentStatsQuery } from './DashboardActivity'
 import { dashboardClassesQuery, DashboardLeaderboard } from './DashboardLeaderboard'
 import styles from './DashboardPage.module.css'
 
@@ -39,36 +40,64 @@ function greeting(hour: number) {
   return '晚上好'
 }
 
+const dashboardInvitationsQuery = (userId: number) => ({
+  queryKey: ['study', userId, 'invitations'],
+  queryFn: () => studyApi.invitations(1),
+})
+
+const dashboardNoticesQuery = (userId: number) => ({
+  queryKey: ['study', userId, 'class-notices'],
+  queryFn: () => studyApi.classNotices(),
+})
+
+const dashboardPapersQuery = (userId: number, classes: StudyClass[] | undefined) => ({
+  queryKey: ['dashboard-class-papers', userId, classes?.map(({ id }) => id)],
+  queryFn: async () => {
+    if (!classes) throw new Error('班级列表未加载')
+    const papersByClass = await Promise.all(classes.map(async ({ id, name }) => {
+      const { items } = await studyApi.papers(id, 1, '', 'open')
+      return items.map((paper) => ({ ...paper, className: name }))
+    }))
+    return papersByClass.flat().sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))
+  },
+})
+
+export function preloadDashboardData(userId: number) {
+  return Promise.all([
+    queryClient.fetchQuery(dashboardRecentStatsQuery(userId)),
+    queryClient.fetchQuery(leaderboardQuery(userId, 'all', undefined, 'count')),
+    queryClient.fetchQuery(dashboardInvitationsQuery(userId)),
+    queryClient.fetchQuery(dashboardClassesQuery(userId)).then((classes) =>
+      queryClient.fetchQuery(dashboardPapersQuery(userId, classes)),
+    ),
+  ])
+}
+
 function DashboardNotices({ userId, pending }: { userId: number; pending: Task[] }) {
   const classes = useQuery({ ...dashboardClassesQuery(userId), enabled: !USE_MOCK })
-  const invitations = useQuery({
-    queryKey: ['study', userId, 'invitations'],
-    queryFn: () => studyApi.invitations(1),
-    enabled: !USE_MOCK,
-  })
-  const papers = useQuery({
-    queryKey: ['dashboard-class-papers', userId, classes.data?.map(({ id }) => id)],
-    enabled: !USE_MOCK && classes.data !== undefined,
-    queryFn: async () => {
-      if (!classes.data) throw new Error('班级列表未加载')
-      const papersByClass = await Promise.all(classes.data.map(async ({ id, name }) => {
-        const { items } = await studyApi.papers(id, 1, '', 'open')
-        return items.map((paper) => ({ ...paper, className: name }))
-      }))
-      return papersByClass.flat().sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))
-    },
-  })
+  const invitations = useQuery({ ...dashboardInvitationsQuery(userId), enabled: !USE_MOCK })
+  const notices = useQuery({ ...dashboardNoticesQuery(userId), enabled: !USE_MOCK })
+  const papers = useQuery({ ...dashboardPapersQuery(userId, classes.data), enabled: !USE_MOCK && classes.data !== undefined })
   const classNotices = USE_MOCK ? assignments.slice(0, 3).map((assignment) => ({
-    key: assignment.id, title: assignment.title, detail: '截止 ' + assignment.due, to: classesMinePath,
+    key: assignment.id, label: '班级', title: assignment.title, detail: '截止 ' + assignment.due, to: classesMinePath, reminderId: undefined as number | undefined,
   })) : [
+    ...(notices.data?.reminders ?? []).map((rem) => ({
+      key: 'rem-' + rem.id, label: '催交', title: rem.paperTitle,
+      detail: rem.className + ' · ' + rem.message, to: classPaperPath(rem.classId, rem.paperId), reminderId: rem.id,
+    })),
     ...(invitations.data?.items ?? []).map((invite) => ({
-      key: 'invite-' + invite.id, title: '加入「' + invite.className + '」的邀请', detail: invite.invitedBy + ' 邀请你加入', to: classesMinePath,
+      key: 'invite-' + invite.id, label: '邀请', title: '加入「' + invite.className + '」的邀请',
+      detail: invite.invitedBy + ' 邀请你加入', to: classesMinePath, reminderId: undefined as number | undefined,
+    })),
+    ...(notices.data?.announcements ?? []).map((ann) => ({
+      key: 'ann-' + ann.id, label: '公告', title: ann.title,
+      detail: ann.className + (ann.pinned ? ' · 置顶' : ''), to: classSectionPath(ann.classId, 'overview'), reminderId: undefined as number | undefined,
     })),
     ...(papers.data ?? []).map((paper) => ({
-      key: 'paper-' + paper.id, title: (paper.kind === 'exam' ? '考试 · ' : '作业 · ') + paper.title,
-      detail: paper.className + ' · 截止 ' + dueLabel.format(new Date(paper.dueAt)), to: classPaperPath(paper.classId, paper.id),
+      key: 'paper-' + paper.id, label: '班级', title: (paper.kind === 'exam' ? '考试 · ' : '作业 · ') + paper.title,
+      detail: paper.className + ' · 截止 ' + dueLabel.format(new Date(paper.dueAt)), to: classPaperPath(paper.classId, paper.id), reminderId: undefined as number | undefined,
     })),
-  ].slice(0, 3)
+  ].slice(0, 4)
   const failed = !USE_MOCK && (classes.isError || invitations.isError || papers.isError)
   const loading = !USE_MOCK && (classes.isPending || invitations.isPending || papers.isPending)
 
@@ -85,9 +114,13 @@ function DashboardNotices({ userId, pending }: { userId: number; pending: Task[]
             </div>
           </div>
         )}
-        {classNotices.map(({ key, title, detail, to }) => (
-          <Link key={key} to={to} className={styles.noticeRow}>
-            <span className={styles.noticeType}>班级</span>
+        {classNotices.map(({ key, label, title, detail, to, reminderId }) => (
+          <Link key={key} to={to} className={styles.noticeRow} onClick={() => {
+            if (reminderId) {
+              void studyApi.markReminderRead(reminderId).then(() => queryClient.invalidateQueries({ queryKey: ['study', userId, 'class-notices'] }))
+            }
+          }}>
+            <span className={styles.noticeType}>{label}</span>
             <div><strong>{title}</strong><p>{detail}</p></div>
           </Link>
         ))}
@@ -188,7 +221,7 @@ export function DashboardPage() {
           </section>
 
           <div className={styles.mainColumn}>
-            <DashboardActivity key={user.id} registeredAt={user.createdAt} />
+            <DashboardActivity key={user.id} userId={user.id} registeredAt={user.createdAt} />
             <div className={styles.panelPair} data-reveal="split">
               <section className={`v3-card ${styles.panelCard}`}>
                 <header className={styles.panelHeader}><h2>今日待办</h2></header>

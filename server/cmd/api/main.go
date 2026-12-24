@@ -47,6 +47,7 @@ func main() {
 			statsRoutes(router, db, []byte(secret))
 			customQuestionRoutes(router, db, []byte(secret))
 			classRoutes(router, db, []byte(secret))
+			classExtrasRoutes(router, db, []byte(secret))
 			studyInviteRoutes(router, db, []byte(secret))
 			paperRoutes(router, db, []byte(secret))
 			mockExamRoutes(router, db, []byte(secret))

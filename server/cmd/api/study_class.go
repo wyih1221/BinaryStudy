@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,6 +30,39 @@ func (err studyError) Error() string     { return err.message }
 func invalidStudy(message string) error  { return studyError{http.StatusBadRequest, message} }
 func forbiddenStudy() error              { return studyError{http.StatusForbidden, "无权操作此班级"} }
 func conflictStudy(message string) error { return studyError{http.StatusConflict, message} }
+
+const inviteCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+func randomInviteCode() (string, error) {
+	buf := make([]byte, 6)
+	max := big.NewInt(int64(len(inviteCodeAlphabet)))
+	for i := range buf {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		buf[i] = inviteCodeAlphabet[n.Int64()]
+	}
+	return string(buf), nil
+}
+
+func generateUniqueInviteCode(ctx context.Context, tx *sql.Tx) (string, error) {
+	for range 12 {
+		code, err := randomInviteCode()
+		if err != nil {
+			return "", err
+		}
+		var exists int
+		err = tx.QueryRowContext(ctx, "SELECT 1 FROM study_class WHERE invite_code=?", code).Scan(&exists)
+		if errors.Is(err, sql.ErrNoRows) {
+			return code, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", errors.New("failed to generate unique invite code")
+}
 
 func studyEndpoint(db *sql.DB, secret []byte, status int, action studyAction) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -153,9 +187,14 @@ func classRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	}
 	route("POST", "/api/classes", 201, createStudyClass)
 	route("GET", "/api/classes", 200, listStudyClasses)
+	route("POST", "/api/classes/join-by-code", 200, joinStudyClassByCode)
 	route("GET", "/api/classes/:classID", 200, readStudyClass)
+	route("PATCH", "/api/classes/:classID", 200, updateStudyClass)
+	route("DELETE", "/api/classes/:classID", 200, deleteStudyClass)
+	route("POST", "/api/classes/:classID/transfer", 200, transferStudyClass)
 	route("POST", "/api/classes/:classID/join", 200, joinStudyClass)
 	route("POST", "/api/classes/:classID/invite-link", 201, createStudyLink)
+	route("POST", "/api/classes/:classID/invite-code/reset", 200, resetStudyInviteCode)
 	route("GET", "/api/classes/:classID/requests", 200, listStudyRequests)
 	route("POST", "/api/classes/:classID/requests/:requestID", 200, reviewStudyRequest)
 	route("PATCH", "/api/classes/:classID/members/:userID", 200, changeStudyRole)
@@ -166,6 +205,7 @@ func createStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	var in struct {
 		Name        string
 		Description string
+		AutoApprove bool
 	}
 	if err := readStudyJSON(c, &in, false); err != nil {
 		return nil, err
@@ -175,7 +215,12 @@ func createStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 || utf8.RuneCountInString(in.Description) > 500 {
 		return nil, invalidStudy("请填写班级名称，简介最多 500 字")
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO study_class (name,description) VALUES (?,?)", in.Name, in.Description)
+	code, err := generateUniqueInviteCode(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO study_class (name,description,invite_code,auto_approve) VALUES (?,?,?,?)",
+		in.Name, in.Description, code, in.AutoApprove)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +231,16 @@ func createStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'owner')", id, userID); err != nil {
 		return nil, err
 	}
-	return gin.H{"id": id, "name": in.Name, "description": in.Description, "role": "owner", "memberCount": 1}, nil
+	return gin.H{
+		"id":          id,
+		"name":        in.Name,
+		"description": in.Description,
+		"role":        "owner",
+		"memberCount": 1,
+		"inviteCode":  code,
+		"autoApprove": in.AutoApprove,
+		"archivedAt":  nil,
+	}, nil
 }
 
 func listStudyClasses(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -202,11 +256,12 @@ func searchStudyClasses(ctx context.Context, tx *sql.Tx, userID int64, keyword s
 	if page < 1 || page > 10000 || utf8.RuneCountInString(keyword) > 100 {
 		return nil, invalidStudy("请检查搜索或分页参数")
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT c.id,c.name,c.description,COALESCE(m.role,''),"+
+	rows, err := tx.QueryContext(ctx, "SELECT c.id,c.name,c.description,c.invite_code,c.auto_approve,c.archived_at,COALESCE(m.role,''),"+
 		"(SELECT COUNT(*) FROM study_class_member n JOIN "+userTable+" u ON u.id=n.user_id AND u.deleted_at IS NULL WHERE n.class_id=c.id),"+
 		"(m.user_id IS NULL AND EXISTS (SELECT 1 FROM study_class_join j WHERE j.class_id=c.id AND j.user_id=? AND j.status='pending')) "+
 		"FROM study_class c LEFT JOIN study_class_member m ON m.class_id=c.id AND m.user_id=? "+
-		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) ORDER BY c.id DESC LIMIT 21 OFFSET ?", userID, userID, keyword, mine, (page-1)*20)
+		"WHERE LOCATE(?,c.name)>0 AND (?=FALSE OR m.user_id IS NOT NULL) AND (?=TRUE OR c.archived_at IS NULL) "+
+		"ORDER BY c.archived_at IS NOT NULL, c.id DESC LIMIT 21 OFFSET ?", userID, userID, keyword, mine, mine, (page-1)*20)
 	if err != nil {
 		return nil, err
 	}
@@ -214,13 +269,29 @@ func searchStudyClasses(ctx context.Context, tx *sql.Tx, userID int64, keyword s
 	items := []gin.H{}
 	for rows.Next() {
 		var id int64
-		var name, desc, role string
+		var name, desc, inviteCode, role string
+		var autoApprove, joinPending bool
+		var archivedAt *time.Time
 		var count int
-		var joinPending bool
-		if err = rows.Scan(&id, &name, &desc, &role, &count, &joinPending); err != nil {
+		if err = rows.Scan(&id, &name, &desc, &inviteCode, &autoApprove, &archivedAt, &role, &count, &joinPending); err != nil {
 			return nil, err
 		}
-		items = append(items, gin.H{"id": id, "name": name, "description": desc, "role": role, "memberCount": count, "joinPending": joinPending})
+		item := gin.H{
+			"id":          id,
+			"name":        name,
+			"description": desc,
+			"role":        role,
+			"memberCount": count,
+			"joinPending": joinPending,
+			"autoApprove": autoApprove,
+		}
+		if archivedAt != nil {
+			item["archivedAt"] = archivedAt.UTC()
+		}
+		if managesClass(role) {
+			item["inviteCode"] = inviteCode
+		}
+		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
@@ -245,8 +316,10 @@ func studyClassDetail(ctx context.Context, tx *sql.Tx, id, userID int64) (any, e
 	if err != nil {
 		return nil, err
 	}
-	var name, desc string
-	if err = tx.QueryRowContext(ctx, "SELECT name,description FROM study_class WHERE id=?", id).Scan(&name, &desc); err != nil {
+	var name, desc, inviteCode string
+	var autoApprove bool
+	var archivedAt *time.Time
+	if err = tx.QueryRowContext(ctx, "SELECT name,description,invite_code,auto_approve,archived_at FROM study_class WHERE id=?", id).Scan(&name, &desc, &inviteCode, &autoApprove, &archivedAt); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT m.user_id,u.username,m.role FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL WHERE m.class_id=? ORDER BY m.role,m.user_id", id)
@@ -263,7 +336,141 @@ func studyClassDetail(ctx context.Context, tx *sql.Tx, id, userID int64) (any, e
 		}
 		members = append(members, gin.H{"id": memberID, "username": username, "role": memberRole})
 	}
-	return gin.H{"id": id, "name": name, "description": desc, "role": role, "members": members, "memberCount": len(members)}, rows.Err()
+	result := gin.H{
+		"id":          id,
+		"name":        name,
+		"description": desc,
+		"role":        role,
+		"members":     members,
+		"memberCount": len(members),
+		"autoApprove": autoApprove,
+		"inviteCode":  inviteCode,
+	}
+	if archivedAt != nil {
+		result["archivedAt"] = archivedAt.UTC()
+	}
+	return result, rows.Err()
+}
+
+func updateStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	classID, role, err := requireClass(c, ctx, tx, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Name        *string
+		Description *string
+		AutoApprove *bool
+		Archived    *bool
+	}
+	if err = readStudyJSON(c, &in, false); err != nil {
+		return nil, err
+	}
+	var name, desc string
+	var autoApprove bool
+	var archivedAt *time.Time
+	if err = tx.QueryRowContext(ctx, "SELECT name,description,auto_approve,archived_at FROM study_class WHERE id=?", classID).Scan(&name, &desc, &autoApprove, &archivedAt); err != nil {
+		return nil, err
+	}
+	if in.Name != nil {
+		trimmed := strings.TrimSpace(*in.Name)
+		if trimmed == "" || utf8.RuneCountInString(trimmed) > 100 {
+			return nil, invalidStudy("班级名称须为 1 至 100 字")
+		}
+		name = trimmed
+	}
+	if in.Description != nil {
+		trimmed := strings.TrimSpace(*in.Description)
+		if utf8.RuneCountInString(trimmed) > 500 {
+			return nil, invalidStudy("简介最多 500 字")
+		}
+		desc = trimmed
+	}
+	if in.AutoApprove != nil {
+		autoApprove = *in.AutoApprove
+	}
+	if in.Archived != nil {
+		if role != "owner" {
+			return nil, forbiddenStudy()
+		}
+		if *in.Archived {
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			archivedAt = &now
+		} else {
+			archivedAt = nil
+		}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE study_class SET name=?,description=?,auto_approve=?,archived_at=? WHERE id=?",
+		name, desc, autoApprove, archivedAt, classID)
+	if err != nil {
+		return nil, err
+	}
+	return studyClassDetail(ctx, tx, classID, userID)
+}
+
+func transferStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	classID, role, err := requireClass(c, ctx, tx, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	if role != "owner" {
+		return nil, forbiddenStudy()
+	}
+	var in struct{ TargetUserID int64 }
+	if err = readStudyJSON(c, &in, false); err != nil {
+		return nil, err
+	}
+	if in.TargetUserID < 1 || in.TargetUserID == userID {
+		return nil, invalidStudy("请选择其他班级成员作为新组织者")
+	}
+	targetRole, err := studyRole(ctx, tx, classID, in.TargetUserID, true)
+	if err != nil {
+		return nil, err
+	}
+	if targetRole == "" {
+		return nil, sql.ErrNoRows
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE study_class_member SET role='assistant' WHERE class_id=? AND user_id=?", classID, userID); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE study_class_member SET role='owner' WHERE class_id=? AND user_id=?", classID, in.TargetUserID); err != nil {
+		return nil, err
+	}
+	return studyClassDetail(ctx, tx, classID, userID)
+}
+
+func deleteStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	classID, role, err := requireClass(c, ctx, tx, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	if role != "owner" {
+		return nil, forbiddenStudy()
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE s FROM study_submission s JOIN study_paper p ON p.id=s.paper_id WHERE p.class_id=?", classID); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM study_class_discussion WHERE class_id=?", classID); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM study_paper WHERE class_id=?", classID); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM study_class WHERE id=?", classID)
+	return gin.H{"deleted": true}, err
+}
+
+func resetStudyInviteCode(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	classID, _, err := requireClass(c, ctx, tx, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	code, err := generateUniqueInviteCode(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE study_class SET invite_code=? WHERE id=?", code, classID)
+	return gin.H{"classId": classID, "inviteCode": code}, err
 }
 
 func createStudyLink(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -278,6 +485,47 @@ func createStudyLink(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	return gin.H{"classId": classID, "token": token, "expiresAt": expires}, err
 }
 
+func joinStudyClassByCode(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	var in struct{ Code string }
+	if err := readStudyJSON(c, &in, false); err != nil {
+		return nil, err
+	}
+	code := strings.ToUpper(strings.TrimSpace(in.Code))
+	if len(code) < 4 || len(code) > 12 {
+		return nil, invalidStudy("请输入有效的班级邀请码")
+	}
+	var classID int64
+	var name string
+	var autoApprove bool
+	var archivedAt *time.Time
+	err := tx.QueryRowContext(ctx, "SELECT id,name,auto_approve,archived_at FROM study_class WHERE invite_code=? FOR UPDATE", code).Scan(&classID, &name, &autoApprove, &archivedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, invalidStudy("邀请码无效或班级不存在")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if archivedAt != nil {
+		return nil, conflictStudy("该班级已归档，无法加入")
+	}
+	role, err := studyRole(ctx, tx, classID, userID, true)
+	if err != nil {
+		return nil, err
+	}
+	if role != "" {
+		return gin.H{"classId": classID, "className": name, "status": "member", "role": role}, nil
+	}
+	if autoApprove {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
+			return nil, err
+		}
+		_, _ = tx.ExecContext(ctx, "UPDATE study_class_join SET status='approved' WHERE class_id=? AND user_id=? AND status='pending'", classID, userID)
+		return gin.H{"classId": classID, "className": name, "status": "member", "role": "member"}, nil
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO study_class_join (class_id,user_id) VALUES (?,?) ON DUPLICATE KEY UPDATE created_at=IF(status='pending',created_at,UTC_TIMESTAMP(3)),status='pending'", classID, userID)
+	return gin.H{"classId": classID, "className": name, "status": "pending"}, err
+}
+
 func joinStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	classID, err := studyID(c, "classID")
 	if err != nil {
@@ -289,6 +537,14 @@ func joinStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 	}
 	if err = lockStudyClass(ctx, tx, classID); err != nil {
 		return nil, err
+	}
+	var autoApprove bool
+	var archivedAt *time.Time
+	if err = tx.QueryRowContext(ctx, "SELECT auto_approve,archived_at FROM study_class WHERE id=?", classID).Scan(&autoApprove, &archivedAt); err != nil {
+		return nil, err
+	}
+	if archivedAt != nil {
+		return nil, conflictStudy("该班级已归档，无法加入")
 	}
 	if in.Token != "" {
 		hash := sha256.Sum256([]byte(in.Token))
@@ -307,6 +563,12 @@ func joinStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 	}
 	if role != "" {
 		return gin.H{"status": "member", "role": role}, nil
+	}
+	if autoApprove {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
+			return nil, err
+		}
+		return gin.H{"status": "member", "role": "member"}, nil
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO study_class_join (class_id,user_id) VALUES (?,?) ON DUPLICATE KEY UPDATE created_at=IF(status='pending',created_at,UTC_TIMESTAMP(3)),status='pending'", classID, userID)
 	return gin.H{"status": "pending"}, err

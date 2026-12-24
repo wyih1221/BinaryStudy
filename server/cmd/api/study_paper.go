@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +27,9 @@ type paperQuestion struct {
 	Options         []paperOption `json:"options,omitempty"`
 	Figures         []string      `json:"figures,omitempty"`
 	Points          int           `json:"points"`
+	OfficialID      string        `json:"officialId,omitempty"`
+	Subject         string        `json:"subject,omitempty"`
+	Topic           string        `json:"topic,omitempty"`
 	Answer          string        `json:"answer,omitempty"`
 	Analysis        string        `json:"analysis,omitempty"`
 	ReferenceAnswer string        `json:"referenceAnswer,omitempty"`
@@ -73,6 +78,8 @@ func paperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	route("GET", "/api/classes/:classID/papers", 200, listStudyPapers)
 	route("POST", "/api/papers", 201, createStudyPaper)
 	route("GET", "/api/papers/:paperID", 200, readStudyPaper)
+	route("PATCH", "/api/papers/:paperID", 200, updateStudyPaper)
+	route("GET", "/api/papers/:paperID/analytics", 200, readStudyPaperAnalytics)
 	route("POST", "/api/papers/:paperID/submissions", 200, startStudySubmission)
 	route("GET", "/api/papers/:paperID/submissions", 200, listStudySubmissions)
 	route("GET", "/api/papers/:paperID/my-submissions", 200, listMyStudySubmissions)
@@ -80,6 +87,8 @@ func paperRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	route("POST", "/api/submissions/:submissionID/answers", 200, saveStudyAnswer)
 	route("POST", "/api/submissions/:submissionID/submit", 200, submitStudyAnswers)
 	route("PATCH", "/api/submissions/:submissionID/grade", 200, gradeStudyAnswers)
+	route("POST", "/api/submissions/:submissionID/return", 200, returnStudySubmission)
+	route("POST", "/api/submissions/:submissionID/sync-wrongbook", 200, syncSubmissionWrongBook)
 }
 
 func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -140,6 +149,62 @@ func createStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		return nil, err
 	}
 	return findStudyPaper(ctx, tx, id)
+}
+
+func updateStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	id, err := studyID(c, "paperID")
+	if err != nil {
+		return nil, err
+	}
+	paper, _, err := paperAccess(c, ctx, tx, userID, id, true)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Title        *string
+		DueAt        *time.Time
+		AttemptLimit *int
+		ReleaseMode  *string
+		ShowAnalysis *bool
+		TotalOnly    *bool
+	}
+	if err = readStudyJSON(c, &in, false); err != nil {
+		return nil, err
+	}
+	if in.Title != nil {
+		t := strings.TrimSpace(*in.Title)
+		if t == "" || utf8.RuneCountInString(t) > 100 {
+			return nil, invalidStudy("任务标题须为 1 至 100 字")
+		}
+		paper.Title = t
+	}
+	if in.DueAt != nil {
+		paper.DueAt = in.DueAt.UTC()
+	}
+	if in.AttemptLimit != nil {
+		if *in.AttemptLimit < 1 || *in.AttemptLimit > 10 {
+			return nil, invalidStudy("提交次数须在 1 至 10 之间")
+		}
+		paper.AttemptLimit = *in.AttemptLimit
+	}
+	if in.ReleaseMode != nil {
+		if *in.ReleaseMode != "immediate" && *in.ReleaseMode != "after_due" {
+			return nil, invalidStudy("出分时机无效")
+		}
+		paper.ReleaseMode = *in.ReleaseMode
+	}
+	if in.ShowAnalysis != nil {
+		paper.ShowAnalysis = *in.ShowAnalysis
+	}
+	if in.TotalOnly != nil {
+		paper.TotalOnly = *in.TotalOnly
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE study_paper SET title=?,due_at=?,attempt_limit=?,release_mode=?,show_analysis=?,total_only=? WHERE id=?",
+		paper.Title, paper.DueAt, paper.AttemptLimit, paper.ReleaseMode, paper.ShowAnalysis, paper.TotalOnly, id)
+	if err != nil {
+		return nil, err
+	}
+	return paper, nil
 }
 
 func buildPaperSnapshot(ctx context.Context, tx *sql.Tx, userID int64, picks []paperSelection, objectiveOnly bool) ([]byte, int, error) {
@@ -208,15 +273,45 @@ func snapshotPaperQuestion(ctx context.Context, tx *sql.Tx, owner int64, pick pa
 		if err != nil {
 			return paperQuestion{}, err
 		}
-		result := paperQuestion{Type: "choice", Stem: q.Stem, Figures: q.Figures, Points: pick.Points, Answer: q.Answer, Analysis: q.Explanation}
-		err = json.Unmarshal(q.Options, &result.Options)
-		return result, err
+		result := paperQuestion{
+			Type:       "choice",
+			Stem:       q.Stem,
+			Figures:    q.Figures,
+			Points:     pick.Points,
+			OfficialID: pick.OfficialID,
+			Subject:    q.Subject,
+			Answer:     q.Answer,
+			Analysis:   q.Explanation,
+		}
+		if err = json.Unmarshal(q.Options, &result.Options); err != nil {
+			return paperQuestion{}, err
+		}
+		var topics []string
+		if len(q.Topics) > 0 {
+			_ = json.Unmarshal(q.Topics, &topics)
+		}
+		if len(topics) > 0 {
+			result.Topic = topics[0]
+		}
+		return result, nil
 	}
 	q, err := findCustomQuestion(ctx, tx, owner, pick.CustomID)
 	if err != nil {
 		return paperQuestion{}, err
 	}
-	result := paperQuestion{Type: q.Type, Stem: q.Stem, Points: pick.Points, Answer: q.Answer, Analysis: q.Analysis, ReferenceAnswer: q.ReferenceAnswer, ScorePoints: q.ScorePoints}
+	result := paperQuestion{
+		Type:            q.Type,
+		Stem:            q.Stem,
+		Points:          pick.Points,
+		Subject:         q.Subject,
+		Answer:          q.Answer,
+		Analysis:        q.Analysis,
+		ReferenceAnswer: q.ReferenceAnswer,
+		ScorePoints:     q.ScorePoints,
+	}
+	if len(q.Topics) > 0 {
+		result.Topic = q.Topics[0]
+	}
 	for _, option := range q.Options {
 		result.Options = append(result.Options, paperOption{Key: option.Key, Text: option.Text})
 	}
@@ -285,6 +380,257 @@ func hidePaperAnswers(questions []paperQuestion) {
 		q.ReferenceAnswer = ""
 		q.ScorePoints = nil
 	}
+}
+
+func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
+	id, err := studyID(c, "paperID")
+	if err != nil {
+		return nil, err
+	}
+	paper, _, err := paperAccess(c, ctx, tx, userID, id, true)
+	if err != nil {
+		return nil, err
+	}
+	memberRows, err := tx.QueryContext(ctx,
+		"SELECT m.user_id, u.username FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL WHERE m.class_id=? AND m.role='member' ORDER BY m.user_id",
+		*paper.ClassID)
+	if err != nil {
+		return nil, err
+	}
+	type memberInfo struct {
+		ID       int64
+		Username string
+	}
+	var members []memberInfo
+	for memberRows.Next() {
+		var m memberInfo
+		if err = memberRows.Scan(&m.ID, &m.Username); err != nil {
+			memberRows.Close()
+			return nil, err
+		}
+		members = append(members, m)
+	}
+	memberRows.Close()
+	if err = memberRows.Err(); err != nil {
+		return nil, err
+	}
+
+	subRows, err := tx.QueryContext(ctx,
+		"SELECT user_id, attempt_no, answers, grades, score FROM study_submission WHERE paper_id=? AND submitted_at IS NOT NULL AND returned_at IS NULL ORDER BY user_id, attempt_no DESC",
+		id)
+	if err != nil {
+		return nil, err
+	}
+	type latestSub struct {
+		Answers map[int]string
+		Grades  map[int]int
+		Score   *int
+	}
+	latestByUser := make(map[int64]latestSub)
+	for subRows.Next() {
+		var uid int64
+		var attempt int
+		var ansRaw, grdRaw []byte
+		var score *int
+		if err = subRows.Scan(&uid, &attempt, &ansRaw, &grdRaw, &score); err != nil {
+			subRows.Close()
+			return nil, err
+		}
+		if _, exists := latestByUser[uid]; exists {
+			continue
+		}
+		var ls latestSub
+		_ = json.Unmarshal(ansRaw, &ls.Answers)
+		if len(grdRaw) > 0 {
+			_ = json.Unmarshal(grdRaw, &ls.Grades)
+		}
+		ls.Score = score
+		latestByUser[uid] = ls
+	}
+	subRows.Close()
+	if err = subRows.Err(); err != nil {
+		return nil, err
+	}
+
+	unsubmitted := []gin.H{}
+	var scores []int
+	gradedCount := 0
+	buckets := []gin.H{
+		{"label": "<60%", "count": 0},
+		{"label": "60-69%", "count": 0},
+		{"label": "70-79%", "count": 0},
+		{"label": "80-89%", "count": 0},
+		{"label": "90-100%", "count": 0},
+	}
+	bucketCounts := make([]int, 5)
+	for _, m := range members {
+		ls, ok := latestByUser[m.ID]
+		if !ok {
+			unsubmitted = append(unsubmitted, gin.H{"userId": m.ID, "username": m.Username})
+			continue
+		}
+		if ls.Score != nil {
+			gradedCount++
+			scores = append(scores, *ls.Score)
+			pct := 0.0
+			if paper.TotalPoints > 0 {
+				pct = float64(*ls.Score) * 100.0 / float64(paper.TotalPoints)
+			}
+			switch {
+			case pct < 60:
+				bucketCounts[0]++
+			case pct < 70:
+				bucketCounts[1]++
+			case pct < 80:
+				bucketCounts[2]++
+			case pct < 90:
+				bucketCounts[3]++
+			default:
+				bucketCounts[4]++
+			}
+		}
+	}
+	for i := range bucketCounts {
+		buckets[i]["count"] = bucketCounts[i]
+	}
+
+	var avgScore, maxScore, minScore *float64
+	if len(scores) > 0 {
+		sum := 0
+		mn, mx := scores[0], scores[0]
+		for _, s := range scores {
+			sum += s
+			if s < mn {
+				mn = s
+			}
+			if s > mx {
+				mx = s
+			}
+		}
+		avg := math.Round(float64(sum)*10/float64(len(scores))) / 10
+		mnf, mxf := float64(mn), float64(mx)
+		avgScore, minScore, maxScore = &avg, &mnf, &mxf
+	}
+
+	type topicAgg struct {
+		Subject string
+		Topic   string
+		Total   int
+		Wrong   int
+	}
+	topicMap := make(map[string]*topicAgg)
+	questionStats := make([]gin.H, 0, len(paper.Questions))
+	for i, q := range paper.Questions {
+		num := i + 1
+		answered, correct, wrong, graded := 0, 0, 0, 0
+		scoreSum := 0
+		for _, ls := range latestByUser {
+			ans := strings.TrimSpace(ls.Answers[num])
+			if ans != "" {
+				answered++
+			}
+			if g, ok := ls.Grades[num]; ok {
+				graded++
+				scoreSum += g
+				if g >= q.Points && q.Points > 0 {
+					correct++
+				} else {
+					wrong++
+				}
+			}
+		}
+		errRate := 0.0
+		if graded > 0 {
+			errRate = math.Round(float64(wrong)*1000/float64(graded)) / 10
+		}
+		var qAvg *float64
+		if graded > 0 {
+			v := math.Round(float64(scoreSum)*10/float64(graded)) / 10
+			qAvg = &v
+		}
+		questionStats = append(questionStats, gin.H{
+			"number":          num,
+			"type":            q.Type,
+			"stem":            q.Stem,
+			"subject":         q.Subject,
+			"topic":           q.Topic,
+			"points":          q.Points,
+			"officialId":      q.OfficialID,
+			"answeredCount":   answered,
+			"correctCount":    correct,
+			"wrongCount":      wrong,
+			"gradedCount":     graded,
+			"errorRate":       errRate,
+			"avgScore":        qAvg,
+			"answer":          q.Answer,
+			"analysis":        q.Analysis,
+			"referenceAnswer": q.ReferenceAnswer,
+			"scorePoints":     q.ScorePoints,
+		})
+		if q.Subject != "" || q.Topic != "" {
+			key := q.Subject + "\x00" + q.Topic
+			agg := topicMap[key]
+			if agg == nil {
+				agg = &topicAgg{Subject: q.Subject, Topic: q.Topic}
+				topicMap[key] = agg
+			}
+			agg.Total += graded
+			agg.Wrong += wrong
+		}
+	}
+
+	weakTopics := make([]gin.H, 0, len(topicMap))
+	type weakItem struct {
+		Subject   string
+		Topic     string
+		Total     int
+		Wrong     int
+		ErrorRate float64
+	}
+	var wi []weakItem
+	for _, agg := range topicMap {
+		if agg.Total == 0 {
+			continue
+		}
+		wi = append(wi, weakItem{
+			Subject:   agg.Subject,
+			Topic:     agg.Topic,
+			Total:     agg.Total,
+			Wrong:     agg.Wrong,
+			ErrorRate: math.Round(float64(agg.Wrong)*1000/float64(agg.Total)) / 10,
+		})
+	}
+	sort.Slice(wi, func(i, j int) bool {
+		if wi[i].ErrorRate != wi[j].ErrorRate {
+			return wi[i].ErrorRate > wi[j].ErrorRate
+		}
+		return wi[i].Wrong > wi[j].Wrong
+	})
+	for _, item := range wi {
+		weakTopics = append(weakTopics, gin.H{
+			"subject":   item.Subject,
+			"topic":     item.Topic,
+			"total":     item.Total,
+			"wrong":     item.Wrong,
+			"errorRate": item.ErrorRate,
+		})
+	}
+
+	return gin.H{
+		"paperId":        paper.ID,
+		"title":          paper.Title,
+		"memberCount":    len(members),
+		"submittedCount": len(latestByUser),
+		"gradedCount":    gradedCount,
+		"totalPoints":    paper.TotalPoints,
+		"avgScore":       avgScore,
+		"maxScore":       maxScore,
+		"minScore":       minScore,
+		"unsubmitted":    unsubmitted,
+		"scoreBuckets":   buckets,
+		"questionStats":  questionStats,
+		"weakTopics":     weakTopics,
+	}, nil
 }
 
 func listStudyPapers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {

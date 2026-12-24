@@ -18,10 +18,17 @@ export const notesDeletedPath = '/notes/deleted'
 export const notesMinePath = '/notes/mine'
 export const classesMinePath = '/classes/mine'
 export const classesLobbyPath = '/classes/lobby'
-export const classSectionPatterns = ['/classes/:classId/tasks', '/classes/:classId/members', '/classes/:classId/requests']
+export const classSectionPatterns = [
+  '/classes/:classId/overview',
+  '/classes/:classId/tasks',
+  '/classes/:classId/resources',
+  '/classes/:classId/discussions',
+  '/classes/:classId/members',
+  '/classes/:classId/requests',
+]
 export const calendarModes = ['month', 'year', 'list'] as const
 export type CalendarMode = (typeof calendarModes)[number]
-export type ClassSection = 'tasks' | 'members' | 'requests'
+export type ClassSection = 'overview' | 'tasks' | 'resources' | 'discussions' | 'members'
 export const classPaperPattern = '/classes/:classId/papers/:paperId'
 export const classAttemptPattern = classPaperPattern + '/attempts/:attemptId'
 export const libraryQuestionPattern = '/library/:questionCode'
@@ -170,7 +177,9 @@ export function legacyStudyPath(path: string, search: string) {
       if (params.has('invite')) return pathname === classPath(classId) ? null : withSearch(classPath(classId), params)
       const tab = params.get('tab')
       params.delete('tab')
-      return withSearch(classSectionPath(classId, tab === 'members' || tab === 'requests' ? tab : 'tasks'), params)
+      if (tab === 'requests') return withSearch(classSectionPath(classId, 'members') + '?focus=requests', params)
+      const next: ClassSection = tab === 'tasks' || tab === 'resources' || tab === 'discussions' || tab === 'members' ? tab : 'overview'
+      return withSearch(classSectionPath(classId, next), params)
     }
   }
   return null
