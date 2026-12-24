@@ -58,7 +58,7 @@ func scanCatalogQuestion(row catalogScanner) (catalogQuestion, error) {
 		q.Stem = content.Stem
 		q.Explanation = content.Explanation
 		q.WrittenParts = exambank.WrittenPartCount(q.ID)
-		q.WrittenGradeable = canGradeWritten(q.ID, content)
+		q.WrittenGradeable = canGradeWritten(q.ID)
 		q.Options, err = json.Marshal(content.Options)
 		return q, err
 	}

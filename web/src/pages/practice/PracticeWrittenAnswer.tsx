@@ -100,7 +100,7 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
       </div>
       {!saved ? <p className="bh-hint">本题未作答</p>
         : preview ? null
-          : !question.writtenGradeable ? <p className="bh-hint">本题涉及附图或关联题干，请对照答案解析自评。</p>
+          : !question.writtenGradeable ? <p className="bh-hint">本题依赖关联题干，请对照答案解析自评。</p>
           : error ? <div className={styles.parts}>
             <p role="alert">{error}</p>
             <div className={styles.actions}>

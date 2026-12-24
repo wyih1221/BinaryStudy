@@ -1524,6 +1524,7 @@ class PracticeGradeInput(OutputModel):
     rubric: list[dict] | None = None
     max_score: int | None = Field(default=None, ge=1, alias="maxScore")
     part_max_scores: list[int] | None = Field(default=None, alias="partMaxScores")
+    images: list[ImageItem] = Field(default_factory=list)
 
 
 @app.post(f"/v{PROTOCOL_VERSION}/practice/grade")
@@ -1542,11 +1543,14 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
             raise HTTPException(422, "Invalid rubric marks")
         payload["maxScore"] = sum(marks) if marks else 100
         payload["partMaxScores"] = marks or None
+    if body.images:
+        payload["imageOrder"] = [image.name for image in body.images]
+    content = json.dumps(payload, ensure_ascii=False)
     reply = await complete(
         api_key,
         [
             {"role": "system", "content": PRACTICE_GRADING_PROMPT},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            {"role": "user", "content": user_content_with_images(content, body.images) if body.images else content},
         ],
         [],
         model=body.model,
@@ -1563,6 +1567,8 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
         raise HTTPException(502, "Model returned invalid grade JSON") from None
     if not isinstance(grade, dict) or not isinstance(grade.get("parts"), list):
         raise HTTPException(502, "Model returned invalid grade structure")
+    if body.images:
+        grade["imageCount"] = len(body.images)
     return grade
 
 

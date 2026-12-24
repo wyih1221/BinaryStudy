@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -178,8 +179,8 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 			return
 		}
 		question, found := exambank.Lookup(questionID)
-		if !found || !canGradeWritten(questionID, question) {
-			writeStudyError(c, invalidStudy("本题涉及附图或关联题干，请对照答案解析自评"))
+		if !found || !canGradeWritten(questionID) {
+			writeStudyError(c, invalidStudy("本题缺少独立判题所需的题干，请对照答案解析自评"))
 			return
 		}
 		if selected == "" {
@@ -215,6 +216,11 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 		}
 		grade, err := requestWrittenGrade(ctx, client, model, question, answers, rubric)
 		if err != nil {
+			var input studyError
+			if errors.As(err, &input) {
+				writeStudyError(c, err)
+				return
+			}
 			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: err.Error()})
 			return
 		}
@@ -246,6 +252,15 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 
 func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolvedAIModel, question exambank.Question, answers []string, rubric []writtenRubricPart) (practiceWrittenGrade, error) {
 	var grade practiceWrittenGrade
+	stemImages := exambank.ImagePaths(question.Stem)
+	referenceImages := exambank.ImagePaths(question.Explanation)
+	if len(stemImages)+len(referenceImages) > 0 && !model.SupportsVision {
+		return grade, invalidStudy("本题含图，请在 AI 模型设置中选择支持视觉的判题模型后重试")
+	}
+	images, err := writtenGradeImages(stemImages, referenceImages)
+	if err != nil {
+		return grade, invalidStudy(err.Error())
+	}
 	maxScore, partMaxScores := exambank.WrittenMarks(question.Stem, len(answers))
 	if len(rubric) > 0 {
 		maxScore = 0
@@ -262,7 +277,7 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 	body, err := json.Marshal(gin.H{
 		"model": model.ModelID, "baseUrl": model.BaseURL, "maxOutputTokens": model.MaxOutputTokens, "contextWindow": model.ContextWindow,
 		"stem": question.Stem, "reference": question.Explanation, "answers": answers, "rubric": rubric,
-		"maxScore": maxScore, "partMaxScores": partMaxScores,
+		"maxScore": maxScore, "partMaxScores": partMaxScores, "images": images,
 	})
 	if err != nil {
 		return grade, err
@@ -281,9 +296,17 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 	if res.StatusCode != http.StatusOK {
 		return grade, errors.New("默认模型未能完成判题，请检查模型配置或重试")
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(&grade); err != nil {
+	var result struct {
+		practiceWrittenGrade
+		ImageCount int `json:"imageCount"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(&result); err != nil {
 		return grade, errors.New("模型返回的判题格式无效，请重试")
 	}
+	if len(images) > 0 && result.ImageCount != len(images) {
+		return grade, errors.New("判题服务未处理题目图片，请重启 Agent 后重试")
+	}
+	grade = result.practiceWrittenGrade
 	grade.Model = model.Name
 	grade.Scale = scale
 	if err := validateWrittenGrade(&grade, answers, maxScore, partMaxScores); err != nil {
@@ -292,9 +315,32 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 	return grade, nil
 }
 
-func canGradeWritten(id string, question exambank.Question) bool {
-	return exambank.WrittenPartCount(id) > 0 && id != "exam-2019-46" &&
-		!strings.Contains(question.Stem, "](/api/exam-assets/") && !strings.Contains(question.Explanation, "](/api/exam-assets/")
+func canGradeWritten(id string) bool {
+	return exambank.WrittenPartCount(id) > 0 && id != "exam-2019-46"
+}
+
+func writtenGradeImages(stem, reference []string) ([]assistantImage, error) {
+	images := make([]assistantImage, 0, len(stem)+len(reference))
+	for _, section := range []struct {
+		name  string
+		paths []string
+	}{{"题干", stem}, {"参考解析", reference}} {
+		for _, path := range section.paths {
+			data, err := exambank.ReadAsset(path)
+			if err != nil {
+				return nil, errors.New("题目图片无法读取，请对照答案解析自评")
+			}
+			mime := http.DetectContentType(data)
+			if mime != "image/png" && mime != "image/jpeg" {
+				return nil, errors.New("题目图片格式暂不支持 AI 判题")
+			}
+			images = append(images, assistantImage{
+				Name:    section.name + " /api/exam-assets/" + path,
+				DataURL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
+			})
+		}
+	}
+	return images, nil
 }
 
 func validateWrittenGrade(grade *practiceWrittenGrade, answers []string, maxScore int, partMaxScores []int) error {

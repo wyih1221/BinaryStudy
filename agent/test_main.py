@@ -14,6 +14,27 @@ TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
 
 
 class PracticeGradingTest(unittest.TestCase):
+    def test_sends_stem_and_reference_images_in_order(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        images = [
+            {"name": "题干 /api/exam-assets/exam-2025-42/stem-1.png", "dataUrl": "data:image/png;base64,AAAA"},
+            {"name": "参考解析 /api/exam-assets/exam-2025-42/explanation-1.png", "dataUrl": "data:image/png;base64,BBBB"},
+        ]
+        grade = {"parts": [{"number": 1, "feedback": "图中边权算错", "score": 5, "maxScore": 10}]}
+        with patch("main.complete", new_callable=AsyncMock, return_value={"content": json.dumps(grade)}) as model:
+            response = client.post("/v7/practice/grade", json={
+                **TEST_MODEL, "contextWindow": 8192, "maxOutputTokens": 2048, "maxScore": 10,
+                "stem": "见题图", "reference": "见解析图", "answers": ["作答"], "images": images,
+            })
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(2, response.json()["imageCount"])
+        content = model.await_args.args[1][1]["content"]
+        self.assertEqual([image["name"] for image in images], json.loads(content[0]["text"])["imageOrder"])
+        self.assertEqual(
+            [{"type": "image_url", "image_url": {"url": image["dataUrl"]}} for image in images],
+            content[1:],
+        )
+
     def test_grading_without_a_rubric_sends_scoring_limits(self):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         grade = {"parts": [{"number": 1, "feedback": "漏写初始化", "score": 80, "maxScore": 100}]}

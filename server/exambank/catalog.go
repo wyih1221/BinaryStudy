@@ -13,7 +13,7 @@ import (
 var files embed.FS
 
 var sectionHeading = regexp.MustCompile("(?m)^## (题干|[ABCD]|解析)\r?$")
-var imageLink = regexp.MustCompile(`(!\[[^\]\n]*\]\()((exam-\d{4}-\d{2})/[A-Za-z0-9.-]+\.(?:svg|png|jpg))\)`)
+var imageLink = regexp.MustCompile(`(!\[[^\]\n]*\]\()(?:/api/exam-assets/)?((exam-\d{4}-\d{2})/[A-Za-z0-9.-]+\.(?:svg|png|jpg))\)`)
 var assetPath = regexp.MustCompile(`^exam-\d{4}-\d{2}/[A-Za-z0-9.-]+\.(?:svg|png|jpg)$`)
 
 type Option struct {
@@ -70,6 +70,14 @@ func ReadAsset(path string) ([]byte, error) {
 		return nil, fs.ErrNotExist
 	}
 	return files.ReadFile("questions/" + path)
+}
+
+func ImagePaths(markdown string) []string {
+	var paths []string
+	for _, match := range imageLink.FindAllStringSubmatch(markdown, -1) {
+		paths = append(paths, match[2])
+	}
+	return paths
 }
 
 func load() map[string]Question {
