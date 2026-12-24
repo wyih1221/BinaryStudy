@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>试卷设置 · 大胆版 PM</title>
+  <style>
+    :root { font:14px/1.45 'Microsoft YaHei UI','PingFang SC',system-ui,sans-serif; color:#181924; background:#e8e8e5 }
+    *,*::before,*::after { box-sizing:border-box }
+    body,h1,h2,h3 { margin:0 }
+    button,input,textarea { font:inherit; color:inherit }
+    button,summary { cursor:pointer }
+    [hidden] { display:none !important }
+    main { width:min(1540px,100%); margin:auto; padding:clamp(16px,3vw,42px) }
+    h1 { font-size:clamp(28px,4vw,50px); letter-spacing:-.05em; line-height:1.05; font-weight:850 }
+    .gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:22px; margin-top:22px }
+    .candidate {
+      --bg:#fff; --ink:#171722; --sub:#515163; --line:#dcdce5; --field:#f0f0f6;
+      --accent:#4337cd; --on:#fff; --dim:#d8d8e6; --thumb:#fff;
+      min-width:0; padding:16px; border:1px solid var(--line); color:var(--ink); background:var(--bg);
+      container-type:inline-size;
+    }
+    .candidate > h2 { display:flex; align-items:baseline; gap:10px; margin-bottom:15px; font-size:24px; font-weight:850; letter-spacing:-.035em }
+    .candidate > h2 span { font:700 14px/1 ui-monospace,Consolas,monospace }
+    .frame { display:grid; gap:10px; min-width:0 }
+    .block { min-width:0; padding:12px; border:1px solid var(--line) }
+    .block h3 { font-size:15px; font-weight:800; margin-bottom:9px }
+    .fields,.rules-list { display:grid; gap:8px; min-width:0 }
+    .fields.pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .field { display:grid; gap:4px; min-width:0; color:var(--sub); font-size:12px; font-weight:650 }
+    .field input,.field textarea { width:100%; min-width:0; padding:6px 8px; border:1px solid var(--line); border-radius:5px; background:var(--field); color:var(--ink) }
+    .field input { min-height:32px }
+    .field textarea { min-height:39px; resize:vertical }
+    .unit { display:block; position:relative }
+    .unit input { padding-right:30px }
+    .unit span { position:absolute; top:50%; right:8px; transform:translateY(-50%); pointer-events:none }
+    :focus-visible,.choice input:focus-visible + span,.rule input:focus-visible + i { outline:2px solid var(--accent); outline-offset:2px }
+    .mode { min-inline-size:0; margin:10px 0 0; padding:0; border:0 }
+    .mode legend { margin-bottom:4px; font-size:12px; font-weight:650; color:var(--sub) }
+    .choices { display:flex; gap:4px }
+    .choice { position:relative; min-width:0; flex:1; cursor:pointer }
+    .choice input,.rule input { position:absolute; width:1px; height:1px; opacity:0 }
+    .choice span { display:block; text-align:center; border:1px solid var(--line); border-radius:5px; padding:6px 5px; font-size:12px; font-weight:750 }
+    .choice input:checked + span { border-color:var(--accent); color:var(--on); background:var(--accent) }
+    .rule { position:relative; display:flex; align-items:center; justify-content:space-between; gap:7px; padding:6px 7px; min-height:34px; font-size:13px; font-weight:700; cursor:pointer }
+    .rule i { display:block; flex:none; width:33px; height:18px; padding:2px; border-radius:20px; background:var(--dim); transition:background-color .18s }
+    .rule i::after { content:''; display:block; width:14px; height:14px; border-radius:50%; background:var(--thumb); transition:transform .18s }
+    .rule input:checked + i { background:var(--accent) }
+    .rule input:checked + i::after { transform:translateX(15px); background:var(--on) }
+    .minutes { margin:0 7px 4px }
+
+    /* G · 控制台 */
+    .console { color-scheme:dark; --bg:#171b18; --ink:#f0f7e9; --sub:#c1ccbc; --line:#465047; --field:#252c26; --accent:#c5fa78; --on:#192615; --dim:#506051; --thumb:#dde6d9; border-radius:16px }
+    .console > h2 { border-bottom:1px solid var(--line); padding-bottom:10px }
+    .console > h2 span { color:var(--accent) }
+    .console .frame { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) }
+    .console .block { border-radius:9px }
+    .console .rules { grid-column:2; grid-row:1 / span 2 }
+    .console .rules-list { gap:5px }
+    .console .rule { background:var(--field); border-radius:5px; min-height:42px }
+    .console .scoring .field input { font:800 20px/1.1 ui-monospace,Consolas,monospace }
+
+    /* H · 朱红卷面 */
+    .poster { --bg:#f9f2df; --ink:#30251f; --sub:#6c4d42; --line:#c9b8a3; --field:#fff8e9; --accent:#a9231e; --on:#fff9ed; --dim:#d9c6ae; border:0; box-shadow:0 0 0 1px #bfad94 }
+    .poster > h2 { color:#a9231e; font:800 31px/1.15 'Songti SC','Microsoft YaHei UI',serif; border-top:5px solid #a9231e; padding-top:8px }
+    .poster .frame { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:0; border:1px solid var(--line) }
+    .poster .info { grid-column:1/-1; border-bottom:1px solid var(--line) }
+    .poster .info .fields { grid-template-columns:1.2fr 1fr; align-items:start }
+    .poster .block { border:0 }
+    .poster .info { border-bottom:1px solid var(--line) }
+    .poster .scoring { border-right:1px solid var(--line) }
+    .poster h3 { color:var(--accent) }
+    .poster .scoring input { border:0; border-bottom:2px solid var(--accent); background:none; border-radius:0; padding-left:0; font-size:21px; font-weight:850 }
+    .poster .rules-list { gap:0 }
+    .poster .rule { border-bottom:1px dashed var(--line) }
+
+    /* I · 蓝图 */
+    .blueprint { --bg:#dceafa; --ink:#15295e; --sub:#364e82; --line:#8ca8d3; --field:#eff6ff; --accent:#1745a6; --on:#fff; --dim:#aac0e5; border:2px solid #1745a6; background-image:linear-gradient(#4579cb10 1px,transparent 1px),linear-gradient(90deg,#4579cb10 1px,transparent 1px); background-size:14px 14px }
+    .blueprint > h2 { padding-bottom:7px; border-bottom:3px double #1745a6 }
+    .blueprint .frame { grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr) }
+    .blueprint .info { grid-column:2; grid-row:1 }
+    .blueprint .scoring { grid-column:2; grid-row:2 }
+    .blueprint .rules { grid-column:1; grid-row:1 / span 2 }
+    .blueprint .block { background:#eff6ffbd; border-style:dashed }
+    .blueprint .block h3 { padding-bottom:5px; border-bottom:1px solid var(--line) }
+    .blueprint .rule { background:#dceafa; border:1px solid #a5bade }
+    .blueprint input:not([type='radio'],[type='checkbox']) { border-radius:0 }
+
+    /* J · 葡萄色块 */
+    .mosaic { --bg:#ebe6ff; --ink:#28204e; --sub:#4e416f; --line:#c3b5ec; --field:#f9f6ff; --accent:#4523b7; --on:#fff; --dim:#cec2ec; border:0; border-radius:25px }
+    .mosaic > h2 { font-size:27px }
+    .mosaic > h2 span { border-radius:50%; padding:7px; background:#4523b7; color:white }
+    .mosaic .frame { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
+    .mosaic .block { border:0; border-radius:15px; padding:10px }
+    .mosaic .info { background:#faf5ff }
+    .mosaic .scoring { --ink:#fff; --sub:#f0e8ff; --line:#8d6ad0; --field:#6738ba; --accent:#eedbff; --on:#33166b; background:#512a9f; color:var(--ink) }
+    .mosaic .rules { grid-column:1/-1; background:#d9cdf6 }
+    .mosaic .rules-list { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+    .mosaic .rule { border-radius:8px; background:#fff9ff; align-items:flex-start; flex-direction:column }
+    .mosaic .minutes { grid-column:1/-1 }
+
+    /* K · 黑白工作单 */
+    .mono { --bg:#fbfbf7; --ink:#1d1d1c; --sub:#52524d; --line:#242424; --field:#efefeb; --accent:#181818; --on:#fff; --dim:#ededeb; --thumb:#313130; border:2px solid #202020; box-shadow:5px 5px #202020 }
+    .mono > h2 { padding-bottom:9px; border-bottom:2px solid #232323 }
+    .mono .frame { gap:0 }
+    .mono .block { border:0; padding:8px 0 }
+    .mono .block + .block { border-top:2px solid #232323 }
+    .mono .info .fields { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
+    .mono .rules-list { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; border:1px solid #202020 }
+    .mono .rule { min-height:37px; box-shadow:inset 0 -1px #24242422; border-right:1px solid #24242422 }
+    .mono .rule i { border:1px solid #232323; border-radius:2px; width:18px; height:18px; padding:1px }
+    .mono .rule i::after { content:''; height:7px; width:11px; border-radius:0; border-left:2px solid white; border-bottom:2px solid white; background:transparent; opacity:0; transform:translate(1px,1px) rotate(-45deg) }
+    .mono .rule input:checked + i::after { opacity:1; background:transparent; transform:translate(1px,1px) rotate(-45deg) }
+    .mono .minutes { grid-column:1/-1 }
+
+    /* L · 橙色侧栏 */
+    .rail { --bg:#fff4e4; --ink:#352619; --sub:#694a34; --line:#ddbc9b; --field:#fffaf4; --accent:#9d310b; --on:#fff; --dim:#e4cab5; border:0; border-radius:0 24px 0 24px; padding:0; overflow:hidden }
+    .rail > h2 { margin:0; padding:14px 16px; background:#a8340e; color:#fff7ed }
+    .rail .frame { grid-template-columns:100px minmax(0,1fr); gap:0; min-height:310px }
+    .rail .tabs { display:grid; align-content:start; gap:4px; padding:8px 5px; background:#f4d9be }
+    .rail .tabs button { padding:7px 4px; border:0; background:transparent; border-radius:5px; text-align:start; font-size:12px; font-weight:700 }
+    .rail .tabs button[aria-selected='true'] { background:#a8340e; color:#fff7ed }
+    .rail .tabs button:focus-visible { outline-offset:0 }
+    .rail .block { border:0 }
+    .rail .rule { border-bottom:1px solid var(--line) }
+
+    @media (max-width:780px) { .gallery { grid-template-columns:minmax(0,1fr) } }
+    @container (max-width:400px) {
+      :is(.console,.blueprint,.poster) .frame { grid-template-columns:minmax(0,1fr) }
+      :is(.console,.blueprint,.poster) .frame > .block { grid-column:auto; grid-row:auto }
+      .poster .scoring { border-right:0; border-bottom:1px solid var(--line) }
+    }
+    @container (max-width:310px) { .mosaic .frame { grid-template-columns:minmax(0,1fr) } .mosaic .rules-list { grid-template-columns:repeat(2,minmax(0,1fr)) } .rail .frame { grid-template-columns:76px minmax(0,1fr) } }
+    @media (prefers-reduced-motion:reduce) { .rule i,.rule i::after { transition:none } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>试卷设置 · 大胆版候选</h1>
+    <div id="gallery" class="gallery"></div>
+  </main>
+
+  <template id="candidate">
+    <article class="candidate">
+      <h2></h2>
+      <div class="frame">
+        <section class="block info">
+          <h3>试卷信息</h3>
+          <div class="fields">
+            <label class="field">试卷名称<input value="408 综合练习" required maxlength="100"></label>
+            <label class="field">试卷说明<textarea rows="1" maxlength="500" placeholder="选填"></textarea></label>
+          </div>
+        </section>
+        <section class="block scoring">
+          <h3>评分规则</h3>
+          <div class="fields pair">
+            <label class="field">默认每题分值<span class="unit"><input type="number" min="1" max="100" value="2"><span aria-hidden="true">分</span></span></label>
+            <label class="field">及格线<span class="unit"><input type="number" min="0" max="100" value="60"><span aria-hidden="true">%</span></span></label>
+          </div>
+          <fieldset class="mode">
+            <legend>判分模式</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" value="instant" checked><span>刷题模式</span></label>
+              <label class="choice"><input type="radio" value="after_submit"><span>模考模式</span></label>
+            </div>
+          </fieldset>
+        </section>
+        <section class="block rules">
+          <h3>练习规则</h3>
+          <div class="rules-list">
+            <label class="rule">整卷限时<input type="checkbox" role="switch" data-timer><i aria-hidden="true"></i></label>
+            <label class="field minutes" hidden>限时分钟数<span class="unit"><input type="number" min="1" max="300" value="60"><span aria-hidden="true">分钟</span></span></label>
+            <label class="rule">题目乱序<input type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="rule">选项乱序<input type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="rule">隐藏题目标签<input type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="rule">是否提供解析<input type="checkbox" role="switch" checked><i aria-hidden="true"></i></label>
+          </div>
+        </section>
+      </div>
+    </article>
+  </template>
+
+  <script>
+    const layouts = [
+      ['G', '控制台', 'console'], ['H', '朱红卷面', 'poster'], ['I', '蓝图', 'blueprint'],
+      ['J', '葡萄色块', 'mosaic'], ['K', '黑白工作单', 'mono'], ['L', '橙色侧栏', 'rail'],
+    ];
+    const gallery = document.querySelector('#gallery');
+    const template = document.querySelector('#candidate');
+
+    function attachSideTabs(candidate) {
+      const frame = candidate.querySelector('.frame');
+      const panels = [...frame.querySelectorAll('.block')];
+      const tabs = document.createElement('div');
+      tabs.className = 'tabs';
+      tabs.setAttribute('role', 'tablist');
+      tabs.setAttribute('aria-label', '试卷设置分类');
+      tabs.setAttribute('aria-orientation', 'vertical');
+      const buttons = panels.map((panel, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = `rail-tab-${index}`;
+        button.textContent = panel.querySelector('h3').textContent;
+        button.setAttribute('role', 'tab');
+        panel.id = `rail-panel-${index}`;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', button.id);
+        button.setAttribute('aria-controls', panel.id);
+        button.addEventListener('click', () => activate(index));
+        tabs.append(button);
+        return button;
+      });
+      function activate(selected) {
+        buttons.forEach((button, index) => {
+          button.tabIndex = index === selected ? 0 : -1;
+          button.setAttribute('aria-selected', String(index === selected));
+          panels[index].hidden = index !== selected;
+        });
+      }
+      tabs.addEventListener('keydown', (event) => {
+        const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+        if (!delta) return;
+        event.preventDefault();
+        const index = (buttons.indexOf(document.activeElement) + delta + buttons.length) % buttons.length;
+        activate(index);
+        buttons[index].focus();
+      });
+      frame.prepend(tabs);
+      activate(2);
+    }
+
+    for (const [letter, title, theme] of layouts) {
+      const candidate = template.content.firstElementChild.cloneNode(true);
+      candidate.classList.add(theme);
+      candidate.querySelector('h2').innerHTML = `<span>${letter}</span>${title}`;
+      for (const radio of candidate.querySelectorAll('input[type="radio"]')) radio.name = `mode-${theme}`;
+      const timer = candidate.querySelector('[data-timer]');
+      const minutes = candidate.querySelector('.minutes');
+      timer.addEventListener('change', () => { minutes.hidden = !timer.checked; });
+      if (theme === 'rail') attachSideTabs(candidate);
+      gallery.append(candidate);
+    }
+  </script>
+</body>
+</html>

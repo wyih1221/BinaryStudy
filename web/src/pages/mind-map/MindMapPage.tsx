@@ -14,10 +14,12 @@ import cardIconStyles from '../../components/CardIconButton.module.css'
 import {
   MINDMAP_SUBJECTS,
   mindMapApi,
+  mindMapDetailQuery,
   mindMapListQuery,
   type MindMapSummary,
 } from '../../api/mindmap'
 import { toast } from '../../lib/toast'
+import { queryClient } from '../../lib/queryClient'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
 import { MindMapThumbnail } from './MindMapThumbnail'
@@ -47,6 +49,38 @@ const SUBJECT_DOT_COLOR: Record<string, string> = {
 
 function subjectGroup(subject: string) {
   return MINDMAP_SUBJECTS.some((value) => value === subject) ? subject : '自定义'
+}
+
+function describeMindMap(item: MindMapSummary) {
+  const title = displayMindMapTitle(item)
+  return { item, title, tags: mindMapTags(item, title) }
+}
+
+function filterMindMaps(items: ReturnType<typeof describeMindMap>[], scope: ScopeFilter, subject: string, keyword: string) {
+  const q = keyword.trim().replace(/^#+/, '').toLocaleLowerCase()
+  return items.filter(({ item, title, tags }) => {
+    if (item.isOfficial !== (scope === 'official')) return false
+    if (subject && subjectGroup(item.subject) !== subject) return false
+    return !q || [item.title, title, item.chapter, item.subject, ...tags.map(({ tag }) => tag)]
+      .some((value) => value.toLocaleLowerCase().includes(q))
+  })
+}
+
+export async function preloadMindMapPage(userId: number, scope: ScopeFilter, params: URLSearchParams) {
+  const maps = await queryClient.ensureQueryData(mindMapListQuery(userId))
+  const subject = MINDMAP_SUBJECTS.find((value) => SUBJECT_PARAM[value] === params.get('subject')) ?? ''
+  const items = filterMindMaps(maps.map(describeMindMap), scope, subject, params.get('q') ?? '')
+  const rawPage = params.get('page')
+  const requested = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
+  // 网格挂载后才知道实际列数，覆盖当前页在各可能列数下显示的卡片。
+  const maxColumns = Math.max(1, Math.floor(window.innerWidth / 250))
+  const ids = new Set<number>()
+  for (let columns = 1; columns <= maxColumns; columns++) {
+    const size = columns * 3
+    const page = Math.min(Math.max(1, Math.ceil(items.length / size)), requested)
+    for (const { item } of items.slice((page - 1) * size, page * size)) ids.add(item.id)
+  }
+  await Promise.all([...ids].map((id) => queryClient.ensureQueryData(mindMapDetailQuery(userId, id))))
 }
 
 export function MindMapPage() {
@@ -94,10 +128,7 @@ export function MindMapPage() {
   const [deleting, setDeleting] = useState(false)
 
   const listQuery = useQuery(mindMapListQuery(userId))
-  const allItems = useMemo(() => (listQuery.data ?? []).map((item) => {
-    const title = displayMindMapTitle(item)
-    return { item, title, tags: mindMapTags(item, title) }
-  }), [listQuery.data])
+  const allItems = useMemo(() => (listQuery.data ?? []).map(describeMindMap), [listQuery.data])
 
   const tagSuggestions = useMemo(() => {
     const set = new Set<string>(['408', ...MINDMAP_SUBJECTS.map(subjectLabel)])
@@ -163,18 +194,7 @@ export function MindMapPage() {
     }
   }, [syncSubjectPill])
 
-  const filteredItems = useMemo(() => {
-    const q = keyword.trim().replace(/^#+/, '').toLocaleLowerCase()
-    return allItems.filter(({ item, title, tags }) => {
-      if (scope === 'official' && !item.isOfficial) return false
-      if (scope === 'mine' && item.isOfficial) return false
-      if (subjectFilter && subjectGroup(item.subject) !== subjectFilter) return false
-      if (!q) return true
-      return [item.title, title, item.chapter, item.subject, ...tags.map(({ tag }) => tag)].some((text) =>
-        text.toLocaleLowerCase().includes(q),
-      )
-    })
-  }, [allItems, keyword, scope, subjectFilter])
+  const filteredItems = useMemo(() => filterMindMaps(allItems, scope, subjectFilter, keyword), [allItems, keyword, scope, subjectFilter])
   const [hubGrid, setHubGrid] = useState<HTMLDivElement | null>(null)
   const [columns, setColumns] = useState<number | null>(null)
 

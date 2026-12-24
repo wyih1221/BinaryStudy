@@ -1,5 +1,5 @@
 import { DropdownSelect } from '../../components/DropdownSelect'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,6 +21,7 @@ import type { GradingMode, PracticePaperDetail, PracticePaperSection, PracticePa
 import { useReveal } from '../../lib/useReveal'
 import { CustomQuestionLibrary } from '../library/CustomQuestionLibrary'
 import { LibraryFilterPanel } from '../library/LibraryFilterPanel'
+import { Icon } from '../mind-map/editor/icons'
 import filterStyles from '../library/LibraryFilterPanel.module.css'
 import { buildOrderedTagGroups } from '../library/libraryTagOrder'
 import { PracticePaperBuilder } from '../library/PracticePaperBuilder'
@@ -33,6 +34,8 @@ type SortKind = 'subject' | 'year' | 'difficulty' | 'shuffle'
 
 const LEVEL_RANK: Record<string, number> = { '简单': 1, '中等': 2, '较难': 3, '未标注': 4 }
 const SUBJECT_LIST = ['数据结构', '计算机组成原理', '操作系统', '计算机网络']
+const QUESTION_TYPES = ['单选题', '判断题', '综合题']
+const NATIVE_UNDO_TARGET = 'textarea, input:not([type="checkbox"], [type="radio"], [type="button"]), [contenteditable]:not([contenteditable="false"])'
 const BLUEPRINT_TARGET_COUNT = 40
 const EDITOR_TABS = [
   { value: 'pick', label: '选题' },
@@ -48,6 +51,28 @@ const EMPTY_PAPER_DETAIL: PracticePaperDetail = {
   editable: true,
   settings: null,
   questionIds: [],
+}
+
+function UniformPointsControls({ id, label, value, disabled, onChange, onApply, onClear }: {
+  id: string
+  label: string
+  value: string
+  disabled?: boolean
+  onChange: (value: string) => void
+  onApply: () => void
+  onClear: () => void
+}) {
+  return (
+    <div className={styles.arrangeToolGroup} role="group" aria-label={label}>
+      <label className={styles.toolLabel} htmlFor={id}>统一设分</label>
+      <div className={styles.scoreControl}>
+        <input id={id} className={`bs-text-input ${styles.batchPointsInput}`} type="number" min={1} max={100} placeholder="分"
+          aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+        <button type="button" className={`bh-btn bh-btn-grape ${styles.toolButton}`} disabled={disabled} onClick={onApply}>应用</button>
+      </div>
+      <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} disabled={disabled} onClick={onClear}>清除分值</button>
+    </div>
+  )
 }
 
 function buildInitialSections(detail: PracticePaperDetail): PracticePaperSection[] {
@@ -69,6 +94,14 @@ function buildInitialSections(detail: PracticePaperDetail): PracticePaperSection
   return [{ id: 'sec-1', title: '第 1 部分', questionIds: [...detail.questionIds] }]
 }
 
+export const practicePaperDetailQuery = (userId: number | undefined, paperKey: string | undefined) => ({
+  queryKey: ['practice-paper-detail', userId, paperKey],
+  queryFn: () => {
+    if (!paperKey) throw new Error('缺少试卷编号')
+    return practicePapersApi.getPaper(paperKey)
+  },
+})
+
 export function PracticePaperEditPage() {
   const { paperNumber, legacyPaperKey } = useParams()
   const legacyNew = useMatch('/practice/papers/new')
@@ -76,10 +109,8 @@ export function PracticePaperEditPage() {
   const isCreate = !paperKey
   const userId = useAuth((state) => state.user?.id)
   const query = useQuery({
-    queryKey: ['practice-paper-detail', userId, paperKey],
-    queryFn: () => practicePapersApi.getPaper(paperKey!),
+    ...practicePaperDetailQuery(userId, paperKey),
     enabled: !isCreate,
-    refetchOnMount: 'always',
   })
 
   if (legacyNew) return <Navigate replace to={practicePaperNewPath} />
@@ -152,12 +183,13 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   const [shuffleOptions, setShuffleOptions] = useState(Boolean(detail.settings?.shuffleOptions))
   const [showQuestionTags, setShowQuestionTags] = useState(detail.settings?.showQuestionTags !== false)
   const [gradingMode, setGradingMode] = useState<GradingMode>(detail.settings?.gradingMode ?? 'instant')
-  const [autoExpandAnalysis, setAutoExpandAnalysis] = useState(detail.settings?.autoExpandAnalysis)
-  const defaultExpandAnalysis = useAuth((state) => state.user?.settings?.autoExpandAnalysis === true)
+  const [provideAnalysis, setProvideAnalysis] = useState(detail.settings?.provideAnalysis !== false)
+  const legacyAutoExpandAnalysis = detail.settings?.autoExpandAnalysis
   const [sections, setSections] = useState<PracticePaperSection[]>(() => buildInitialSections(detail))
 
   // UI 辅助状态
   const [batchPoints, setBatchPoints] = useState(defaultPointsInput)
+  const [sectionBatchPoints, setSectionBatchPoints] = useState<Record<string, string>>({})
   const [titleError, setTitleError] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -195,9 +227,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       shuffleOptions,
       showQuestionTags,
       gradingMode,
-      ...(autoExpandAnalysis !== undefined ? { autoExpandAnalysis } : {}),
+      ...(!provideAnalysis ? { provideAnalysis: false } : {}),
+      ...(legacyAutoExpandAnalysis !== undefined ? { autoExpandAnalysis: legacyAutoExpandAnalysis } : {}),
     }
-  }, [description, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode, autoExpandAnalysis])
+  }, [description, passPercent, defaultPoints, pointsMap, flatQuestionIds, sections, shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode, provideAnalysis, legacyAutoExpandAnalysis])
 
   const currentSnapshot = useMemo(() => JSON.stringify({
     title: title.trim(),
@@ -206,6 +239,50 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     settings: currentSettings,
   }), [title, timed, minutesInput, flatQuestionIds, currentSettings])
   const initialSnapshot = useRef(currentSnapshot)
+
+  // 原始输入值也要恢复，保存用的快照已格式化这些值。
+  const draft = { title, description, timed, minutesInput, defaultPointsInput, pointsMap, passPercent,
+    shuffleQuestions, shuffleOptions, showQuestionTags, gradingMode, provideAnalysis, sections }
+  const undoSnapshot = JSON.stringify(draft)
+  const undoBaseline = useRef(undoSnapshot)
+  const undoHistory = useRef<string[]>([])
+  const [hasUndo, setHasUndo] = useState(false)
+
+  const recordUndoStep = useCallback(() => {
+    if (drag.current || undoBaseline.current === undoSnapshot) return
+    undoHistory.current.push(undoBaseline.current)
+    undoBaseline.current = undoSnapshot
+    setHasUndo(true)
+  }, [undoSnapshot])
+
+  useLayoutEffect(() => {
+    // 文本框在失焦时记录。拖拽期间只更新预览顺序，结束后记录一次。
+    if (!draggedId && !document.activeElement?.matches('[data-paper-undo-input]')) recordUndoStep()
+  }, [draggedId, recordUndoStep, tab])
+
+  const undoLastEdit = useCallback(() => {
+    recordUndoStep()
+    const previous = undoHistory.current.pop()
+    if (previous === undefined) return
+    const restored = JSON.parse(previous) as typeof draft
+    undoBaseline.current = previous
+    setHasUndo(undoHistory.current.length > 0)
+    setTitle(restored.title)
+    setTitleError(false)
+    setDescription(restored.description)
+    setTimed(restored.timed)
+    setMinutesInput(restored.minutesInput)
+    setDefaultPointsInput(restored.defaultPointsInput)
+    if (restored.defaultPointsInput !== defaultPointsInput) setBatchPoints(restored.defaultPointsInput)
+    setPointsMap(restored.pointsMap)
+    setPassPercent(restored.passPercent)
+    setShuffleQuestions(restored.shuffleQuestions)
+    setShuffleOptions(restored.shuffleOptions)
+    setShowQuestionTags(restored.showQuestionTags)
+    setGradingMode(restored.gradingMode)
+    setProvideAnalysis(restored.provideAnalysis)
+    setSections(restored.sections)
+  }, [defaultPointsInput, recordUndoStep])
 
   const savedRef = useRef(false)
   const isDirty = isCreate
@@ -220,7 +297,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
       || shuffleOptions
       || !showQuestionTags
       || gradingMode !== 'instant'
-      || autoExpandAnalysis !== undefined
+      || !provideAnalysis
     )
     : currentSnapshot !== initialSnapshot.current
 
@@ -329,6 +406,9 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     },
     onSuccess: () => {
       savedRef.current = true
+      undoHistory.current = []
+      undoBaseline.current = undoSnapshot
+      setHasUndo(false)
       void client.invalidateQueries({ queryKey: practicePapersKey })
       void client.invalidateQueries({ queryKey: ['practice-paper-detail'] })
       toast(isCreate ? '试卷已创建' : '试卷已保存', 'ok')
@@ -440,20 +520,24 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     setSections((prev) => [...prev, { id, title: `第 ${prev.length + 1} 部分`, questionIds: [] }])
   }
 
-  function autoSectionBySubject() {
+  function autoSection(field: 'subject' | 'type') {
+    const labels = field === 'subject' ? SUBJECT_LIST : QUESTION_TYPES
     const grouped = new Map<string, string[]>()
     for (const id of flatQuestionIds) {
-      const subj = questionsById.get(id)?.subject ?? '其他'
-      grouped.set(subj, [...(grouped.get(subj) ?? []), id])
+      const label = questionsById.get(id)?.[field] ?? '其他'
+      const ids = grouped.get(label)
+      if (ids) ids.push(id)
+      else grouped.set(label, [id])
     }
     const next: PracticePaperSection[] = []
-    for (const subj of [...SUBJECT_LIST, ...grouped.keys()]) {
-      const ids = grouped.get(subj)
-      if (!ids || ids.length === 0 || next.some((s) => s.title === subj)) continue
-      next.push({ id: `sec-${next.length + 1}`, title: subj, questionIds: ids })
+    for (const title of new Set([...labels, ...grouped.keys()])) {
+      const ids = grouped.get(title)
+      if (ids) next.push({ id: `sec-${next.length + 1}`, title, questionIds: ids })
     }
-    if (next.length > 0) setSections(next)
-    toast('已按科目自动分节', 'ok')
+    if (!next.length) return
+    setSections(next)
+    setSectionBatchPoints({})
+    toast(field === 'subject' ? '已按科目自动分节' : '已按题型自动分节', 'ok')
   }
 
   function removeSection(secId: string) {
@@ -497,32 +581,54 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
     }))
   }
 
-  function clearPoints() {
+  function clearPoints(section?: PracticePaperSection) {
+    if (section) {
+      setSectionBatchPoints((prev) => ({ ...prev, [section.id]: '' }))
+      setSectionPoints(section.questionIds, 0)
+      toast('已清除本节分值', 'ok')
+      return
+    }
     setBatchPoints('')
+    setSectionBatchPoints({})
     setDefaultPointsInput('')
     setPointsMap({})
     toast('已清除全卷分值', 'ok')
   }
 
-  function applyUniformPoints() {
-    if (!batchPoints.trim()) {
-      clearPoints()
+  function setSectionPoints(ids: string[], points: number) {
+    setPointsMap((prev) => {
+      const next = { ...prev }
+      for (const id of ids) next[id] = points
+      return next
+    })
+  }
+
+  function applyUniformPoints(input: string, section?: PracticePaperSection) {
+    if (!input.trim()) {
+      clearPoints(section)
       return
     }
-    const val = Number(batchPoints)
+    const val = Number(input)
     if (!Number.isInteger(val) || val < 1 || val > 100) {
       toast('请输入 1 至 100 的整数分值', 'error')
       return
     }
-    setDefaultPointsInput(String(val))
-    setPointsMap({})
-    toast(`已将全卷每题统一设为 ${val} 分`, 'ok')
+    if (section) {
+      setSectionPoints(section.questionIds, val)
+    } else {
+      setDefaultPointsInput(String(val))
+      setPointsMap({})
+      setSectionBatchPoints({})
+    }
+    toast(`已将${section ? '本节' : '全卷'}每题统一设为 ${val} 分`, 'ok')
   }
 
   function startQuestionDrag(event: PointerEvent<HTMLDivElement>, qid: string) {
     const panel = arrangePanelRef.current
     if (event.button !== 0 || drag.current || !panel) return
     event.preventDefault()
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused.matches('[data-paper-undo-input]')) focused.blur()
     panel.setPointerCapture(event.pointerId)
     drag.current = { qid, pointerId: event.pointerId, original: sections }
     setDraggedId(qid)
@@ -649,11 +755,31 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
   }
 
   const busy = saveMutation.isPending || deleteMutation.isPending
+  const undoAvailable = (hasUndo || undoBaseline.current !== undoSnapshot) && !busy && !draggedId
+
+  useEffect(() => {
+    if (!undoAvailable || deleteOpen || builderMode || blocker.state === 'blocked') return
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (savedRef.current || drag.current || event.defaultPrevented || event.isComposing || event.repeat) return
+      if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return
+      if (event.target instanceof Element && (event.target.closest(NATIVE_UNDO_TARGET)
+        || event.target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]'))) return
+      event.preventDefault()
+      undoLastEdit()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [blocker.state, builderMode, deleteOpen, undoAvailable, undoLastEdit])
 
   let globalSeq = 0
 
   return (
-    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}>
+    <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ backgroundColor: 'var(--color-bg)' }}
+      onBlurCapture={(event) => {
+        if (event.target instanceof Element && event.target.matches('[data-paper-undo-input]')) recordUndoStep()
+      }}>
       <div className="app-page-content" ref={contentRef}>
         <div className={styles.shell}>
           <header className="v3-page-head" data-reveal="off">
@@ -790,13 +916,19 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                 <section className={styles.toolsGroup} aria-labelledby="paper-arrange-tools">
                   <header className={styles.toolsHeader}>
                     <h2 className={styles.toolsHeading} id="paper-arrange-tools">批量编排</h2>
+                    <div className={styles.arrangeToolGroup}>
+                      <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} title="撤销操作（Ctrl+Z）"
+                        aria-keyshortcuts="Control+Z" disabled={!undoAvailable} onClick={undoLastEdit}>撤销操作</button>
+                      <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} onClick={addSection}><Icon name="plus" />新建分节</button>
+                    </div>
                   </header>
                   <div className={styles.arrangeTools}>
-                    <div className={styles.arrangeToolGroup}>
-                      <button type="button" className="bh-btn bh-btn-ghost" onClick={autoSectionBySubject}>按科目分节</button>
-                      <div className={styles.inlineControl}>
-                        <label htmlFor="paper-arrange-sort">排序</label>
-                        <DropdownSelect id="paper-arrange-sort" label="一键排序" value=""
+                    <div className={styles.arrangeToolGroup} role="group" aria-label="分节和排序">
+                      <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} onClick={() => autoSection('subject')}>按科目分节</button>
+                      <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} onClick={() => autoSection('type')}>按题型分节</button>
+                      <div className={styles.sortControl}>
+                        <label className={styles.toolLabel} htmlFor="paper-arrange-sort">排序</label>
+                        <DropdownSelect id="paper-arrange-sort" label="排序" value=""
                           items={[
                             { value: '', label: '选择排序…', disabled: true },
                             { value: 'subject', label: '按科目' },
@@ -807,16 +939,8 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                           onValueChange={(nextValue) => { if (nextValue) sortQuestions(nextValue as SortKind) }} />
                       </div>
                     </div>
-                    <div className={styles.arrangeToolGroup}>
-                      <div className={styles.inlineControl}>
-                        <label htmlFor="paper-arrange-points">统一设分</label>
-                        <input id="paper-arrange-points" className={`bs-text-input ${styles.batchPointsInput}`} type="number" min={1} max={100} placeholder="分"
-                          aria-label="统一每题分值" value={batchPoints} onChange={(e) => setBatchPoints(e.target.value)} />
-                      </div>
-                      <button type="button" className={styles.miniBtn} onClick={applyUniformPoints}>应用</button>
-                      <button type="button" className={styles.miniBtn} onClick={clearPoints}>清除分值</button>
-                    </div>
-                    <button type="button" className={`bh-btn bh-btn-ghost ${styles.addSectionBtn}`} onClick={addSection}>新建分节</button>
+                    <UniformPointsControls id="paper-arrange-points" label="统一每题分值" value={batchPoints}
+                      onChange={setBatchPoints} onApply={() => applyUniformPoints(batchPoints)} onClear={() => clearPoints()} />
                   </div>
                 </section>
 
@@ -829,6 +953,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
 
                 {sections.map((sec, secIdx) => {
                   const secPoints = sec.questionIds.reduce((sum, id) => sum + (pointsMap[id] ?? defaultPoints), 0)
+                  const batchValue = sectionBatchPoints[sec.id] ?? ''
                   return (
                     <div
                       key={sec.id}
@@ -838,28 +963,35 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       <div className={styles.sectionHead} data-reveal="item" data-section-drop="">
                         <input
                           className={'bs-text-input ' + (styles.sectionTitleInput)}
+                          data-paper-undo-input=""
                           value={sec.title}
                           maxLength={60}
                           aria-label={`第 ${secIdx + 1} 分节标题`}
                           onChange={(e) => setSections((prev) => prev.map((s) => s.id === sec.id ? { ...s, title: e.target.value } : s))}
                         />
                         <span className={styles.sectionMeta}>{sec.questionIds.length} 题 · {secPoints} 分</span>
-                        <div className={styles.sectionBtns}>
-                          <button type="button" className={styles.miniBtn} disabled={secIdx === 0}
+                        <div className={styles.sectionBtns} role="group" aria-label="分节顺序和删除">
+                          <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton} ${styles.iconToolButton}`} title="上移分节" aria-label="上移分节" disabled={secIdx === 0}
                             onClick={() => setSections((prev) => {
                               const next = [...prev]
                               ;[next[secIdx - 1], next[secIdx]] = [next[secIdx], next[secIdx - 1]]
                               return next
-                            })}>上移</button>
-                          <button type="button" className={styles.miniBtn} disabled={secIdx === sections.length - 1}
+                            })}><Icon name="chevronDown" className={styles.chevronUp} /></button>
+                          <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton} ${styles.iconToolButton}`} title="下移分节" aria-label="下移分节" disabled={secIdx === sections.length - 1}
                             onClick={() => setSections((prev) => {
                               const next = [...prev]
                               ;[next[secIdx + 1], next[secIdx]] = [next[secIdx], next[secIdx + 1]]
                               return next
-                            })}>下移</button>
+                            })}><Icon name="chevronDown" /></button>
                           {sections.length > 1 && (
-                            <button type="button" className={styles.miniBtn} onClick={() => removeSection(sec.id)}>删节</button>
+                            <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton} ${styles.iconToolButton}`} title="删除分节" aria-label="删除分节" onClick={() => removeSection(sec.id)}><Icon name="trash" /></button>
                           )}
+                        </div>
+                        <div className={styles.sectionTools}>
+                          <UniformPointsControls id={`paper-section-points-${secIdx}`} label={`第 ${secIdx + 1} 分节统一每题分值`}
+                            value={batchValue} disabled={!sec.questionIds.length}
+                            onChange={(value) => setSectionBatchPoints((prev) => ({ ...prev, [sec.id]: value }))}
+                            onApply={() => applyUniformPoints(batchValue, sec)} onClear={() => clearPoints(sec)} />
                         </div>
                       </div>
 
@@ -896,6 +1028,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                 <label className={styles.inlineControl}>
                                   <input
                                     className={'bs-text-input ' + (styles.ptsInput)}
+                                    data-paper-undo-input=""
                                     type="number"
                                     min={0}
                                     max={100}
@@ -912,12 +1045,12 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                                   />
                                   分
                                 </label>
-                                <button type="button" className={styles.miniBtn} disabled={qIdx === 0}
+                                <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} disabled={qIdx === 0}
                                   onClick={() => moveQuestionInSection(sec.id, qIdx, -1)}>↑</button>
-                                <button type="button" className={styles.miniBtn} disabled={qIdx === sec.questionIds.length - 1}
+                                <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} disabled={qIdx === sec.questionIds.length - 1}
                                   onClick={() => moveQuestionInSection(sec.id, qIdx, 1)}>↓</button>
-                                <button type="button" className={styles.miniBtn} onClick={() => replaceWithAnother(sec.id, qid)}>换一题</button>
-                                <button type="button" className={styles.miniBtn} onClick={() => removeQuestion(qid)}>移除</button>
+                                <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} onClick={() => replaceWithAnother(sec.id, qid)}>换一题</button>
+                                <button type="button" className={`bh-btn bh-btn-ghost ${styles.toolButton}`} onClick={() => removeQuestion(qid)}>移除</button>
                               </div>
                             </div>
                           )
@@ -934,7 +1067,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     <legend>试卷信息</legend>
                     <div className="bh-field">
                       <label htmlFor="edit-paper-title">试卷名称 <span className={styles.fieldError} aria-hidden="true">*</span></label>
-                      <input ref={titleRef} id="edit-paper-title" className="bh-input" maxLength={100} required
+                      <input ref={titleRef} id="edit-paper-title" className="bh-input" maxLength={100} required data-paper-undo-input=""
                         aria-invalid={titleError || undefined} aria-describedby={titleError ? 'edit-paper-title-error' : undefined}
                         placeholder="输入试卷名称…" value={title}
                         onChange={(e) => {
@@ -945,7 +1078,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     </div>
                     <div className="bh-field">
                       <label htmlFor="edit-paper-desc">试卷说明</label>
-                      <textarea id="edit-paper-desc" className="bh-input" rows={3} maxLength={500}
+                      <textarea id="edit-paper-desc" className="bh-input" rows={3} maxLength={500} data-paper-undo-input=""
                         placeholder="写给自己的考试说明或复习目标（选填，最多 500 字）"
                         value={description} onChange={(e) => setDescription(e.target.value)} />
                     </div>
@@ -955,7 +1088,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                     <div className={styles.fieldGrid2}>
                       <div className="bh-field">
                         <label htmlFor="edit-default-pts">默认每题分值</label>
-                        <input id="edit-default-pts" className="bh-input" type="number" min={1} max={100}
+                        <input id="edit-default-pts" className="bh-input" type="number" min={1} max={100} data-paper-undo-input=""
                           placeholder="留空则不设默认分值"
                           value={defaultPointsInput} onChange={(e) => {
                             setDefaultPointsInput(e.target.value)
@@ -964,7 +1097,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       </div>
                       <div className="bh-field">
                         <label htmlFor="edit-pass-pct">及格线百分比（{passPercent}% · {passPoints} 分）</label>
-                        <input id="edit-pass-pct" className="bh-input" type="number" min={0} max={100}
+                        <input id="edit-pass-pct" className="bh-input" type="number" min={0} max={100} data-paper-undo-input=""
                           value={passPercent} onChange={(e) => setPassPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
                       </div>
                     </div>
@@ -995,7 +1128,7 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                       {timed && (
                         <div className="bh-field">
                           <label htmlFor="edit-paper-minutes">限时分钟数（1–300）</label>
-                          <input id="edit-paper-minutes" className="bh-input" type="number" min={1} max={300}
+                          <input id="edit-paper-minutes" className="bh-input" type="number" min={1} max={300} data-paper-undo-input=""
                             value={minutesInput} onChange={(e) => setMinutesInput(e.target.value)} />
                         </div>
                       )}
@@ -1026,13 +1159,11 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
                         <input type="checkbox" role="switch" checked={!showQuestionTags}
                           onChange={(e) => setShowQuestionTags(!e.target.checked)} />
                       </label>
-                      {gradingMode === 'instant' && (
-                        <label className={styles.switchRow}>
-                          <b>答题后自动展开解析</b>
-                          <input type="checkbox" checked={autoExpandAnalysis ?? defaultExpandAnalysis}
-                            onChange={(event) => setAutoExpandAnalysis(event.target.checked)} />
-                        </label>
-                      )}
+                      <label className={styles.switchRow}>
+                        <b>是否提供解析</b>
+                        <input type="checkbox" role="switch" checked={provideAnalysis}
+                          onChange={(event) => setProvideAnalysis(event.target.checked)} />
+                      </label>
                     </div>
                   </fieldset>
                 </div>
@@ -1176,7 +1307,10 @@ function PaperEditorWorkbench({ mode, detail }: { mode: 'create' | 'edit'; detai
           selectedIds={flatQuestionIds}
           filteredIds={filteredCatalog.map((q) => q.id)}
           catalogIds={allCatalog.map((q) => q.id)}
-          onClose={() => setBuilderMode(null)}
+          onClose={() => {
+            savedRef.current = false
+            setBuilderMode(null)
+          }}
           onSaved={() => { savedRef.current = true }}
         />
       )}

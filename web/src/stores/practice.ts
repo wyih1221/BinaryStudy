@@ -207,6 +207,10 @@ export function loadPractice(token: string) {
   return promise
 }
 
+export function loadPracticeSnapshot() {
+  return queuePractice(async () => ({ practice: await practiceApi.load(), result: undefined }))
+}
+
 function queuePractice<T>(action: () => Promise<{ practice: PracticeSnapshot; result: T; finish?: () => void }>) {
   const token = useAuth.getState().token
   const next = pendingPracticeWrite.then(async () => {
@@ -225,19 +229,21 @@ function queuePractice<T>(action: () => Promise<{ practice: PracticeSnapshot; re
   return next
 }
 
+export function questionsWithHistory({ questions, answers, wrong, favorites }: Pick<PracticeState, 'questions' | 'answers' | 'wrong' | 'favorites'>) {
+  const listed = new Set(questions.map((question) => question.id))
+  const historical = new Set([...Object.keys(answers), ...wrong.map((item) => item.id), ...favorites])
+  return [
+    ...questions,
+    ...demoQuestions.filter((question) => !listed.has(question.id) && historical.has(question.id)),
+  ]
+}
+
 export function useQuestionsWithHistory() {
   const questions = usePracticeStore((state) => state.questions)
   const answers = usePracticeStore((state) => state.answers)
   const wrong = usePracticeStore((state) => state.wrong)
   const favorites = usePracticeStore((state) => state.favorites)
-  return useMemo(() => {
-    const listed = new Set(questions.map((question) => question.id))
-    const historical = new Set([...Object.keys(answers), ...wrong.map((item) => item.id), ...favorites])
-    return [
-      ...questions,
-      ...demoQuestions.filter((question) => !listed.has(question.id) && historical.has(question.id)),
-    ]
-  }, [questions, answers, wrong, favorites])
+  return useMemo(() => questionsWithHistory({ questions, answers, wrong, favorites }), [questions, answers, wrong, favorites])
 }
 
 /** 一组题目的练习进度 */

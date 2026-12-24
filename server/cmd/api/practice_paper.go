@@ -35,6 +35,7 @@ type practicePaperSettings struct {
 	ShuffleOptions     bool                   `json:"shuffleOptions,omitempty"`
 	GradingMode        string                 `json:"gradingMode,omitempty"`
 	ShowQuestionTags   *bool                  `json:"showQuestionTags,omitempty"`
+	ProvideAnalysis    *bool                  `json:"provideAnalysis,omitempty"`
 	AutoExpandAnalysis *bool                  `json:"autoExpandAnalysis,omitempty"`
 }
 
@@ -687,10 +688,51 @@ func openPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 }
 
 func getPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
-	return readPracticeAttempt(ctx, tx, userID, c.Param("id"))
+	attempt, err := readPracticeAttempt(ctx, tx, userID, c.Param("id"))
+	if err != nil || c.Query("includeQuestions") != "true" {
+		return attempt, err
+	}
+	questions, err := readPracticeAttemptQuestions(ctx, tx, attempt.QuestionIDs)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		*practiceAttempt
+		Questions []catalogQuestion `json:"questions"`
+	}{attempt, questions}, nil
 }
 
-func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (any, error) {
+func readPracticeAttemptQuestions(ctx context.Context, tx *sql.Tx, ids []string) ([]catalogQuestion, error) {
+	questions := make([]catalogQuestion, 0, len(ids))
+	if len(ids) == 0 {
+		return questions, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	byID := make(map[string]catalogQuestion, len(ids))
+	err := scanPracticeRows(ctx, tx, catalogSelect+" WHERE q.id IN (?"+strings.Repeat(",?", len(ids)-1)+")", func(rows *sql.Rows) error {
+		question, err := scanCatalogQuestion(rows)
+		if err == nil {
+			byID[question.ID] = question
+		}
+		return err
+	}, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		question, ok := byID[id]
+		if !ok {
+			return nil, sql.ErrNoRows
+		}
+		questions = append(questions, question)
+	}
+	return questions, nil
+}
+
+func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (*practiceAttempt, error) {
 	attempt := practiceAttempt{practiceRound: practiceRound{ID: id}}
 	var raw, rawSettings []byte
 	var started time.Time
@@ -739,7 +781,7 @@ func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 	}) {
 		attempt.Written, err = readPracticeWrittenAnswers(ctx, tx, attempt.ID)
 	}
-	return attempt, err
+	return &attempt, err
 }
 
 func lockPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (raw []byte, submitted bool, err error) {

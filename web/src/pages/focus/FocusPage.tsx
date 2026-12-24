@@ -73,6 +73,19 @@ function formatFinishedAt(iso: string) {
   return format(date, 'yyyy-MM-dd HH:mm')
 }
 
+export function focusPageQuery(userId: number | undefined, searchParams: URLSearchParams) {
+  const range = searchParams.get('range')
+  const keyword = searchParams.get('keyword')?.trim() ?? ''
+  const filters: FocusListFilters = {
+    range: RANGE_OPTIONS.find((option) => option.value === range)?.value ?? initialFocusFilters.range,
+    keyword,
+  }
+  const rawPage = searchParams.get('page')
+  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
+  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
+  return { filters, rawPage, requestedPage, page, options: focusSessionsQuery(userId, filters, page) }
+}
+
 export function FocusPage() {
   const contentRef = useReveal()
   const userId = useAuth((s) => s.user?.id)
@@ -84,20 +97,13 @@ export function FocusPage() {
   } = useFocusTimer()
 
   const [searchParams, setSearchParams] = useSearchParams()
-  const range = searchParams.get('range')
-  const keyword = searchParams.get('keyword')?.trim() ?? ''
-  const filters: FocusListFilters = {
-    range: RANGE_OPTIONS.find((option) => option.value === range)?.value ?? initialFocusFilters.range,
-    keyword,
-  }
+  const { filters, rawPage, requestedPage, page, options } = focusPageQuery(userId, searchParams)
+  const { keyword } = filters
   const [keywordDraft, setKeywordDraft] = useState(keyword)
   const previousRecordVersion = useRef(recordVersion)
   const [deletingId, setDeletingId] = useState<number | null>(null)
 
-  const rawPage = searchParams.get('page')
-  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
-  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
-  const sessionsQuery = useQuery(focusSessionsQuery(userId, filters, page))
+  const sessionsQuery = useQuery(options)
   const items = sessionsQuery.data?.items ?? []
   const total = sessionsQuery.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / focusPageSize))

@@ -33,20 +33,23 @@ export function loadAttemptQuestions(questionIds: string[], catalog: Question[])
   return Promise.all(questionIds.map((id) => byID.get(id) ?? request<Question>('GET', '/api/questions/' + encodeURIComponent(id))))
 }
 
+export const practiceAttemptQuery = (userId: number | undefined, id: string) => ({
+  queryKey: ['practice-attempt', userId, id],
+  queryFn: async () => {
+    const catalog = usePracticeStore.getState().questions
+    const attempt = await practicePapersApi.get(id, catalog.length === 0)
+    const questions = attempt.questions ?? await loadAttemptQuestions(attempt.questionIds, catalog)
+    return { ...attempt, questions }
+  },
+})
+
 export function AttemptContent({ attempt: { id, paperKey, round } }: { attempt: PracticeAttemptSummary }) {
   const userId = useAuth((state) => state.user?.id)
-  const catalog = usePracticeStore((state) => state.questions)
   const client = useQueryClient()
   const navigate = useNavigate()
-  const key = ['practice-attempt', userId, id]
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const attempt = await practicePapersApi.get(id)
-      const questions = await loadAttemptQuestions(attempt.questionIds, catalog)
-      return { ...attempt, questions }
-    },
-  })
+  const options = practiceAttemptQuery(userId, id)
+  const key = options.queryKey
+  const query = useQuery(options)
   if (!query.data) return <PracticePaperState error={query.error?.message} />
   return <PracticeQuestions attempt={query.data} updateAttempt={(changes) => {
     client.setQueryData<typeof query.data>(key, (previous) => previous && ({ ...previous, ...changes }))

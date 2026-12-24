@@ -74,6 +74,20 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	var attempt practiceAttempt
 	call("POST", "/api/practice/papers/"+paper.Key+"/attempts", "", 200, &attempt)
 	path := "/api/practice/attempts/" + attempt.ID
+	call("GET", path, "", 200, &attempt)
+	var detailed struct {
+		QuestionIDs []string          `json:"questionIds"`
+		Questions   []catalogQuestion `json:"questions"`
+	}
+	call("GET", path+"?includeQuestions=true", "", 200, &detailed)
+	if len(detailed.Questions) != len(attempt.QuestionIDs) || len(detailed.QuestionIDs) != len(attempt.QuestionIDs) {
+		t.Fatalf("expected question details for each question in the attempt")
+	}
+	for index, id := range attempt.QuestionIDs {
+		if detailed.Questions[index].ID != id || detailed.QuestionIDs[index] != id {
+			t.Fatalf("question details are out of order at index %d", index)
+		}
+	}
 	answer := func(question, pick string, sequence, status int) {
 		t.Helper()
 		var result struct{ Result practiceChange }

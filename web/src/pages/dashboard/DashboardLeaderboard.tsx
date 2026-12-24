@@ -39,7 +39,7 @@ export function DashboardLeaderboard({ userId, metric }: { userId?: number; metr
   const board = useQuery({
     ...leaderboardQuery(userId, scope, scope === 'class' ? classId : undefined, metric),
     enabled: !USE_MOCK && userId !== undefined && (scope === 'all' || classId !== undefined),
-    refetchOnMount: 'always',
+    refetchOnMount: scope === 'all' && metric === 'count' ? true : 'always',
   })
   const rows = USE_MOCK
     ? boards[scope][metric === 'checkin' ? 'streak' : 'count'].map((entry, index) => ({ ...entry, id: index, rank: index + 1 }))

@@ -5,7 +5,7 @@ import { practicePapersApi } from '../../api/practicePapers'
 import type { PracticeAttempt, PracticeWrittenAnswer as SavedAnswer, PracticeWrittenGrade } from '../../api/practicePapers'
 import type { Question } from '../../data/types'
 import { useAuth } from '../../stores/auth'
-import { loadPractice } from '../../stores/practice'
+import { loadPracticeSnapshot } from '../../stores/practice'
 import styles from './PracticeWrittenAnswer.module.css'
 
 type GradeRequest = { grade: PracticeWrittenGrade } | { error: string } | { pending: true }
@@ -31,7 +31,7 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
         running.current = undefined
         setRequests((current) => ({ ...current, [key]: { grade } }))
         const token = useAuth.getState().token
-        if (!USE_MOCK && token) void loadPractice(token).catch(() => undefined)
+        if (!USE_MOCK && token) void loadPracticeSnapshot().catch(() => undefined)
       },
       (error: unknown) => {
         running.current = undefined
@@ -55,7 +55,7 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
   }
 }
 
-export function PracticeWrittenAnswer({ question, parts, saved, request, submitted, busy, onChange, onRetry, preview }: {
+export function PracticeWrittenAnswer({ question, parts, saved, request, submitted, busy, onChange, onRetry, preview, provideAnalysis }: {
   question: Question
   parts?: string[]
   saved?: SavedAnswer
@@ -63,6 +63,7 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
   submitted: boolean
   busy: boolean
   preview?: boolean
+  provideAnalysis: boolean
   onChange: (parts: string[]) => void
   onRetry: () => void
 }) {
@@ -100,7 +101,7 @@ export function PracticeWrittenAnswer({ question, parts, saved, request, submitt
       </div>
       {!saved ? <p className="bh-hint">本题未作答</p>
         : preview ? null
-          : !question.writtenGradeable ? <p className="bh-hint">本题依赖关联题干，请对照答案解析自评。</p>
+          : !question.writtenGradeable ? <p className="bh-hint">{provideAnalysis ? '本题依赖关联题干，请对照答案解析自评。' : '本题依赖关联题干，暂不支持 AI 判题。'}</p>
           : error ? <div className={styles.parts}>
             <p role="alert">{error}</p>
             <div className={styles.actions}>

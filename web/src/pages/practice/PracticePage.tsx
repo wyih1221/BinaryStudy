@@ -4,7 +4,7 @@ import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { levelLabel } from '../../components/LevelTag'
 import tagChipStyles from '../../components/TagChip.module.css'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
 import { practiceApi } from '../../api/practice'
@@ -72,6 +72,83 @@ export function shuffleWithSeed<T>(items: T[], seed: string): T[] {
   return copy
 }
 
+function paperOptions<T>(options: T[], attempt: PracticeAttempt | undefined, questionId: string) {
+  return attempt?.paper.settings?.shuffleOptions ? shuffleWithSeed(options, `${attempt.id}:${questionId}`) : options
+}
+
+function QuestionAnalysis({ option, analysis }: { option?: string; analysis?: string }) {
+  return <>
+    {option && <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={option} /></div>}
+    {analysis ? (
+      <div className={`bh-q-result-text${option ? ' is-ai' : ''}`}>
+        <b>{option ? 'AI 讲题' : '解析'}</b><QuestionMarkdown text={analysis} />
+      </div>
+    ) : !option ? <p className="bh-q-result-text">暂无解析</p> : null}
+  </>
+}
+
+function ReviewAnalysis({ initiallyOpen, className, children }: { initiallyOpen: boolean; className: string; children: ReactNode }) {
+  const [open, setOpen] = useState(initiallyOpen)
+  return (
+    <details className={className} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer">答案解析</summary>
+      {open && children}
+    </details>
+  )
+}
+
+function FavoriteQuestionButton({ active, disabled, onClick }: { active: boolean; disabled: boolean; onClick: () => void }) {
+  const label = active ? '取消收藏' : '收藏本题'
+  return (
+    <button type="button" className={`bh-q-fav${active ? ' is-on' : ''}`} aria-label={label} title={label}
+      aria-pressed={active} onClick={onClick} disabled={disabled}>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill={active ? 'currentColor' : 'none'} stroke="currentColor"
+        strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
+      </svg>
+    </button>
+  )
+}
+
+function ReviewedObjectiveQuestion({ question, attempt, openAnalysis, inWrong }: {
+  question: Question
+  attempt: PracticeAttempt
+  openAnalysis: boolean
+  inWrong: boolean
+}) {
+  const settings = attempt.paper.settings
+  const record = attempt.answers[question.id]
+  const options = paperOptions(question.options, attempt, question.id)
+  const labelFor = (key: string) => settings?.shuffleOptions
+    ? DISPLAY_OPTION_KEYS[options.findIndex((option) => option.key === key)] ?? key : key
+  const points = paperQuestionPoints(settings, question.id)
+  const answer = options.find((option) => option.key === question.answer)
+  const picked = options.find((option) => option.key === record?.pick)
+  return <>
+    {options.length > 0 && <ul className={sheetStyles.reviewOptions} aria-label="选项">
+      {options.map((option) => (
+        <li key={option.key} className={sheetStyles.reviewOption} data-state={option.key === question.answer ? 'correct' : option.key === record?.pick ? 'incorrect' : undefined}>
+          <span className="bh-opt-k">{labelFor(option.key)}</span>
+          <QuestionMarkdown text={option.text} figures={option.figures} />
+        </li>
+      ))}
+    </ul>}
+    <div className={`bh-q-result${record ? record.ok ? ' is-ok' : ' is-bad' : ''}`}>
+      <div className={sheetStyles.reviewFeedback}>
+        <strong>{record ? record.ok ? '回答正确' : '回答错误' : '未作答'}</strong>
+        {points > 0 && <strong className={sheetStyles.reviewPoints}>{record?.ok ? points : 0} / {points} 分</strong>}
+        {inWrong && <span className="bh-q-result-flag">已在错题本</span>}
+      </div>
+      {settings?.provideAnalysis !== false && <ReviewAnalysis className={sheetStyles.reviewAnalysis} initiallyOpen={openAnalysis}>
+        {record && !record.ok && picked?.analysis && <div className="bh-q-result-note">
+          你选了 {labelFor(record.pick)}<QuestionMarkdown text={picked.analysis} />
+        </div>}
+        <QuestionAnalysis option={answer?.analysis} analysis={question.ai} />
+      </ReviewAnalysis>}
+    </div>
+  </>
+}
+
 interface AnswerSheetProps {
   items: Question[]
   answers: Record<string, AnswerRecord>
@@ -87,21 +164,34 @@ interface AnswerSheetProps {
   groups: ReturnType<typeof getAnswerSheetGroups>
   hideSummary?: boolean
   hideFeedback?: boolean
+  inDialog?: boolean
   onSelect: (index: number) => void
   onPage: (page: number) => void
   onSubmit?: () => void
 }
 
-function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, stats, officialNumbers, busy, paper, groups, hideSummary, hideFeedback, onSelect, onPage, onSubmit }: AnswerSheetProps) {
+function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, stats, officialNumbers, busy, paper, groups, hideSummary, hideFeedback, inDialog, onSelect, onPage, onSubmit }: AnswerSheetProps) {
   const start = (page - 1) * pageSize
   const settings = paper?.settings
   const showPoints = Boolean(settings?.defaultPoints || settings?.points || settings?.passPercent)
   const pointsFor = (index: number) => paperQuestionPoints(settings, items[index].id)
   const hasPaperInfo = settings?.description || settings?.tags?.length || paper?.timeLimitMinutes != null
+  const sheetRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!paper) return
+    const sheet = sheetRef.current
+    const active = sheet?.querySelector('[aria-current="true"]')
+    if (!sheet || !active || sheet.clientHeight === 0) return
+    const viewport = sheet.getBoundingClientRect()
+    const bounds = active.getBoundingClientRect()
+    const delta = bounds.top < viewport.top ? bounds.top - viewport.top - 4
+      : bounds.bottom > viewport.bottom ? bounds.bottom - viewport.bottom + 4 : 0
+    if (delta) sheet.scrollBy({ top: delta, behavior: 'instant' })
+  }, [cur, paper])
   let offset = 0
   return (
-    <div className={`bh-sheet${paper ? ` ${sheetStyles.paperSheet}` : ''}`}>
-      {!paper && <div className="bh-sheet-head">
+    <div ref={sheetRef} className={`bh-sheet${paper ? ` ${sheetStyles.paperSheet}` : ''}`}>
+      {!inDialog && <div className="bh-sheet-head">
         <b>答题卡</b>
         {!hideSummary && <span>{stats.done} / {stats.total} 已答</span>}
       </div>}
@@ -127,7 +217,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, 
       </div>}
 
       {groups.map(({ title, indices }, groupIndex) => {
-        const visible = indices.slice(Math.max(0, start - offset), Math.max(0, start + pageSize - offset))
+        const visible = paper ? indices : indices.slice(Math.max(0, start - offset), Math.max(0, start + pageSize - offset))
         offset += indices.length
         if (!visible.length) return null
         return (
@@ -169,15 +259,15 @@ function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, 
         )
       })}
 
-      {pageCount > 1 && (
+      {paper && !items.length && <p className="bh-empty">暂无题目</p>}
+
+      {!paper && pageCount > 1 && (
         <div className="bh-sheet-pager">
           <button type="button" aria-label="上一组题目" disabled={page === 1} onClick={() => onPage(page - 1)}>‹</button>
           <label>
             <DropdownSelect label="答题卡页码" value={page}
               items={Array.from({ length: pageCount }, (_, index) => (
-                ({ value: index + 1, label: paper
-                  ? `第 ${index + 1} 组`
-                  : `${index * pageSize + 1}–${Math.min((index + 1) * pageSize, items.length)}题` })
+                ({ value: index + 1, label: `${index * pageSize + 1}–${Math.min((index + 1) * pageSize, items.length)}题` })
               ))}
               onValueChange={(nextValue) => onPage(nextValue)} />
             <span>/ {pageCount} 组</span>
@@ -353,7 +443,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const routeQuestion = questionId ? questions.find((question) => question.id === questionId) : undefined
   const subject = questionId ? (routeQuestion?.subject === requestedSubject ? requestedSubject : '全部') : localSubject
   const [localCur, setCur] = useState(() => {
-    if (attempt) return attempt.position
+    if (attempt) return attempt.submitted ? 0 : attempt.position
     if (!redoAll || !round) return 0
     const next = questions.findIndex((question) => !round.answers[question.id])
     return next === -1 ? 0 : next
@@ -366,7 +456,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const autoSubmitRequested = useRef(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
   const [savingWrong, setSavingWrong] = useState(false)
-  const [submitOpen, setSubmitOpen] = useState(Boolean(attempt?.submitted && !hasWrittenQuestions))
+  const [submitOpen, setSubmitOpen] = useState(false)
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
+  const mobileSheetTarget = useRef<number>()
   const [writtenDraft, setWrittenDraft] = useState<{ questionId: string; parts: string[] }>()
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
@@ -380,9 +472,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     [mistakesPaper, attempt, questions, subject])
   const cur = questionId ? list.findIndex((question) => question.id === questionId) : localCur
   const groups = useMemo(() => getAnswerSheetGroups(list, attempt?.paper), [list, attempt?.paper])
-  const sheetIndex = groups.flatMap(({ indices }) => indices).indexOf(cur)
+  const sheetOrder = useMemo(() => groups.flatMap(({ indices }) => indices), [groups])
+  const sheetIndex = sheetOrder.indexOf(cur)
   const cardPageSize = ANSWER_CARD_PAGE_SIZE
-  const currentPage = Math.floor(Math.max(sheetIndex, 0) / cardPageSize) + 1
+  const currentPage = attempt ? 1 : Math.floor(Math.max(sheetIndex, 0) / cardPageSize) + 1
 
   // 换科目后把当前题号收进范围内
   useEffect(() => {
@@ -390,7 +483,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [list.length])
 
   const [cardPage, setCardPage] = useState(currentPage)
-  const cardPageCount = Math.max(1, Math.ceil(list.length / cardPageSize))
+  const cardPageCount = attempt ? 1 : Math.max(1, Math.ceil(list.length / cardPageSize))
 
   useEffect(() => {
     setCardPage(currentPage)
@@ -410,13 +503,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const expandAnalysis = (paperSettings?.gradingMode === 'after_submit' ? undefined : paperSettings?.autoExpandAnalysis)
     ?? defaultExpandAnalysis
   const showQuestionTags = paperSettings?.showQuestionTags !== false
+  const provideAnalysis = paperSettings?.provideAnalysis !== false
   const mockPending = Boolean(attempt && !attempt.submitted && paperSettings?.gradingMode === 'after_submit')
   const options = useMemo(() => {
-    if (paperSettings?.shuffleOptions && attempt && question && !customQuestion) {
-      return shuffleWithSeed(rawOptions, `${attempt.id}:${question.id}`)
-    }
-    return rawOptions
-  }, [rawOptions, paperSettings?.shuffleOptions, attempt?.id, question?.id, customQuestion])
+    return question && !customQuestion ? paperOptions(rawOptions, attempt, question.id) : rawOptions
+  }, [rawOptions, attempt, question, customQuestion])
   const displayOptionKey = (key: string) => {
     if (!paperSettings?.shuffleOptions || !attempt || customQuestion) return key
     const idx = options.findIndex((o) => o.key === key)
@@ -428,6 +519,48 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const busy = savingAnswer || savingPosition || submitting
   const attemptId = attempt?.id
   const submitted = attempt?.submitted
+  const reviewListRef = useRef<HTMLDivElement>(null)
+  const reviewJumpScroll = useRef<number>()
+  const jumpToReviewedQuestion = useCallback((index: number) => {
+    const target = reviewListRef.current?.querySelector<HTMLElement>(`[data-result-index="${index}"]`)
+    if (!target) return
+    setCur(index)
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start', behavior: 'instant' })
+    reviewJumpScroll.current = window.scrollY
+  }, [])
+
+  useEffect(() => {
+    if (!submitted) return
+    const nodes = [...(reviewListRef.current?.querySelectorAll<HTMLElement>('[data-result-index]') ?? [])]
+    if (!nodes.length) return
+    let frame = 0
+    function updateActiveQuestion() {
+      frame = 0
+      if (reviewJumpScroll.current === window.scrollY) return
+      reviewJumpScroll.current = undefined
+      const readingLine = Math.min(144, window.innerHeight / 3)
+      let lower = 0
+      let upper = nodes.length - 1
+      while (lower < upper) {
+        const middle = Math.ceil((lower + upper) / 2)
+        if (nodes[middle].getBoundingClientRect().top <= readingLine) lower = middle
+        else upper = middle - 1
+      }
+      setCur(sheetOrder[lower])
+    }
+    function onScroll() {
+      if (!frame) frame = window.requestAnimationFrame(updateActiveQuestion)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [sheetOrder, submitted])
   const deadlineAt = attempt?.deadlineAt
   const timeLimitMinutes = attempt?.paper.timeLimitMinutes
   const remaining = preview && timeLimitMinutes != null ? timeLimitMinutes * 60
@@ -537,16 +670,17 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     }
   }
 
-  async function handleFavorite() {
-    if (!question || savingFavorite) return
+  async function handleFavorite(target: Question) {
+    if (savingFavorite) return
     if (preview) {
-      setPreviewFavorites((previous) => ({ ...previous, [question.id]: !isFavorite }))
-      toast(isFavorite ? '已取消收藏' : '已收藏')
+      const favorite = previewFavorites[target.id] ?? favorites.includes(target.id)
+      setPreviewFavorites((previous) => ({ ...previous, [target.id]: !favorite }))
+      toast(favorite ? '已取消收藏' : '已收藏')
       return
     }
     setSavingFavorite(true)
     try {
-      const nowFavorite = await toggleFavorite(question.id)
+      const nowFavorite = await toggleFavorite(target.id)
       toast(nowFavorite ? '已收藏' : '已取消收藏')
     } catch (error) {
       toast(error instanceof Error ? error.message : '收藏更新失败，请重试', 'error')
@@ -555,16 +689,16 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     }
   }
 
-  async function handleAddWrong() {
-    if (!question || !record || savingWrong) return
+  async function handleAddWrong(target: Question) {
+    if (savingWrong) return
     if (preview) {
-      setPreviewWrong((previous) => [...previous, question.id])
+      setPreviewWrong((previous) => [...previous, target.id])
       toast('已加入错题本', 'ok')
       return
     }
     setSavingWrong(true)
     try {
-      await addWrong(question.id)
+      await addWrong(target.id)
       toast('已加入错题本', 'ok')
     } catch (error) {
       toast(error instanceof Error ? error.message : '收录失败，请重试', 'error')
@@ -596,7 +730,11 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   }, [attemptId, attempt?.written, draft, preview, updateAttempt])
 
   async function selectQuestion(index: number, scroll = false) {
-    if (busy || index === cur) return
+    if (busy) return
+    if (index === cur) {
+      if (scroll && attempt) questionRef.current?.scrollIntoView({ block: 'start' })
+      return
+    }
     if (attempt && !attempt.submitted) {
       setSavingPosition(true)
       try {
@@ -612,7 +750,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     }
     if (questionId) openQuestion(list[index].id, subject)
     else setCur(index)
-    if (scroll) window.scrollTo({ top: 0 })
+    if (scroll) {
+      if (attempt) questionRef.current?.scrollIntoView({ block: 'start' })
+      else window.scrollTo({ top: 0 })
+    }
   }
 
   function openQuestion(id: string, nextSubject: string) {
@@ -645,13 +786,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       }
       const token = useAuth.getState().token
       if (!preview && !USE_MOCK && token) void loadPractice(token).catch(() => undefined)
-      if (hasWrittenQuestions) setSubmitOpen(false)
+      setSubmitOpen(false)
     } catch (error) {
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
     }
-  }, [answers, attemptId, busy, hasWrittenQuestions, persistWritten, preview, questions, submitted, updateAttempt])
+  }, [answers, attemptId, busy, persistWritten, preview, questions, submitted, updateAttempt])
 
   useEffect(() => {
     if (deadlineAt == null || submitted) return
@@ -667,6 +808,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   useEffect(() => {
     if (!expired || submitted || busy || autoSubmitRequested.current) return
     autoSubmitRequested.current = true
+    setMobileSheetOpen(false)
     setSubmitOpen(true)
     void submitAttempt()
   }, [expired, submitted, busy, submitAttempt])
@@ -674,21 +816,21 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const answerOption = options.find((o) => o.key === correctAnswer)
   const pickedOption = record ? options.find((o) => o.key === record.pick) : undefined
   const analysis = customQuestion ? customQuestion.analysis : question?.ai
-  const answerAnalysis = <>
-    {answerOption?.analysis && (
-      <div className="bh-q-result-text"><b>解析</b><QuestionMarkdown text={answerOption.analysis} /></div>
-    )}
-    {analysis ? (
-      <div className={`bh-q-result-text${answerOption?.analysis ? ' is-ai' : ''}`}>
-        <b>{answerOption?.analysis ? 'AI 讲题' : '解析'}</b><QuestionMarkdown text={analysis} />
-      </div>
-    ) : !answerOption?.analysis ? <p className="bh-q-result-text">暂无解析</p> : null}
-  </>
+  const answerAnalysis = <QuestionAnalysis option={answerOption?.analysis} analysis={analysis} />
   const showingAi = question !== undefined && aiFor === question.id
   const inWrong = question ? previewWrong.includes(question.id) || wrong.some((item) => item.id === question.id) : false
 
+  function renderWrittenQuestion(item: Question) {
+    return <PracticeWrittenAnswer
+      question={item} parts={draft?.questionId === item.id ? draft.parts : undefined} saved={attempt?.written?.[item.id]}
+      request={writtenGrades[item.id]} submitted={Boolean(submitted)} busy={busy || expired} preview={preview} provideAnalysis={provideAnalysis}
+      onChange={(parts) => setWrittenDraft({ questionId: item.id, parts })}
+      onRetry={() => retryWrittenGrade(item.id)}
+    />
+  }
+
   useEffect(() => {
-    if (submitOpen) return
+    if (submitOpen || mobileSheetOpen) return
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
@@ -700,6 +842,13 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
       const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
       if (arrow ? event.shiftKey : !/^[a-z]$/i.test(event.key)) return
+      if (submitted && arrow) {
+        const index = sheetOrder[sheetIndex + (event.key === 'ArrowLeft' ? -1 : 1)]
+        if (index === undefined) return
+        event.preventDefault()
+        jumpToReviewedQuestion(index)
+        return
+      }
       const key = arrow ? event.key : event.key.toUpperCase()
       const button = page.querySelector<HTMLButtonElement>(`button[aria-keyshortcuts="${key}"]:not(:disabled)`)
       if (!button) return
@@ -709,7 +858,48 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [submitOpen])
+  }, [jumpToReviewedQuestion, mobileSheetOpen, sheetIndex, sheetOrder, submitted, submitOpen])
+
+  useEffect(() => {
+    if (!mobileSheetOpen) return
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileSheetOpen(false)
+    }
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [mobileSheetOpen])
+
+  function selectFromSheet(index: number) {
+    if (submitted) jumpToReviewedQuestion(index)
+    else void selectQuestion(index, true)
+  }
+
+  function renderAnswerSheet(inDialog = false) {
+    return <AnswerSheet
+      items={list}
+      answers={answers}
+      written={attempt?.written}
+      cur={cur}
+      page={Math.min(cardPage, cardPageCount)}
+      pageSize={cardPageSize}
+      pageCount={cardPageCount}
+      stats={stats}
+      officialNumbers={officialNumbers}
+      busy={busy}
+      paper={attempt?.paper}
+      groups={groups}
+      hideSummary={Boolean(mistakesPaper || submitted)}
+      hideFeedback={mockPending || (hasWrittenQuestions && !objectiveStats.done)}
+      inDialog={inDialog}
+      onSelect={inDialog ? (index) => {
+        mobileSheetTarget.current = index
+        setMobileSheetOpen(false)
+      } : selectFromSheet}
+      onPage={setCardPage}
+      onSubmit={attempt ? undefined : () => setSubmitOpen(true)}
+    />
+  }
 
   if (redoAll && !round) return <Navigate to="/library" replace />
   if (questionId && !routeQuestion) return (
@@ -758,9 +948,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               {submitted && <Link className="bh-btn bh-btn-ghost" to={practiceHome}>
                 {isComprehensivePaper ? '返回综合题' : '返回练习'}
               </Link>}
-              <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => setSubmitOpen(true)}>
-                {submitted ? '查看本轮结果' : '交卷'}
-              </button>
+              {!submitted && <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => setSubmitOpen(true)}>交卷</button>}
             </div>
           ) : <Link className="bh-btn bh-btn-ghost" to={mistakesPaper ? mistakesPaper.backTo : library ? (libraryMeta?.backTo ?? (customQuestion ? libraryMinePath : libraryOfficialPath)) : '/mistakes'}>
             {mistakesPaper ? '返回错题本' : library ? (libraryMeta?.backLabel ?? '返回题库') : '错题本 →'}
@@ -790,8 +978,58 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
           </div>
         </div>}
 
-        <div className="bh-prac">
-          <section className="bh-q-card" ref={questionRef} style={{ scrollMarginTop: 76 }}>
+        {attempt && <div className={sheetStyles.mobileSheetToolbar} data-reveal="off">
+          <button type="button" className="bh-btn bh-btn-ghost" aria-haspopup="dialog" aria-expanded={mobileSheetOpen}
+            onClick={() => setMobileSheetOpen(true)}>答题卡</button>
+        </div>}
+
+        <div className={`bh-prac${submitted ? ` ${sheetStyles.reviewLayout}` : ''}`}>
+          {attempt?.submitted ? (
+            <div className={sheetStyles.reviewList} ref={reviewListRef} data-reveal="off">
+              {groups.map(({ title, indices }, groupIndex) => (
+                <section key={groupIndex} className={`v3-card ${sheetStyles.reviewGroup}`} aria-label={title || '试卷题目'}>
+                  <header className={sheetStyles.reviewGroupHeader}>
+                    <h2>{title || '试卷题目'}</h2>
+                    <span>{indices.length} 题</span>
+                  </header>
+                  {indices.map((index) => {
+                    const item = list[index]
+                    const itemNumber = officialNumbers ? item.number ?? index + 1 : index + 1
+                    const favorite = previewFavorites[item.id] ?? favorites.includes(item.id)
+                    const inWrongbook = previewWrong.includes(item.id) || wrong.some(({ id }) => id === item.id)
+                    return (
+                      <article key={item.id} tabIndex={-1} aria-label={`第 ${itemNumber} 题`} className={sheetStyles.reviewQuestion}
+                        data-result-index={index}>
+                        <div className={sheetStyles.reviewQuestionHead}>
+                          <h3>第 {itemNumber} 题</h3>
+                          {showQuestionTags && <>
+                            <span className={tagChipStyles.chip} data-tone="orange">{item.type}</span>
+                            <span className={tagChipStyles.chip} data-tone="blue">{item.subject}</span>
+                            {item.level !== '未标注' && <span className={tagChipStyles.chip}
+                              data-tone={item.level === '较难' ? 'red' : item.level === '中等' ? 'amber' : undefined}>{levelLabel(item.level)}</span>}
+                            {item.year !== undefined && <span className={tagChipStyles.chip} data-tone="orange">{item.year} 年</span>}
+                            {item.topics?.filter((topic) => topic !== item.subject).map((topic, topicIndex) => (
+                              <span key={`${topic}-${topicIndex}`} className={tagChipStyles.chip} data-tone="blue" title={topic}>{topic}</span>
+                            ))}
+                          </>}
+                          <FavoriteQuestionButton active={favorite} disabled={savingFavorite} onClick={() => void handleFavorite(item)} />
+                        </div>
+                        <QuestionMarkdown className="bh-q-stem" text={item.stem} figures={item.figures} />
+                        {item.type === '综合题' ? <>
+                          {renderWrittenQuestion(item)}
+                          {provideAnalysis && <ReviewAnalysis className="bh-q-result" initiallyOpen={defaultExpandAnalysis}>
+                            <QuestionAnalysis analysis={item.ai} />
+                          </ReviewAnalysis>}
+                        </> : <ReviewedObjectiveQuestion question={item} attempt={attempt} openAnalysis={expandAnalysis}
+                          inWrong={inWrongbook} />}
+                      </article>
+                    )
+                  })}
+                </section>
+              ))}
+              {!list.length && <div className="bh-empty">这份试卷暂无题目</div>}
+            </div>
+          ) : <section className={`bh-q-card ${sheetStyles.questionAnchor}`} ref={questionRef}>
             <div className="bh-q-top">
               {!library && (
                 <span className="bh-q-idx">
@@ -834,28 +1072,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   ) : null}
                 </div>
               )}
-              {!customQuestion && <button
-                type="button"
-                className={`bh-q-fav${isFavorite ? ' is-on' : ''}`}
-                aria-label="收藏本题"
-                title={isFavorite ? '取消收藏' : '收藏本题'}
-                onClick={handleFavorite}
-                disabled={savingFavorite}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill={isFavorite ? 'currentColor' : 'none'}
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 17.3 6.2 21l1.6-6.6L2.5 9.6l6.8-.6L12 2.7l2.7 6.3 6.8.6-5.3 4.8L17.8 21z" />
-                </svg>
-              </button>}
+              {question && <FavoriteQuestionButton active={isFavorite} disabled={savingFavorite} onClick={() => void handleFavorite(question)} />}
             </div>
 
             <QuestionMarkdown className="bh-q-stem" text={customQuestion?.stem ?? question?.stem ?? '这个科目下暂时没有题目'} figures={question?.figures} />
@@ -918,7 +1135,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                       inWrong
                         ? <span className="bh-q-result-flag">已在错题本</span>
                         : savedAnswers[question.id]?.ok === false &&
-                          <button type="button" disabled={savingWrong} onClick={handleAddWrong}>加入错题本</button>
+                          <button type="button" disabled={savingWrong} onClick={() => void handleAddWrong(question)}>加入错题本</button>
                     )}
                     {!attempt && <button type="button" onClick={() => {
                       if (question) setRedoId(question.id)
@@ -927,29 +1144,17 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   </span>
                 </div>
 
-                <details key={question?.id} className="mt-3" open={expandAnalysis}>
+                {provideAnalysis && <details key={question?.id} className="mt-3" open={expandAnalysis}>
                   <summary className="cursor-pointer">答案解析</summary>
                   {!record.ok && pickedOption?.analysis && (
                     <div className="bh-q-result-note">你选了 {displayOptionKey(record.pick)}<QuestionMarkdown text={pickedOption.analysis} /></div>
                   )}
                   {answerAnalysis}
-                </details>
+                </details>}
               </div>
             ) : null)}
 
-            {isWrittenQuestion && question && <PracticeWrittenAnswer
-              question={question} parts={draft?.parts} saved={attempt?.written?.[question.id]}
-              request={writtenGrades[question.id]} submitted={Boolean(submitted)} busy={busy || expired} preview={preview}
-              onChange={(parts) => setWrittenDraft({ questionId: question.id, parts })}
-              onRetry={() => retryWrittenGrade(question.id)}
-            />}
-
-            {isWrittenQuestion && submitted && (
-              <details key={question?.id} className="bh-q-result" open={defaultExpandAnalysis}>
-                <summary className="cursor-pointer">答案解析</summary>
-                {answerAnalysis}
-              </details>
-            )}
+            {isWrittenQuestion && question && renderWrittenQuestion(question)}
 
             {mistakesPaper && question?.type === '综合题' && (
               <details className="bh-q-result">
@@ -987,9 +1192,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 <button type="button" className="bh-btn bh-btn-grape" aria-keyshortcuts="ArrowRight" disabled={busy || cur >= list.length - 1} onClick={goNext}>下一题 →</button>
               </div>
             </div>}
-          </section>
+          </section>}
 
-          <aside className="bh-q-side">
+          <aside className={`bh-q-side${attempt ? ` ${sheetStyles.paperAside}` : ''}`} data-reveal={attempt ? 'off' : undefined}>
             {library ? (
               <div className={historyStyles.sideStack}>
                 <QuestionHistoryCard
@@ -1027,31 +1232,22 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                   )
                 })()}
               </div>
-            ) : <AnswerSheet
-              items={list}
-              answers={answers}
-              written={attempt?.written}
-              cur={cur}
-              page={Math.min(cardPage, cardPageCount)}
-              pageSize={cardPageSize}
-              pageCount={cardPageCount}
-              stats={stats}
-              officialNumbers={officialNumbers}
-              busy={busy}
-              paper={attempt?.paper}
-              groups={groups}
-              hideSummary={Boolean(mistakesPaper)}
-              hideFeedback={mockPending || (hasWrittenQuestions && !objectiveStats.done)}
-              onSelect={(index) => void selectQuestion(index, true)}
-              onPage={setCardPage}
-              onSubmit={attempt ? undefined : () => setSubmitOpen(true)}
-            />}
+            ) : renderAnswerSheet()}
           </aside>
         </div>
       </div>
 
+      {attempt && <Modal open={mobileSheetOpen} title="答题卡" className={sheetStyles.mobileSheetModal}
+        onClose={() => setMobileSheetOpen(false)} onCloseComplete={() => {
+          const index = mobileSheetTarget.current
+          mobileSheetTarget.current = undefined
+          if (index !== undefined) window.requestAnimationFrame(() => selectFromSheet(index))
+        }}>
+        {renderAnswerSheet(true)}
+      </Modal>}
+
       {!library && <Modal
-        open={submitOpen}
+        open={submitOpen && !submitted}
         title={attempt && !attempt.submitted ? '确认交卷' : '交卷结果'}
         onClose={() => !submitting && setSubmitOpen(false)}
         footer={
@@ -1079,7 +1275,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             <>
               <p>已答 {stats.done} / {stats.total} 题</p>
               <p className="bh-hint">
-                {preview ? '交卷后可对照综合题答案解析。'
+                {preview ? (provideAnalysis ? '交卷后可对照综合题答案解析。' : '交卷后可回看本题作答。')
                   : submitted ? '判题结果显示在对应题目下方。' : '确认交卷后，已作答的题目将开始 AI 判题。'}
               </p>
             </>
@@ -1089,7 +1285,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
                 {stats.done} / {stats.total}
               </div>
               <p>已答 {stats.done} 题，还有 {Math.max(0, stats.total - stats.done)} 题未答</p>
-              <p className="bh-hint">模考模式下，确认交卷后将统一判分并揭晓答案与解析。</p>
+              <p className="bh-hint">模考模式下，确认交卷后将统一判分并揭晓答案{provideAnalysis ? '与解析' : ''}。</p>
             </>
           ) : (
             <>

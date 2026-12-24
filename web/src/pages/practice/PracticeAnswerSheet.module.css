@@ -47,6 +47,13 @@
   font-weight: 400;
 }
 
+.paperSheet {
+  min-width: 0;
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
 .paperSheet :global(.bh-sheet-grid) {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px 8px;
@@ -80,4 +87,156 @@
   font-size: 11px;
   line-height: 1;
   pointer-events: none;
+}
+
+.reviewLayout {
+  min-width: 0;
+}
+
+.reviewList {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.reviewGroup {
+  min-width: 0;
+  padding: 0;
+}
+
+.reviewGroupHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.reviewGroupHeader h2 {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.reviewGroupHeader > span {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.reviewQuestion {
+  min-width: 0;
+  padding: 18px 22px;
+  scroll-margin-top: 88px;
+}
+
+.questionAnchor {
+  scroll-margin-top: 76px;
+}
+
+.reviewQuestion + .reviewQuestion {
+  border-top: 1px solid var(--line);
+}
+
+.reviewQuestion:focus-visible {
+  outline: 2px solid var(--grape);
+  outline-offset: -2px;
+}
+
+.reviewQuestionHead,
+.reviewFeedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.reviewQuestionHead h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.reviewOptions {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reviewOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.reviewOption > :last-child {
+  min-width: 0;
+}
+
+.reviewOption[data-state='correct'] {
+  background: var(--mint-soft);
+}
+
+.reviewOption[data-state='incorrect'] {
+  background: var(--err-soft);
+}
+
+.reviewFeedback {
+  font-size: 13px;
+}
+
+.reviewPoints {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.reviewAnalysis {
+  margin-top: 8px;
+}
+
+.mobileSheetToolbar {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .paperAside {
+    display: none;
+  }
+
+  .mobileSheetToolbar {
+    position: sticky;
+    top: 64px;
+    z-index: 2;
+    display: flex;
+    justify-content: flex-end;
+    padding-block: 4px 8px;
+    background: var(--color-bg);
+  }
+
+  .mobileSheetModal .paperSheet {
+    max-height: 64dvh;
+    padding: 0 4px 6px;
+    box-shadow: none;
+  }
+
+  .mobileSheetModal .paperInfo {
+    margin-top: 0;
+  }
+
+  .questionAnchor,
+  .reviewQuestion {
+    scroll-margin-top: 122px;
+  }
+}
+
+@media (max-width: 640px) {
+  .reviewGroupHeader,
+  .reviewQuestion {
+    padding-inline: 14px;
+  }
 }

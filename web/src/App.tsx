@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { matchPath, Navigate, Outlet, Route, Routes, useLocation, useNavigate, type LoaderFunctionArgs } from 'react-router-dom'
+import { matchPath, matchRoutes, Navigate, Outlet, Route, Routes, useLocation, useNavigate, type LoaderFunctionArgs } from 'react-router-dom'
 import { AppShell } from './components/AppShell/AppShell'
 import { PageLoading } from './components/PageLoading/PageLoading'
 import { Toaster } from './components/Toaster'
@@ -9,15 +9,15 @@ import { FocusTimerProvider } from './pages/focus/FocusTimerProvider'
 import { useAuth } from './stores/auth'
 import { authApi } from './api/auth'
 import { ApiError, USE_MOCK } from './api/http'
-import { loadPractice, usePracticeStore } from './stores/practice'
+import { loadPractice, loadPracticeSnapshot, questionsWithHistory, usePracticeStore } from './stores/practice'
 import { queryClient } from './lib/queryClient'
 import { runWithNativeLoading } from './lib/nativeLoading'
 import {
   calendarModes, calendarPath, classAttemptPattern, classPaperPattern, classesLobbyPath, classesMinePath,
-  classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionPattern, mindMapMinePath,
+  classSectionPatterns, legacyStudyPath, libraryCustomQuestionPattern, libraryMinePath, libraryOfficialPath, libraryQuestionCode, libraryQuestionPattern, mindMapMinePath,
   mindMapOfficialPath, mistakesQuestionPattern, notesDeletedPath, notesDraftsPath, notesMinePath, practiceComprehensivePaperPattern,
   practiceMinePaperPattern, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialPaperPattern, practiceOfficialPath,
-  practicePaperEditPattern, practicePaperNewPath, practicePaperPreviewPath, recordsQuestionPattern,
+  officialPracticePaperKey, practicePaperEditPattern, practicePaperNewPath, practicePaperPreviewPath, recordsQuestionPattern,
 } from './lib/studyRoutes'
 import { toast } from './lib/toast'
 
@@ -142,6 +142,7 @@ let cancelBypassHref: string | null = null
 function resolveEffectivePath(pathname: string, authenticated: boolean) {
   if (pathname === '/') return authenticated ? '/dashboard' : '/login'
   if (authenticated && (pathname === '/login' || pathname === '/register')) return '/dashboard'
+  if (pathname === '/profile') return authenticated ? '/settings' : '/login'
   if (!authenticated && SHELL_ROUTES.some(({ path }) => matchPath(path, pathname))) return '/login'
   return pathname
 }
@@ -154,7 +155,7 @@ function findPage(pathname: string, authenticated: boolean) {
     { path: '/landing', Page: IndexPage },
   ].find(({ path }) => matchPath(path, pathname))
   return publicPage ?? STANDALONE_ROUTES.find(({ path }) => matchPath(path, pathname)) ??
-    (authenticated ? SHELL_ROUTES.find(({ path }) => matchPath(path, pathname === '/' ? '/dashboard' : pathname)) : undefined)
+    (authenticated ? matchRoutes(SHELL_ROUTES, pathname === '/' ? '/dashboard' : pathname)?.[0]?.route : undefined)
 }
 
 function preloadPage(pathname: string) {
@@ -162,7 +163,7 @@ function preloadPage(pathname: string) {
   void page?.Page.preload().catch(() => { /* Navigation can retry the import. */ })
 }
 
-async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) {
+async function preloadRoute(url: URL) {
   const canonical = legacyStudyPath(url.pathname, url.search)
   if (canonical) url = new URL(canonical, url)
   const { user, token } = useAuth.getState()
@@ -178,16 +179,27 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
     tasks.push(import('./pages/dashboard/DashboardCharts'))
   }
 
-  const pushData = (task: Promise<unknown>) => {
-    tasks.push(options?.throwOnDataError ? task : task.catch(() => undefined))
-  }
-
   if (!USE_MOCK && user && token) {
-    if (route?.practice && usePracticeStore.getState().loadedToken !== token) {
-      pushData(loadPractice(token))
+    const historyResult = page.Page === PracticePaperPage && url.searchParams.has('round')
+    const catalogReady = usePracticeStore.getState().loadedToken === token
+    const practiceReady = route?.practice && !historyResult && !catalogReady
+      ? loadPractice(token) : Promise.resolve()
+    tasks.push(practiceReady)
+    if (historyResult && !catalogReady) {
+      void queryClient.prefetchQuery({
+        queryKey: ['practice-review-snapshot', user.id],
+        queryFn: async () => {
+          await loadPracticeSnapshot()
+          return true
+        },
+      })
     }
+    const params = matchRoutes([page], effectivePath)?.[0]?.params ?? {}
+    const search = url.searchParams
+    const pushData = (task: Promise<unknown>) => { tasks.push(task) }
 
     if (page.Page === DashboardPage) {
+      tasks.push(import('./pages/dashboard/DashboardPage').then(({ preloadDashboardData }) => preloadDashboardData(user.id)))
       pushData(import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.ensureQueryData(scheduleQuery(user.id))))
       pushData(import('./api/stats').then(({ statsSummaryQuery, leaderboardQuery }) => Promise.all([
         queryClient.ensureQueryData(statsSummaryQuery(user.id)),
@@ -208,7 +220,8 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
         Number.isFinite(editAt) ? queryClient.ensureQueryData(diaryDetailQuery(user.id, editAt)) : Promise.resolve(),
       ])))
     } else if (page.Page === ClassesPage) {
-      const paperMatch = matchPath(classAttemptPattern, effectivePath) ?? matchPath(classPaperPattern, effectivePath)
+      const attemptMatch = matchPath(classAttemptPattern, effectivePath)
+      const paperMatch = attemptMatch ?? matchPath(classPaperPattern, effectivePath)
       const classId = Number(matchPath({ path: '/classes/:classId', end: false }, effectivePath)?.params.classId) || null
       const paperId = Number(paperMatch?.params.paperId) || null
       const invite = url.searchParams.get('invite')
@@ -226,36 +239,124 @@ async function preloadRoute(url: URL, options?: { throwOnDataError?: boolean }) 
             }),
           ])
         }
-        const list: Promise<unknown>[] = []
-        if (!invite) {
-          list.push(queryClient.ensureQueryData({
-            queryKey: ['study', user.id, 'class', classId],
-            queryFn: () => studyApi.classDetail(classId),
-          }))
-        }
-        if (paperId) {
-          list.push(queryClient.ensureQueryData({
-            queryKey: ['study', user.id, 'paper', paperId],
-            queryFn: () => studyApi.paper(paperId),
-          }))
-        }
-        return Promise.all(list)
+        if (invite) return
+        return queryClient.ensureQueryData({
+          queryKey: ['study', user.id, 'class', classId],
+          queryFn: () => studyApi.classDetail(classId),
+        }).then(async (detail) => {
+          if (paperId !== null) {
+            const attemptId = Number(attemptMatch?.params.attemptId) || null
+            const work: Promise<unknown>[] = [queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'paper', paperId], queryFn: () => studyApi.paper(paperId),
+            })]
+            work.push(detail.role === 'member' ? queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'attempts', paperId], queryFn: () => studyApi.attempts(paperId),
+            }) : queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'roster', paperId, 1], queryFn: () => studyApi.roster(paperId, 1),
+            }))
+            if (attemptId !== null) work.push(queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'submission', attemptId], queryFn: () => studyApi.submission(attemptId),
+            }))
+            return Promise.all(work)
+          }
+          const section = effectivePath.replace(/\/$/, '').split('/').pop()
+          if (section === 'members') return
+          if (section === 'requests' && (detail.role === 'owner' || detail.role === 'assistant')) {
+            return queryClient.ensureQueryData({
+              queryKey: ['study', user.id, 'requests', classId], queryFn: () => studyApi.requests(classId),
+            })
+          }
+          return queryClient.ensureQueryData({
+            queryKey: ['study', user.id, 'papers', classId, 1, '', ''], queryFn: () => studyApi.papers(classId, 1, '', ''),
+          })
+        })
       }))
     } else if (page.Page === LibraryPage && matchPath(libraryMinePath, effectivePath)) {
       pushData(import('./api/customQuestions').then(({ customQuestionListQuery }) => queryClient.ensureQueryData(customQuestionListQuery(user.id))))
+    } else if (page.Page === LibraryQuestionPage) {
+      if (params.customQuestionId && /^\d+$/.test(params.customQuestionId)) {
+        const id = Number(params.customQuestionId)
+        if (Number.isSafeInteger(id) && id > 0) {
+          pushData(import('./api/customQuestions').then(({ customQuestionApi }) => queryClient.ensureQueryData({
+            queryKey: ['custom-question', user.id, id], queryFn: () => customQuestionApi.detail(id),
+          })))
+        }
+      } else if (params.questionCode && !matchPath(mistakesQuestionPattern, effectivePath)) {
+        pushData(practiceReady.then(async () => {
+          const code = params.questionCode
+          const question = questionsWithHistory(usePracticeStore.getState()).find((item) => (libraryQuestionCode(item) ?? item.id) === code)
+          if (!question || question.type === '综合题') return
+          const { practiceApi } = await import('./api/practice')
+          await queryClient.ensureQueryData({
+            queryKey: ['question-history', user.id, question.id], queryFn: () => practiceApi.questionHistory(question.id),
+          })
+        }))
+      }
+    } else if (page.Page === PracticePage || page.Page === PracticePaperPage || page.Page === PracticeAttemptPage) {
+      if (page.Page !== PracticePage || search.get('mode') !== 'redo-all' || matchPath(practiceMinePath, effectivePath)) {
+        pushData(import('./api/practicePapers').then(async ({ practicePapersQuery }) => {
+          const { attempts } = await queryClient.ensureQueryData(practicePapersQuery(user.id))
+          if (page.Page === PracticePage) return
+          const { findPaperAttempt } = await import('./pages/practice/PracticePaperPage')
+          const paperKey = params.paperCode ? officialPracticePaperKey(params.paperCode)
+            : params.paperNumber ? `mine-${params.paperNumber}` : params.paperId
+          const attempt = params.attemptId ? attempts.find(({ id }) => id === params.attemptId)
+            : paperKey ? findPaperAttempt(attempts, paperKey, search.get('round')) : undefined
+          if (!attempt) return
+          const { practiceAttemptQuery } = await import('./pages/practice/PracticeAttemptPage')
+          await practiceReady
+          await queryClient.ensureQueryData(practiceAttemptQuery(user.id, attempt.id))
+        }))
+      }
+    } else if (page.Page === PracticePaperEditPage) {
+      const paperKey = params.paperNumber ? `mine-${params.paperNumber}` : params.legacyPaperKey
+      if (paperKey?.startsWith('mine-')) {
+        pushData(import('./pages/practice/PracticePaperEditPage').then(({ practicePaperDetailQuery }) =>
+          queryClient.fetchQuery(practicePaperDetailQuery(user.id, paperKey)),
+        ))
+      }
+    } else if (page.Page === PracticePaperPreviewPage) {
+      pushData(practiceReady.then(async () => {
+        const { readPreviewQuestionsQuery } = await import('./pages/practice/PracticePaperPreviewPage')
+        const query = readPreviewQuestionsQuery(user.id)
+        if (query) await queryClient.ensureQueryData(query)
+      }))
+    } else if (page.Page === PracticeComprehensivePage) {
+      const { paperKey } = params
+      if (paperKey && (paperKey === 'all' || /^year-\d{4}$/.test(paperKey))) {
+        pushData(practiceReady.then(async () => {
+          const { comprehensivePracticeQuery } = await import('./pages/practice/PracticeComprehensivePage')
+          await queryClient.fetchQuery({ ...comprehensivePracticeQuery(user.id, paperKey), staleTime: 0 })
+        }))
+      }
+    } else if (page.Page === AssistantPage || page.Page === SettingsPage) {
+      pushData(import('./api/aiModels').then(({ listAIModels }) => queryClient.ensureQueryData({
+        queryKey: ['ai-models', user.id], queryFn: listAIModels,
+      })))
+      if (page.Page === AssistantPage) {
+        const conversationId = search.get('conversation')
+        pushData(import('./pages/assistant/assistantApi').then(({ listConversations, getConversation }) => Promise.all([
+          queryClient.ensureQueryData({ queryKey: ['assistant-conversations', user.id], queryFn: listConversations, retry: false }),
+          conversationId === null ? undefined : queryClient.ensureQueryData({
+            queryKey: ['assistant-conversations', user.id, conversationId], queryFn: () => getConversation(conversationId), retry: false,
+          }),
+        ])))
+      }
     } else if (page.Page === FortunePage) {
-      pushData(import('./api/fortune').then(({ fortuneListQuery }) => queryClient.ensureQueryData(fortuneListQuery(user.id))))
+      pushData(import('./pages/fortune/FortunePage').then(({ fortunePageQuery }) => queryClient.ensureQueryData(fortunePageQuery(user.id, search).options)))
     } else if (page.Page === FocusPage) {
-      pushData(import('./api/focus').then(({ focusSessionsQuery }) => queryClient.ensureQueryData(focusSessionsQuery(user.id))))
+      pushData(import('./pages/focus/FocusPage').then(({ focusPageQuery }) => queryClient.ensureQueryData(focusPageQuery(user.id, search).options)))
     } else if (page.Page === MindMapPage) {
-      pushData(import('./api/mindmap').then(({ mindMapListQuery }) => queryClient.ensureQueryData(mindMapListQuery(user.id))))
+      pushData(import('./pages/mind-map/MindMapPage').then(({ preloadMindMapPage }) =>
+        preloadMindMapPage(user.id, matchPath(mindMapMinePath, effectivePath) ? 'mine' : 'official', search),
+      ))
     } else if (page.Page === MindMapEditorPage) {
       const mapMatch = matchPath('/mind-map/:id', effectivePath)
       const mapId = mapMatch?.params.id && /^\d+$/.test(mapMatch.params.id) ? Number(mapMatch.params.id) : null
       if (mapId !== null) {
         pushData(
           import('./api/mindmap').then(({ mindMapDetailQuery }) =>
-            queryClient.ensureQueryData(mindMapDetailQuery(user.id, mapId)).catch(() => undefined),
+            queryClient.ensureQueryData(mindMapDetailQuery(user.id, mapId)),
           ),
         )
       }
@@ -273,6 +374,11 @@ export function shouldRevalidateRoute({ currentUrl, nextUrl }: { currentUrl: URL
   }
   if (currentUrl.pathname !== nextUrl.pathname) return true
   if (legacyStudyPath(nextUrl.pathname, nextUrl.search)) return true
+  if (nextUrl.pathname === '/assistant') return currentUrl.searchParams.get('conversation') !== nextUrl.searchParams.get('conversation')
+  if (nextUrl.pathname === '/focus' || nextUrl.pathname === '/fortune') return currentUrl.search !== nextUrl.search
+  if (matchRoutes(SHELL_ROUTES, nextUrl.pathname)?.[0]?.route.Page === PracticePaperPage) {
+    return currentUrl.searchParams.get('round') !== nextUrl.searchParams.get('round')
+  }
   if (
     matchPath({ path: '/classes/:classId', end: false }, nextUrl.pathname) &&
     currentUrl.searchParams.get('invite') !== nextUrl.searchParams.get('invite')
@@ -317,22 +423,24 @@ function StudyRouteContent({ children }: { children: ReactNode }) {
   return canonical ? <Navigate to={canonical + hash} state={state} replace /> : <>{children}</>
 }
 
-function PracticeGate({ children }: { children: ReactNode }) {
+function PracticeGate({ children, allowHistoryResult = false }: { children: ReactNode; allowHistoryResult?: boolean }) {
   const token = useAuth((s) => s.token)
   const loadedToken = usePracticeStore((s) => s.loadedToken)
+  const { search } = useLocation()
+  const historyResult = allowHistoryResult && new URLSearchParams(search).has('round')
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
 
   useEffect(() => {
-    if (USE_MOCK || !token || loadedToken === token) return
+    if (historyResult || USE_MOCK || !token || loadedToken === token) return
     let active = true
     void loadPractice(token).catch(() => {
       if (active) setError(true)
     })
     return () => { active = false }
-  }, [attempt, loadedToken, token])
+  }, [attempt, historyResult, loadedToken, token])
 
-  if (USE_MOCK || loadedToken === token) return <>{children}</>
+  if (historyResult || USE_MOCK || loadedToken === token) return <>{children}</>
   if (!error) return <main className="v3-theme min-h-screen md:ml-[260px] v41-main" aria-busy="true" />
   return <PracticeLoadError onRetry={() => {
     setError(false)
@@ -434,7 +542,7 @@ function SessionGate({ children }: { children: ReactNode }) {
       const entryUrl = new URL(window.location.href)
       entryUrl.pathname = initialPath
       try {
-        await preloadRoute(entryUrl, { throwOnDataError: true })
+        await preloadRoute(entryUrl)
         if (active) {
           sessionBooted = true
           setStatus('ready')
@@ -532,7 +640,7 @@ function AppRoutes() {
           {SHELL_ROUTES.filter(({ Page }) => Page !== LibraryPage).map(({ path, Page, practice }) => {
             const content = <RouteContent><Page /></RouteContent>
             return <Route key={path} path={path} element={
-              <StudyRouteContent>{practice ? <PracticeGate>{content}</PracticeGate> : content}</StudyRouteContent>
+              <StudyRouteContent>{practice ? <PracticeGate allowHistoryResult={Page === PracticePaperPage}>{content}</PracticeGate> : content}</StudyRouteContent>
             } />
           })}
         </Route>

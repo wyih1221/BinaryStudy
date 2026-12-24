@@ -1,25 +1,37 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { practicePapersApi, practicePapersQuery } from '../../api/practicePapers'
 import { practiceOfficialListPath, practicePaperPath } from '../../lib/studyRoutes'
 import { useAuth } from '../../stores/auth'
+import { queryClient } from '../../lib/queryClient'
+import { practiceAttemptQuery } from './PracticeAttemptPage'
+
+export function comprehensivePracticeQuery(owner: number | undefined, paperKey: string | undefined) {
+  const key = `comprehensive-${paperKey}`
+  return {
+    queryKey: ['open-comprehensive-practice', owner, paperKey],
+    queryFn: async () => {
+      const { id } = await practicePapersApi.start(key)
+      const papers = practicePapersQuery(owner)
+      await queryClient.invalidateQueries({ queryKey: papers.queryKey, refetchType: 'none' })
+      await Promise.all([
+        queryClient.fetchQuery(papers),
+        queryClient.ensureQueryData(practiceAttemptQuery(owner, id)),
+      ])
+      return practicePaperPath(key)
+    },
+    retry: false,
+  }
+}
 
 export function PracticeComprehensivePage() {
   const { paperKey } = useParams()
   const owner = useAuth((state) => state.user?.id)
-  const client = useQueryClient()
   const valid = paperKey === 'all' || /^year-\d{4}$/.test(paperKey ?? '')
-  const key = `comprehensive-${paperKey}`
   const attempt = useQuery({
-    queryKey: ['open-comprehensive-practice', owner, paperKey],
-    queryFn: async () => {
-      await practicePapersApi.start(key)
-      await client.invalidateQueries({ queryKey: practicePapersQuery(owner).queryKey })
-      return practicePaperPath(key)
-    },
+    ...comprehensivePracticeQuery(owner, paperKey),
     enabled: valid,
-    gcTime: 0,
-    retry: false,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
   })
   if (attempt.data) return <Navigate to={attempt.data} replace />

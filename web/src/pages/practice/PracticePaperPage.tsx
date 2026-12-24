@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, useParams, useSearchParams } from 'react-router-dom'
-import { practicePapersQuery } from '../../api/practicePapers'
+import { practicePapersQuery, type PracticeAttemptSummary } from '../../api/practicePapers'
 import { officialPracticePaperKey, practiceMinePath, practiceOfficialListPath, practicePaperKind, practicePaperPath, withSearch } from '../../lib/studyRoutes'
 import { useAuth } from '../../stores/auth'
 import { AttemptContent, PracticePaperState } from './PracticeAttemptPage'
@@ -18,6 +18,12 @@ export function PracticePaperPage() {
   return <PaperContent paperKey={key} round={search.get('round')} />
 }
 
+export function findPaperAttempt(attempts: PracticeAttemptSummary[], paperKey: string, round: string | null) {
+  return attempts.find((item) => item.paperKey === paperKey && (round === null
+    ? item.submittedAt === null
+    : item.submittedAt !== null && String(item.round) === round))
+}
+
 function PaperContent({ paperKey, round }: { paperKey: string; round: string | null }) {
   const userId = useAuth((state) => state.user?.id)
   const papers = useQuery(practicePapersQuery(userId))
@@ -26,9 +32,7 @@ function PaperContent({ paperKey, round }: { paperKey: string; round: string | n
   const backTo = mine ? practiceMinePath : practiceOfficialListPath(kind)
   if (!papers.data) return <PracticePaperState error={papers.error?.message} backTo={backTo} />
 
-  const attempt = papers.data.attempts.find((item) => item.paperKey === paperKey && (round === null
-    ? item.submittedAt === null
-    : item.submittedAt !== null && String(item.round) === round))
+  const attempt = findPaperAttempt(papers.data.attempts, paperKey, round)
   if (attempt) return <AttemptContent key={attempt.id} attempt={attempt} />
   if (round !== null) return <PracticePaperState error="找不到这轮练习结果。" backTo={backTo} />
   return <PracticeOverview key={paperKey} section={mine ? 'mine' : 'official'} paperId={paperKey} kind={kind} />

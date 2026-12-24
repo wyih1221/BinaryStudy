@@ -40,6 +40,19 @@ function formatDrawnAt(value: string) {
   return format(date, 'yyyy-MM-dd HH:mm')
 }
 
+export function fortunePageQuery(userId: number | undefined, searchParams: URLSearchParams) {
+  const level = searchParams.get('level')
+  const keyword = searchParams.get('keyword')?.trim() ?? ''
+  const filters: FortuneListFilters = {
+    level: FORTUNE_LEVELS.find((value) => value === level) ?? '',
+    keyword,
+  }
+  const rawPage = searchParams.get('page')
+  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
+  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
+  return { filters, rawPage, requestedPage, page, options: fortuneListQuery(userId, filters, page) }
+}
+
 export function FortunePage() {
   const contentRef = useReveal()
   const slipRef = useRef<HTMLElement>(null)
@@ -53,20 +66,13 @@ export function FortunePage() {
   const [totalOverride, setTotalOverride] = useState<number | null>(null)
 
   const [searchParams, setSearchParams] = useSearchParams()
-  const level = searchParams.get('level')
-  const keyword = searchParams.get('keyword')?.trim() ?? ''
-  const filters: FortuneListFilters = {
-    level: FORTUNE_LEVELS.find((value) => value === level) ?? '',
-    keyword,
-  }
+  const { filters, rawPage, requestedPage, page, options } = fortunePageQuery(userId, searchParams)
+  const { keyword } = filters
   const [keywordDraft, setKeywordDraft] = useState(keyword)
   const [resetPageAfterDraw, setResetPageAfterDraw] = useState(false)
   const [deletingId, setDeletingId] = useState<number | null>(null)
 
-  const rawPage = searchParams.get('page')
-  const requestedPage = rawPage && /^\d+$/.test(rawPage) ? Math.max(1, Number(rawPage)) : 1
-  const page = Number.isSafeInteger(requestedPage) ? requestedPage : 1
-  const history = useQuery(fortuneListQuery(userId, filters, page))
+  const history = useQuery(options)
   const items = history.data?.items ?? []
   const total = history.data?.total ?? 0
   const totalAll = history.data?.totalAll ?? totalOverride ?? 0

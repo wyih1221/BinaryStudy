@@ -1,5 +1,5 @@
 import { questions } from '../data/questions'
-import type { AnswerRecord } from '../data/types'
+import type { AnswerRecord, Question } from '../data/types'
 import { useAuth } from '../stores/auth'
 import { request, USE_MOCK } from './http'
 
@@ -22,6 +22,7 @@ export interface PracticePaperSettings {
   shuffleOptions?: boolean
   gradingMode?: GradingMode
   showQuestionTags?: boolean
+  provideAnalysis?: boolean
   autoExpandAnalysis?: boolean
 }
 
@@ -58,10 +59,10 @@ export interface PracticeAttempt {
 
 export interface PracticeWrittenGrade {
   model: string
-  parts: { number: number; feedback: string; score?: number; maxScore?: number }[]
   score?: number
   maxScore?: number
   scale?: 'original' | 'percentage'
+  parts: { number: number; feedback: string; score?: number; maxScore?: number }[]
 }
 
 export interface PracticeWrittenAnswer {
@@ -165,8 +166,8 @@ function demoAttempt(data: DemoPapers, id: string) {
 const papersPath = '/api/practice/papers'
 const attemptPath = (id: string) => '/api/practice/attempts/' + encodeURIComponent(id)
 const writtenPath = (id: string, questionId: string) => `${attemptPath(id)}/written/${encodeURIComponent(questionId)}`
-
 const pendingWrittenGrades = new Map<string, Promise<PracticeWrittenGrade>>()
+
 function paperTitle({ key, title }: Pick<PracticePaper, 'key' | 'title'>) {
   return key.startsWith('mixed-year-') ? title.replace(/ · 全部$/, '') : title
 }
@@ -297,9 +298,11 @@ export const practicePapersApi = {
     saveDemo(data)
     return { id }
   },
-  async get(id: string): Promise<PracticeAttempt> {
+  async get(id: string, includeQuestions = false): Promise<PracticeAttempt & { questions?: Question[] }> {
     if (!USE_MOCK) {
-      const attempt = await request<PracticeAttempt>('GET', attemptPath(id))
+      const attempt = await request<PracticeAttempt & { questions?: Question[] }>(
+        'GET', attemptPath(id) + (includeQuestions ? '?includeQuestions=true' : ''),
+      )
       return { ...attempt, paper: { ...attempt.paper, title: paperTitle(attempt.paper) } }
     }
     const attempt = demoAttempt(loadDemo(), id)

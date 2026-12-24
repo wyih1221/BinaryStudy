@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
-import { useDailyStats } from '../../api/stats'
+import { dailyStatsQuery, useDailyStats } from '../../api/stats'
 import { USE_MOCK } from '../../api/http'
 import { DropdownSelect } from '../../components/DropdownSelect'
 import { usePracticeStore } from '../../stores/practice'
@@ -14,7 +15,10 @@ function dateAt(timestamp: number) {
   return new Date(timestamp).toISOString().slice(0, 10)
 }
 
-export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
+export const dashboardRecentStatsQuery = (userId: number, date = statsDate.format(new Date())) =>
+  dailyStatsQuery(userId, { days: 366 }, date)
+
+export function DashboardActivity({ userId, registeredAt }: { userId: number; registeredAt: string }) {
   const today = statsDate.format(new Date())
   const thisYear = Number(today.slice(0, 4))
   const firstYear = Number(statsDate.format(new Date(registeredAt)).slice(0, 4))
@@ -26,7 +30,7 @@ export function DashboardActivity({ registeredAt }: { registeredAt: string }) {
   const [days, setDays] = useState(14)
   const [hovered, setHovered] = useState<{ date: string; x: number; y: number }>()
   const heatmapRef = useRef<HTMLDivElement>(null)
-  const recent = useDailyStats({ days: 366 }, today)
+  const recent = useQuery({ ...dashboardRecentStatsQuery(userId, today), enabled: !USE_MOCK })
   const past = useDailyStats({ year }, today, year !== thisYear)
   const heatmap = year === thisYear ? recent : past
   const answers = usePracticeStore((state) => state.answers)

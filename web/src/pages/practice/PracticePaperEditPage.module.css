@@ -85,7 +85,12 @@
 
 /* 题目编排工具条 */
 .toolsHeader {
-  padding-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -93,19 +98,55 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 24px;
-  padding-top: 10px;
+  gap: 6px 12px;
+  padding-top: 5px;
 }
 
 .arrangeToolGroup {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
-.addSectionBtn {
-  margin-inline-start: auto;
+.arrangeTools > .arrangeToolGroup + .arrangeToolGroup {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.toolButton {
+  gap: 4px;
+  height: 30px;
+  padding-inline: 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.iconToolButton {
+  width: 30px;
+  padding-inline: 0;
+}
+
+.sectionBtns .iconToolButton:focus-visible {
+  outline: 2px solid var(--grape);
+  outline-offset: 1px;
+}
+
+.toolButton svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.chevronUp {
+  transform: rotate(180deg);
+}
+
+.toolLabel {
+  padding-inline-end: 2px;
+  font-size: 12px;
+  color: var(--ink-faint);
+  white-space: nowrap;
 }
 
 .inlineControl {
@@ -126,8 +167,29 @@
   font-size: 12px;
 }
 
+.sortControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 4px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.scoreControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--cream);
+}
+
 .batchPointsInput {
-  width: 60px;
+  width: 48px;
+  height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -145,12 +207,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
 .sectionTitleInput {
-  flex: 1 1 180px;
+  flex: 0 1 180px;
   min-width: 0;
   height: 34px;
   padding: 0 10px;
@@ -170,29 +231,17 @@
 .sectionBtns {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--line);
 }
 
-.miniBtn {
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
+.sectionTools {
+  margin-inline-start: auto;
 }
 
-.miniBtn:hover:not(:disabled) {
-  border-color: var(--grape);
-  color: var(--grape);
-}
-
-.miniBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.sectionTools .arrangeToolGroup {
+  justify-content: flex-end;
 }
 
 .qList {
@@ -314,10 +363,21 @@
 }
 
 .toolsGroup {
+  container: paper-tools / inline-size;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+@container paper-tools (max-width: 495px) {
+  .arrangeTools > .arrangeToolGroup + .arrangeToolGroup {
+    flex-basis: 100%;
+    padding: 5px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
 }
 
 .fieldError {

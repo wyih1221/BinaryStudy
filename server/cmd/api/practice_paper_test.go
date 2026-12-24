@@ -1,9 +1,25 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
+
+func TestPaperSettingsPreserveAnalysisOptOut(t *testing.T) {
+	const input = `{"provideAnalysis":false}`
+	settings, err := unmarshalPaperSettings([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stored) != input {
+		t.Fatalf("expected explicit analysis opt-out to survive serialization, got %s", stored)
+	}
+}
 
 func TestValidatePaperSettings(t *testing.T) {
 	valid := &practicePaperSettings{

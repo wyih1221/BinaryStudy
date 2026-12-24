@@ -37,10 +37,9 @@ export interface DailyStats {
   count: number
 }
 
-export function useDailyStats(range: { days: number } | { year: number }, date: string, enabled = true) {
-  const userId = useAuth((state) => state.user?.id)
+export function dailyStatsQuery(userId: number | undefined, range: { days: number } | { year: number }, date: string) {
   const search = 'days' in range ? 'days=' + range.days : 'year=' + range.year
-  return useQuery({
+  return {
     queryKey: ['stats-daily', userId, search, date],
     queryFn: async () => {
       const { items } = await request<{ items: DailyStats[] }>('GET', '/api/stats/heatmap?' + search)
@@ -49,6 +48,13 @@ export function useDailyStats(range: { days: number } | { year: number }, date: 
       }
       return items
     },
+  }
+}
+
+export function useDailyStats(range: { days: number } | { year: number }, date: string, enabled = true) {
+  const userId = useAuth((state) => state.user?.id)
+  return useQuery({
+    ...dailyStatsQuery(userId, range, date),
     enabled: enabled && !USE_MOCK && userId !== undefined,
   })
 }
