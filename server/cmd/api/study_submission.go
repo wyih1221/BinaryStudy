@@ -433,15 +433,6 @@ func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
 	return nil
 }
 
-func syncReleasedWrongBook(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
-	added, err := upsertWrongBookFromSubmission(ctx, tx, paper, s)
-	if err != nil {
-		return 0, err
-	}
-	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=0 WHERE id=?", s.ID)
-	return added, err
-}
-
 func appendSubmissionWrongs(events []wrongBookEvent, paper studyPaper, s *studySubmission) []wrongBookEvent {
 	source := practiceWrongSource{Key: fmt.Sprintf("class:%d", paper.ID), Title: paper.Title}
 	for index, q := range paper.Questions {
@@ -458,23 +449,27 @@ func appendSubmissionWrongs(events []wrongBookEvent, paper studyPaper, s *studyS
 	return events
 }
 
-func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
+func syncReleasedWrongBook(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (gin.H, error) {
 	// Manual sync reports changed questions, whereas MySQL counts updated rows twice.
+	events := appendSubmissionWrongs(nil, paper, s)
 	added := 0
-	for _, event := range appendSubmissionWrongs(nil, paper, s) {
+	for _, event := range events {
 		res, err := writeWrongEvents(ctx, tx, []wrongBookEvent{event})
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if n > 0 {
 			added++
 		}
 	}
-	return added, nil
+	if _, err := tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=0 WHERE id=?", s.ID); err != nil {
+		return nil, err
+	}
+	return gin.H{"eligible": len(events), "added": added}, nil
 }
 
 func syncSubmissionWrongBook(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -491,11 +486,7 @@ func syncSubmissionWrongBook(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 	if s.ReturnedAt != nil || paper.TotalOnly || !paper.scoresReleased(time.Now()) {
 		return nil, conflictStudy("当前答卷不支持同步逐题结果")
 	}
-	added, err := syncReleasedWrongBook(ctx, tx, paper, &s)
-	if err != nil {
-		return nil, err
-	}
-	return gin.H{"added": added}, nil
+	return syncReleasedWrongBook(ctx, tx, paper, &s)
 }
 
 func writeStudyGrades(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) error {

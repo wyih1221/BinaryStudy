@@ -159,7 +159,7 @@ export const studyApi = {
   returnSubmission: (id: number, reason: string) =>
     request<Submission>('POST', '/api/submissions/' + id + '/return', { reason }),
   syncWrongBook: (id: number) =>
-    request<{ added: number }>('POST', '/api/submissions/' + id + '/sync-wrongbook'),
+    request<{ eligible: number; added: number }>('POST', '/api/submissions/' + id + '/sync-wrongbook'),
 
   classNotices: () => request<ClassNotices>('GET', '/api/me/class-notices'),
   markReminderRead: (id: number) => request<{ read: boolean }>('POST', '/api/me/class-reminders/' + id + '/read'),

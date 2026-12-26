@@ -293,7 +293,7 @@ func TestClassWrongBookRelease(t *testing.T) {
 	call(teacher, "POST", "/classes", `{"name":"release","autoApprove":true}`, 201, &class)
 	path := fmt.Sprintf("/classes/%d", class.ID)
 	defer call(teacher, "DELETE", path, "", 200, nil)
-	for _, scenario := range []string{"delayed", "total", "manual", "returned", "existing", "timeout"} {
+	for _, scenario := range []string{"delayed", "total", "manual", "returned", "existing", "timeout", "correct"} {
 		student := fixtureUser(t, db)
 		t.Run(scenario, func(t *testing.T) {
 			call := fixtureAPI(t, db)
@@ -323,6 +323,9 @@ func TestClassWrongBookRelease(t *testing.T) {
 			wrong := "A"
 			if paper.Questions[0].Answer == wrong {
 				wrong = "B"
+			}
+			if scenario == "correct" {
+				wrong = paper.Questions[0].Answer
 			}
 			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q,"base":[""]}`, wrong), 200, nil)
 			if scenario == "timeout" {
@@ -355,16 +358,33 @@ func TestClassWrongBookRelease(t *testing.T) {
 			} else {
 				check("")
 			}
-			call(student, "POST", sub+"/sync-wrongbook", "", 409, nil)
+			var hidden any
+			call(student, "POST", sub+"/sync-wrongbook", "", 409, &hidden)
+			if hidden != nil {
+				t.Fatalf("sync revealed hidden results: %v", hidden)
+			}
 			exec("UPDATE study_paper SET due_at=UTC_TIMESTAMP(3) WHERE id=?", paper.ID)
+			checkSync := func(eligible, added int) {
+				t.Helper()
+				var result map[string]int
+				call(student, "POST", sub+"/sync-wrongbook", "", 200, &result)
+				if len(result) != 2 || result["eligible"] != eligible || result["added"] != added {
+					t.Fatalf("sync returned %v, want eligible=%d added=%d", result, eligible, added)
+				}
+			}
 			switch scenario {
+			case "correct":
+				checkSync(0, 0)
+				check("")
+				return
 			case "total", "returned":
 				check("")
 				call(student, "POST", sub+"/sync-wrongbook", "", 409, nil)
 				return
 			case "manual":
 				check("")
-				call(student, "POST", sub+"/sync-wrongbook", "", 200, nil)
+				checkSync(1, 1)
+				checkSync(1, 0)
 			case "delayed":
 				exec("CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3),event_at DATETIME(3),source_key VARCHAR(32),source_title VARCHAR(100))")
 				call(student, "GET", "/me/practice", "", 500, nil)

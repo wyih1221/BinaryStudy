@@ -501,9 +501,11 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
 
   async function syncWrong() {
     try {
-      const { added } = await studyApi.syncWrongBook(value.id)
+      const { eligible, added } = await studyApi.syncWrongBook(value.id)
       refreshWrongBook(value.userId)
-      toast(added > 0 ? `已同步 ${added} 道错题到错题本` : '错题均已在错题本中', 'ok')
+      if (eligible === 0) toast('没有可同步的错题，仅支持官方单选题', 'ok')
+      else if (added === 0) toast('可同步的错题均已在错题本中', 'ok')
+      else toast(`已同步 ${added} 道错题到错题本`, 'ok')
     } catch (err) {
       toast(err instanceof Error ? err.message : '同步失败', 'error')
     }
