@@ -302,9 +302,13 @@ export const practicePapersApi = {
   },
   async get(id: string, includeQuestions = false): Promise<PracticeAttempt & { questions?: Question[] }> {
     if (!USE_MOCK) {
-      const attempt = await request<PracticeAttempt & { questions?: Question[] }>(
+      const attempt = await request<PracticeAttempt & { serverNow: number; questions?: Question[] }>(
         'GET', attemptPath(id) + (includeQuestions ? '?includeQuestions=true' : ''),
       )
+      if (attempt.deadlineAt !== null && !attempt.submitted) {
+        if (!Number.isFinite(attempt.serverNow)) throw new Error('无法确认服务器时间，请刷新重试')
+        attempt.deadlineAt = Date.now() + (attempt.deadlineAt - attempt.serverNow)
+      }
       return { ...attempt, paper: { ...attempt.paper, title: paperTitle(attempt.paper) } }
     }
     const attempt = demoAttempt(loadDemo(), id)
@@ -320,6 +324,11 @@ export const practicePapersApi = {
     const data = loadDemo()
     demoAttempt(data, id).position = position
     saveDemo(data)
+  },
+  submitExpired(id: string) {
+    return request<Awaited<ReturnType<typeof practicePapersApi.submit>> | { submitted: false; remainingMs: number }>(
+      'POST', attemptPath(id) + '/submit?automatic=true',
+    )
   },
   async submit(id: string): Promise<{ submitted: true; answers: Record<string, AnswerRecord>; written?: PracticeAttempt['written'] }> {
     if (!USE_MOCK) return request('POST', attemptPath(id) + '/submit')

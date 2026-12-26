@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"binarystudy/server/exambank"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -322,6 +324,21 @@ func randomOfficialQuestions(ctx context.Context, tx *sql.Tx, criteria officialQ
 	return items, nil
 }
 
+// Published papers from before shared material was included need it on read too.
+func includeStudyMaterial(q *paperQuestion) error {
+	const heading = "**第 45 题公共材料**\n\n"
+	if q.OfficialID != "exam-2019-46" || strings.HasPrefix(q.Stem, heading) {
+		return nil
+	}
+	prior, ok := exambank.Lookup("exam-2019-45")
+	material, _, found := strings.Cut(prior.Stem, "请回答下列问题")
+	if !ok || !found {
+		return errors.New("2019 年第 46 题缺少公共材料")
+	}
+	q.Stem = heading + strings.TrimSpace(material) + "\n\n**第 46 题**\n\n" + q.Stem
+	return nil
+}
+
 func snapshotOfficialQuestion(q catalogQuestion) (paperQuestion, error) {
 	result := paperQuestion{
 		Type:       "choice",
@@ -334,6 +351,9 @@ func snapshotOfficialQuestion(q catalogQuestion) (paperQuestion, error) {
 	}
 	if q.Type == "综合题" {
 		result.Type = "comprehensive"
+		if err := includeStudyMaterial(&result); err != nil {
+			return paperQuestion{}, err
+		}
 	}
 	if err := json.Unmarshal(q.Options, &result.Options); err != nil {
 		return paperQuestion{}, err
@@ -373,6 +393,13 @@ func scanStudyPaper(row catalogScanner) (studyPaper, error) {
 	err := row.Scan(&p.ID, &p.ClassID, &p.Title, &p.Kind, &p.DueAt, &p.DurationMinutes, &p.AttemptLimit, &p.ReleaseMode, &p.ShowAnalysis, &p.TotalOnly, &p.TotalPoints, &questions)
 	if err == nil {
 		err = json.Unmarshal(questions, &p.Questions)
+		if err == nil {
+			for i := range p.Questions {
+				if err = includeStudyMaterial(&p.Questions[i]); err != nil {
+					return p, err
+				}
+			}
+		}
 	}
 	p.DueAt = p.DueAt.UTC()
 	return p, err

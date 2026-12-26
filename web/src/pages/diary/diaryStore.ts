@@ -72,6 +72,7 @@ export interface Draft {
   legacyKey?: string
   id: string
   at: number | null
+  baseUpdatedAt?: string
   title: string
   body: string
   date: string

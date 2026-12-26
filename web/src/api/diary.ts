@@ -99,7 +99,7 @@ export const diaryApi = {
   create(input: DiaryInput) {
     return request<DiaryEntryDto>('POST', '/api/diary/entries', input)
   },
-  update(id: number, input: DiaryInput) {
+  update(id: number, input: DiaryInput & { baseUpdatedAt: string | undefined }) {
     return request<DiaryEntryDto>('PATCH', `/api/diary/entries/${id}`, input)
   },
   remove(id: number) {

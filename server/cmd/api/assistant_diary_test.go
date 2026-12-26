@@ -50,7 +50,8 @@ func TestAssistantDiaryLifecycle(t *testing.T) {
 	}
 	path := fmt.Sprintf("/%d", saved.Data.ID)
 	call(other, "DELETE", path, "", 404)
-	call(owner, "PATCH", path, strings.Replace(body, "09:30", "21:15", 1), 200)
+	update := fmt.Sprintf(`{"baseUpdatedAt":%q,%s`, saved.Data.UpdatedAt.Format(time.RFC3339Nano), body[1:])
+	call(owner, "PATCH", path, strings.Replace(update, "09:30", "21:15", 1), 200)
 	call(owner, "DELETE", path, "", 200)
 	call(other, "POST", path+"/restore", "", 404)
 	if !strings.Contains(call(owner, "POST", path+"/restore", "", 200), "21:15") {

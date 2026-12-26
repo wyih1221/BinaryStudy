@@ -93,6 +93,7 @@ function entryToDraft(dto: DiaryEntryDto): Draft {
   return {
     id: String(dto.id),
     at: dto.id,
+    baseUpdatedAt: dto.updatedAt,
     title: dto.title,
     body: dto.body,
     date: dto.date,
@@ -139,6 +140,7 @@ function DiaryEditorForm() {
   }, [diaryList.data])
   const [touched, setTouched] = useState(false)
   const [loadingPhotos, setLoadingPhotos] = useState(false)
+  const [conflict, setConflict] = useState<DiaryEntryDto>()
   const [saving, setSaving] = useState(false)
   const [mobilePane, setMobilePane] = useState<'source' | 'preview'>('source')
   const [photoTick, setPhotoTick] = useState(0)
@@ -422,7 +424,7 @@ function DiaryEditorForm() {
     if (view.dom.getClientRects().length) view.focus()
   }
 
-  async function save(proceed?: () => void) {
+  async function save(proceed?: () => void, copy = false) {
     if (loadingPhotos || saveTask.current) return
     if (!validDiaryDay(form.date)) {
       toast('请选择有效的笔记日期', 'error')
@@ -460,7 +462,11 @@ function DiaryEditorForm() {
         tags: [...new Set(form.tags.map((tag) => tag.trim()).filter(Boolean))],
         photos,
       }
-      const saved = form.at ? await diaryApi.update(form.at, input) : await diaryApi.create(input)
+      const saved = form.at && !copy
+        ? await diaryApi.update(form.at, { ...input, baseUpdatedAt: form.baseUpdatedAt })
+        : await diaryApi.create(input)
+      queryClient.setQueryData(diaryDetailQuery(userId, saved.id).queryKey, saved)
+      setConflict(undefined)
       finished.current = true
       clearDraft(form.id, form.at)
       void queryClient.invalidateQueries({ queryKey: ['diary', userId], refetchType: 'none' })
@@ -478,6 +484,13 @@ function DiaryEditorForm() {
         navigate(notePath, { replace: true })
       }
     } catch (error) {
+      if (error instanceof ApiError && error.code === 40913) {
+        blocker.reset?.()
+        const latestEntry = error.data as DiaryEntryDto
+        queryClient.setQueryData(diaryDetailQuery(userId, latestEntry.id).queryKey, latestEntry)
+        setConflict(latestEntry)
+        return
+      }
       toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
     } finally {
       saveTask.current = false
@@ -671,6 +684,16 @@ function DiaryEditorForm() {
         </div>
       </div>
 
+      {conflict && (
+        <Modal open title="笔记版本冲突" onClose={() => { if (!saving) setConflict(undefined) }} footer={<>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={saving} onClick={() => setConflict(undefined)}>继续编辑</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={saving} onClick={() => void save(undefined, true)}>另存为副本</button>
+        </>}>
+          <p role="alert">原笔记已保留。你可以将当前编辑的内容另存为新笔记。</p>
+          <label>服务器版本<textarea className="bh-input" readOnly rows={4} value={conflict.title + '\n' + conflict.body} /></label>
+          <label>当前编辑<textarea className="bh-input" readOnly rows={4} value={form.title + '\n' + form.body} /></label>
+        </Modal>
+      )}
       {isSavedEntry ? (
         <UnsavedChangesDialog
           open={blocker.state === 'blocked'}

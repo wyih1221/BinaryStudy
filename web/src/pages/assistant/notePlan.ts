@@ -357,7 +357,9 @@ export async function executePlan(item: Target, plan: NotePlan, files: File[], i
     return '/notes/drafts/' + encodeURIComponent(item.id)
   }
   const id = draft ? item.at : item.id
-  const saved = id === null ? await diaryApi.create(input) : await diaryApi.update(id, input)
+  const saved = id === null ? await diaryApi.create(input) : await diaryApi.update(id, {
+    ...input, baseUpdatedAt: draft ? item.baseUpdatedAt : item.updatedAt,
+  })
   if (draft && plan.action === 'publish' && readDrafts().some(d => d.id === item.id && d.savedAt === item.savedAt)) {
     if (!clearDraft(item.id)) throw new Error('笔记已发布，但本机草稿未清除，请勿重复发布')
   }

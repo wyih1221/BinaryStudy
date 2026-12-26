@@ -66,6 +66,7 @@ type practiceAttempt struct {
 	QuestionIDs []string                         `json:"questionIds"`
 	Position    int                              `json:"position"`
 	Submitted   bool                             `json:"submitted"`
+	ServerNow   int64                            `json:"serverNow"`
 	DeadlineAt  *int64                           `json:"deadlineAt"`
 	Written     map[string]practiceWrittenAnswer `json:"written,omitempty"`
 }
@@ -759,6 +760,7 @@ func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 	if minutes := attempt.Paper.TimeLimitMinutes; minutes != nil {
 		deadline := started.Add(time.Duration(*minutes) * time.Minute).UnixMilli()
 		attempt.DeadlineAt = &deadline
+		attempt.ServerNow = time.Now().UnixMilli()
 	}
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
 	if err == nil && !attempt.Submitted && settings != nil && settings.GradingMode == "after_submit" {
@@ -872,16 +874,25 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 	var submitted bool
 	var gradingMode string
 	var source practiceWrongSource
+	var deadline sql.NullTime
 	err := tx.QueryRowContext(ctx,
-		"SELECT submitted_at IS NOT NULL,paper_key,paper_title, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant') "+
+		"SELECT submitted_at IS NOT NULL,TIMESTAMPADD(MINUTE,time_limit_minutes,started_at),paper_key,paper_title, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant') "+
 			"FROM practice_attempt WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE",
 		id, userID,
-	).Scan(&submitted, &source.Key, &source.Title, &gradingMode)
+	).Scan(&submitted, &deadline, &source.Key, &source.Title, &gradingMode)
 	if err != nil {
 		return nil, err
 	}
 	if !submitted {
 		now := time.Now().UTC().Truncate(time.Millisecond)
+		if c.Query("automatic") == "true" {
+			if !deadline.Valid {
+				return nil, invalidStudy("此轮练习未设置时限")
+			}
+			if now.Before(deadline.Time) {
+				return gin.H{"submitted": false, "remainingMs": deadline.Time.Sub(now).Milliseconds()}, nil
+			}
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE practice_attempt SET submitted_at=? WHERE id=?", now, id); err != nil {
 			return nil, err
 		}

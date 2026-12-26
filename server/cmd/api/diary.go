@@ -51,15 +51,16 @@ type diaryEntry struct {
 }
 
 type diaryInput struct {
-	Title      string       `json:"title"`
-	Body       string       `json:"body"`
-	Date       string       `json:"date"`
-	EntryTime  string       `json:"time"`
-	Paper      string       `json:"paper"`
-	PaperColor string       `json:"paperColor"`
-	Mood       string       `json:"mood"`
-	Tags       []string     `json:"tags"`
-	Photos     []diaryPhoto `json:"photos"`
+	BaseUpdatedAt time.Time    `json:"baseUpdatedAt"`
+	Title         string       `json:"title"`
+	Body          string       `json:"body"`
+	Date          string       `json:"date"`
+	EntryTime     string       `json:"time"`
+	Paper         string       `json:"paper"`
+	PaperColor    string       `json:"paperColor"`
+	Mood          string       `json:"mood"`
+	Tags          []string     `json:"tags"`
+	Photos        []diaryPhoto `json:"photos"`
 }
 
 type diaryInputError string
@@ -336,13 +337,30 @@ func diaryUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
-	return updateDiaryEntry(ctx, db, owner, id, input)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	current, err := scanDiaryEntry(tx.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=? AND deleted_at IS NULL FOR UPDATE", id, owner))
+	if err != nil {
+		return nil, err
+	}
+	if !current.UpdatedAt.Equal(input.BaseUpdatedAt) {
+		c.JSON(http.StatusConflict, response{Code: 40913, Message: "笔记已在其他地方更新", Data: current})
+		return nil, nil
+	}
+	saved, err := updateDiaryEntry(ctx, tx, owner, id, input)
+	if err != nil {
+		return nil, err
+	}
+	return saved, tx.Commit()
 }
 
 func updateDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, input diaryInput) (diaryEntry, error) {
 	tags, _ := json.Marshal(input.Tags)
 	photos, _ := json.Marshal(input.Photos)
-	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
+	result, err := db.ExecContext(ctx, "UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,paper=?,paper_color=?,mood=?,tags=?,photos=?,updated_at=GREATEST(UTC_TIMESTAMP(3),updated_at + INTERVAL 1000 MICROSECOND) WHERE id=? AND owner_id=? AND deleted_at IS NULL",
 		input.Title, input.Body, input.Date, nullIfEmpty(input.EntryTime), input.Paper, nullIfEmpty(input.PaperColor), input.Mood, tags, photos, id, owner)
 	if err != nil {
 		return diaryEntry{}, err

@@ -783,7 +783,17 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
         }
         updateAttempt?.({ submitted: true, answers: graded })
       } else {
-        const result = await submitPracticePaper(attemptId)
+        const result = expired && !USE_MOCK
+          ? await practicePapersApi.submitExpired(attemptId)
+          : await submitPracticePaper(attemptId)
+        if (!result.submitted) {
+          const current = Date.now()
+          autoSubmitRequested.current = false
+          setNow(current)
+          updateAttempt?.({ deadlineAt: current + result.remainingMs })
+          setSubmitOpen(false)
+          return
+        }
         markSubmitted()
         updateAttempt?.(result)
       }
@@ -791,6 +801,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       if (!preview && !USE_MOCK && token) void loadPracticeSnapshot().catch(() => toast('练习记录刷新失败，请稍后刷新页面', 'error'))
       setSubmitOpen(false)
     } catch (error) {
+      if (expired) setSubmitOpen(true)
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
@@ -812,7 +823,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     if (!expired || submitted || busy || autoSubmitRequested.current) return
     autoSubmitRequested.current = true
     setMobileSheetOpen(false)
-    setSubmitOpen(true)
+    setSubmitOpen(false)
     void submitAttempt()
   }, [expired, submitted, busy, submitAttempt])
 
@@ -942,7 +953,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
               {scoreSummary && ` · 选择题得分 ${scoreSummary.earnedPoints} / ${scoreSummary.totalPoints} 分`}
             </p>}
             {!submitted && remaining !== null && (
-              expired ? <p className="bh-prac-sub" role="status">练习时间已到{submitting ? '，正在自动交卷…' : '，请交卷查看结果'}</p>
+              expired ? <p className="bh-prac-sub" role="status">{submitting ? '正在确认交卷时间…' : '请确认交卷状态'}</p>
                 : <p className="bh-prac-sub" role="timer">剩余时间 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
             )}
           </div>
@@ -1286,7 +1297,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
       >
         <div className="bh-result">
           {autoSubmitRequested.current && <p role="status">
-            {submitted ? '练习时间已到，已自动交卷。' : submitting ? '练习时间已到，正在自动交卷…' : '练习时间已到，请重试交卷。'}
+            {submitting ? '正在确认交卷时间…' : '交卷状态未确认，请重试。'}
           </p>}
           {hasWrittenQuestions ? (
             <>

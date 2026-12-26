@@ -143,7 +143,9 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 		}
 	}
 	stale := notePlan(owner, "active", "delete", fmt.Sprint(a.ID), "")
-	call(owner, "PATCH", fmt.Sprintf("/api/diary/entries/%d", a.ID), `{"title":"Changed outside assistant","body":"original","date":"2026-12-23","paper":"cream"}`, http.StatusOK, nil)
+	var current diaryEntry
+	call(owner, "GET", fmt.Sprintf("/api/diary/entries/%d", a.ID), "", http.StatusOK, &current)
+	call(owner, "PATCH", fmt.Sprintf("/api/diary/entries/%d", a.ID), fmt.Sprintf(`{"baseUpdatedAt":%q,"title":"Changed outside assistant","body":"original","date":"2026-12-23","paper":"cream"}`, current.UpdatedAt.Format(time.RFC3339Nano)), http.StatusOK, nil)
 	if item := confirm(owner, owner, stale, "confirm", http.StatusOK).ScheduleChanges.Items[0]; item.Status != "failed" {
 		t.Fatalf("stale delete applied: %+v", item)
 	}
