@@ -330,15 +330,74 @@ func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s 
 	if err := writeStudyGrades(ctx, tx, paper, s); err != nil {
 		return err
 	}
+	if paper.TotalOnly {
+		return nil
+	}
 	var auto bool
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", s.UserID).Scan(&auto); err != nil {
 		return err
 	}
 	if auto {
+		if !paper.scoresReleased(now) {
+			_, err := tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=1 WHERE id=?", s.ID)
+			return err
+		}
 		_, err := upsertWrongBookFromSubmission(ctx, tx, paper, s)
 		return err
 	}
 	return nil
+}
+
+func (paper studyPaper) scoresReleased(now time.Time) bool {
+	return paper.ReleaseMode == "immediate" || !now.Before(paper.DueAt)
+}
+
+// Consume only submissions queued at hand-in. Reopening the wrong book must not
+// recreate items the student has since removed.
+func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
+	type pending struct {
+		submission studySubmission
+		paper      studyPaper
+	}
+	var ready []pending
+	err := scanPracticeRows(ctx, tx, `SELECT s.id,s.answers,p.questions FROM study_submission s
+		JOIN study_paper p ON p.id=s.paper_id
+		WHERE s.user_id=? AND s.wrong_book_pending=1 AND s.returned_at IS NULL
+		AND p.total_only=0 AND (p.release_mode='immediate' OR p.due_at<=UTC_TIMESTAMP(3))
+		ORDER BY s.submitted_at,s.id FOR UPDATE`, func(rows *sql.Rows) error {
+		var item pending
+		item.submission.UserID = owner
+		var answers, questions []byte
+		if err := rows.Scan(&item.submission.ID, &answers, &questions); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(answers, &item.submission.Answers); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(questions, &item.paper.Questions); err != nil {
+			return err
+		}
+		ready = append(ready, item)
+		return nil
+	}, owner)
+	if err != nil {
+		return err
+	}
+	for i := range ready {
+		if _, err := syncReleasedWrongBook(ctx, tx, ready[i].paper, &ready[i].submission); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncReleasedWrongBook(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
+	added, err := upsertWrongBookFromSubmission(ctx, tx, paper, s)
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=0 WHERE id=?", s.ID)
+	return added, err
 }
 
 func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
@@ -380,7 +439,10 @@ func syncSubmissionWrongBook(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 	if s.SubmittedAt == nil {
 		return nil, conflictStudy("交卷后才能同步错题本")
 	}
-	added, err := upsertWrongBookFromSubmission(ctx, tx, paper, &s)
+	if s.ReturnedAt != nil || paper.TotalOnly || !paper.scoresReleased(time.Now()) {
+		return nil, conflictStudy("当前答卷不支持同步逐题结果")
+	}
+	added, err := syncReleasedWrongBook(ctx, tx, paper, &s)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +552,7 @@ func returnStudySubmission(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	s.ReturnedAt = &now
 	s.ReturnReason = reason
-	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET returned_at=?,return_reason=? WHERE id=?", now, reason, s.ID)
+	_, err = tx.ExecContext(ctx, "UPDATE study_submission SET returned_at=?,return_reason=?,wrong_book_pending=0 WHERE id=?", now, reason, s.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +690,7 @@ func studySubmissionAIGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool
 }
 
 func submissionView(s studySubmission, paper studyPaper, admin bool, now time.Time) gin.H {
-	visible := s.SubmittedAt != nil && (admin || paper.ReleaseMode == "immediate" || !now.Before(paper.DueAt))
+	visible := s.SubmittedAt != nil && (admin || paper.scoresReleased(now))
 	state := "in_progress"
 	if s.ReturnedAt != nil {
 		state = "returned"
@@ -653,7 +715,7 @@ func submissionView(s studySubmission, paper studyPaper, admin bool, now time.Ti
 		"answers":      s.Answers,
 		"totalPoints":  scorePoints,
 	}
-	if visible || s.ReturnedAt != nil {
+	if visible {
 		result["score"] = s.Score
 		if admin || !paper.TotalOnly {
 			result["grades"] = s.Grades

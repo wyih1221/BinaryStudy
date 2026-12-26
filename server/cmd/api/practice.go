@@ -91,6 +91,9 @@ func practiceEndpoint(db *sql.DB, secret []byte, action practiceAction) gin.Hand
 		query := "SELECT 1 FROM " + userTable + " WHERE id=? AND session_version=? AND deleted_at IS NULL"
 		if action != nil {
 			query += " FOR UPDATE"
+		} else {
+			// Defer the snapshot until concurrent releases have finished.
+			query += " FOR SHARE"
 		}
 		var active int
 		if err = tx.QueryRowContext(ctx, query, id, version).Scan(&active); err != nil {
@@ -98,7 +101,12 @@ func practiceEndpoint(db *sql.DB, secret []byte, action practiceAction) gin.Hand
 			return
 		}
 		var change practiceChange
-		if action != nil {
+		if action == nil {
+			if err = releaseStudyWrongBook(ctx, tx, id); err != nil {
+				accountFailure(c, err)
+				return
+			}
+		} else {
 			if err = action(c, ctx, tx, id, &change); err != nil {
 				accountFailure(c, err)
 				return

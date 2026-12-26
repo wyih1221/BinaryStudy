@@ -77,7 +77,12 @@ func TestSubmissionViewReturnedAndFeedbacks(t *testing.T) {
 	if view["returnReason"] != "步骤不完整，请补全" {
 		t.Fatalf("expected returnReason, got %v", view["returnReason"])
 	}
-	if _, ok := view["feedbacks"]; !ok {
+	for _, key := range []string{"score", "grades", "feedbacks", "analysis"} {
+		if _, ok := view[key]; ok {
+			t.Fatalf("returned submission exposed %s before release", key)
+		}
+	}
+	if _, ok := submissionView(s, paper, false, future)["feedbacks"]; !ok {
 		t.Fatalf("expected feedbacks visible on returned submission")
 	}
 }

@@ -180,6 +180,9 @@ func updateStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	}
 	oldDue := paper.DueAt
 	if in.DueAt != nil {
+		if in.DueAt.Before(oldDue) {
+			return nil, invalidStudy("已发布任务的截止时间只能延后")
+		}
 		paper.DueAt = in.DueAt.UTC()
 	}
 	if in.AttemptLimit != nil {

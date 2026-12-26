@@ -185,6 +185,7 @@ async function preloadRoute(url: URL) {
     const practiceReady = route?.practice && !historyResult && !catalogReady
       ? loadPractice(token) : Promise.resolve()
     tasks.push(practiceReady)
+    if (page.Page === MistakesPage && catalogReady) tasks.push(loadPracticeSnapshot())
     if (historyResult && !catalogReady) {
       void queryClient.prefetchQuery({
         queryKey: ['practice-review-snapshot', user.id],

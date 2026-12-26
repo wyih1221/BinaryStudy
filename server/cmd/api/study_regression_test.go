@@ -115,6 +115,14 @@ func TestClassJoinDeadlineAndAnalytics(t *testing.T) {
 		call(second, "POST", p+"/submissions", "", 200, &done)
 		sub := func(id int64) string { return fmt.Sprintf("/submissions/%d", id) }
 		call(second, "POST", sub(done.ID)+"/submit", "", 200, nil)
+		for _, earlier := range []time.Time{due.Add(-time.Minute), time.Now().Add(-time.Minute)} {
+			call(teacher, "PATCH", p, fmt.Sprintf(`{"dueAt":%q}`, earlier.Format(time.RFC3339)), 400, nil)
+		}
+		var unchanged studyPaper
+		call(teacher, "GET", p, "", 200, &unchanged)
+		if !unchanged.DueAt.Equal(due) {
+			t.Fatal("deadline changed after rejected edit")
+		}
 		call(teacher, "PATCH", p, fmt.Sprintf(`{"dueAt":%q}`, extended.Format(time.RFC3339)), 200, nil)
 		call(first, "GET", sub(active.ID), "", 200, &active)
 		call(second, "GET", sub(done.ID), "", 200, &done)
@@ -268,6 +276,99 @@ func TestClassWrongBookFailureRollsBackSubmission(t *testing.T) {
 	var chosen string
 	if err := db.QueryRow("SELECT chosen FROM wrong_book WHERE user_id=? AND question_id='exam-2009-02'", student).Scan(&chosen); err != nil || chosen != wrong || attempt.SubmittedAt == nil {
 		t.Fatalf("incorrect result on retry: chosen=%q, submitted=%v, err=%v", chosen, attempt.SubmittedAt, err)
+	}
+}
+
+func TestClassWrongBookRelease(t *testing.T) {
+	db := isolatedDB(t)
+	db.SetMaxOpenConns(1)
+	teacher := fixtureUser(t, db)
+	call := fixtureAPI(t, db)
+	var class struct{ ID int64 }
+	call(teacher, "POST", "/classes", `{"name":"release","autoApprove":true}`, 201, &class)
+	path := fmt.Sprintf("/classes/%d", class.ID)
+	defer call(teacher, "DELETE", path, "", 200, nil)
+	for _, scenario := range []string{"delayed", "total", "manual", "returned", "existing", "timeout"} {
+		student := fixtureUser(t, db)
+		t.Run(scenario, func(t *testing.T) {
+			call := fixtureAPI(t, db)
+			call(student, "POST", path+"/join", "{}", 200, nil)
+			mode := "after_due"
+			if scenario == "total" {
+				mode = "immediate"
+			}
+			const qid = "exam-2009-02"
+			var paper studyPaper
+			call(teacher, "POST", "/papers", fmt.Sprintf(`{"title":"release","kind":"homework","classId":%d,"dueAt":%q,"attemptLimit":1,"releaseMode":%q,"totalOnly":%t,"showAnalysis":true,"questions":[{"officialId":%q,"points":10}]}`, class.ID, time.Now().Add(time.Hour).Format(time.RFC3339), mode, scenario == "total", qid), 201, &paper)
+			var attempt studySubmission
+			call(student, "POST", fmt.Sprintf("/papers/%d/submissions", paper.ID), "", 200, &attempt)
+			sub := fmt.Sprintf("/submissions/%d", attempt.ID)
+			exec := func(query string, args ...any) {
+				t.Helper()
+				if _, err := db.Exec(query, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "manual" {
+				exec("INSERT INTO user_setting(user_id,wrongbook_auto) VALUES (?,0) ON DUPLICATE KEY UPDATE wrongbook_auto=0", student)
+			}
+			if scenario == "existing" {
+				exec("INSERT INTO wrong_book(user_id,question_id,chosen,created_at) VALUES (?,?,'D',UTC_TIMESTAMP(3))", student, qid)
+			}
+			wrong := "A"
+			if paper.Questions[0].Answer == wrong {
+				wrong = "B"
+			}
+			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q}`, wrong), 200, nil)
+			if scenario == "timeout" {
+				exec("UPDATE study_submission SET expires_at=UTC_TIMESTAMP(3) WHERE id=?", attempt.ID)
+				call(student, "GET", sub, "", 200, nil)
+			} else {
+				call(student, "POST", sub+"/submit", "", 200, nil)
+			}
+			if scenario == "returned" {
+				call(teacher, "POST", sub+"/return", "{}", 200, nil)
+			}
+			var view map[string]any
+			call(student, "GET", sub, "", 200, &view)
+			if view["grades"] != nil || view["analysis"] != nil || (view["score"] != nil) != (scenario == "total") {
+				t.Fatalf("incorrect release: %v", view)
+			}
+			check := func(want string) {
+				t.Helper()
+				var snapshot practiceSnapshot
+				call(student, "GET", "/me/practice", "", 200, &snapshot)
+				if want == "" && len(snapshot.Wrong) == 0 {
+					return
+				}
+				if len(snapshot.Wrong) != 1 || snapshot.Wrong[0].Pick != want || snapshot.Wrong[0].ID != qid {
+					t.Fatalf("wrong book: %+v, want %q", snapshot.Wrong, want)
+				}
+			}
+			if scenario == "existing" {
+				check("D")
+			} else {
+				check("")
+			}
+			call(student, "POST", sub+"/sync-wrongbook", "", 409, nil)
+			exec("UPDATE study_paper SET due_at=UTC_TIMESTAMP(3) WHERE id=?", paper.ID)
+			switch scenario {
+			case "total", "returned":
+				check("")
+				call(student, "POST", sub+"/sync-wrongbook", "", 409, nil)
+				return
+			case "manual":
+				check("")
+				call(student, "POST", sub+"/sync-wrongbook", "", 200, nil)
+			case "delayed":
+				exec("CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3))")
+				call(student, "GET", "/me/practice", "", 500, nil)
+				exec("DROP TEMPORARY TABLE wrong_book")
+			}
+			check(wrong)
+			call(student, "DELETE", "/wrongbook/"+qid, "", 200, nil)
+			check("")
+		})
 	}
 }
 

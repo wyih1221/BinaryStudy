@@ -51,7 +51,9 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
   const [editLimit, setEditLimit] = useState('1')
   const [editBusy, setEditBusy] = useState(false)
   const limit = Number(editLimit)
-  const canEdit = editTitle.trim() !== '' && Number.isFinite(Date.parse(editDue)) &&
+  const originalDue = editing && toLocalDatetimeInput(editing.dueAt)
+  const shortened = Boolean(originalDue && editDue && editDue < originalDue)
+  const canEdit = editTitle.trim() !== '' && Number.isFinite(Date.parse(editDue)) && !shortened &&
     Number.isInteger(limit) && limit >= 1 && limit <= 10
   const [reminding, setReminding] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -107,7 +109,7 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     try {
       await studyApi.updatePaper(paperId, {
         title: editTitle.trim() === editing.title ? undefined : editTitle.trim(),
-        dueAt: editDue === toLocalDatetimeInput(editing.dueAt) ? undefined : new Date(editDue).toISOString(),
+        dueAt: editDue === originalDue ? undefined : new Date(editDue).toISOString(),
         attemptLimit: limit === editing.attemptLimit ? undefined : limit,
       })
       toast('任务已更新', 'ok')
@@ -387,7 +389,8 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
             <input className="bh-input" maxLength={100} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
           </label>
           <label className={styles.field}>截止时间
-            <input className="bh-input" type="datetime-local" required value={editDue} onChange={(e) => setEditDue(e.target.value)} />
+            <input className="bh-input" type="datetime-local" required min={originalDue} aria-invalid={shortened} value={editDue} onChange={(e) => setEditDue(e.target.value)} />
+            {shortened && <span className={styles.error} role="alert">已发布任务的截止时间只能延后</span>}
           </label>
           <label className={styles.field}>允许提交次数
             <input className="bh-input" type="number" required min={1} max={10} aria-invalid={!Number.isInteger(limit) || limit < 1 || limit > 10} value={editLimit} onChange={(e) => setEditLimit(e.target.value)} />
@@ -518,7 +521,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
           {manager && submitted && !value.returnedAt && (
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setReturnOpen(true)}>打回重做</button>
           )}
-          {!manager && submitted && (
+          {!manager && submitted && !value.returnedAt && value.grades != null && (
             <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void syncWrong()}>错题同步到错题本</button>
           )}
         </div>
