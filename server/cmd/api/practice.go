@@ -459,6 +459,12 @@ func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 }
 
 func deletePracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID string) (sql.Result, error) {
+	// Keep the clear even when the older class submission has not been released yet.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO wrong_book_clear(user_id,question_id,cleared_at)
+        SELECT ?,id,UTC_TIMESTAMP(3) FROM practice_question WHERE id=?
+        ON DUPLICATE KEY UPDATE cleared_at=GREATEST(cleared_at,UTC_TIMESTAMP(3))`, userID, questionID); err != nil {
+		return nil, err
+	}
 	return tx.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id=?", userID, questionID)
 }
 

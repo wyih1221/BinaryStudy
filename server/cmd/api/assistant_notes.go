@@ -24,6 +24,7 @@ type assistantNoteGrant struct {
 	draftEntryIDs                []int64
 	traceID                      string
 	reads                        sync.Map
+	calendarNoteIDs              sync.Map // Ordered IDs per date range for this conversation turn.
 }
 
 type assistantNoteQuery struct {

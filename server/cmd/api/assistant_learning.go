@@ -154,7 +154,7 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 		if err != nil {
 			return nil, err
 		}
-		return queryLearningCatalog(ctx, tx, query, "library", practiceSnapshot{Favorites: favorites})
+		return queryLearningCatalog(ctx, tx, owner, query, "library", practiceSnapshot{Favorites: favorites})
 	default:
 		return nil, invalidStudy("未知题库操作")
 	}
@@ -167,7 +167,7 @@ func queryLearningPractice(ctx context.Context, tx *sql.Tx, owner int64, query l
 		if err != nil {
 			return nil, err
 		}
-		return queryLearningCatalog(ctx, tx, query, query.Operation, snapshot)
+		return queryLearningCatalog(ctx, tx, owner, query, query.Operation, snapshot)
 	case "papers":
 		return readPracticePapers(ctx, tx, owner)
 	case "paper":
@@ -318,21 +318,43 @@ type learningQuestionRow struct {
 	Wrong     *practiceWrong  `json:"wrongbook,omitempty"`
 }
 
-func queryLearningCatalog(ctx context.Context, tx *sql.Tx, query learningQuery, mode string, practice practiceSnapshot) (any, error) {
+func queryLearningCatalog(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery, mode string, practice practiceSnapshot) (any, error) {
 	where := catalogScope
 	if mode != "library" {
 		// Historical questions can refer to legacy IDs outside the official catalogue.
 		where = "1=1"
+	}
+	wrong := make(map[string]practiceWrong, len(practice.Wrong))
+	for _, item := range practice.Wrong {
+		wrong[item.ID] = item
+	}
+	if mode == "wrongbook" {
+		// The assistant grant is read-only. Preview the same release as a web snapshot.
+		events, _, err := pendingStudyWrongs(ctx, tx, owner, false)
+		if err != nil {
+			return nil, err
+		}
+		events, err = filterStudyWrongs(ctx, tx, events, false)
+		if err != nil {
+			return nil, err
+		}
+		now := time.Now().UnixMilli()
+		for _, event := range events {
+			item, found := wrong[event.questionID]
+			if !found {
+				item = practiceWrong{ID: event.questionID, At: now}
+			}
+			if event.at.UnixMilli() > item.EventAt {
+				item.Pick, item.EventAt, item.Source = event.pick, event.at.UnixMilli(), &event.source
+				wrong[event.questionID] = item
+			}
+		}
 	}
 	rows, err := tx.QueryContext(ctx, catalogSelect+" WHERE "+where)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	wrong := make(map[string]practiceWrong, len(practice.Wrong))
-	for _, item := range practice.Wrong {
-		wrong[item.ID] = item
-	}
 	favorites := make(map[string]bool, len(practice.Favorites))
 	for _, id := range practice.Favorites {
 		favorites[id] = true

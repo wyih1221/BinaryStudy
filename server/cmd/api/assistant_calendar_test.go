@@ -26,8 +26,9 @@ func TestScheduleRangeIncludesBothEndpoints(t *testing.T) {
 func TestCalendarNotePages(t *testing.T) {
 	db := isolatedDB(t)
 	owner := fixtureUser(t, db)
+	grant := &assistantNoteGrant{owner: owner}
 	query := func(body string) (any, error) {
-		return handleAssistantCalendar(t.Context(), db, &assistantNoteGrant{owner: owner}, io.NopCloser(strings.NewReader(body)))
+		return handleAssistantCalendar(t.Context(), db, grant, io.NopCloser(strings.NewReader(body)))
 	}
 	if _, err := query(`{"from":"2026-01-01","to":"2026-02-01"}`); err == nil {
 		t.Error("accepted 32 calendar days")
@@ -64,6 +65,21 @@ func TestCalendarNotePages(t *testing.T) {
 		VALUES (?,'last','','2026-01-31',JSON_ARRAY(),JSON_ARRAY())`, owner); err != nil {
 		t.Fatal(err)
 	}
+	grant = &assistantNoteGrant{owner: owner}
 	check(month, 100, true)
-	check(`{"from":"2026-01-01","to":"2026-01-31","page":2}`, 1, false)
+	const page2 = `{"from":"2026-01-01","to":"2026-01-31","page":2}`
+	if _, err := db.Exec(`INSERT INTO diary_entry(owner_id,title,body,entry_date,tags,photos) VALUES (?,'new','','2026-01-01',JSON_ARRAY(),JSON_ARRAY())`, owner); err != nil {
+		t.Fatal(err)
+	}
+	check(page2, 1, false)
+	if _, err := db.Exec("UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3) WHERE owner_id=? AND title IN ('note 3','note 4')", owner); err != nil {
+		t.Fatal(err)
+	}
+	check(page2, 1, false)
+	if _, err := db.Exec("UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3) WHERE owner_id=? AND title='last'", owner); err != nil {
+		t.Fatal(err)
+	}
+	check(page2, 0, false)
+	grant = &assistantNoteGrant{owner: owner}
+	check(month, 99, false)
 }

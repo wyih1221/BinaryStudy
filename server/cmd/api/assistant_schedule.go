@@ -825,18 +825,32 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 	}
 
 	const pageSize = 100
-	rows, err := db.QueryContext(
-		ctx,
-		`SELECT id, title, entry_date, COALESCE(entry_time, ''), mood, tags
-		FROM diary_entry
-		WHERE owner_id=? AND deleted_at IS NULL AND entry_date>=? AND entry_date<=?
-		ORDER BY entry_date ASC, id DESC LIMIT ? OFFSET ?`,
-		grant.owner, from, to, pageSize+1, (req.Page-1)*pageSize,
-	)
-	if err != nil {
-		return nil, err
+	// Freeze page membership for this grant. Recheck ownership and visibility on every read.
+	key := [2]string{from, to}
+	value, ok := grant.calendarNoteIDs.Load(key)
+	if !ok {
+		rows, err := db.QueryContext(ctx, `SELECT id FROM diary_entry WHERE owner_id=? AND deleted_at IS NULL
+            AND entry_date BETWEEN ? AND ? ORDER BY entry_date ASC,id DESC`, grant.owner, from, to)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return nil, err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		value, _ = grant.calendarNoteIDs.LoadOrStore(key, ids)
 	}
-	defer rows.Close()
+	ids := value.([]int64)
+	start := min(len(ids), (req.Page-1)*pageSize)
+	end := min(len(ids), start+pageSize)
 
 	type calendarNoteItem struct {
 		ID    int64    `json:"id"`
@@ -847,31 +861,43 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 		Tags  []string `json:"tags"`
 	}
 	notes := []calendarNoteItem{}
-	for rows.Next() {
-		var item calendarNoteItem
-		var date time.Time
-		var tagsRaw []byte
-		if err := rows.Scan(&item.ID, &item.Title, &date, &item.Time, &item.Mood, &tagsRaw); err != nil {
+	if start < end {
+		args := []any{grant.owner, from, to}
+		for _, id := range ids[start:end] {
+			args = append(args, id)
+		}
+		rows, err := db.QueryContext(ctx, `SELECT id,title,entry_date,COALESCE(entry_time,''),mood,tags
+        FROM diary_entry WHERE owner_id=? AND deleted_at IS NULL AND entry_date BETWEEN ? AND ?
+        AND id IN (`+strings.Repeat("?,", end-start-1)+`?) ORDER BY entry_date ASC,id DESC`, args...)
+		if err != nil {
 			return nil, err
 		}
-		item.Date = date.Format(time.DateOnly)
-		if err := json.Unmarshal(tagsRaw, &item.Tags); err != nil || item.Tags == nil {
-			item.Tags = []string{}
+		defer rows.Close()
+		for rows.Next() {
+			var item calendarNoteItem
+			var date time.Time
+			var tagsRaw []byte
+			if err := rows.Scan(&item.ID, &item.Title, &date, &item.Time, &item.Mood, &tagsRaw); err != nil {
+				return nil, err
+			}
+			item.Date = date.Format(time.DateOnly)
+			if err := json.Unmarshal(tagsRaw, &item.Tags); err != nil || item.Tags == nil {
+				item.Tags = []string{}
+			}
+			notes = append(notes, item)
 		}
-		notes = append(notes, item)
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
 	return map[string]any{
 		"from":         from,
 		"to":           to,
 		"tableId":      tableID,
 		"tableName":    tableName,
 		"courses":      courses,
-		"notes":        notes[:min(pageSize, len(notes))],
+		"notes":        notes,
 		"page":         req.Page,
-		"notesHasMore": len(notes) > pageSize,
+		"notesHasMore": end < len(ids),
 	}, nil
 }

@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -284,6 +286,35 @@ func TestClassWrongBookFailureRollsBackSubmission(t *testing.T) {
 	}
 }
 
+func TestStudentFeedbackContainsOnlyTeacherComments(t *testing.T) {
+	now := time.Now()
+	score := 3
+	s := studySubmission{SubmittedAt: &now, Feedbacks: map[int]studyQuestionFeedback{
+		1: {Comment: "teacher", AIScore: &score, AIFeedback: "draft", AIModel: "model"},
+		2: {AIFeedback: "draft only"},
+	}}
+	p := studyPaper{ReleaseMode: "immediate"}
+	view := submissionView(s, p, false, now)
+	feedback := view["feedbacks"].(map[int]studyQuestionFeedback)
+	if len(feedback) != 1 || feedback[1] != (studyQuestionFeedback{Comment: "teacher"}) {
+		t.Fatal(feedback)
+	}
+	admin := submissionView(s, p, true, now)["feedbacks"].(map[int]studyQuestionFeedback)
+	if len(admin) != 2 || admin[1].AIScore == nil || admin[1].AIFeedback != "draft" {
+		t.Fatal(admin)
+	}
+	p.TotalOnly = true
+	if submissionView(s, p, false, now)["feedbacks"] != nil {
+		t.Fatal("total only included feedback")
+	}
+	p.TotalOnly = false
+	p.ReleaseMode = "after_due"
+	p.DueAt = now.Add(time.Hour)
+	if submissionView(s, p, false, now)["feedbacks"] != nil {
+		t.Fatal("premature feedback")
+	}
+}
+
 func TestClassWrongBookRelease(t *testing.T) {
 	db := isolatedDB(t)
 	db.SetMaxOpenConns(1)
@@ -293,7 +324,7 @@ func TestClassWrongBookRelease(t *testing.T) {
 	call(teacher, "POST", "/classes", `{"name":"release","autoApprove":true}`, 201, &class)
 	path := fmt.Sprintf("/classes/%d", class.ID)
 	defer call(teacher, "DELETE", path, "", 200, nil)
-	for _, scenario := range []string{"delayed", "total", "manual", "returned", "existing", "timeout", "correct"} {
+	for _, scenario := range []string{"delayed", "total", "manual", "returned", "existing", "timeout", "correct", "corrected", "removed"} {
 		student := fixtureUser(t, db)
 		t.Run(scenario, func(t *testing.T) {
 			call := fixtureAPI(t, db)
@@ -337,6 +368,33 @@ func TestClassWrongBookRelease(t *testing.T) {
 			if scenario == "returned" {
 				call(teacher, "POST", sub+"/return", "{}", 200, nil)
 			}
+			if scenario == "corrected" {
+				call(student, "POST", "/answers", fmt.Sprintf(`{"questionId":%q,"pick":%q,"submissionId":"00000000-0000-0000-0000-000000000007"}`, qid, paper.Questions[0].Answer), 200, nil)
+			}
+			if scenario == "removed" {
+				exec("INSERT INTO wrong_book(user_id,question_id,chosen,created_at) VALUES (?,?,'D',UTC_TIMESTAMP(3))", student, qid)
+				call(student, "DELETE", "/wrongbook/"+qid, "", 200, nil)
+			}
+			assistantCount := func(want int) {
+				t.Helper()
+				result, err := queryAssistantLearning(t.Context(), db, &assistantNoteGrant{owner: student}, "practice", io.NopCloser(strings.NewReader(`{"operation":"wrongbook"}`)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				data := result.(map[string]any)
+				if data["total"] != want {
+					t.Fatalf("assistant total %v, want %d", data["total"], want)
+				}
+				if want == 1 {
+					item := data["items"].([]learningQuestionRow)[0].Wrong
+					if item.Pick != wrong || item.Source == nil || item.Source.Key != fmt.Sprintf("class:%d", paper.ID) {
+						t.Fatalf("wrong assistant source: %+v", item)
+					}
+				}
+			}
+			if scenario == "delayed" {
+				assistantCount(0)
+			}
 			var view map[string]any
 			call(student, "GET", sub, "", 200, &view)
 			if view["grades"] != nil || view["analysis"] != nil || (view["score"] != nil) != (scenario == "total") {
@@ -373,24 +431,46 @@ func TestClassWrongBookRelease(t *testing.T) {
 				}
 			}
 			switch scenario {
+			case "corrected", "removed":
+				assistantCount(0)
+				check("")
+				checkSync(1, 1)
+				check(wrong)
+				// A new class mistake after the clear remains eligible.
+				call(student, "DELETE", "/wrongbook/"+qid, "", 200, nil)
+				exec("UPDATE wrong_book_clear SET cleared_at=UTC_TIMESTAMP(3)-INTERVAL 1 HOUR WHERE user_id=? AND question_id=?", student, qid)
+				exec("UPDATE study_submission SET wrong_book_pending=1 WHERE id=?", attempt.ID)
+				assistantCount(1)
+				check(wrong)
+				return
 			case "correct":
 				checkSync(0, 0)
 				check("")
 				return
 			case "total", "returned":
+				assistantCount(0)
 				check("")
 				call(student, "POST", sub+"/sync-wrongbook", "", 409, nil)
 				return
 			case "manual":
+				assistantCount(0)
 				check("")
 				checkSync(1, 1)
 				checkSync(1, 0)
 			case "delayed":
+				assistantCount(1)
+				var pending bool
+				if err := db.QueryRow("SELECT wrong_book_pending FROM study_submission WHERE id=?", attempt.ID).Scan(&pending); err != nil || !pending {
+					t.Fatal("read-only assistant consumed pending submission", err)
+				}
 				exec("CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3),event_at DATETIME(3),source_key VARCHAR(32),source_title VARCHAR(100))")
 				call(student, "GET", "/me/practice", "", 500, nil)
 				exec("DROP TEMPORARY TABLE wrong_book")
 			}
 			check(wrong)
+			if scenario == "delayed" {
+				assistantCount(1)
+			}
 			call(student, "DELETE", "/wrongbook/"+qid, "", 200, nil)
 			check("")
 		})

@@ -58,7 +58,7 @@ class AssistantPermissionInventoryTest(unittest.TestCase):
         for has_activity in (False, True):
             tools, _ = _build_tools_and_force({"note_access": access, "has_activity": has_activity, "saved_note_ids": {1}})
             registered.update(tool["function"]["name"] for tool in tools)
-        matrix = Path(__file__).resolve().parents[1] / "docs" / "AI助手权限验收.md"
+        matrix = Path(__file__).with_name("tool_permissions.md")
         documented = {name for row in matrix.read_text(encoding="utf-8").splitlines() if row.startswith("| `")
                       for name in re.findall(r"`([a-z][a-z0-9_]*)`", row.split("|", 2)[1])}
         self.assertSetEqual(registered, documented)
@@ -946,6 +946,25 @@ class StreamTest(unittest.TestCase):
         self.assertIn("国庆节", lunar["festivals"])
         self.assertEqual("休", lunar["holiday"]["status"])
         self.assertIn("yi", lunar["almanac"])
+
+    def test_calendar_counts_distinct_notes_across_pages(self):
+        calls = [tool_call("query_calendar", date="2026-10-01", page=page) for page in (1, 2, 2)]
+
+        async def gateway(access, path, payload):
+            page = payload["page"]
+            ids = (3, 2) if page == 1 else (2, 1)
+            return {"from": payload["date"], "to": payload["date"], "notes": [{"id": i} for i in ids],
+                    "notesHasMore": page == 1}
+
+        async def reply(key, messages, tools, **kwargs):
+            if calls:
+                return calls.pop(0)
+            reads = [json.loads(m["content"])["notesRead"] for m in messages if m["role"] == "tool"]
+            self.assertEqual(reads, [2, 3, 3])
+            return {"content": "已汇总"}
+
+        with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
+            self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
 
     def test_calendar_final_round(self):
         for pages, mixed in [(11, False), (12, False), (12, True)]:

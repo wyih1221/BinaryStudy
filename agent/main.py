@@ -804,7 +804,7 @@ class RunState(TypedDict, total=False):
     fortune_mutated: bool
     focus_mutated: bool
     pending_timer: dict
-    calendar_pages: dict[str, dict[int, int]]
+    calendar_pages: dict[str, dict[int, list[int]]]
     steps: int
     api_key: str
     model: str
@@ -1929,8 +1929,8 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 d2 = dt_date.fromisoformat(data["to"])
                 key = f"{d1}/{d2}/{args.include_almanac or d1 == d2}"
                 pages = ranges.get(key, {})
-                ranges[key] = {**pages, args.page or 1: len(data["notes"])}
-                data["notesRead"] = sum(ranges[key].values())
+                ranges[key] = {**pages, args.page or 1: [note["id"] for note in data["notes"]]}
+                data["notesRead"] = len({note_id for ids in ranges[key].values() for note_id in ids})
                 if pages:
                     for field in ("courses", "tableId", "tableName"):
                         data.pop(field, None)

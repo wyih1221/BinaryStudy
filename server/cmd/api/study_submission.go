@@ -336,7 +336,6 @@ func finishStudyBatch(ctx context.Context, tx *sql.Tx, paper studyPaper, submiss
 			return err
 		}
 	}
-	const batchSize = 500
 	var events []wrongBookEvent
 	for _, s := range submissions {
 		if err := scoreStudySubmission(ctx, tx, paper, s, now); err != nil {
@@ -352,18 +351,14 @@ func finishStudyBatch(ctx context.Context, tx *sql.Tx, paper studyPaper, submiss
 			continue
 		}
 		events = appendSubmissionWrongs(events, paper, s)
-		for len(events) >= batchSize {
-			if _, err := writeWrongEvents(ctx, tx, events[:batchSize]); err != nil {
+		for len(events) >= wrongBatchSize {
+			if err := writeStudyWrongs(ctx, tx, events[:wrongBatchSize]); err != nil {
 				return err
 			}
-			events = events[batchSize:]
+			events = events[wrongBatchSize:]
 		}
 	}
-	if len(events) > 0 {
-		_, err := writeWrongEvents(ctx, tx, events)
-		return err
-	}
-	return nil
+	return writeStudyWrongs(ctx, tx, events)
 }
 
 func scoreStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, now time.Time) error {
@@ -394,41 +389,113 @@ func (paper studyPaper) scoresReleased(now time.Time) bool {
 	return paper.ReleaseMode == "immediate" || !now.Before(paper.DueAt)
 }
 
-// Consume only submissions queued at hand-in. Reopening the wrong book must not
-// recreate items the student has since removed.
-func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
-	type pending struct {
-		submission studySubmission
-		paper      studyPaper
+const wrongBatchSize = 500
+
+// Only automatic imports respect a later correction or removal. A student can
+// still explicitly re-add the question from a released submission.
+func filterStudyWrongs(ctx context.Context, tx *sql.Tx, events []wrongBookEvent, lock bool) ([]wrongBookEvent, error) {
+	type key struct {
+		user     int64
+		question string
 	}
-	var ready []pending
-	err := scanPracticeRows(ctx, tx, `SELECT s.id,s.answers,s.submitted_at,p.id,p.title,p.questions FROM study_submission s
-		JOIN study_paper p ON p.id=s.paper_id
-		WHERE s.user_id=? AND s.wrong_book_pending=1 AND s.returned_at IS NULL
-		AND p.total_only=0 AND (p.release_mode='immediate' OR p.due_at<=UTC_TIMESTAMP(3))
-		ORDER BY s.submitted_at,s.id FOR UPDATE`, func(rows *sql.Rows) error {
-		var item pending
-		item.submission.UserID = owner
-		var answers, questions []byte
-		if err := rows.Scan(&item.submission.ID, &answers, &item.submission.SubmittedAt, &item.paper.ID, &item.paper.Title, &questions); err != nil {
-			return err
+	kept := events[:0]
+	for len(events) > 0 {
+		batch := events[:min(len(events), wrongBatchSize)]
+		events = events[len(batch):]
+		args := make([]any, 0, 2*len(batch))
+		for _, event := range batch {
+			args = append(args, event.userID, event.questionID)
 		}
-		if err := json.Unmarshal(answers, &item.submission.Answers); err != nil {
-			return err
+		query := "SELECT user_id,question_id,cleared_at FROM wrong_book_clear WHERE (user_id,question_id) IN (" + strings.TrimSuffix(strings.Repeat("(?,?),", len(batch)), ",") + ")"
+		if lock {
+			query += " FOR SHARE"
 		}
-		if err := json.Unmarshal(questions, &item.paper.Questions); err != nil {
-			return err
+		cleared := make(map[key]time.Time)
+		err := scanPracticeRows(ctx, tx, query, func(rows *sql.Rows) error {
+			var k key
+			var at time.Time
+			if err := rows.Scan(&k.user, &k.question, &at); err != nil {
+				return err
+			}
+			cleared[k] = utcWall(at)
+			return nil
+		}, args...)
+		if err != nil {
+			return nil, err
 		}
-		ready = append(ready, item)
-		return nil
-	}, owner)
+		for _, event := range batch {
+			if event.at.After(cleared[key{event.userID, event.questionID}]) {
+				kept = append(kept, event)
+			}
+		}
+	}
+	return kept, nil
+}
+
+func writeStudyWrongs(ctx context.Context, tx *sql.Tx, events []wrongBookEvent) error {
+	events, err := filterStudyWrongs(ctx, tx, events, true)
 	if err != nil {
 		return err
 	}
-	for i := range ready {
-		if _, err := syncReleasedWrongBook(ctx, tx, ready[i].paper, &ready[i].submission); err != nil {
+	for len(events) > 0 {
+		n := min(wrongBatchSize, len(events))
+		if _, err := writeWrongEvents(ctx, tx, events[:n]); err != nil {
 			return err
 		}
+		events = events[n:]
+	}
+	return nil
+}
+
+func pendingStudyWrongs(ctx context.Context, tx *sql.Tx, owner int64, lock bool) ([]wrongBookEvent, []int64, error) {
+	query := `SELECT s.id,s.answers,s.submitted_at,p.id,p.title,p.questions FROM study_submission s
+        JOIN study_paper p ON p.id=s.paper_id
+        WHERE s.user_id=? AND s.wrong_book_pending=1 AND s.returned_at IS NULL
+        AND p.total_only=0 AND (p.release_mode='immediate' OR p.due_at<=UTC_TIMESTAMP(3))
+        ORDER BY s.submitted_at,s.id`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var events []wrongBookEvent
+	var ids []int64
+	err := scanPracticeRows(ctx, tx, query, func(rows *sql.Rows) error {
+		submission := studySubmission{UserID: owner}
+		var paper studyPaper
+		var answers, questions []byte
+		if err := rows.Scan(&submission.ID, &answers, &submission.SubmittedAt, &paper.ID, &paper.Title, &questions); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(answers, &submission.Answers); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(questions, &paper.Questions); err != nil {
+			return err
+		}
+		events = appendSubmissionWrongs(events, paper, &submission)
+		ids = append(ids, submission.ID)
+		return nil
+	}, owner)
+	return events, ids, err
+}
+
+func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
+	events, ids, err := pendingStudyWrongs(ctx, tx, owner, true)
+	if err != nil {
+		return err
+	}
+	if err := writeStudyWrongs(ctx, tx, events); err != nil {
+		return err
+	}
+	for len(ids) > 0 {
+		n := min(len(ids), wrongBatchSize)
+		args := []any{owner}
+		for _, id := range ids[:n] {
+			args = append(args, id)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=0 WHERE user_id=? AND id IN ("+strings.Repeat("?,", n-1)+"?)", args...); err != nil {
+			return err
+		}
+		ids = ids[n:]
 	}
 	return nil
 }
@@ -759,8 +826,17 @@ func submissionView(s studySubmission, paper studyPaper, admin bool, now time.Ti
 		result["score"] = s.Score
 		if admin || !paper.TotalOnly {
 			result["grades"] = s.Grades
-			if len(s.Feedbacks) > 0 {
-				result["feedbacks"] = s.Feedbacks
+			feedbacks := s.Feedbacks
+			if !admin {
+				feedbacks = make(map[int]studyQuestionFeedback)
+				for number, feedback := range s.Feedbacks {
+					if feedback.Comment != "" {
+						feedbacks[number] = studyQuestionFeedback{Comment: feedback.Comment}
+					}
+				}
+			}
+			if len(feedbacks) > 0 {
+				result["feedbacks"] = feedbacks
 			}
 			if admin || paper.ShowAnalysis {
 				analysis := map[int]gin.H{}
