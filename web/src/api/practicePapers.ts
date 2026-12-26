@@ -43,6 +43,7 @@ export interface PracticeAttemptSummary {
   startedAt: number
   submittedAt: number | null
   done: number
+  choiceDone: number
   correct: number
 }
 
@@ -186,6 +187,7 @@ export const practicePapersApi = {
       return {
         id, paperKey: paper.key, round, count: paper.count, startedAt, submittedAt, resultDeleted,
         done: Object.keys(answers).length + Object.keys(written ?? {}).length,
+        choiceDone: Object.keys(answers).length,
         correct: submittedAt === null && paper.settings?.gradingMode === 'after_submit'
           ? 0 : Object.values(answers).filter((answer) => answer.ok).length,
       }
@@ -319,7 +321,7 @@ export const practicePapersApi = {
     demoAttempt(data, id).position = position
     saveDemo(data)
   },
-  async submit(id: string): Promise<{ submitted: true; answers: Record<string, AnswerRecord> }> {
+  async submit(id: string): Promise<{ submitted: true; answers: Record<string, AnswerRecord>; written?: PracticeAttempt['written'] }> {
     if (!USE_MOCK) return request('POST', attemptPath(id) + '/submit')
     const data = loadDemo()
     const attempt = demoAttempt(data, id)
@@ -332,7 +334,7 @@ export const practicePapersApi = {
     attempt.submitted = true
     attempt.submittedAt = attempt.submittedAt ?? Date.now()
     saveDemo(data)
-    return { submitted: true, answers: attempt.answers }
+    return { submitted: true, answers: attempt.answers, written: attempt.written }
   },
   async saveWritten(id: string, questionId: string, parts: string[]): Promise<PracticeWrittenAnswer | null> {
     if (!USE_MOCK) return request('PUT', writtenPath(id, questionId), { parts })

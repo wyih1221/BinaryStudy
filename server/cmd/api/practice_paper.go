@@ -56,6 +56,7 @@ type practiceAttemptSummary struct {
 	StartedAt   int64  `json:"startedAt"`
 	SubmittedAt *int64 `json:"submittedAt"`
 	Done        int    `json:"done"`
+	ChoiceDone  int    `json:"choiceDone"`
 	Correct     int    `json:"correct"`
 }
 
@@ -183,13 +184,13 @@ func readPracticePapers(ctx context.Context, tx *sql.Tx, userID int64) (any, err
 		"(SELECT COUNT(*) FROM practice_written_answer w WHERE w.attempt_id=a.id)+"+
 		"(SELECT COUNT(DISTINCT d.question_id) FROM practice_answer_draft d WHERE d.attempt_id=a.id "+
 		"AND NOT EXISTS (SELECT 1 FROM answer_record prev WHERE prev.user_id=d.user_id AND prev.practice_round_id=d.attempt_id AND prev.question_id=d.question_id)),"+
-		"IF(a.submitted_at IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode'))='after_submit',0,COUNT(IF(r.is_correct,1,NULL))) "+
+		"COUNT(r.id),IF(a.submitted_at IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode'))='after_submit',0,COUNT(IF(r.is_correct,1,NULL))) "+
 		"FROM rounds JOIN practice_attempt a ON a.id=rounds.id LEFT JOIN answer_record r ON r.user_id=a.user_id AND r.practice_round_id=a.id "+
 		"WHERE a.result_deleted_at IS NULL GROUP BY a.id,rounds.round_no ORDER BY a.started_at DESC,a.id DESC", func(rows *sql.Rows) error {
 		var attempt practiceAttemptSummary
 		var started time.Time
 		var submitted sql.NullTime
-		if err := rows.Scan(&attempt.ID, &attempt.PaperKey, &attempt.Round, &attempt.Count, &started, &submitted, &attempt.Done, &attempt.Correct); err != nil {
+		if err := rows.Scan(&attempt.ID, &attempt.PaperKey, &attempt.Round, &attempt.Count, &started, &submitted, &attempt.Done, &attempt.ChoiceDone, &attempt.Correct); err != nil {
 			return err
 		}
 		attempt.StartedAt = started.UnixMilli()
@@ -216,7 +217,8 @@ func practiceCatalogIDs(ctx context.Context, tx *sql.Tx, year int, includeWritte
 	if year == 0 {
 		query += catalogScope + " ORDER BY d.sort_order,d.question_id"
 	} else {
-		query += "d.exam_year=? ORDER BY d.exam_number,d.sort_order,d.question_id"
+		// Some years restart numbering at 1 for written questions.
+		query += "d.exam_year=? ORDER BY d.question_type='综合题',d.exam_number,d.sort_order,d.question_id"
 		args = append(args, year)
 	}
 	err := scanPracticeRows(ctx, tx, query, func(rows *sql.Rows) error {
@@ -761,7 +763,7 @@ func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 	attempt.Answers, err = readPracticeAnswers(ctx, tx, userID, &attempt.ID)
 	if err == nil && !attempt.Submitted && settings != nil && settings.GradingMode == "after_submit" {
 		for questionID, answer := range attempt.Answers {
-			answer.OK = false
+			answer.OK = nil
 			attempt.Answers[questionID] = answer
 		}
 		err = scanPracticeRows(ctx, tx, "SELECT d.question_id,d.chosen,d.created_at FROM practice_answer_draft d "+
@@ -784,11 +786,27 @@ func readPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id strin
 	return &attempt, err
 }
 
-func lockPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) (raw []byte, submitted bool, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT question_ids,submitted_at IS NOT NULL FROM practice_attempt "+
+func lockOpenPracticeAttempt(ctx context.Context, tx *sql.Tx, userID int64, id string) ([]string, error) {
+	var raw []byte
+	var submitted bool
+	var deadline sql.NullTime
+	err := tx.QueryRowContext(ctx, "SELECT question_ids,submitted_at IS NOT NULL,TIMESTAMPADD(MINUTE,time_limit_minutes,started_at) FROM practice_attempt "+
 		"WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE", id, userID).
-		Scan(&raw, &submitted)
-	return
+		Scan(&raw, &submitted, &deadline)
+	if err != nil {
+		return nil, err
+	}
+	if submitted {
+		return nil, conflictStudy("此轮练习已交卷")
+	}
+	if deadline.Valid && !time.Now().Before(deadline.Time) {
+		return nil, conflictStudy("练习时间已到，请交卷查看结果")
+	}
+	var ids []string
+	if err = json.Unmarshal(raw, &ids); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func validatePracticeAnswerRound(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, id, questionID string) (bool, error) {
@@ -838,15 +856,8 @@ func movePracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		return nil, err
 	}
 	id := c.Param("id")
-	raw, submitted, err := lockPracticeAttempt(ctx, tx, userID, id)
+	ids, err := lockOpenPracticeAttempt(ctx, tx, userID, id)
 	if err != nil {
-		return nil, err
-	}
-	if submitted {
-		return nil, conflictStudy("此轮练习已交卷")
-	}
-	var ids []string
-	if err = json.Unmarshal(raw, &ids); err != nil {
 		return nil, err
 	}
 	if input.Position == nil || *input.Position < 0 || *input.Position >= len(ids) {
@@ -918,7 +929,11 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 	if err != nil {
 		return nil, err
 	}
-	return gin.H{"submitted": true, "answers": answers}, nil
+	written, err := readPracticeWrittenAnswers(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return gin.H{"submitted": true, "answers": answers, "written": written}, nil
 }
 
 func finalizePracticeDrafts(ctx context.Context, tx *sql.Tx, userID int64, id string, at time.Time) error {

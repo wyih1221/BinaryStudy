@@ -13,6 +13,8 @@ export interface FocusSession {
   finishedAt: string
 }
 
+export type FocusRecord = Omit<FocusSession, 'id'>
+
 export interface FocusDailyStat {
   date: string
   seconds: number
@@ -61,13 +63,7 @@ export const focusApi = {
     if (filters.keyword.trim()) params.set('keyword', filters.keyword.trim())
     return request<FocusListResponse>('GET', '/api/focus/sessions?' + params.toString())
   },
-  create(input: {
-    label: string
-    plannedMinutes: number
-    actualSeconds: number
-    status: FocusStatus
-    startedAt?: string
-  }) {
+  create(input: FocusRecord) {
     return request<{ session: FocusSession }>('POST', '/api/focus/sessions', input)
   },
   remove(id: number) {

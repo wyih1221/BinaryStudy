@@ -918,7 +918,7 @@ class StreamTest(unittest.TestCase):
 
         async def fake_stream(_key, messages, _tools, **_kwargs):
             if len(messages) == 2:
-                yield ("message", tool_call("query_calendar", date="2026-10-01", include_almanac=True))
+                yield ("message", tool_call("query_calendar", date="2026-10-01", include_almanac=True, page=2))
                 return
             captured["tool_msg"] = json.loads(messages[-1]["content"])
             yield ("delta", "10月1日是国庆节，无课程。")
@@ -926,7 +926,9 @@ class StreamTest(unittest.TestCase):
 
         async def fake_gateway(access, path, payload):
             self.assertEqual(path, "/calendar")
+            self.assertEqual(payload, {"date": "2026-10-01", "page": 2})
             return {
+                "notesHasMore": True,
                 "from": "2026-10-01",
                 "to": "2026-10-01",
                 "tableId": "t1",
@@ -938,6 +940,7 @@ class StreamTest(unittest.TestCase):
         with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data", side_effect=fake_gateway):
             events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
         self.assertEqual("done", events[-1][0])
+        self.assertTrue(captured["tool_msg"]["notesHasMore"])
         lunar = captured["tool_msg"]["lunar"][0]
         self.assertEqual("2026-10-01", lunar["date"])
         self.assertIn("国庆节", lunar["festivals"])

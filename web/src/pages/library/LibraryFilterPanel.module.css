@@ -447,6 +447,10 @@
     padding-top: 0;
   }
 
+  .subjectSlider > button {
+    padding-inline: 4px;
+  }
+
   .comboBtn {
     width: 100%;
   }

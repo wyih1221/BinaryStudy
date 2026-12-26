@@ -158,7 +158,7 @@ export function LibraryPage({ mode = 'library' }: { mode?: LibraryPageMode }) {
     }
   }
 
-  const pagination = useQueryListPagination(shown, 15, searchParams, setSearchParams, questions.length > 0)
+  const pagination = useQueryListPagination(shown, 10, searchParams, setSearchParams, questions.length > 0)
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = mode !== 'library' || active === '官方题库'
@@ -406,11 +406,11 @@ export function LibraryPage({ mode = 'library' }: { mode?: LibraryPageMode }) {
                         )
                       }
                       return (
-                        <Link key={q.id} to={targetPath} className="bh-lib-item">
+                        <Link key={q.id} to={targetPath} className={`bh-lib-item${rec ? ' ' + styles.recordRow : ''}`}>
                           {details}
                           {rec && (
-                            <span className={`bh-lib-state ${rec.ok ? 'is-ok' : 'is-bad'}`}>
-                              {rec.ok ? '已答对' : '答错过'}
+                            <span className={`bh-lib-state ${rec.ok === null ? '' : rec.ok ? 'is-ok' : 'is-bad'}`}>
+                              {rec.ok === null ? '已作答，未评分' : rec.ok ? '已答对' : '答错过'}
                             </span>
                           )}
                         </Link>

@@ -93,33 +93,17 @@ func previewAssistantNoteWrite(ctx context.Context, tx *sql.Tx, owner int64, req
 		plan.Items = []assistantScheduleItem{{Label: "新建笔记 · " + input.Title, After: input.Date, Detail: input.Body, Note: &input}}
 		return plan, nil
 	}
-	var notes []diaryEntry
-	if len(request.IDs) > 0 {
-		for _, id := range uniquePositiveIDs(request.IDs) {
-			note, err := readDiaryEntry(ctx, tx, owner, id)
-			if err != nil {
-				return nil, err
-			}
-			notes = append(notes, note)
-		}
-	} else {
-		var err error
-		notes, err = listDiaryEntries(ctx, tx, owner, request.Scope)
-		if err != nil {
-			return nil, err
-		}
-	}
 	keyword := strings.ToLower(strings.TrimSpace(request.Query))
-	for _, note := range notes {
+	preview := func(note diaryEntry) error {
 		if (note.DeletedAt != nil) != (request.Scope == "deleted") || (request.MatchDate != "" && note.Date != request.MatchDate) ||
 			(keyword != "" && !slices.ContainsFunc(append([]string{note.Title, note.Body}, note.Tags...), func(value string) bool {
 				return strings.Contains(strings.ToLower(value), keyword)
 			})) {
-			continue
+			return nil
 		}
 		snapshot, err := assistantNoteFingerprint(note)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		title := note.Title
 		if title == "" {
@@ -150,6 +134,20 @@ func previewAssistantNoteWrite(ctx context.Context, tx *sql.Tx, owner int64, req
 			item.Label, item.After = "永久删除笔记 · "+title, "移除正文及附图，无法恢复"
 		}
 		plan.Items = append(plan.Items, item)
+		return nil
+	}
+	if len(request.IDs) > 0 {
+		for _, id := range uniquePositiveIDs(request.IDs) {
+			note, err := readDiaryEntry(ctx, tx, owner, id)
+			if err != nil {
+				return nil, err
+			}
+			if err := preview(note); err != nil {
+				return nil, err
+			}
+		}
+	} else if err := scanDiaryEntries(ctx, tx, owner, request.Scope, "", 0, preview); err != nil {
+		return nil, err
 	}
 	if len(plan.Items) == 0 {
 		return nil, nil

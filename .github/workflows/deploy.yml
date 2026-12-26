@@ -10,7 +10,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: bs_test
+          MYSQL_USER: bs_test
+          MYSQL_PASSWORD: fixture-${{ github.run_id }}
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+      - name: Test agent
+        working-directory: agent
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest -q
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Migrate isolated database and test API
+        working-directory: server
+        shell: bash
+        env:
+          BS_ASSISTANT_AUTH_TEST_DSN: bs_test:fixture-${{ github.run_id }}@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/bs_test?parseTime=true&charset=utf8mb4
+        run: |
+          for migration in migrations/*.up.sql; do
+            docker exec -i "${{ job.services.mysql.id }}" sh -c \
+              'MYSQL_PWD="$MYSQL_PASSWORD" mysql --default-character-set=utf8mb4 -u "$MYSQL_USER" "$MYSQL_DATABASE"' < "$migration"
+          done
+          go test -count=1 -v ./... | tee "$RUNNER_TEMP/go-tests.log"
+          grep -q '^--- PASS: TestAssistantToolAuthorization ' "$RUNNER_TEMP/go-tests.log"
+          if grep -q '^--- SKIP:' "$RUNNER_TEMP/go-tests.log"; then
+            echo "::error::Required Go tests were skipped"
+            exit 1
+          fi
+
   deploy:
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -31,6 +81,9 @@ jobs:
           VITE_USE_MOCK: 'false'
         run: |
           npm ci
+          node scripts/test-draft-scope.mjs
+          node scripts/test-draft-isolation.mjs
+          node scripts/test-practice-sync.mjs
           npm run build
 
       - name: Setup Go

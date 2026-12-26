@@ -1,9 +1,10 @@
 import { request, upload } from './http'
+import { getToken } from '../lib/token'
 import type { DiaryEntry, Paper, Photo } from '../pages/diary/diaryStore'
 
 export const diaryListQuery = (userId: number | undefined) => ({
   queryKey: ['diary', userId, 'all'] as const,
-  queryFn: async () => (await diaryApi.list('all')).items.map(toDiaryEntry),
+  queryFn: async ({ signal }: { signal: AbortSignal }) => (await diaryApi.list('all', signal)).items.map(toDiaryEntry),
   enabled: userId !== undefined,
 })
 
@@ -63,8 +64,18 @@ export function toDiaryEntry(dto: DiaryEntryDto): DiaryEntry {
 }
 
 export const diaryApi = {
-  list(scope: 'active' | 'deleted' | 'all') {
-    return request<{ items: DiaryEntryDto[] }>('GET', `/api/diary/entries?scope=${scope}`)
+  async list(scope: 'active' | 'deleted' | 'all', signal?: AbortSignal) {
+    const token = getToken()
+    const items = new Map<number, DiaryEntryDto>()
+    const params = new URLSearchParams({ scope, limit: '100' })
+    for (;;) {
+      const page = await request<{ items: DiaryEntryDto[]; nextCursor: string }>('GET', '/api/diary/entries?' + params, undefined, { signal })
+      if (token !== getToken()) throw new Error('登录状态已变化')
+      for (const item of page.items) items.set(item.id, item)
+      if (!page.nextCursor) return { items: Array.from(items.values()) }
+      if (page.nextCursor === params.get('cursor')) throw new Error('笔记分页位置重复，请重试')
+      params.set('cursor', page.nextCursor)
+    }
   },
   detail(id: number) {
     return request<DiaryEntryDto>('GET', `/api/diary/entries/${id}`)

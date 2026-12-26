@@ -147,6 +147,7 @@ export const studyApi = {
   attempts: (id: number) => request<Attempt[]>('GET', '/api/papers/' + id + '/my-submissions'),
   start: (id: number) => request<Submission>('POST', '/api/papers/' + id + '/submissions'),
   roster: (id: number, page: number) => request<Page<RosterRow>>('GET', '/api/papers/' + id + '/submissions?page=' + page),
+  exportRoster: (id: number) => request<Page<RosterRow>>('GET', '/api/papers/' + id + '/submissions?export=all'),
   submission: (id: number) => request<Submission>('GET', '/api/submissions/' + id),
   answer: (id: number, question: number, answer: string) =>
     request<Submission>('POST', '/api/submissions/' + id + '/answers', { question, answer }),

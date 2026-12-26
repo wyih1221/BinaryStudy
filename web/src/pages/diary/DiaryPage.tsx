@@ -38,6 +38,7 @@ import {
   readUnclaimedDrafts,
   sortEntries,
   UNCLAIMED_DRAFT_KEY,
+  validDiaryDay,
   writeSkipDelete,
   type CorruptedDraftStorage,
   type DiaryEntry,
@@ -84,7 +85,8 @@ export function DiaryPage() {
   const location = useLocation()
   const { noteId, draftId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
-  const day = searchParams.get('day')
+  const requestedDay = searchParams.get('day')
+  const day = validDiaryDay(requestedDay) ? requestedDay : null
   const invalidLink = searchParams.has('at')
   const showDrafts = useMatch(notesDraftsPath + '/:draftId?') !== null
   const showDeleted = useMatch(notesDeletedPath + '/:noteId?') !== null
@@ -327,10 +329,20 @@ export function DiaryPage() {
   }, [])
 
   // 浏览器前进/后退带着 day、at 回来时，日历和列表要跟着回到那一天
+  const invalidDayLocation = useRef<string>()
   useEffect(() => {
+    if (requestedDay !== null && !day) {
+      if (invalidDayLocation.current === location.key) return
+      invalidDayLocation.current = location.key
+      const params = new URLSearchParams(searchParams)
+      params.delete('day')
+      setSearchParams(params, { replace: true, state: location.state })
+      toast('日期无效，已清除日期筛选', 'error')
+      return
+    }
     if (!day) return
     if (format(parseISO(day), 'yyyy-MM') !== monthKey) setMonth(startOfMonth(parseISO(day)))
-  }, [day]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [requestedDay, location.key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!currentDate) return

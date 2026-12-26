@@ -21,7 +21,7 @@ export interface AnswerResult {
 
 export interface QuestionHistoryItem {
   pick: string
-  ok: boolean
+  ok: boolean | null
   at: number
   source: string
 }

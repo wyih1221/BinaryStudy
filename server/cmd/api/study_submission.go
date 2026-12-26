@@ -165,6 +165,9 @@ func submissionAccess(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if c.Request.Method != "GET" {
 		s, err = findStudySubmission(ctx, tx, id, true)
 	}
+	if err == nil && manage && s.ReturnedAt != nil {
+		return s, paper, admin, conflictStudy("这份答卷已打回，不能再修改")
+	}
 	return s, paper, admin, err
 }
 
@@ -190,7 +193,7 @@ func readStudySubmission(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		if err != nil {
 			return nil, err
 		}
-		if s.SubmittedAt == nil {
+		if s.SubmittedAt == nil && !now.Before(s.ExpiresAt) {
 			if err = finishStudySubmission(ctx, tx, paper, &s, now); err != nil {
 				return nil, err
 			}
@@ -274,6 +277,35 @@ func submitStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	return submissionView(s, paper, false, now), nil
 }
 
+// A closed browser cannot send a final request. Settle saved work before reporting who submitted.
+func settleExpiredSubmissions(ctx context.Context, tx *sql.Tx, paper studyPaper, student *int64) error {
+	now := time.Now().UTC()
+	query := studySubmissionSelect + " WHERE paper_id=? AND submitted_at IS NULL AND expires_at<=?"
+	args := []any{paper.ID, now}
+	if student != nil {
+		query += " AND user_id=?"
+		args = append(args, *student)
+	}
+	var expired []studySubmission
+	err := scanPracticeRows(ctx, tx, query+" ORDER BY id FOR UPDATE", func(row *sql.Rows) error {
+		s, err := scanStudySubmission(row)
+		if err != nil {
+			return err
+		}
+		expired = append(expired, s)
+		return nil
+	}, args...)
+	if err != nil {
+		return err
+	}
+	for i := range expired {
+		if err := finishStudySubmission(ctx, tx, paper, &expired[i], now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, now time.Time) error {
 	submitted := now.UTC().Truncate(time.Millisecond)
 	if s.ExpiresAt.Before(submitted) {
@@ -299,8 +331,12 @@ func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s 
 		return err
 	}
 	var auto bool
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", s.UserID).Scan(&auto); err == nil && auto {
-		_, _ = upsertWrongBookFromSubmission(ctx, tx, paper, s)
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", s.UserID).Scan(&auto); err != nil {
+		return err
+	}
+	if auto {
+		_, err := upsertWrongBookFromSubmission(ctx, tx, paper, s)
+		return err
 	}
 	return nil
 }
@@ -320,9 +356,13 @@ func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyP
 			"INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE chosen=?",
 			s.UserID, q.OfficialID, chosen, chosen)
 		if err != nil {
-			continue
+			return 0, err
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if n > 0 {
 			added++
 		}
 	}
@@ -378,6 +418,9 @@ func gradeStudyAnswers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID i
 	}
 	now := time.Now().UTC()
 	if s.SubmittedAt == nil {
+		if now.Before(s.ExpiresAt) {
+			return nil, conflictStudy("学生尚未交卷，不能提前评分")
+		}
 		if err = finishStudySubmission(ctx, tx, paper, &s, now); err != nil {
 			return nil, err
 		}
@@ -467,41 +510,37 @@ func studySubmissionAIGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool
 			writeStudyError(c, err)
 			return
 		}
-		subID, err := studyID(c, "submissionID")
-		if err != nil {
-			writeStudyError(c, err)
-			return
-		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 100*time.Second)
 		defer cancel()
 
+		loadTarget := func(tx *sql.Tx) (studySubmission, studyPaper, bool) {
+			if err := checkAccountSession(ctx, tx, actor, version); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					unauthorized(c)
+				} else {
+					writeStudyError(c, err)
+				}
+				return studySubmission{}, studyPaper{}, false
+			}
+			s, paper, _, err := submissionAccess(c, ctx, tx, actor, true)
+			if err != nil {
+				writeStudyError(c, err)
+				return s, paper, false
+			}
+			if s.SubmittedAt == nil {
+				writeStudyError(c, conflictStudy("只能对已提交的答卷使用 AI 判分"))
+				return s, paper, false
+			}
+			return s, paper, true
+		}
 		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
 			writeStudyError(c, err)
 			return
 		}
 		defer tx.Rollback()
-		if err = checkAccountSession(ctx, tx, actor, version); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				unauthorized(c)
-			} else {
-				writeStudyError(c, err)
-			}
-			return
-		}
-		s, err := findStudySubmission(ctx, tx, subID, false)
-		if err != nil {
-			writeStudyError(c, err)
-			return
-		}
-		paper, role, err := paperAccess(c, ctx, tx, actor, s.PaperID, true)
-		if err != nil {
-			writeStudyError(c, err)
-			return
-		}
-		_ = role
-		if s.SubmittedAt == nil {
-			writeStudyError(c, conflictStudy("只能对已提交的答卷使用 AI 判分"))
+		s, paper, ok := loadTarget(tx)
+		if !ok {
 			return
 		}
 		if in.Question < 1 || in.Question > len(paper.Questions) {
@@ -515,8 +554,14 @@ func studySubmissionAIGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool
 			return
 		}
 		var selected string
-		_ = tx.QueryRowContext(ctx, "SELECT COALESCE(practice_grading_model,'') FROM user_setting WHERE user_id=?", actor).Scan(&selected)
-		_ = tx.Commit()
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(practice_grading_model,'') FROM user_setting WHERE user_id=?", actor).Scan(&selected); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			writeStudyError(c, err)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeStudyError(c, err)
+			return
+		}
 
 		if selected == "" {
 			writeStudyError(c, invalidStudy("请先在设置中选择默认 AI 判题模型"))
@@ -552,9 +597,9 @@ func studySubmissionAIGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool
 			return
 		}
 		defer tx2.Rollback()
-		s, err = findStudySubmission(ctx, tx2, subID, true)
-		if err != nil {
-			writeStudyError(c, err)
+		// The teacher's role or the submission can change while the model is running.
+		s, paper, ok = loadTarget(tx2)
+		if !ok {
 			return
 		}
 		if s.Feedbacks == nil {
@@ -632,14 +677,25 @@ func listStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err = paperAccess(c, ctx, tx, userID, id, true); err != nil {
+	paper, _, err := paperAccess(c, ctx, tx, userID, id, true)
+	if err != nil {
 		return nil, err
 	}
 	page, err := studyPage(c)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT s.id,s.user_id,u.username,s.attempt_no,s.started_at,s.expires_at,s.submitted_at,s.returned_at,s.return_reason,s.score FROM study_submission s JOIN "+userTable+" u ON u.id=s.user_id WHERE s.paper_id=? ORDER BY s.id DESC LIMIT 21 OFFSET ?", id, (page-1)*20)
+	if err := settleExpiredSubmissions(ctx, tx, paper, nil); err != nil {
+		return nil, err
+	}
+	export := c.Query("export") == "all"
+	query := "SELECT s.id,s.user_id,u.username,s.attempt_no,s.started_at,s.expires_at,s.submitted_at,s.returned_at,s.return_reason,s.score FROM study_submission s JOIN " + userTable + " u ON u.id=s.user_id WHERE s.paper_id=? ORDER BY s.id DESC"
+	args := []any{id}
+	if !export {
+		query += " LIMIT 21 OFFSET ?"
+		args = append(args, (page-1)*20)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +725,10 @@ func listStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		return nil, err
 	}
 	count := len(items)
-	return gin.H{"items": items[:min(count, 20)], "hasMore": count > 20}, nil
+	if !export && count > 20 {
+		return gin.H{"items": items[:20], "hasMore": true}, nil
+	}
+	return gin.H{"items": items, "hasMore": false}, nil
 }
 
 func listMyStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -677,7 +736,11 @@ func listMyStudySubmissions(c *gin.Context, ctx context.Context, tx *sql.Tx, use
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err = paperAccess(c, ctx, tx, userID, id, false); err != nil {
+	paper, _, err := paperAccess(c, ctx, tx, userID, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := settleExpiredSubmissions(ctx, tx, paper, &userID); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT id,attempt_no,expires_at,submitted_at,returned_at,return_reason FROM study_submission WHERE paper_id=? AND user_id=? ORDER BY attempt_no DESC", id, userID)

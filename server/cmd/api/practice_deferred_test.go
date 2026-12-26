@@ -70,7 +70,7 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	}
 
 	var paper practicePaper
-	call("POST", "/api/practice/papers", `{"title":"Mock exam","questionIds":["exam-2009-02","exam-2010-01"],"settings":{"gradingMode":"after_submit","autoExpandAnalysis":false}}`, 201, &paper)
+	call("POST", "/api/practice/papers", `{"title":"Mock exam","questionIds":["exam-2009-02","exam-2010-01","exam-2027-41"],"settings":{"gradingMode":"after_submit","autoExpandAnalysis":false}}`, 201, &paper)
 	var attempt practiceAttempt
 	call("POST", "/api/practice/papers/"+paper.Key+"/attempts", "", 200, &attempt)
 	path := "/api/practice/attempts/" + attempt.ID
@@ -103,8 +103,9 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	answer(first, "C", 1, 200)
 	answer(second, "A", 3, 200)
 	answer(second, "D", 4, 200)
+	call("PUT", path+"/written/exam-2027-41", `{"parts":["idea",""]}`, 200, nil)
 	call("GET", path, "", 200, &attempt)
-	if attempt.Submitted || attempt.Answers[first].Pick != "A" || attempt.Answers[second].Pick != "D" || attempt.Answers[second].OK {
+	if attempt.Submitted || attempt.Answers[first].Pick != "A" || attempt.Answers[second].Pick != "D" || attempt.Answers[second].OK != nil {
 		t.Fatalf("incorrect in-progress state: %+v", attempt.Answers)
 	}
 	if settings := attempt.Paper.Settings; settings == nil || settings.AutoExpandAnalysis == nil || *settings.AutoExpandAnalysis {
@@ -112,7 +113,7 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	}
 	var papers struct{ Attempts []practiceAttemptSummary }
 	call("GET", "/api/practice/papers", "", 200, &papers)
-	if len(papers.Attempts) != 1 || papers.Attempts[0].Done != 2 || papers.Attempts[0].Correct != 0 {
+	if len(papers.Attempts) != 1 || papers.Attempts[0].Done != 3 || papers.Attempts[0].ChoiceDone != 0 || papers.Attempts[0].Correct != 0 {
 		t.Fatalf("incorrect in-progress summary: %+v", papers.Attempts)
 	}
 	var practice practiceSnapshot
@@ -122,13 +123,13 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	}
 	for range 2 {
 		call("POST", path+"/submit", "", 200, &attempt)
-		if !attempt.Submitted || attempt.Answers[first].OK || !attempt.Answers[second].OK {
+		if !attempt.Submitted || attempt.Answers[first].OK == nil || *attempt.Answers[first].OK || attempt.Answers[second].OK == nil || !*attempt.Answers[second].OK {
 			t.Fatalf("only the last picks should be graded: %+v", attempt.Answers)
 		}
 	}
 	answer(first, "C", 5, 409)
 	call("GET", "/api/practice/papers", "", 200, &papers)
-	if len(papers.Attempts) != 1 || papers.Attempts[0].Done != 2 || papers.Attempts[0].Correct != 1 {
+	if len(papers.Attempts) != 1 || papers.Attempts[0].Done != 3 || papers.Attempts[0].ChoiceDone != 2 || papers.Attempts[0].Correct != 1 {
 		t.Fatalf("incorrect final summary: %+v", papers.Attempts)
 	}
 	call("GET", "/api/me/practice", "", 200, &practice)

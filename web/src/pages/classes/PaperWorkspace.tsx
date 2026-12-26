@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { studyApi, type Paper, type Submission } from '../../api/study'
@@ -6,8 +6,10 @@ import { Modal } from '../../components/Modal'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { toast } from '../../lib/toast'
+import { UnsubmittedAnswer, useAnswerDraft } from '../../lib/useAnswerDraft'
 import { classAttemptPath, classPaperPath, classSectionPath, withSearch } from '../../lib/studyRoutes'
 import { useAuth } from '../../stores/auth'
+import { loadPracticeSnapshot, usePracticeStore } from '../../stores/practice'
 import styles from './Study.module.css'
 
 export const studyDate = (value: string) => new Date(value).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
@@ -26,6 +28,13 @@ const statusLabel: Record<string, string> = {
   returned: '已打回',
 }
 
+function refreshWrongBook(student: number) {
+  if (useAuth.getState().user?.id !== student || !usePracticeStore.getState().loadedToken) return
+  void loadPracticeSnapshot().catch(() => {
+    if (useAuth.getState().user?.id === student) usePracticeStore.setState({ loadedToken: null })
+  })
+}
+
 export function PaperWorkspace({ classId, paperId, manager }: { classId: number; paperId: number; manager: boolean }) {
   const userId = useAuth((s) => s.user?.id)
   const [params] = useSearchParams()
@@ -36,12 +45,16 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
   const [managerTab, setManagerTab] = useState<'roster' | 'analytics'>('roster')
   const [rosterPage, setRosterPage] = useState(1)
   const [starting, setStarting] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
+  const [editing, setEditing] = useState<Paper>()
   const [editTitle, setEditTitle] = useState('')
   const [editDue, setEditDue] = useState('')
   const [editLimit, setEditLimit] = useState('1')
   const [editBusy, setEditBusy] = useState(false)
+  const limit = Number(editLimit)
+  const canEdit = editTitle.trim() !== '' && Number.isFinite(Date.parse(editDue)) &&
+    Number.isInteger(limit) && limit >= 1 && limit <= 10
   const [reminding, setReminding] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   const paper = useQuery({ queryKey: ['study', userId, 'paper', paperId], queryFn: () => studyApi.paper(paperId) })
   const attempts = useQuery({ queryKey: ['study', userId, 'attempts', paperId], queryFn: () => studyApi.attempts(paperId), enabled: !manager })
@@ -57,8 +70,13 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     navigate(withSearch(classAttemptPath(classId, paperId, value), params))
   }
 
-  function update(row: Submission) {
+  function update(row: Submission, savedAnswer = false) {
     client.setQueryData(['study', userId, 'submission', row.id], row)
+    if (savedAnswer) return
+    if (!manager && row.submittedAt) {
+      refreshWrongBook(row.userId)
+      void client.invalidateQueries({ queryKey: ['study', userId, 'class-notices'] })
+    }
     void client.invalidateQueries({ queryKey: ['study', userId, 'attempts', paperId] })
     void client.invalidateQueries({ queryKey: ['study', userId, 'roster', paperId] })
     void client.invalidateQueries({ queryKey: ['study', userId, 'analytics', paperId] })
@@ -80,22 +98,24 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     setEditTitle(p.title)
     setEditDue(toLocalDatetimeInput(p.dueAt))
     setEditLimit(String(p.attemptLimit))
-    setEditOpen(true)
+    setEditing(p)
   }
 
   async function saveEdit() {
-    if (editBusy) return
+    if (editBusy || !canEdit || !editing || editing.id !== paperId) return
     setEditBusy(true)
     try {
       await studyApi.updatePaper(paperId, {
-        title: editTitle.trim(),
-        dueAt: new Date(editDue).toISOString(),
-        attemptLimit: Math.max(1, Math.min(10, Number(editLimit) || 1)),
+        title: editTitle.trim() === editing.title ? undefined : editTitle.trim(),
+        dueAt: editDue === toLocalDatetimeInput(editing.dueAt) ? undefined : new Date(editDue).toISOString(),
+        attemptLimit: limit === editing.attemptLimit ? undefined : limit,
       })
       toast('任务已更新', 'ok')
-      setEditOpen(false)
+      setEditing(undefined)
       void client.invalidateQueries({ queryKey: ['study', userId, 'paper', paperId] })
       void client.invalidateQueries({ queryKey: ['study', userId, 'papers', classId] })
+      void client.invalidateQueries({ queryKey: ['study', userId, 'roster', paperId] })
+      void client.invalidateQueries({ queryKey: ['study', userId, 'analytics', paperId] })
     } catch (error) {
       toast(error instanceof Error ? error.message : '更新失败', 'error')
     } finally { setEditBusy(false) }
@@ -112,8 +132,24 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     } finally { setReminding(false) }
   }
 
-  function exportCSV() {
-    const rows = roster.data?.items ?? []
+  async function exportCSV(title: string) {
+    if (exporting) return
+    setExporting(true)
+    let rows
+    try {
+      const result = await studyApi.exportRoster(paperId)
+      if (result.hasMore) throw new Error('答卷名单不完整，请刷新后重试')
+      rows = result.items
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '导出失败，请重试', 'error')
+      return
+    } finally {
+      setExporting(false)
+    }
+    if (!rows.length) {
+      toast('目前还没有答卷')
+      return
+    }
     const header = ['用户名', '轮次', '状态', '得分', '提交时间', '打回原因']
     const lines = [header, ...rows.map((r) => [
       r.username,
@@ -128,7 +164,7 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${paper.data?.title ?? '成绩'}.csv`
+    a.download = `${title}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -138,7 +174,7 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
   const data = paper.data
   if (data.classId !== classId) return <p className={styles.error} role="alert">这份试卷不属于当前班级。</p>
   const unfinished = attempts.data?.find((a) => !a.submittedAt)
-  const hasReturned = attempts.data?.some((a) => Boolean(a.returnedAt)) ?? false
+  const hasReturned = Boolean(attempts.data?.[0]?.returnedAt)
   const validAttempts = (attempts.data ?? []).filter((a) => !a.returnedAt).length
   const canStart = !manager && !attempts.isPending && !attempts.isError &&
     (Boolean(unfinished) || ((Date.parse(data.dueAt) > Date.now() || hasReturned) && validAttempts < data.attemptLimit))
@@ -159,7 +195,7 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
           {manager && (
             <>
               <button type="button" className="bh-btn bh-btn-ghost" onClick={() => openEdit(data)}>编辑 / 延期</button>
-              <button type="button" className="bh-btn bh-btn-ghost" onClick={exportCSV}>导出成绩 CSV</button>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={exporting} onClick={() => void exportCSV(data.title)}>{exporting ? '正在导出…' : '导出成绩 CSV'}</button>
             </>
           )}
           {id !== null && (
@@ -341,20 +377,20 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
         <AnswerWorkspace key={submission.data.id} classId={classId} paper={data} value={submission.data} manager={manager} onUpdate={update} />
       )}
 
-      <Modal open={editOpen} title="编辑任务 / 延期" onClose={() => { if (!editBusy) setEditOpen(false) }}
+      <Modal open={editing?.id === paperId} title="编辑任务 / 延期" onClose={() => { if (!editBusy) setEditing(undefined) }}
         footer={<>
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={editBusy} onClick={() => setEditOpen(false)}>取消</button>
-          <button type="button" className="bh-btn bh-btn-grape" disabled={editBusy || !editTitle.trim()} onClick={() => void saveEdit()}>保存</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={editBusy} onClick={() => setEditing(undefined)}>取消</button>
+          <button type="button" className="bh-btn bh-btn-grape" disabled={editBusy || !canEdit} onClick={() => void saveEdit()}>保存</button>
         </>}>
         <div className={styles.stackTight}>
           <label className={styles.field}>标题
             <input className="bh-input" maxLength={100} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
           </label>
           <label className={styles.field}>截止时间
-            <input className="bh-input" type="datetime-local" value={editDue} onChange={(e) => setEditDue(e.target.value)} />
+            <input className="bh-input" type="datetime-local" required value={editDue} onChange={(e) => setEditDue(e.target.value)} />
           </label>
           <label className={styles.field}>允许提交次数
-            <input className="bh-input" type="number" min={1} max={10} value={editLimit} onChange={(e) => setEditLimit(e.target.value)} />
+            <input className="bh-input" type="number" required min={1} max={10} aria-invalid={!Number.isInteger(limit) || limit < 1 || limit > 10} value={editLimit} onChange={(e) => setEditLimit(e.target.value)} />
           </label>
         </div>
       </Modal>
@@ -363,11 +399,12 @@ export function PaperWorkspace({ classId, paperId, manager }: { classId: number;
 }
 
 function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
-  classId: number; paper: Paper; value: Submission; manager: boolean; onUpdate: (value: Submission) => void
+  classId: number; paper: Paper; value: Submission; manager: boolean; onUpdate: (value: Submission, savedAnswer?: boolean) => void
 }) {
   const questions = paper.questions ?? []
   const [index, setIndex] = useState(0)
-  const [draft, setDraft] = useState(value.answers['1'] ?? '')
+  const [finishError, setFinishError] = useState('')
+  const lastCheck = useRef<number>()
   const [busy, setBusy] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -385,7 +422,14 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
   const number = index + 1
   const question = questions[index]
   const answer = value.answers[number] ?? ''
-  const dirty = draft !== answer
+  const { parts, change, dirty, error: saveError, flush, trySave, leaveDialog } = useAnswerDraft(
+    active ? `class.${value.id}.${number}` : undefined,
+    async ([text]) => {
+      if (Date.now() >= deadline) throw new Error('本次作答已到时')
+      onUpdate(await studyApi.answer(value.id, number, text), true)
+    },
+  )
+  const draft = parts ? parts[0] : answer
   const analysis = value.analysis?.[number]
   const fb = value.feedbacks?.[number]
 
@@ -396,14 +440,16 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
   }, [active])
 
   useEffect(() => {
-    if (!active || left > 0 || busy || error) return
+    if (!active || left > 0 || busy || finishError || lastCheck.current === now) return
+    lastCheck.current = now
     setBusy(true)
-    studyApi.submission(value.id).then((row) => {
-      onUpdate(row)
-      setConfirm(false)
-    }).catch((err: unknown) => setError(err instanceof Error ? err.message : '未能更新交卷状态'))
+    setConfirm(false)
+    setError('')
+    // Even a failed save must not prevent the server from settling a timed-out attempt.
+    void trySave().then(() => studyApi.submission(value.id)).then((row) => onUpdate(row))
+      .catch((err: unknown) => setFinishError(err instanceof Error ? err.message : '未能更新交卷状态'))
       .finally(() => setBusy(false))
-  }, [active, left, busy, error, value.id, onUpdate])
+  }, [active, left, busy, finishError, now, value.id, onUpdate, trySave])
 
   async function perform(action: () => Promise<Submission>, msg?: string) {
     if (busy) return
@@ -417,13 +463,19 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
     } finally { setBusy(false) }
   }
 
-  function move(next: number) {
+  async function move(next: number) {
+    if (busy || next === index || (active && !left)) return
     if (active && dirty) {
-      setError('请先保存当前题的答案。')
-      return
+      setBusy(true)
+      try {
+        await flush()
+      } catch {
+        return
+      } finally {
+        setBusy(false)
+      }
     }
     setIndex(next)
-    setDraft(value.answers[next + 1] ?? '')
     setGrade(String(value.grades?.[next + 1] ?? ''))
     setComment(value.feedbacks?.[next + 1]?.comment ?? '')
     setError('')
@@ -436,8 +488,6 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
     try {
       const updated = await studyApi.aiGrade(value.id, number)
       onUpdate(updated)
-      const aiScore = updated.feedbacks?.[number]?.aiScore
-      if (aiScore != null) setGrade(String(aiScore))
       toast('AI 辅助判分完成', 'ok')
     } catch (err) {
       toast(err instanceof Error ? err.message : 'AI 判分失败', 'error')
@@ -447,6 +497,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
   async function syncWrong() {
     try {
       const { added } = await studyApi.syncWrongBook(value.id)
+      refreshWrongBook(value.userId)
       toast(added > 0 ? `已同步 ${added} 道错题到错题本` : '错题均已在错题本中', 'ok')
     } catch (err) {
       toast(err instanceof Error ? err.message : '同步失败', 'error')
@@ -489,7 +540,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
             else if (submitted && g != null) cls.push(g >= q.points ? styles.qPillRight : styles.qPillWrong)
             else if (value.answers[num]) cls.push(styles.qPillSaved)
             return (
-              <button key={num} type="button" className={cls.join(' ')} onClick={() => move(i)}>{num}</button>
+              <button key={num} type="button" className={cls.join(' ')} disabled={busy || (active && !left)} onClick={() => void move(i)}>{num}</button>
             )
           })}
         </div>
@@ -506,12 +557,12 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
 
       {question.type === 'comprehensive' ? (
         <textarea aria-label="综合题答案" className="bh-input" maxLength={8000} rows={5}
-          readOnly={!active || left === 0 || busy} value={active ? draft : answer} onChange={(e) => setDraft(e.target.value)} />
+          readOnly={!active || left === 0 || busy} value={active ? draft : answer} onChange={(e) => change([e.target.value], deadline - Date.now() < 3000)} />
       ) : (
         (question.options ?? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]).map((option) => (
           <label key={option.key} className={styles.pick}>
             <input type="radio" name={'study-answer-' + value.id} disabled={!active || left === 0 || busy}
-              checked={(active ? draft : answer) === option.key} onChange={() => setDraft(option.key)} />
+              checked={(active ? draft : answer) === option.key} onChange={() => change([option.key], true)} />
             <div className={styles.pickText}>
               {question.type === 'choice' && <b>{option.key}.</b>}
               <QuestionMarkdown text={option.text} figures={'figures' in option ? option.figures : undefined} />
@@ -552,10 +603,10 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
         </div>
       )}
 
-      {manager && submitted && question.type === 'comprehensive' && answer && (
+      {manager && submitted && !value.returnedAt && question.type === 'comprehensive' && answer && (
         <form className={styles.subCard} onSubmit={(e) => {
           e.preventDefault()
-          void perform(() => studyApi.grade(value.id, { [number]: Number(grade) }, comment.trim() ? { [number]: comment.trim() } : undefined), '已保存评分与评语')
+          void perform(() => studyApi.grade(value.id, { [number]: Number(grade) }, { [number]: comment.trim() }), '已保存评分与评语')
         }}>
           <div className={styles.sectionHead}>
             <h3>批改本题</h3>
@@ -578,6 +629,17 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
       )}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
+      {active && saveError && <p className={styles.error} role="alert">答案未保存，{saveError}</p>}
+      {finishError && <div className={styles.actions}>
+        <span className={styles.error} role="alert">交卷状态未确认，{finishError}</span>
+        <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
+          lastCheck.current = undefined
+          setFinishError('')
+        }}>重试确认交卷</button>
+      </div>}
+      {submitted && !manager && questions.map((_, i) => <UnsubmittedAnswer key={i}
+        scope={`class.${value.id}.${i + 1}`} number={i + 1} saved={[value.answers[i + 1] ?? '']} />)}
+      {leaveDialog}
 
       {questions.length > 1 && (
         <div className={styles.questionNav}>
@@ -588,8 +650,8 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
 
       {active && (
         <div className={styles.actions}>
-          {!dirty && answer && <span className={styles.smallMeta} role="status">本题已保存</span>}
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy} onClick={() => void perform(() => studyApi.answer(value.id, number, draft))}>保存本题</button>
+          {!saveError && (parts || answer) && <span className={styles.smallMeta} role="status">{dirty ? '正在保存…' : '本题已保存'}</span>}
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy} onClick={() => void trySave()}>{saveError ? '重试保存' : '保存本题'}</button>
           <button type="button" className="bh-btn bh-btn-grape" disabled={busy || !left} onClick={() => setConfirm(true)}>交卷</button>
         </div>
       )}
@@ -598,7 +660,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
         <Modal open title="确认交卷" onClose={() => { if (!busy) setConfirm(false) }} footer={<>
           <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => setConfirm(false)}>继续作答</button>
           <button type="button" className="bh-btn bh-btn-grape" disabled={busy} onClick={() => void perform(async () => {
-            if (dirty) await studyApi.answer(value.id, number, draft)
+            await flush()
             const row = await studyApi.submit(value.id)
             setConfirm(false)
             return row

@@ -31,6 +31,7 @@ import {
   presetTags,
   readCorruptedDraftStorage,
   readDrafts,
+  validDiaryDay,
   writeDraft,
   type Draft,
   type Photo,
@@ -69,13 +70,14 @@ function initialDraft(atParam: string | undefined, searchParams: URLSearchParams
   }
 
   const prompt = searchParams.get('prompt')
+  const day = searchParams.get('day')
   return {
     form: {
       id: crypto.randomUUID(),
       at: targetAt,
       title: '',
       body: prompt ? `${prompt}\n\n` : '',
-      date: searchParams.get('day') ?? format(new Date(), 'yyyy-MM-dd'),
+      date: day === null ? format(new Date(), 'yyyy-MM-dd') : validDiaryDay(day) ? day : '',
       paper: 'cream',
       photos: [],
       mood: '',
@@ -422,8 +424,8 @@ function DiaryEditorForm() {
 
   async function save(proceed?: () => void) {
     if (loadingPhotos || saveTask.current) return
-    if (!form.date) {
-      toast('先选一个日期', 'error')
+    if (!validDiaryDay(form.date)) {
+      toast('请选择有效的笔记日期', 'error')
       return
     }
     if (!hasContent(form)) {
@@ -521,6 +523,8 @@ function DiaryEditorForm() {
               <label className={styles.dateField}>
                 <input
                   type="date"
+                  min="1000-01-01"
+                  max="9999-12-31"
                   value={form.date}
                   aria-label="笔记日期"
                   onClick={(event) => {
@@ -528,7 +532,7 @@ function DiaryEditorForm() {
                   }}
                   onChange={(event) => changeDate(event.target.value)}
                 />
-                <span>{date.getTime() ? format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN }) : '选择日期'}</span>
+                <span>{validDiaryDay(form.date) ? format(date, 'yyyy 年 M 月 d 日 · EEEE', { locale: zhCN }) : '选择日期'}</span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
                   <rect x="3" y="5" width="18" height="16" rx="2" />
                   <path d="M16 3v4M8 3v4M3 11h18" />

@@ -94,20 +94,23 @@ func TestWrittenGradeAllocatesQuestionMarks(t *testing.T) {
 }
 
 func TestWrittenGradeStatus(t *testing.T) {
-	pick, ok, hasScore := writtenGradeStatus(nil)
-	if pick != "已作答" || !ok || hasScore {
-		t.Fatalf("unexpected nil status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	for _, test := range []struct {
+		raw, pick string
+		ok        *bool
+	}{
+		{"", "已作答", nil},
+		{`{"parts":[{"number":1,"feedback":"good"}]}`, "已作答", nil},
+		{`{"parts":[{"score":4,"maxScore":4},{"feedback":"pending"}]}`, "已作答", nil},
+		{`{"parts":[{"score":3,"maxScore":4},{"score":2,"maxScore":2}]}`, "5/6", new(false)},
+		{`{"parts":[{"score":4,"maxScore":4},{"score":2,"maxScore":2}]}`, "6/6", new(true)},
+		{`{"score":0,"maxScore":10}`, "0/10", new(false)},
+	} {
+		pick, ok, err := writtenGradeStatus([]byte(test.raw))
+		if err != nil || pick != test.pick || (ok == nil) != (test.ok == nil) || ok != nil && *ok != *test.ok {
+			t.Fatalf("grade %s: pick=%q ok=%v error=%v", test.raw, pick, ok, err)
+		}
 	}
-	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"good"}]}`))
-	if pick != "已作答" || !ok || hasScore {
-		t.Fatalf("unexpected unscored status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
-	}
-	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"partial","score":3,"maxScore":4},{"number":2,"feedback":"full","score":2,"maxScore":2}]}`))
-	if pick != "5/6" || ok || !hasScore {
-		t.Fatalf("unexpected partial status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
-	}
-	pick, ok, hasScore = writtenGradeStatus([]byte(`{"model":"m","parts":[{"number":1,"feedback":"full","score":4,"maxScore":4},{"number":2,"feedback":"full","score":2,"maxScore":2}]}`))
-	if pick != "6/6" || !ok || !hasScore {
-		t.Fatalf("unexpected full status: pick=%q ok=%v hasScore=%v", pick, ok, hasScore)
+	if _, _, err := writtenGradeStatus([]byte("invalid")); err == nil {
+		t.Error("malformed grade must fail")
 	}
 }

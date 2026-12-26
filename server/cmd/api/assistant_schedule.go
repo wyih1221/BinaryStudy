@@ -679,7 +679,7 @@ func handleAssistantSchedule(ctx context.Context, db *sql.DB, grant *assistantNo
 		return nil, err
 	}
 	doc := payload.Document
-	today := time.Now().Format(time.DateOnly)
+	today := statsToday().Format(time.DateOnly)
 
 	switch req.Operation {
 	case "overview":
@@ -736,7 +736,7 @@ func handleAssistantSchedule(ctx context.Context, db *sql.DB, grant *assistantNo
 		}
 		if d1, e1 := time.Parse(time.DateOnly, from); e1 != nil || !scheduleDate(from) {
 			return nil, diaryInputError("开始日期无效")
-		} else if d2, e2 := time.Parse(time.DateOnly, to); e2 != nil || !scheduleDate(to) || d2.Before(d1) || d2.Sub(d1) > 62*24*time.Hour {
+		} else if d2, e2 := time.Parse(time.DateOnly, to); e2 != nil || !scheduleDate(to) || d2.Before(d1) || d2.Sub(d1) >= 62*24*time.Hour {
 			return nil, diaryInputError("日期范围无效或超过 62 天")
 		}
 		slots, err := scheduleSlotsInRange(table, from, to)
@@ -776,17 +776,18 @@ type assistantCalendarRequest struct {
 	Date string `json:"date"`
 	From string `json:"from"`
 	To   string `json:"to"`
+	Page int    `json:"page"`
 }
 
 func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, body io.ReadCloser) (any, error) {
-	var req assistantCalendarRequest
+	req := assistantCalendarRequest{Page: 1}
 	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 4096))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		return nil, diaryInputError("日历请求格式无效")
 	}
 	auditAssistantOperation(ctx, "query", "query")
-	today := time.Now().Format(time.DateOnly)
+	today := statsToday().Format(time.DateOnly)
 	from, to := req.From, req.To
 	if from == "" && to == "" {
 		d := req.Date
@@ -801,8 +802,11 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 	}
 	d1, err1 := time.Parse(time.DateOnly, from)
 	d2, err2 := time.Parse(time.DateOnly, to)
-	if err1 != nil || err2 != nil || !scheduleDate(from) || !scheduleDate(to) || d2.Before(d1) || d2.Sub(d1) > 31*24*time.Hour {
+	if err1 != nil || err2 != nil || !scheduleDate(from) || !scheduleDate(to) || d2.Before(d1) || d2.Sub(d1) >= 31*24*time.Hour {
 		return nil, diaryInputError("日历查询范围无效（最多 31 天）")
+	}
+	if req.Page < 1 || req.Page > 10000 {
+		return nil, diaryInputError("日历笔记页码无效")
 	}
 
 	payload, err := loadOwnerSchedule(ctx, db, grant.owner, grant.version)
@@ -820,13 +824,14 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 		}
 	}
 
+	const pageSize = 100
 	rows, err := db.QueryContext(
 		ctx,
 		`SELECT id, title, entry_date, COALESCE(entry_time, ''), mood, tags
 		FROM diary_entry
 		WHERE owner_id=? AND deleted_at IS NULL AND entry_date>=? AND entry_date<=?
-		ORDER BY entry_date ASC, id DESC LIMIT 100`,
-		grant.owner, from, to,
+		ORDER BY entry_date ASC, id DESC LIMIT ? OFFSET ?`,
+		grant.owner, from, to, pageSize+1, (req.Page-1)*pageSize,
 	)
 	if err != nil {
 		return nil, err
@@ -860,11 +865,13 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 	}
 
 	return map[string]any{
-		"from":      from,
-		"to":        to,
-		"tableId":   tableID,
-		"tableName": tableName,
-		"courses":   courses,
-		"notes":     notes,
+		"from":         from,
+		"to":           to,
+		"tableId":      tableID,
+		"tableName":    tableName,
+		"courses":      courses,
+		"notes":        notes[:min(pageSize, len(notes))],
+		"page":         req.Page,
+		"notesHasMore": len(notes) > pageSize,
 	}, nil
 }

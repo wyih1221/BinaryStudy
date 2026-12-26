@@ -16,7 +16,7 @@ import (
 
 type practiceAnswer struct {
 	Pick string `json:"pick"`
-	OK   bool   `json:"ok"`
+	OK   *bool  `json:"ok"`
 	At   int64  `json:"at"`
 }
 
@@ -52,7 +52,7 @@ type practiceChange struct {
 
 type practiceQuestionHistoryItem struct {
 	Pick   string `json:"pick"`
-	OK     bool   `json:"ok"`
+	OK     *bool  `json:"ok"`
 	At     int64  `json:"at"`
 	Source string `json:"source"`
 }
@@ -214,26 +214,29 @@ func isDeferredGradingRound(ctx context.Context, tx *sql.Tx, userID int64, round
 	return deferred, err
 }
 
-func writtenGradeStatus(raw []byte) (pick string, ok bool, hasScore bool) {
-	if len(raw) == 0 {
-		return "已作答", true, false
-	}
+func writtenGradeStatus(raw []byte) (string, *bool, error) {
 	var grade practiceWrittenGrade
-	if err := json.Unmarshal(raw, &grade); err != nil {
-		return "已作答", true, false
-	}
-	totalScore, totalMax := 0, 0
-	for _, part := range grade.Parts {
-		if part.MaxScore > 0 && part.Score != nil {
-			hasScore = true
-			totalMax += part.MaxScore
-			totalScore += *part.Score
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &grade); err != nil {
+			return "", nil, err
 		}
 	}
-	if !hasScore {
-		return "已作答", true, false
+	if grade.Score != nil && grade.MaxScore > 0 {
+		return fmt.Sprintf("%d/%d", *grade.Score, grade.MaxScore), new(*grade.Score == grade.MaxScore), nil
 	}
-	return fmt.Sprintf("%d/%d", totalScore, totalMax), totalScore >= totalMax, true
+	// Older records only carry marks on individual parts.
+	totalScore, totalMax := 0, 0
+	for _, part := range grade.Parts {
+		if part.MaxScore <= 0 || part.Score == nil {
+			return "已作答", nil, nil
+		}
+		totalMax += part.MaxScore
+		totalScore += *part.Score
+	}
+	if totalMax == 0 {
+		return "已作答", nil, nil
+	}
+	return fmt.Sprintf("%d/%d", totalScore, totalMax), new(totalScore == totalMax), nil
 }
 
 func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID *string) (map[string]practiceAnswer, error) {
@@ -264,11 +267,15 @@ func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID 
 	if err != nil || roundID != nil {
 		return answers, err
 	}
-	err = scanPracticeRows(ctx, tx, `SELECT w.question_id,w.grade,pa.submitted_at
-		FROM practice_written_answer w
-		JOIN practice_attempt pa ON pa.id=w.attempt_id
-		WHERE pa.user_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL
-		ORDER BY pa.submitted_at ASC`,
+	err = scanPracticeRows(ctx, tx, `WITH latest AS (
+			SELECT w.question_id,pa.id,pa.submitted_at,
+				ROW_NUMBER() OVER(PARTITION BY w.question_id ORDER BY pa.submitted_at DESC,pa.id DESC) AS rn
+			FROM practice_attempt pa JOIN practice_written_answer w ON w.attempt_id=pa.id
+			WHERE pa.user_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL
+		)
+		SELECT l.question_id,w.grade,l.submitted_at FROM latest l
+		JOIN practice_written_answer w ON w.attempt_id=l.id AND w.question_id=l.question_id
+		WHERE l.rn=1`,
 		func(rows *sql.Rows) error {
 			var id string
 			var gradeRaw []byte
@@ -280,7 +287,10 @@ func readPracticeAnswers(ctx context.Context, tx *sql.Tx, userID int64, roundID 
 			if existing, exists := answers[id]; exists && existing.At > ms {
 				return nil
 			}
-			pick, ok, _ := writtenGradeStatus(gradeRaw)
+			pick, ok, err := writtenGradeStatus(gradeRaw)
+			if err != nil {
+				return err
+			}
 			answers[id] = practiceAnswer{Pick: pick, OK: ok, At: ms}
 			return nil
 		}, userID)
@@ -514,7 +524,7 @@ func readQuestionHistory(ctx context.Context, db *sql.DB, userID int64, question
 		FROM practice_written_answer w
 		JOIN practice_attempt a ON a.id = w.attempt_id
 		WHERE a.user_id = ? AND w.question_id = ? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL
-		ORDER BY a.submitted_at DESC`,
+		ORDER BY a.submitted_at DESC, a.id DESC`,
 		userID, questionID,
 	)
 	if err != nil {
@@ -528,7 +538,10 @@ func readQuestionHistory(ctx context.Context, db *sql.DB, userID int64, question
 		if err := wRows.Scan(&gradeRaw, &at, &paperTitle); err != nil {
 			return nil, err
 		}
-		pick, ok, _ := writtenGradeStatus(gradeRaw)
+		pick, ok, err := writtenGradeStatus(gradeRaw)
+		if err != nil {
+			return nil, err
+		}
 		source := "综合题练习"
 		if paperTitle.Valid && paperTitle.String != "" {
 			source = paperTitle.String

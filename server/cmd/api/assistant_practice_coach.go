@@ -133,9 +133,9 @@ func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnaps
 		}
 		last.Reviewed = true
 		for _, id := range last.Questions {
-			if answer, answered := answers[id]; answered {
+			if answer, answered := answers[id]; answered && answer.OK != nil {
 				last.Compared++
-				if answer.OK {
+				if *answer.OK {
 					last.Correct++
 				}
 			}

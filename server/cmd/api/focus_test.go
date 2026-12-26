@@ -43,6 +43,32 @@ func TestValidateFocusInput(t *testing.T) {
 	}
 }
 
+func TestFocusRetryPreservesCompletionTime(t *testing.T) {
+	db := isolatedDB(t)
+	owner, other := fixtureUser(t, db), fixtureUser(t, db)
+	call := fixtureAPI(t, db)
+	const path = "/focus/sessions"
+	const input = `{"label":"review","plannedMinutes":5,"actualSeconds":120,"status":"stopped","startedAt":"2026-01-01T23:50:00+08:00","finishedAt":"2026-01-01T23:55:00+08:00"}`
+	var first, retry, separate struct{ Session focusSession }
+	call(owner, "POST", path, input, 201, &first)
+	call(owner, "POST", path, input, 201, &retry)
+	call(other, "POST", path, input, 201, &separate)
+	if first.Session.ID == 0 || first.Session.ID != retry.Session.ID || first.Session.ID == separate.Session.ID {
+		t.Errorf("retry created duplicate or crossed accounts: %d %d %d", first.Session.ID, retry.Session.ID, separate.Session.ID)
+	}
+	if got := retry.Session.FinishedAt.UTC().Format(time.RFC3339); got != "2026-01-01T15:55:00Z" {
+		t.Errorf("using retry time instead of completion time: %s", got)
+	}
+	for _, invalid := range []string{"2026-01-01T23:49:00+08:00", "2026-01-01T23:51:00+08:00", "wrong-date"} {
+		call(owner, "POST", path, strings.Replace(input, "2026-01-01T23:55:00+08:00", invalid, 1), 400, nil)
+	}
+	var list struct{ Total int }
+	call(owner, "GET", path, "", 200, &list)
+	if list.Total != 1 {
+		t.Fatalf("unexpected total: %d", list.Total)
+	}
+}
+
 func TestComputeFocusStats(t *testing.T) {
 	// 2026-12-08 16:30 UTC == 2026-12-09 00:30 UTC+8 (tzOffset=-480)
 	nowUTC := time.Date(2026, 12, 8, 16, 30, 0, 0, time.UTC)

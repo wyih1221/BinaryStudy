@@ -132,14 +132,29 @@ func diaryFailure(c *gin.Context, err error) {
 }
 
 func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
-	items, err := listDiaryEntries(ctx, db, owner, c.DefaultQuery("scope", "active"))
-	return gin.H{"items": items}, err
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "1000"))
+	if err != nil || limit < 1 || limit > 1000 {
+		return nil, diaryInputError("每页笔记数量须在 1 至 1000 之间")
+	}
+	items := make([]diaryEntry, 0, min(limit, 32))
+	next := ""
+	err = scanDiaryEntries(ctx, db, owner, c.DefaultQuery("scope", "active"), c.Query("cursor"), limit+1, func(entry diaryEntry) error {
+		if len(items) < limit {
+			items = append(items, entry)
+		} else {
+			last := items[limit-1]
+			next = last.Date + ":" + strconv.FormatInt(last.ID, 10)
+		}
+		return nil
+	})
+	return gin.H{"items": items, "nextCursor": next}, err
 }
 
-func listDiaryEntries(ctx context.Context, db interface {
+func scanDiaryEntries(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, owner int64, scope string) ([]diaryEntry, error) {
+}, owner int64, scope, cursor string, limit int, visit func(diaryEntry) error) error {
 	where := " WHERE owner_id=?"
+	args := []any{owner}
 	switch scope {
 	case "active":
 		where += " AND deleted_at IS NULL"
@@ -147,25 +162,37 @@ func listDiaryEntries(ctx context.Context, db interface {
 		where += " AND deleted_at IS NOT NULL"
 	case "all":
 	default:
-		return nil, diaryInputError("范围不对")
+		return diaryInputError("范围不对")
 	}
-	rows, err := db.QueryContext(ctx, selectDiaryEntry+where+" ORDER BY entry_date DESC, id DESC LIMIT 1000", owner)
+	if cursor != "" {
+		day, rawID, ok := strings.Cut(cursor, ":")
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		if !ok || !validDiaryDay(day) || err != nil || id <= 0 {
+			return diaryInputError("笔记分页位置无效")
+		}
+		where += " AND (entry_date<? OR (entry_date=? AND id<?))"
+		args = append(args, day, day, id)
+	}
+	query := selectDiaryEntry + where + " ORDER BY entry_date DESC, id DESC"
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, limit)
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	items := make([]diaryEntry, 0, 32)
 	for rows.Next() {
 		entry, err := scanDiaryEntry(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		items = append(items, entry)
+		if err := visit(entry); err != nil {
+			return err
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return rows.Err()
 }
 
 func diaryDetail(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
@@ -462,6 +489,11 @@ func bindDiaryInput(c *gin.Context) (diaryInput, error) {
 
 const maxDiaryTags = 30
 
+func validDiaryDay(value string) bool {
+	date, err := time.Parse(time.DateOnly, value)
+	return err == nil && date.Year() >= 1000
+}
+
 func (input *diaryInput) normalize() error {
 	input.Title = strings.TrimSpace(input.Title)
 	if utf8.RuneCountInString(input.Title) > 200 {
@@ -470,7 +502,7 @@ func (input *diaryInput) normalize() error {
 	if utf8.RuneCountInString(input.Body) > 200000 {
 		return diaryInputError("正文太长了，先拆成两篇吧")
 	}
-	if _, err := time.Parse("2006-01-02", input.Date); err != nil {
+	if !validDiaryDay(input.Date) {
 		return diaryInputError("日期格式不对")
 	}
 	if input.EntryTime != "" {

@@ -178,6 +178,7 @@ func updateStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 		}
 		paper.Title = t
 	}
+	oldDue := paper.DueAt
 	if in.DueAt != nil {
 		paper.DueAt = in.DueAt.UTC()
 	}
@@ -204,6 +205,16 @@ func updateStudyPaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if err != nil {
 		return nil, err
 	}
+	if paper.DueAt.After(oldDue) {
+		// Only extend attempts still running against the old class deadline.
+		_, err = tx.ExecContext(ctx, `UPDATE study_submission
+			SET expires_at=IF(?=0,?,LEAST(CAST(? AS DATETIME(3)),DATE_ADD(started_at,INTERVAL ? MINUTE)))
+			WHERE paper_id=? AND submitted_at IS NULL AND expires_at=? AND expires_at>UTC_TIMESTAMP(3)`,
+			paper.DurationMinutes, paper.DueAt, paper.DueAt, paper.DurationMinutes, id, oldDue)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return paper, nil
 }
 
@@ -212,21 +223,62 @@ func buildPaperSnapshot(ctx context.Context, tx *sql.Tx, userID int64, picks []p
 		return nil, 0, invalidStudy("请选 1 至 60 道题")
 	}
 	seen := make(map[paperSelection]bool, len(picks))
-	points := 0
-	questions := make([]paperQuestion, 0, len(picks))
+	var officialIDs []string
+	customArgs := []any{userID}
 	for _, pick := range picks {
 		id := paperSelection{OfficialID: pick.OfficialID, CustomID: pick.CustomID}
 		if seen[id] || pick.Points < 1 || pick.Points > 100 || (pick.OfficialID != "" && pick.CustomID != 0) || (pick.OfficialID == "" && pick.CustomID < 1) {
 			return nil, 0, invalidStudy("题目重复、来源无效或分值不在 1 至 100")
 		}
 		seen[id] = true
-		q, err := snapshotPaperQuestion(ctx, tx, userID, pick)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, 0, invalidStudy("选中的题目不存在或不属于你")
+		if pick.OfficialID != "" {
+			officialIDs = append(officialIDs, pick.OfficialID)
+		} else {
+			customArgs = append(customArgs, pick.CustomID)
 		}
+	}
+	official, err := readPracticeAttemptQuestions(ctx, tx, officialIDs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, invalidStudy("选中的题目不存在或不属于你")
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	custom := make(map[int64]customQuestion)
+	if len(customArgs) > 1 {
+		query := selectCustomQuestion + " WHERE owner_id=? AND id IN (?" + strings.Repeat(",?", len(customArgs)-2) + ")"
+		err = scanPracticeRows(ctx, tx, query, func(rows *sql.Rows) error {
+			q, err := scanCustomQuestion(rows)
+			if err == nil {
+				custom[q.ID] = q
+			}
+			return err
+		}, customArgs...)
 		if err != nil {
 			return nil, 0, err
 		}
+	}
+	points := 0
+	questions := make([]paperQuestion, 0, len(picks))
+	for _, pick := range picks {
+		var q paperQuestion
+		if pick.OfficialID != "" {
+			if official[0].Year == nil {
+				return nil, 0, invalidStudy("选中的题目不存在或不属于你")
+			}
+			q, err = snapshotOfficialQuestion(official[0])
+			if err != nil {
+				return nil, 0, err
+			}
+			official = official[1:]
+		} else {
+			item, ok := custom[pick.CustomID]
+			if !ok {
+				return nil, 0, invalidStudy("选中的题目不存在或不属于你")
+			}
+			q = snapshotCustomQuestion(item)
+		}
+		q.Points = pick.Points
 		if objectiveOnly && q.Type == "comprehensive" {
 			return nil, 0, invalidStudy("个人模考仅支持可自动判分的选择题和判断题")
 		}
@@ -267,42 +319,36 @@ func randomOfficialQuestions(ctx context.Context, tx *sql.Tx, criteria officialQ
 	return items, nil
 }
 
-func snapshotPaperQuestion(ctx context.Context, tx *sql.Tx, owner int64, pick paperSelection) (paperQuestion, error) {
-	if pick.OfficialID != "" {
-		q, err := scanCatalogQuestion(tx.QueryRowContext(ctx, catalogSelect+" WHERE q.id=? AND d.exam_year IS NOT NULL", pick.OfficialID))
-		if err != nil {
-			return paperQuestion{}, err
-		}
-		result := paperQuestion{
-			Type:       "choice",
-			Stem:       q.Stem,
-			Figures:    q.Figures,
-			Points:     pick.Points,
-			OfficialID: pick.OfficialID,
-			Subject:    q.Subject,
-			Answer:     q.Answer,
-			Analysis:   q.Explanation,
-		}
-		if err = json.Unmarshal(q.Options, &result.Options); err != nil {
-			return paperQuestion{}, err
-		}
-		var topics []string
-		if len(q.Topics) > 0 {
-			_ = json.Unmarshal(q.Topics, &topics)
-		}
-		if len(topics) > 0 {
-			result.Topic = topics[0]
-		}
-		return result, nil
+func snapshotOfficialQuestion(q catalogQuestion) (paperQuestion, error) {
+	result := paperQuestion{
+		Type:       "choice",
+		Stem:       q.Stem,
+		Figures:    q.Figures,
+		OfficialID: q.ID,
+		Subject:    q.Subject,
+		Answer:     q.Answer,
+		Analysis:   q.Explanation,
 	}
-	q, err := findCustomQuestion(ctx, tx, owner, pick.CustomID)
-	if err != nil {
+	if q.Type == "综合题" {
+		result.Type = "comprehensive"
+	}
+	if err := json.Unmarshal(q.Options, &result.Options); err != nil {
 		return paperQuestion{}, err
 	}
+	var topics []string
+	if err := json.Unmarshal(q.Topics, &topics); err != nil {
+		return paperQuestion{}, err
+	}
+	if len(topics) > 0 {
+		result.Topic = topics[0]
+	}
+	return result, nil
+}
+
+func snapshotCustomQuestion(q customQuestion) paperQuestion {
 	result := paperQuestion{
 		Type:            q.Type,
 		Stem:            q.Stem,
-		Points:          pick.Points,
 		Subject:         q.Subject,
 		Answer:          q.Answer,
 		Analysis:        q.Analysis,
@@ -315,7 +361,7 @@ func snapshotPaperQuestion(ctx context.Context, tx *sql.Tx, owner int64, pick pa
 	for _, option := range q.Options {
 		result.Options = append(result.Options, paperOption{Key: option.Key, Text: option.Text})
 	}
-	return result, nil
+	return result
 }
 
 func scanStudyPaper(row catalogScanner) (studyPaper, error) {
@@ -334,18 +380,19 @@ func findStudyPaper(ctx context.Context, tx *sql.Tx, id int64) (studyPaper, erro
 }
 
 func paperAccess(c *gin.Context, ctx context.Context, tx *sql.Tx, userID, id int64, manage bool) (studyPaper, string, error) {
+	lock := c.Request.Method != "GET"
+	if lock {
+		var classID int64
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM study_class WHERE id=(SELECT class_id FROM study_paper WHERE id=?) FOR UPDATE", id).Scan(&classID); err != nil {
+			return studyPaper{}, "", err
+		}
+	}
 	paper, err := findStudyPaper(ctx, tx, id)
 	if err != nil {
 		return paper, "", err
 	}
 	if paper.ClassID == nil {
 		return paper, "", sql.ErrNoRows
-	}
-	lock := c.Request.Method != "GET"
-	if lock {
-		if err = lockStudyClass(ctx, tx, *paper.ClassID); err != nil {
-			return paper, "", err
-		}
 	}
 	role, err := studyRole(ctx, tx, *paper.ClassID, userID, lock)
 	if err != nil {
@@ -389,6 +436,9 @@ func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 	}
 	paper, _, err := paperAccess(c, ctx, tx, userID, id, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := settleExpiredSubmissions(ctx, tx, paper, nil); err != nil {
 		return nil, err
 	}
 	memberRows, err := tx.QueryContext(ctx,
@@ -440,9 +490,15 @@ func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 			continue
 		}
 		var ls latestSub
-		_ = json.Unmarshal(ansRaw, &ls.Answers)
+		if err = json.Unmarshal(ansRaw, &ls.Answers); err != nil {
+			subRows.Close()
+			return nil, err
+		}
 		if len(grdRaw) > 0 {
-			_ = json.Unmarshal(grdRaw, &ls.Grades)
+			if err = json.Unmarshal(grdRaw, &ls.Grades); err != nil {
+				subRows.Close()
+				return nil, err
+			}
 		}
 		ls.Score = score
 		latestByUser[uid] = ls
@@ -524,7 +580,11 @@ func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 		num := i + 1
 		answered, correct, wrong, graded := 0, 0, 0, 0
 		scoreSum := 0
-		for _, ls := range latestByUser {
+		for _, member := range members {
+			ls, exists := latestByUser[member.ID]
+			if !exists {
+				continue
+			}
 			ans := strings.TrimSpace(ls.Answers[num])
 			if ans != "" {
 				answered++
@@ -604,7 +664,13 @@ func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 		if wi[i].ErrorRate != wi[j].ErrorRate {
 			return wi[i].ErrorRate > wi[j].ErrorRate
 		}
-		return wi[i].Wrong > wi[j].Wrong
+		if wi[i].Wrong != wi[j].Wrong {
+			return wi[i].Wrong > wi[j].Wrong
+		}
+		if wi[i].Subject != wi[j].Subject {
+			return wi[i].Subject < wi[j].Subject
+		}
+		return wi[i].Topic < wi[j].Topic
 	})
 	for _, item := range wi {
 		weakTopics = append(weakTopics, gin.H{
@@ -620,7 +686,7 @@ func readStudyPaperAnalytics(c *gin.Context, ctx context.Context, tx *sql.Tx, us
 		"paperId":        paper.ID,
 		"title":          paper.Title,
 		"memberCount":    len(members),
-		"submittedCount": len(latestByUser),
+		"submittedCount": len(members) - len(unsubmitted),
 		"gradedCount":    gradedCount,
 		"totalPoints":    paper.TotalPoints,
 		"avgScore":       avgScore,

@@ -71,7 +71,7 @@ export interface Boards {
 /** 答题记录：只追加的原始事实，统计与错题都从它派生 */
 export interface AnswerRecord {
   pick: string
-  ok: boolean
+  ok: boolean | null
   at: number
 }
 

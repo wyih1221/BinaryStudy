@@ -104,15 +104,8 @@ func savePracticeWrittenAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, 
 	if count == 0 || len(input.Parts) != count {
 		return nil, invalidStudy("答案与题目小问数量不一致")
 	}
-	raw, submitted, err := lockPracticeAttempt(ctx, tx, owner, id)
+	ids, err := lockOpenPracticeAttempt(ctx, tx, owner, id)
 	if err != nil {
-		return nil, err
-	}
-	if submitted {
-		return nil, conflictStudy("此轮练习已交卷")
-	}
-	var ids []string
-	if err := json.Unmarshal(raw, &ids); err != nil {
 		return nil, err
 	}
 	if !slices.Contains(ids, question) {
@@ -224,30 +217,69 @@ func practiceWrittenGradeEndpoint(db *sql.DB, secret, key []byte, enabled bool) 
 			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: err.Error()})
 			return
 		}
-		encoded, err := json.Marshal(grade)
-		if err == nil {
-			_, err = db.ExecContext(ctx, "UPDATE practice_written_answer SET grade=?,grading_until=NULL "+
-				"WHERE attempt_id=? AND question_id=? AND grading_until=?", encoded, id, questionID, lease)
-		}
-		if err != nil {
+		if err := persistWrittenGrade(ctx, db, owner, version, id, questionID, lease, grade); err != nil {
 			writeStudyError(c, err)
 			return
 		}
-		if _, ok, hasScore := writtenGradeStatus(encoded); hasScore {
-			if ok {
-				_, _ = db.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id=?", owner, questionID)
-			} else {
-				var auto bool
-				if err := db.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", owner).Scan(&auto); err == nil && auto {
-					_, _ = db.ExecContext(ctx,
-						"INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,'',UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE chosen=''",
-						owner, questionID,
-					)
+		c.JSON(http.StatusOK, response{Data: grade})
+	}
+}
+
+func persistWrittenGrade(ctx context.Context, db *sql.DB, owner, version int64, id, questionID string, lease time.Time, grade practiceWrittenGrade) error {
+	encoded, err := json.Marshal(grade)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Serialize with other practice writes only after the model has finished.
+	var active int
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL FOR UPDATE", owner, version).Scan(&active); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE practice_written_answer w JOIN practice_attempt a ON a.id=w.attempt_id
+		SET w.grade=?,w.grading_until=NULL
+		WHERE w.attempt_id=? AND w.question_id=? AND a.user_id=? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL
+		AND w.grade IS NULL AND w.grading_until=? AND w.grading_until>UTC_TIMESTAMP(3)`, encoded, id, questionID, owner, lease)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return conflictStudy("判题状态已变化，请刷新后重试")
+	}
+
+	var latest string
+	err = tx.QueryRowContext(ctx, `SELECT a.id FROM practice_attempt a JOIN practice_written_answer w ON w.attempt_id=a.id
+		WHERE a.user_id=? AND w.question_id=? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL
+		ORDER BY a.submitted_at DESC,a.id DESC LIMIT 1`, owner, questionID).Scan(&latest)
+	if err != nil {
+		return err
+	}
+	if latest == id && grade.Score != nil && grade.MaxScore > 0 {
+		if *grade.Score == grade.MaxScore {
+			if _, err := deletePracticeWrong(ctx, tx, owner, questionID); err != nil {
+				return err
+			}
+		} else {
+			var auto bool
+			if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", owner).Scan(&auto); err != nil {
+				return err
+			}
+			if auto {
+				if err := putPracticeWrong(ctx, tx, owner, questionID, "", time.Now().UTC()); err != nil {
+					return err
 				}
 			}
 		}
-		c.JSON(http.StatusOK, response{Data: grade})
 	}
+	return tx.Commit()
 }
 
 func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolvedAIModel, question exambank.Question, answers []string, rubric []writtenRubricPart) (practiceWrittenGrade, error) {

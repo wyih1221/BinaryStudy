@@ -15,7 +15,7 @@ import { toast } from '../../lib/toast'
 import { practiceMinePath, practiceOfficialListPath, practicePaperEditPath, practicePaperNewPath, practicePaperPath, withSearch, type PracticePaperKind } from '../../lib/studyRoutes'
 import { useReveal } from '../../lib/useReveal'
 import { useAuth } from '../../stores/auth'
-import { loadPractice, submitPracticePaper } from '../../stores/practice'
+import { loadPracticeSnapshot, submitPracticePaper } from '../../stores/practice'
 import styles from './PracticeOverview.module.css'
 
 const sections = [
@@ -50,11 +50,17 @@ function ResultTime({ value }: { value: number }) {
   return <time className={styles.resultTime} dateTime={date.toISOString()}>{date.toLocaleString('zh-CN')}</time>
 }
 
+function resultSummary(attempt: PracticeAttemptSummary) {
+  return attempt.choiceDone > 0
+    ? `选择题答对 ${attempt.correct}/${attempt.choiceDone}`
+    : `已答 ${attempt.done}/${attempt.count}`
+}
+
 function ResultScore({ attempt }: { attempt: PracticeAttemptSummary }) {
   return (
     <span className={styles.resultScore}>
       <span>已答 <strong>{attempt.done} / {attempt.count}</strong></span>
-      {!attempt.paperKey.startsWith('comprehensive-') && <span>答对 <strong>{attempt.correct}</strong></span>}
+      {attempt.choiceDone > 0 && <span>选择题答对 <strong>{attempt.correct} / {attempt.choiceDone}</strong></span>}
     </span>
   )
 }
@@ -86,7 +92,7 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
       await Promise.all([
         client.invalidateQueries({ queryKey: papersKey }),
         client.invalidateQueries({ queryKey: ['practice-attempt', userId, id], exact: true }),
-        !USE_MOCK && token ? loadPractice(token).catch(() => undefined) : Promise.resolve(),
+        !USE_MOCK && token ? loadPracticeSnapshot().catch(() => toast('练习记录刷新失败，请稍后刷新页面', 'error')) : Promise.resolve(),
       ])
       setPendingSubmit(null)
       toast('已交卷', 'ok')
@@ -212,14 +218,14 @@ export function PracticeOverview({ section, paperId, kind = 'all' }: {
     return (
       <details className={styles.mineCardFooter}>
         <summary className={styles.mineFooterSummary}>
-          <span>最近：<strong>{latest.correct}/{latest.count} 对</strong></span>
+          <span>最近：<strong>{resultSummary(latest)}</strong></span>
           <span>共 {history.length} 轮 ▾</span>
         </summary>
         <div className={styles.mineRounds}>
           {history.map((attempt) => (
             <div key={attempt.id} className={styles.mineRoundRow}>
               <div className={styles.mineRoundInfo}>
-                <b>第 {attempt.round} 轮 · {attempt.correct}/{attempt.count} 对</b>
+                <b>第 {attempt.round} 轮 · {resultSummary(attempt)}</b>
                 <ResultTime value={attempt.submittedAt} />
               </div>
               {renderResultActions(attempt, paper.title)}

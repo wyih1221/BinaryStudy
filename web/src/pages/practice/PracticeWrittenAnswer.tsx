@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { USE_MOCK } from '../../api/http'
 import { practicePapersApi } from '../../api/practicePapers'
@@ -14,15 +15,39 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
   const [requests, setRequests] = useState<Record<string, GradeRequest>>({})
   const [retryId, setRetryId] = useState<string>()
   const running = useRef<string | undefined>(undefined)
+  const changed = useRef(false)
+  const mounted = useRef(true)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const client = useQueryClient()
+  const userId = useAuth((state) => state.user?.id)
   const id = attempt?.id
   const written = attempt?.written
+
+  const refresh = useCallback(() => {
+    if (USE_MOCK || !userId || userId !== useAuth.getState().user?.id) return
+    changed.current = false
+    setRefreshFailed(false)
+    void client.invalidateQueries({ queryKey: ['question-history', userId] })
+    void loadPracticeSnapshot().catch(() => setRefreshFailed(true))
+  }, [client, userId])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (changed.current && !running.current) refresh()
+    }
+  }, [refresh])
 
   useEffect(() => {
     if (!id || !attempt?.submitted || !written || running.current) return
     const waiting = questions.filter((question) =>
       question.writtenGradeable && written[question.id] && !written[question.id].grade && !requests[question.id])
     const next = waiting.find((question) => question.id === (retryId ?? currentId)) ?? waiting[0]
-    if (!next) return
+    if (!next) {
+      if (changed.current) refresh()
+      return
+    }
     const key = next.id
     running.current = key
     setRequests((current) => ({ ...current, [key]: { pending: true } }))
@@ -30,20 +55,23 @@ export function useWrittenGrades(attempt: PracticeAttempt | undefined, questions
       (grade) => {
         running.current = undefined
         setRequests((current) => ({ ...current, [key]: { grade } }))
-        const token = useAuth.getState().token
-        if (!USE_MOCK && token) void loadPracticeSnapshot().catch(() => undefined)
+        changed.current = true
+        if (!mounted.current) refresh()
       },
       (error: unknown) => {
         running.current = undefined
+        if (!mounted.current && changed.current) refresh()
         setRequests((current) => ({
           ...current, [key]: { error: error instanceof Error ? error.message : '判题失败，请重试' },
         }))
       },
     )
-  }, [attempt?.submitted, currentId, id, questions, requests, retryId, written])
+  }, [attempt?.submitted, currentId, id, questions, requests, retryId, written, refresh])
 
   return {
     requests,
+    refreshFailed,
+    refresh,
     retry(questionId: string) {
       setRetryId(questionId)
       setRequests((current) => {

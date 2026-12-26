@@ -154,10 +154,10 @@ func TestQuestionHistoryEndpoint(t *testing.T) {
 	}
 	first := listResp.Data.Items[0]
 	second := listResp.Data.Items[1]
-	if first.Pick != "D" || !first.OK || first.Source != "单题练习" || first.At != t1.UnixMilli() {
+	if first.Pick != "D" || first.OK == nil || !*first.OK || first.Source != "单题练习" || first.At != t1.UnixMilli() {
 		t.Fatalf("unexpected first item: %+v", first)
 	}
-	if second.Pick != "B" || second.OK || second.Source != "2009 年 408 真题" || second.At != t2.UnixMilli() {
+	if second.Pick != "B" || second.OK == nil || *second.OK || second.Source != "2009 年 408 真题" || second.At != t2.UnixMilli() {
 		t.Fatalf("unexpected second item: %+v", second)
 	}
 }

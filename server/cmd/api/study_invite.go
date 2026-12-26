@@ -22,6 +22,9 @@ func sendStudyInvite(c *gin.Context, ctx context.Context, tx *sql.Tx, actor int6
 	if err != nil {
 		return nil, err
 	}
+	if err := checkStudyAdmission(ctx, tx, classID); err != nil {
+		return nil, err
+	}
 	var in struct {
 		UserID   *int64
 		Username string
@@ -78,7 +81,8 @@ func listStudyInvites(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT i.id,c.id,c.name,u.username,i.created_at FROM study_class_invite i "+
 		"JOIN study_class c ON i.class_id=c.id JOIN "+userTable+" u ON i.invited_by=u.id "+
-		"WHERE i.user_id=? AND i.status='pending' ORDER BY i.id DESC LIMIT 21 OFFSET ?", userID, (page-1)*20)
+		"WHERE i.user_id=? AND i.status='pending' AND c.archived_at IS NULL AND NOT EXISTS ("+
+		"SELECT 1 FROM study_class_member m WHERE m.class_id=i.class_id AND m.user_id=i.user_id) ORDER BY i.id DESC LIMIT 21 OFFSET ?", userID, (page-1)*20)
 	if err != nil {
 		return nil, err
 	}
@@ -126,16 +130,9 @@ func respondStudyInvite(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if status != "pending" {
 		return nil, conflictStudy("该邀请已经处理")
 	}
-	status = "declined"
 	if *in.Accept {
-		status = "accepted"
-		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.ExecContext(ctx, "UPDATE study_class_join SET status='approved' WHERE class_id=? AND user_id=? AND status='pending'", classID, userID); err != nil {
-			return nil, err
-		}
+		return gin.H{"classId": classID, "status": "accepted"}, admitStudyMember(ctx, tx, classID, userID)
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE study_class_invite SET status=? WHERE id=?", status, id)
-	return gin.H{"classId": classID, "status": status}, err
+	_, err = tx.ExecContext(ctx, "UPDATE study_class_invite SET status='declined' WHERE id=?", id)
+	return gin.H{"classId": classID, "status": "declined"}, err
 }

@@ -127,7 +127,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => ({
     const wrong = get().wrong
     if (wrong.some((item) => item.id === questionId)) return
     const answer = get().answers[questionId]
-    if (!answer || answer.ok) throw new Error('只能收录最近一次答错的题目')
+    if (answer?.ok !== false) throw new Error('只能收录最近一次答错的题目')
     const next = [...wrong, { id: questionId, at: Date.now(), pick: answer.pick, source: answer.source }]
     set({ wrong: next })
     writeJson(KEY_WRONG, next)
@@ -194,9 +194,10 @@ export async function submitPracticePaper(id: string) {
 export function loadPractice(token: string) {
   if (pendingPracticeLoad?.token === token) return pendingPracticeLoad.promise
 
-  const promise = Promise.all([practiceApi.load(), loadQuestionCatalog()]).then(([practice, questions]) => {
+  // Publish practice data in the same order as mutations. A slow catalog must never replay an old snapshot.
+  const promise = Promise.all([loadPracticeSnapshot(), loadQuestionCatalog()]).then(([, questions]) => {
     checkPracticeSession(token)
-    usePracticeStore.setState({ ...practice, questions, loadedToken: token })
+    usePracticeStore.setState({ questions, loadedToken: token })
   }).catch((error: unknown) => {
     handlePracticeError(token, error)
   }).finally(() => {
@@ -250,5 +251,6 @@ export function useQuestionsWithHistory() {
 export function summarize(list: Question[], answers: Record<string, AnswerRecord>) {
   const done = list.filter((q) => answers[q.id]).length
   const ok = list.filter((q) => answers[q.id]?.ok).length
-  return { done, ok, total: list.length, rate: done ? Math.round((ok / done) * 100) : 0 }
+  const graded = list.filter((q) => answers[q.id]?.ok != null).length
+  return { done, ok, total: list.length, rate: graded ? Math.round((ok / graded) * 100) : null }
 }

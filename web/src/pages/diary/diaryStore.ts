@@ -1,6 +1,6 @@
 // 笔记的数据与图片处理。交互模型参考 Mini Diary（samuelmeuli/mini-diary, MIT, 1090★）：
 // 左侧日历 + 搜索定位日期，右侧整页纸面写作，输入即自动保存草稿。
-import { format, startOfDay, subDays } from 'date-fns'
+import { format, isMatch, startOfDay, subDays } from 'date-fns'
 import { useAuth } from '../../stores/auth'
 import type { NodeStyle } from '../mind-map/editor/model'
 
@@ -101,6 +101,10 @@ export function writeEntries(next: DiaryEntry[]): boolean {
   } catch {
     return false
   }
+}
+
+export function validDiaryDay(value: string | null): value is string {
+  return value !== null && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) && isMatch(value, 'yyyy-MM-dd')
 }
 
 export function entryDate(entry: DiaryEntry): string {
@@ -239,7 +243,7 @@ function parseDraftStorage(raw: string | null): ParsedDraftStorage {
     const at = typeof draft.at === 'number' && Number.isFinite(draft.at) ? draft.at : null
     const id = typeof draft.id === 'string' && draft.id ? draft.id : (at === null ? 'new' : String(at))
     const ownerId = hasValidOwner(draft) ? draft.ownerId : undefined
-    const savedAt = typeof draft.savedAt === 'number' && Number.isFinite(draft.savedAt) ? draft.savedAt : 0
+    const savedAt = typeof draft.savedAt === 'number' && Number.isFinite(new Date(draft.savedAt).getTime()) ? draft.savedAt : 0
     const rawTags = draft.tags
     const tags = Array.isArray(rawTags)
       ? rawTags.filter((tag): tag is string => typeof tag === 'string')
@@ -250,7 +254,7 @@ function parseDraftStorage(raw: string | null): ParsedDraftStorage {
     const paper = (typeof draft.paper === 'string' && draft.paper in papers ? draft.paper : 'cream') as Paper
     const mood = typeof draft.mood === 'string' ? draft.mood : ''
     const rawDate = typeof draft.date === 'string' ? draft.date : ''
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    const date = validDiaryDay(rawDate)
       ? rawDate
       : format(savedAt > 0 ? new Date(savedAt) : new Date(), 'yyyy-MM-dd')
     const normalized: Draft = {

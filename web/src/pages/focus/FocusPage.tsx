@@ -93,7 +93,7 @@ export function FocusPage() {
 
   const {
     mode, minutes, custom, label, setLabel, left, totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
-    switchMode, pickPreset, applyCustom, toggle, endTimer,
+    switchMode, pickPreset, applyCustom, toggle, endTimer, pendingCount, retryRecords,
   } = useFocusTimer()
 
   const [searchParams, setSearchParams] = useSearchParams()
@@ -319,6 +319,12 @@ export function FocusPage() {
                 结束{modeLabel}
               </button>
             </div>
+            {pendingCount > 0 && !saving && <div className={styles.controlsRow}>
+              <span className="bh-hint" role="status">{pendingCount} 条专注记录未同步</span>
+              <button type="button" className="bh-btn bh-btn-ghost" disabled={configurationLocked} onClick={retryRecords}>
+                重试同步
+              </button>
+            </div>}
           </section>
 
           <section aria-label="历史专注时间" className={`v3-card ${styles.statsCard}`}>

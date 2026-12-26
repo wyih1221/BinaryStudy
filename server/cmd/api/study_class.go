@@ -485,6 +485,31 @@ func createStudyLink(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	return gin.H{"classId": classID, "token": token, "expiresAt": expires}, err
 }
 
+func checkStudyAdmission(ctx context.Context, tx *sql.Tx, classID int64) error {
+	var archived bool
+	if err := tx.QueryRowContext(ctx, "SELECT archived_at IS NOT NULL FROM study_class WHERE id=?", classID).Scan(&archived); err != nil {
+		return err
+	}
+	if archived {
+		return conflictStudy("该班级已归档，无法加入")
+	}
+	return nil
+}
+
+func admitStudyMember(ctx context.Context, tx *sql.Tx, classID, userID int64) error {
+	if err := checkStudyAdmission(ctx, tx, classID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE study_class_join SET status='approved' WHERE class_id=? AND user_id=? AND status='pending'", classID, userID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE study_class_invite SET status='accepted' WHERE class_id=? AND user_id=? AND status='pending'", classID, userID)
+	return err
+}
+
 func joinStudyClassByCode(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	var in struct{ Code string }
 	if err := readStudyJSON(c, &in, false); err != nil {
@@ -516,10 +541,9 @@ func joinStudyClassByCode(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		return gin.H{"classId": classID, "className": name, "status": "member", "role": role}, nil
 	}
 	if autoApprove {
-		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
+		if err = admitStudyMember(ctx, tx, classID, userID); err != nil {
 			return nil, err
 		}
-		_, _ = tx.ExecContext(ctx, "UPDATE study_class_join SET status='approved' WHERE class_id=? AND user_id=? AND status='pending'", classID, userID)
 		return gin.H{"classId": classID, "className": name, "status": "member", "role": "member"}, nil
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO study_class_join (class_id,user_id) VALUES (?,?) ON DUPLICATE KEY UPDATE created_at=IF(status='pending',created_at,UTC_TIMESTAMP(3)),status='pending'", classID, userID)
@@ -565,7 +589,7 @@ func joinStudyClass(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int6
 		return gin.H{"status": "member", "role": role}, nil
 	}
 	if autoApprove {
-		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, userID); err != nil {
+		if err = admitStudyMember(ctx, tx, classID, userID); err != nil {
 			return nil, err
 		}
 		return gin.H{"status": "member", "role": "member"}, nil
@@ -586,7 +610,9 @@ func pendingStudyRequests(ctx context.Context, tx *sql.Tx, classID, userID int64
 	if _, err := requireStudyRole(ctx, tx, classID, userID, true, false); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT j.id,j.user_id,u.username,j.created_at FROM study_class_join j JOIN "+userTable+" u ON u.id=j.user_id AND u.deleted_at IS NULL WHERE j.class_id=? AND j.status='pending' ORDER BY j.id", classID)
+	rows, err := tx.QueryContext(ctx, "SELECT j.id,j.user_id,u.username,j.created_at FROM study_class_join j JOIN "+userTable+
+		" u ON u.id=j.user_id AND u.deleted_at IS NULL WHERE j.class_id=? AND j.status='pending' "+
+		"AND NOT EXISTS (SELECT 1 FROM study_class_member m WHERE m.class_id=j.class_id AND m.user_id=j.user_id) ORDER BY j.id", classID)
 	if err != nil {
 		return nil, err
 	}
@@ -628,15 +654,11 @@ func reviewStudyRequest(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if status != "pending" {
 		return nil, conflictStudy("该申请已经处理")
 	}
-	status = "rejected"
 	if *in.Approve {
-		status = "approved"
-		if _, err = tx.ExecContext(ctx, "INSERT INTO study_class_member (class_id,user_id,role) VALUES (?,?,'member') ON DUPLICATE KEY UPDATE role=role", classID, target); err != nil {
-			return nil, err
-		}
+		return gin.H{"status": "approved"}, admitStudyMember(ctx, tx, classID, target)
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE study_class_join SET status=? WHERE id=?", status, id)
-	return gin.H{"status": status}, err
+	_, err = tx.ExecContext(ctx, "UPDATE study_class_join SET status='rejected' WHERE id=?", id)
+	return gin.H{"status": "rejected"}, err
 }
 
 func changeStudyRole(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {

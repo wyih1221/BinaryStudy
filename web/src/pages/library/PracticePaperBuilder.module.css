@@ -181,6 +181,18 @@
 }
 
 @media (max-width: 640px) {
+  .recordRow:global(.bh-lib-item) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+  }
+
+  .recordRow :global(.bh-lib-main) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+  }
+
   .mistakeRow {
     flex-direction: column;
     align-items: stretch;

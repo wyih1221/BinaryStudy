@@ -492,6 +492,7 @@ class SchedulePlan(BaseModel):
 
 class QueryCalendarArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    page: int | None = Field(default=None, ge=1, le=10000)
     date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     from_date: str | None = Field(default=None, alias="from", pattern=r"^\d{4}-\d{2}-\d{2}$")
     to_date: str | None = Field(default=None, alias="to", pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -500,7 +501,7 @@ class QueryCalendarArgs(BaseModel):
 
 QUERY_SCHEDULE = tool(
     "query_schedule",
-    "查询用户的课程表：概览列表(overview)、课表详情(table_detail)、按日期/范围/周次查排课(slots)、搜课程(search_courses)或查冲突(conflicts)。",
+    "查询用户的课程表：概览列表(overview)、课表详情(table_detail)、按日期/范围/周次查排课(slots，含首尾最多62天)、搜课程(search_courses)或查冲突(conflicts)。",
     QueryScheduleArgs.model_json_schema(by_alias=True)["properties"],
     required=["operation"],
 )
@@ -520,7 +521,7 @@ PLAN_SCHEDULE = tool(
 )
 QUERY_CALENDAR = tool(
     "query_calendar",
-    "查询指定日期或日期范围（最多31天）的日历综合安排：主课表课程、个人笔记、农历/节气/节日/调休，及可选黄历宜忌。",
+    "查询日期范围（含首尾最多31天）内的主课表课程、笔记、农历/节气/节日/调休和可选黄历。笔记每页100条，notesHasMore 为真时用相同范围和下一页 page 继续查，未查完须说明笔记不完整。",
     QueryCalendarArgs.model_json_schema(by_alias=True)["properties"],
     required=[],
 )

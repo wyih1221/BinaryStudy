@@ -38,7 +38,7 @@ export interface CustomQuestionFilters {
   sort: 'newest' | 'oldest'
 }
 
-export const customQuestionPageSize = 15
+export const customQuestionPageSize = 10
 
 export const initialCustomQuestionFilters: CustomQuestionFilters = {
   keyword: '', subject: '', type: '', difficulty: '', topic: '', sort: 'newest',

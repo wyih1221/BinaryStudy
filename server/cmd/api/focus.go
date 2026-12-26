@@ -45,6 +45,7 @@ type focusInput struct {
 	ActualSeconds  int    `json:"actualSeconds"`
 	Status         string `json:"status"`
 	StartedAt      string `json:"startedAt"`
+	FinishedAt     string `json:"finishedAt"`
 }
 
 type focusInputError string
@@ -130,8 +131,11 @@ func validateFocusInput(input focusInput, nowUTC time.Time) (string, int, int, s
 	if input.PlannedMinutes < 1 || input.PlannedMinutes > 180 {
 		return "", 0, 0, "", time.Time{}, focusInputError("计划时长需在 1 到 180 分钟之间")
 	}
-	if input.ActualSeconds < 60 || input.ActualSeconds > 10800 {
+	if input.ActualSeconds < 60 {
 		return "", 0, 0, "", time.Time{}, focusInputError("专注满 1 分钟才可记入记录")
+	}
+	if input.ActualSeconds > 10800 {
+		return "", 0, 0, "", time.Time{}, focusInputError("单次专注不能超过 180 分钟")
 	}
 	status := strings.TrimSpace(input.Status)
 	if status == "" {
@@ -147,6 +151,9 @@ func validateFocusInput(input focusInput, nowUTC time.Time) (string, int, int, s
 			return "", 0, 0, "", time.Time{}, focusInputError("开始时间格式不对")
 		}
 		startedAt = parsed.UTC()
+		if startedAt.Year() < 1000 || startedAt.After(nowUTC) {
+			return "", 0, 0, "", time.Time{}, focusInputError("开始时间无效或晚于当前时间")
+		}
 	}
 	return label, input.PlannedMinutes, input.ActualSeconds, status, startedAt, nil
 }
@@ -315,28 +322,57 @@ func focusCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 		return nil, err
 	}
 
-	result, err := db.ExecContext(ctx,
-		"INSERT INTO focus_session (owner_id,label,planned_minutes,actual_seconds,status,started_at,finished_at) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(3))",
-		owner, label, plannedMinutes, actualSeconds, status, startedAt,
-	)
+	finishedAt := nowUTC
+	if input.FinishedAt != "" {
+		finishedAt, err = time.Parse(time.RFC3339, input.FinishedAt)
+		if err != nil || finishedAt.After(nowUTC) || finishedAt.Sub(startedAt) < time.Duration(actualSeconds)*time.Second {
+			return nil, focusInputError("结束时间与本次专注时长不符")
+		}
+	}
+	startedAt = startedAt.Truncate(time.Millisecond)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
-	id, err := result.LastInsertId()
-	if err != nil {
-		return nil, err
+	defer tx.Rollback()
+	// A restored timer and its retries share an exact start timestamp, even across browser tabs.
+	var id int64
+	if strings.TrimSpace(input.StartedAt) != "" {
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND deleted_at IS NULL FOR UPDATE", owner).Scan(&active); err != nil {
+			return nil, err
+		}
+		err = tx.QueryRowContext(ctx, "SELECT id FROM focus_session WHERE owner_id=? AND started_at=? ORDER BY id LIMIT 1", owner, startedAt).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
 	}
-	if event := assistantAuditFromContext(ctx); event != nil {
-		event.targetID("focus_session", id, "applied")
+	if id == 0 {
+		result, err := tx.ExecContext(ctx,
+			"INSERT INTO focus_session (owner_id,label,planned_minutes,actual_seconds,status,started_at,finished_at) VALUES (?,?,?,?,?,?,?)",
+			owner, label, plannedMinutes, actualSeconds, status, startedAt, finishedAt.UTC().Truncate(time.Millisecond))
+		if err != nil {
+			return nil, err
+		}
+		id, err = result.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var session focusSession
-	err = db.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		"SELECT id,label,planned_minutes,actual_seconds,status,started_at,finished_at FROM focus_session WHERE id=? AND owner_id=?",
 		id, owner,
 	).Scan(&session.ID, &session.Label, &session.PlannedMinutes, &session.ActualSeconds, &session.Status, &session.StartedAt, &session.FinishedAt)
 	if err != nil {
 		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if event := assistantAuditFromContext(ctx); event != nil {
+		event.targetID("focus_session", id, "applied")
 	}
 	session.StartedAt = session.StartedAt.UTC()
 	session.FinishedAt = session.FinishedAt.UTC()

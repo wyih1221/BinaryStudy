@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -122,7 +121,7 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 			}
 			return findCustomQuestion(ctx, tx, owner, id)
 		case "list":
-			values := url.Values{"page": {strconv.Itoa(query.Page)}, "pageSize": {"15"}, "keyword": {query.Keyword}}
+			values := url.Values{"page": {strconv.Itoa(query.Page)}, "pageSize": {"10"}, "keyword": {query.Keyword}}
 			if query.Subject != "全部" {
 				values.Set("subject", query.Subject)
 			}
@@ -221,31 +220,33 @@ func queryLearningNotes(ctx context.Context, db *sql.DB, grant *assistantNoteGra
 	if query.Scope != "active" && query.Scope != "deleted" {
 		return nil, invalidStudy("请选择正式笔记或最近删除")
 	}
-	if query.Day != "" {
-		if _, err := time.Parse(time.DateOnly, query.Day); err != nil {
-			return nil, invalidStudy("请选择有效的笔记日期")
-		}
+	if query.Day != "" && !validDiaryDay(query.Day) {
+		return nil, invalidStudy("请选择有效的笔记日期")
 	}
-	entries, err := listDiaryEntries(ctx, db, grant.owner, "all")
+	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+	const size = 6
+	start, total := (query.Page-1)*size, 0
+	items := make([]map[string]any, 0, size)
+	err := scanDiaryEntries(ctx, db, grant.owner, query.Scope, "", 0, func(entry diaryEntry) error {
+		if (query.Scope == "active" && slices.Contains(grant.draftEntryIDs, entry.ID)) ||
+			(keyword == "" && query.Day != "" && entry.Date != query.Day) ||
+			(query.Tag != "" && !slices.Contains(entry.Tags, query.Tag)) {
+			return nil
+		}
+		if keyword != "" && !strings.Contains(strings.ToLower(strings.Join(append([]string{entry.Title, entry.Body, entry.Mood}, entry.Tags...), "\n")), keyword) {
+			return nil
+		}
+		if total >= start && len(items) < size {
+			items = append(items, map[string]any{"id": entry.ID, "title": entry.Title, "date": entry.Date, "time": entry.EntryTime,
+				"mood": entry.Mood, "tags": entry.Tags, "deletedAt": entry.DeletedAt})
+		}
+		total++
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
-	items := make([]map[string]any, 0)
-	for _, entry := range entries {
-		if (entry.DeletedAt != nil) != (query.Scope == "deleted") ||
-			(query.Scope == "active" && slices.Contains(grant.draftEntryIDs, entry.ID)) ||
-			(keyword == "" && query.Day != "" && entry.Date != query.Day) ||
-			(query.Tag != "" && !slices.Contains(entry.Tags, query.Tag)) {
-			continue
-		}
-		if keyword != "" && !strings.Contains(strings.ToLower(strings.Join(append([]string{entry.Title, entry.Body, entry.Mood}, entry.Tags...), "\n")), keyword) {
-			continue
-		}
-		items = append(items, map[string]any{"id": entry.ID, "title": entry.Title, "date": entry.Date, "time": entry.EntryTime,
-			"mood": entry.Mood, "tags": entry.Tags, "deletedAt": entry.DeletedAt})
-	}
-	return learningPage(items, query.Page, 6), nil
+	return map[string]any{"items": items, "total": total, "hasMore": start+len(items) < total, "page": query.Page}, nil
 }
 
 func parseLearningQuestionCode(code string) (year int, kind byte, number int, ok bool) {
@@ -371,7 +372,7 @@ func queryLearningCatalog(ctx context.Context, tx *sql.Tx, query learningQuery, 
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return learningPage(items, query.Page, 15), nil
+	return learningPage(items, query.Page, 10), nil
 }
 
 func learningQuestionMatches(q catalogQuestion, topics []string, keyword string) (bool, error) {

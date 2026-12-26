@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import { libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialPath, notesDeletedPath, notesDraftsPath, practiceMinePath, practiceOfficialPath } from '../../lib/studyRoutes'
-import { focusApi, type FocusStatus } from '../../api/focus'
+import { focusApi, type FocusRecord, type FocusStatus } from '../../api/focus'
+import { getToken } from '../../lib/token'
 import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
 import { useAuth } from '../../stores/auth'
@@ -34,6 +35,31 @@ interface PersistedTimer {
 
 function timerStorageKey(userId: number) {
   return `bh.focus.timer:${userId}`
+}
+
+function pendingKey(userId: number) {
+  return `bh.focus.pending:${userId}:`
+}
+
+function pendingRecords(userId: number | undefined) {
+  const records: FocusRecord[] = []
+  if (userId == null) return records
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(pendingKey(userId))) continue
+      const raw = localStorage.getItem(key)
+      if (!raw) continue
+      try {
+        const record: FocusRecord = JSON.parse(raw)
+        if (key === pendingKey(userId) + record.startedAt && Number.isFinite(Date.parse(record.finishedAt))) records.push(record)
+      } catch {
+        // A damaged entry must not hide the remaining unsent records.
+      }
+    }
+  } catch {
+    // Storage can be disabled. Current-session retries still work in memory.
+  }
+  return records
 }
 
 function readPersistedTimer(userId: number | undefined): PersistedTimer | null {
@@ -113,6 +139,7 @@ function useFocusTimerState(userId: number | undefined) {
   const [left, setLeft] = useState(restoredLeft)
   const [running, setRunning] = useState(restoredEndAt != null)
   const [saving, setSaving] = useState(false)
+  const [pending, setPending] = useState(() => pendingRecords(userId))
   const [recordVersion, setRecordVersion] = useState(0)
   const [startedAt, setStartedAt] = useState<string | null>(restored?.startedAt ?? null)
   const timerActive = startedAt !== null
@@ -157,20 +184,51 @@ function useFocusTimerState(userId: number | undefined) {
     })
   }, [userId, mode, focusMins, breakMins, label, left, running, startedAt])
 
-  const saveFocusRecord = useCallback(async (actualSeconds: number, status: FocusStatus) => {
-    setStartedAt(null)
+  const sendRecords = useCallback(async (records: FocusRecord[]) => {
+    if (userId == null) return
     setSaving(true)
+    let saved = 0
     try {
-      await focusApi.create({ label: label.trim(), plannedMinutes: focusMins, actualSeconds, status, startedAt: startedAt ?? undefined })
-      setRecordVersion((version) => version + 1)
-      await queryClient.invalidateQueries({ queryKey: ['focus', userId] })
-      toast(status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
+      for (const record of records) {
+        const session = useAuth.getState()
+        if (session.user?.id !== userId || session.token !== getToken()) return
+        await focusApi.create(record)
+        saved++
+        setPending((current) => current.filter((item) => item.startedAt !== record.startedAt))
+        try {
+          localStorage.removeItem(pendingKey(userId) + record.startedAt)
+        } catch {
+          // Replaying the same timer is idempotent.
+        }
+      }
+      toast(records.length > 1 ? '专注记录已同步' : records[0].status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
     } catch (error) {
-      toast(error instanceof Error ? error.message : '保存专注记录失败', 'error')
+      toast(`${error instanceof Error ? error.message : '专注记录保存失败'}，可在专注页重试`, 'error')
     } finally {
+      if (saved > 0) {
+        setRecordVersion((version) => version + 1)
+        void queryClient.invalidateQueries({ queryKey: ['focus', userId] })
+      }
       setSaving(false)
     }
-  }, [focusMins, label, queryClient, startedAt, userId])
+  }, [queryClient, userId])
+
+  const saveFocusRecord = useCallback(async (actualSeconds: number, status: FocusStatus, finishedAt: number) => {
+    if (userId == null || !startedAt) return
+    const record: FocusRecord = {
+      label: label.trim(), plannedMinutes: focusMins, actualSeconds, status, startedAt,
+      finishedAt: new Date(finishedAt).toISOString(),
+    }
+    // Persist before clearing the timer, including while a save is still in flight.
+    try {
+      localStorage.setItem(pendingKey(userId) + startedAt, JSON.stringify(record))
+    } catch {
+      toast('无法写入本地存储，请在离开前确认记录已保存', 'error')
+    }
+    setPending((current) => [...current, record])
+    setStartedAt(null)
+    await sendRecords([record])
+  }, [focusMins, label, sendRecords, startedAt, userId])
 
   useEffect(() => {
     const baseTitle = document.title
@@ -197,7 +255,7 @@ function useFocusTimerState(userId: number | undefined) {
       endAtRef.current = null
       setRunning(false)
       if (mode === 'focus') {
-        void saveFocusRecord(totalSeconds, 'completed')
+        void saveFocusRecord(totalSeconds, 'completed', endAt)
       } else {
         setStartedAt(null)
         toast('休息结束，准备开始下一轮专注吧', 'ok')
@@ -281,7 +339,7 @@ function useFocusTimerState(userId: number | undefined) {
     const elapsed = totalSeconds - currentLeft
     clearTimer(totalSeconds)
     if (mode === 'focus' && elapsed >= 60) {
-      await saveFocusRecord(elapsed, 'stopped')
+      await saveFocusRecord(elapsed, 'stopped', Date.now())
     } else {
       toast(mode === 'focus' ? '专注已结束，满 1 分钟才会记入历史' : '休息已结束')
     }
@@ -353,6 +411,8 @@ function useFocusTimerState(userId: number | undefined) {
   return {
     mode, minutes, custom: mode === 'focus' ? customFocus : customBreak, label, setLabel, left,
     totalSeconds, running, timerActive, configurationLocked, saving, recordVersion,
+    pendingCount: pending.length,
+    retryRecords: () => { if (!configurationLocked && pending.length) void sendRecords(pending) },
     switchMode, pickPreset, applyCustom, toggle, endTimer, startSession, pauseTimer, resumeTimer,
   }
 }

@@ -60,6 +60,6 @@ export function AttemptContent({ attempt: { id, paperKey, round } }: { attempt: 
           attempt.id === id ? { ...attempt, submittedAt: Date.now() } : attempt) })
       void navigate(practicePaperPath(paperKey, round), { replace: true })
     }
-    void client.invalidateQueries({ queryKey: papers.queryKey })
+    void client.invalidateQueries({ queryKey: papers.queryKey, refetchType: changes.written && !changes.submitted ? 'none' : 'active' })
   }} />
 }

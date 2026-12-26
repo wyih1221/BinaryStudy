@@ -17,8 +17,9 @@ import { Modal } from '../../components/Modal'
 import { fromNow } from '../../lib/time'
 import { toast } from '../../lib/toast'
 import { useReveal } from '../../lib/useReveal'
+import { UnsubmittedAnswer, useAnswerDraft } from '../../lib/useAnswerDraft'
 import { useAuth } from '../../stores/auth'
-import { summarize, loadPractice, submitPracticePaper, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
+import { summarize, loadPracticeSnapshot, submitPracticePaper, usePracticeStore, useQuestionsWithHistory } from '../../stores/practice'
 import { libraryMinePath, libraryOfficialPath, libraryQuestionPath, practiceMinePath, practiceOfficialComprehensivePath, practiceOfficialListPath, practiceOfficialPath, practicePaperKind, practiceQuestionPath, withSearch } from '../../lib/studyRoutes'
 import type { AnswerRecord, Question, QuestionOption } from '../../data/types'
 import { PracticeOverview } from './PracticeOverview'
@@ -157,7 +158,7 @@ interface AnswerSheetProps {
   page: number
   pageSize: number
   pageCount: number
-  stats: { done: number; ok: number; total: number; rate: number }
+  stats: ReturnType<typeof summarize>
   officialNumbers: boolean
   busy: boolean
   paper?: PracticePaper
@@ -234,7 +235,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, 
                 const record = answers[item.id]
                 const writtenAnswered = Boolean(written?.[item.id])
                 const answered = writtenAnswered || Boolean(record)
-                const showAnswered = hideFeedback || writtenAnswered
+                const showAnswered = hideFeedback || writtenAnswered || record?.ok === null
                 const state = answered ? (showAnswered ? ' is-picked' : (record?.ok ? ' is-done' : ' is-wrong')) : ''
                 return (
                   <button
@@ -289,7 +290,7 @@ function AnswerSheet({ items, answers, written, cur, page, pageSize, pageCount, 
               <>
                 <div><b>{stats.done}</b><span>已答</span></div>
                 <div><b>{stats.ok}</b><span>答对</span></div>
-                <div><b>{stats.done ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
+                <div><b>{stats.rate !== null ? `${stats.rate}%` : '—'}</b><span>正确率</span></div>
               </>
             )}
           </div>
@@ -309,27 +310,26 @@ function QuestionHistoryCard({ questionId, isCustom, isComprehensive }: { questi
   const query = useQuery({
     queryKey: ['question-history', userId, questionId],
     queryFn: () => practiceApi.questionHistory(questionId!),
-    enabled: !USE_MOCK && !isCustom && !isComprehensive && Boolean(questionId),
+    enabled: !USE_MOCK && !isCustom && Boolean(questionId),
   })
 
   const items: QuestionHistoryItem[] = useMemo(() => {
-    if (isCustom || isComprehensive || !questionId) return []
+    if (isCustom || !questionId) return []
     if (!USE_MOCK) return query.data?.items ?? []
     const rec = savedAnswers[questionId]
     return rec ? [{ pick: rec.pick, ok: rec.ok, at: rec.at, source: rec.source?.title ?? '单题练习' }] : []
-  }, [isCustom, isComprehensive, questionId, query.data?.items, savedAnswers])
+  }, [isCustom, questionId, query.data?.items, savedAnswers])
 
   const okCount = items.filter((item) => item.ok).length
-  const wrongCount = items.length - okCount
+  const wrongCount = items.filter((item) => item.ok === false).length
+  const pending = items.length - okCount - wrongCount
   const summary = isCustom
     ? '自建题'
-    : isComprehensive
-      ? '暂不可作答'
-      : !USE_MOCK && query.isLoading
-        ? '加载中'
-        : items.length > 0
-          ? `共 ${items.length} 次 · 对 ${okCount} / 错 ${wrongCount}`
-          : '0 次'
+    : !USE_MOCK && query.isLoading
+      ? '加载中'
+      : items.length > 0
+        ? `共 ${items.length} 次 · 对 ${okCount} / 错 ${wrongCount}${pending ? ` / 未评分 ${pending}` : ''}`
+        : '0 次'
 
   return (
     <div className="bh-sheet">
@@ -339,8 +339,6 @@ function QuestionHistoryCard({ questionId, isCustom, isComprehensive }: { questi
       </div>
       {isCustom ? (
         <div className={historyStyles.empty}>自建题暂无作答记录</div>
-      ) : isComprehensive ? (
-        <div className={historyStyles.empty}>综合题暂不支持作答</div>
       ) : !USE_MOCK && query.isLoading ? (
         <div className={historyStyles.empty}>正在加载历史记录…</div>
       ) : !USE_MOCK && query.isError ? (
@@ -355,10 +353,10 @@ function QuestionHistoryCard({ questionId, isCustom, isComprehensive }: { questi
           {items.map((item, idx) => (
             <div key={`${item.at}-${idx}`} className={historyStyles.item}>
               <div className={historyStyles.row}>
-                <span className={`${historyStyles.badge} ${item.ok ? historyStyles.isOk : historyStyles.isBad}`}>
-                  {item.ok ? '✓ 正确' : '✕ 错误'}
+                <span className={`${historyStyles.badge} ${item.ok === null ? '' : item.ok ? historyStyles.isOk : historyStyles.isBad}`}>
+                  {item.ok === null ? '未评分' : item.ok ? '✓ 正确' : '✕ 错误'}
                 </span>
-                <span className={historyStyles.pick}>选 {item.pick}</span>
+                <span className={historyStyles.pick}>{isComprehensive ? item.pick : `选 ${item.pick}`}</span>
               </div>
               <div className={historyStyles.meta}>
                 <span className={historyStyles.source} title={item.source}>{item.source}</span>
@@ -459,7 +457,6 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const [submitOpen, setSubmitOpen] = useState(false)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const mobileSheetTarget = useRef<number>()
-  const [writtenDraft, setWrittenDraft] = useState<{ questionId: string; parts: string[] }>()
   const [aiFor, setAiFor] = useState<string | null>(null)
   const [aiTyped, setAiTyped] = useState('')
   const [libraryPick, setLibraryPick] = useState<string>()
@@ -491,8 +488,21 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   const question = customQuestion ? undefined : list[cur]
   const isWrittenQuestion = Boolean(attempt && question?.type === '综合题')
-  const draft = writtenDraft?.questionId === question?.id ? writtenDraft : undefined
-  const { requests: writtenGrades, retry: retryWrittenGrade } = useWrittenGrades(preview ? undefined : attempt, questions, question?.id)
+  const writtenId = isWrittenQuestion && !attempt?.submitted ? question?.id : undefined
+  const writtenDraft = useAnswerDraft(attempt && writtenId ? `practice.${attempt.id}.${writtenId}` : undefined, async (parts) => {
+    if (!attempt || !writtenId || !updateAttempt) throw new Error('作答轮次已变化，请刷新')
+    const saved = preview
+      ? (parts.some((part) => part.trim()) ? { parts } : undefined)
+      : await practicePapersApi.saveWritten(attempt.id, writtenId, parts)
+    const next = { ...attempt.written }
+    if (saved) next[writtenId] = saved
+    else delete next[writtenId]
+    updateAttempt({ written: next })
+  })
+  const { flush: persistWritten, trySave, markSubmitted } = writtenDraft
+  // Submission updates the current attempt before the result route takes over. Only that route owns grading.
+  const resultAttempt = !preview && searchParams.has('round') ? attempt : undefined
+  const { requests: writtenGrades, retry: retryWrittenGrade, refreshFailed, refresh } = useWrittenGrades(resultAttempt, questions, question?.id)
   const rawOptions: (Pick<QuestionOption, 'key' | 'text'> & Partial<Pick<QuestionOption, 'analysis' | 'figures'>>)[] = customQuestion
     ? customQuestion.type === 'judge'
       ? [{ key: 'true', text: '正确' }, { key: 'false', text: '错误' }]
@@ -602,7 +612,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const stats = hasWrittenQuestions ? {
     ...objectiveStats,
     done: objectiveStats.done + Object.keys(attempt?.written ?? {}).length +
-      (draft ? Number(draft.parts.some((part) => part.trim())) - Number(Boolean(attempt?.written?.[draft.questionId])) : 0),
+      (writtenId && writtenDraft.parts ? Number(writtenDraft.parts.some((part) => part.trim())) - Number(Boolean(attempt?.written?.[writtenId])) : 0),
   } : objectiveStats
   const scoreSummary = useMemo(() => {
     if (!paperSettings) return null
@@ -717,18 +727,6 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     else toast('已经是最后一题')
   }
 
-  const persistWritten = useCallback(async () => {
-    if (!attemptId || !draft) return
-    const saved = preview
-      ? (draft.parts.some((part) => part.trim()) ? { parts: draft.parts } : undefined)
-      : await practicePapersApi.saveWritten(attemptId, draft.questionId, draft.parts)
-    const next = { ...attempt?.written }
-    if (saved) next[draft.questionId] = saved
-    else delete next[draft.questionId]
-    updateAttempt?.({ written: next })
-    setWrittenDraft(undefined)
-  }, [attemptId, attempt?.written, draft, preview, updateAttempt])
-
   async function selectQuestion(index: number, scroll = false) {
     if (busy) return
     if (index === cur) {
@@ -773,7 +771,8 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
     if (!attemptId || busy || submitted) return
     setSubmitting(true)
     try {
-      await persistWritten()
+      if (expired) await trySave()
+      else await persistWritten()
       if (preview) {
         const graded = { ...answers }
         for (const question of questions) {
@@ -782,17 +781,19 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
         }
         updateAttempt?.({ submitted: true, answers: graded })
       } else {
-        updateAttempt?.(await submitPracticePaper(attemptId))
+        const result = await submitPracticePaper(attemptId)
+        markSubmitted()
+        updateAttempt?.(result)
       }
       const token = useAuth.getState().token
-      if (!preview && !USE_MOCK && token) void loadPractice(token).catch(() => undefined)
+      if (!preview && !USE_MOCK && token) void loadPracticeSnapshot().catch(() => toast('练习记录刷新失败，请稍后刷新页面', 'error'))
       setSubmitOpen(false)
     } catch (error) {
       toast(error instanceof Error ? error.message : '交卷失败，请重试', 'error')
     } finally {
       setSubmitting(false)
     }
-  }, [answers, attemptId, busy, persistWritten, preview, questions, submitted, updateAttempt])
+  }, [answers, attemptId, busy, expired, markSubmitted, persistWritten, preview, questions, submitted, trySave, updateAttempt])
 
   useEffect(() => {
     if (deadlineAt == null || submitted) return
@@ -822,9 +823,9 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
 
   function renderWrittenQuestion(item: Question) {
     return <PracticeWrittenAnswer
-      question={item} parts={draft?.questionId === item.id ? draft.parts : undefined} saved={attempt?.written?.[item.id]}
+      question={item} parts={writtenId === item.id ? writtenDraft.parts : undefined} saved={attempt?.written?.[item.id]}
       request={writtenGrades[item.id]} submitted={Boolean(submitted)} busy={busy || expired} preview={preview} provideAnalysis={provideAnalysis}
-      onChange={(parts) => setWrittenDraft({ questionId: item.id, parts })}
+      onChange={(parts) => writtenDraft.change(parts, deadlineAt != null && deadlineAt - Date.now() < 3000)}
       onRetry={() => retryWrittenGrade(item.id)}
     />
   }
@@ -945,6 +946,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
           </div>
           {attempt ? (
             <div className={sheetStyles.headerActions}>
+              {refreshFailed && <button type="button" className="bh-btn bh-btn-ghost" onClick={refresh}>重试同步练习记录</button>}
               {submitted && <Link className="bh-btn bh-btn-ghost" to={practiceHome}>
                 {isComprehensivePaper ? '返回综合题' : '返回练习'}
               </Link>}
@@ -977,6 +979,10 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             ))}
           </div>
         </div>}
+
+        {submitted && attempt && !preview && list.map((item, i) => item.type === '综合题' &&
+          <UnsubmittedAnswer key={item.id} scope={`practice.${attempt.id}.${item.id}`}
+            number={officialNumbers ? item.number ?? i + 1 : i + 1} saved={attempt.written?.[item.id]?.parts} />)}
 
         {attempt && <div className={sheetStyles.mobileSheetToolbar} data-reveal="off">
           <button type="button" className="bh-btn bh-btn-ghost" aria-haspopup="dialog" aria-expanded={mobileSheetOpen}
@@ -1155,6 +1161,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             ) : null)}
 
             {isWrittenQuestion && question && renderWrittenQuestion(question)}
+            {writtenId && !preview && (writtenDraft.error ? (
+              <div className="bh-q-result-actions">
+                <span role="alert">答案未保存，{writtenDraft.error}</span>
+                {!expired && <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void trySave()}>重试保存</button>}
+              </div>
+            ) : (writtenDraft.parts || attempt?.written?.[writtenId]) &&
+              <p className="bh-hint" role="status">{writtenDraft.dirty ? '正在保存…' : '本题已保存'}</p>)}
+            {writtenDraft.leaveDialog}
 
             {mistakesPaper && question?.type === '综合题' && (
               <details className="bh-q-result">
@@ -1290,8 +1304,7 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
           ) : (
             <>
               <div className="bh-result-num">
-                {stats.rate}
-                <em>%</em>
+                {stats.rate === null ? '—' : <>{stats.rate}<em>%</em></>}
               </div>
               <p>
                 共 {stats.total} 题，已答 {stats.done} 题，答对 {stats.ok} 题

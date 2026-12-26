@@ -30,7 +30,7 @@ globalThis.localStorage = createMemoryStorage()
 
 const entrySource = `
 export { useAuth } from './src/stores/auth.ts'
-export { writeDraft, clearDraft, readDrafts } from './src/pages/diary/diaryStore.ts'
+export { writeDraft, clearDraft, readDrafts, validDiaryDay } from './src/pages/diary/diaryStore.ts'
 export * from './src/pages/assistant/notePlan.ts'
 `
 
@@ -60,6 +60,11 @@ const {
   planDraftContext,
   serializeDraftSelection,
 } = mod
+
+for (const day of ['2024-02-29', '1970-01-01', '9999-12-31']) assert.equal(mod.validDiaryDay(day), true)
+for (const day of [null, '', '0001-01-01', '2025-02-29', '2026-2-1', '2026-04-31', '2026-05-01T12:00:00Z']) {
+  assert.equal(mod.validDiaryDay(day), false)
+}
 
 const userA = {
   id: 1,

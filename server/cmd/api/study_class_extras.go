@@ -215,58 +215,52 @@ func remindPaperMembers(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		return nil, invalidStudy("提醒内容最多 200 字")
 	}
 
-	var targets []int64
-	if len(in.UserIDs) > 0 {
-		seen := map[int64]bool{}
-		for _, uid := range in.UserIDs {
-			if uid < 1 || seen[uid] {
-				continue
-			}
-			role, rErr := studyRole(ctx, tx, *paper.ClassID, uid, false)
-			if rErr == nil && role == "member" {
-				targets = append(targets, uid)
-				seen[uid] = true
-			}
-		}
-	} else {
-		rows, err := tx.QueryContext(ctx,
-			"SELECT m.user_id FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL "+
-				"WHERE m.class_id=? AND m.role='member' AND NOT EXISTS ("+
-				"SELECT 1 FROM study_submission s WHERE s.paper_id=? AND s.user_id=m.user_id AND s.submitted_at IS NOT NULL AND s.returned_at IS NULL)",
-			*paper.ClassID, paperID)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+	if err := settleExpiredSubmissions(ctx, tx, paper, nil); err != nil {
+		return nil, err
+	}
+	requested := make(map[int64]bool, len(in.UserIDs))
+	for _, uid := range in.UserIDs {
+		requested[uid] = true
+	}
+	var values []string
+	var args []any
+	err = scanPracticeRows(ctx, tx,
+		"SELECT m.user_id FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL "+
+			"WHERE m.class_id=? AND m.role='member' AND NOT EXISTS ("+
+			"SELECT 1 FROM study_submission s WHERE s.paper_id=? AND s.user_id=m.user_id AND s.submitted_at IS NOT NULL AND s.returned_at IS NULL)",
+		func(row *sql.Rows) error {
 			var uid int64
-			if err = rows.Scan(&uid); err != nil {
-				rows.Close()
-				return nil, err
+			if err := row.Scan(&uid); err != nil {
+				return err
 			}
-			targets = append(targets, uid)
-		}
-		rows.Close()
-		if err = rows.Err(); err != nil {
-			return nil, err
-		}
+			if len(requested) == 0 || requested[uid] {
+				values = append(values, "(?,?,?,?,?)")
+				args = append(args, *paper.ClassID, paperID, uid, userID, msg)
+			}
+			return nil
+		}, *paper.ClassID, paperID)
+	if err != nil {
+		return nil, err
 	}
-	for _, uid := range targets {
-		_, err = tx.ExecContext(ctx,
-			"INSERT INTO study_class_reminder (class_id,paper_id,target_user_id,created_by,message) VALUES (?,?,?,?,?) "+
-				"ON DUPLICATE KEY UPDATE created_by=?,message=?,read_at=NULL,created_at=UTC_TIMESTAMP(3)",
-			*paper.ClassID, paperID, uid, userID, msg, userID, msg)
+	if len(values) != 0 {
+		_, err = tx.ExecContext(ctx, "INSERT INTO study_class_reminder (class_id,paper_id,target_user_id,created_by,message) VALUES "+
+			strings.Join(values, ",")+" ON DUPLICATE KEY UPDATE created_by=?,message=?,read_at=NULL,created_at=UTC_TIMESTAMP(3)",
+			append(args, userID, msg)...)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return gin.H{"remindedCount": len(targets)}, nil
+	return gin.H{"remindedCount": len(values)}, nil
 }
 
 func listMyClassNotices(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	remRows, err := tx.QueryContext(ctx,
 		"SELECT r.id,r.class_id,c.name,r.paper_id,p.title,r.message,r.created_at "+
 			"FROM study_class_reminder r JOIN study_class c ON c.id=r.class_id JOIN study_paper p ON p.id=r.paper_id "+
-			"WHERE r.target_user_id=? AND r.read_at IS NULL ORDER BY r.id DESC LIMIT 10", userID)
+			"JOIN study_class_member m ON m.class_id=r.class_id AND m.user_id=r.target_user_id AND m.role='member' "+
+			"WHERE r.target_user_id=? AND r.read_at IS NULL AND NOT EXISTS ("+
+			"SELECT 1 FROM study_submission s WHERE s.paper_id=r.paper_id AND s.user_id=r.target_user_id "+
+			"AND s.returned_at IS NULL AND (s.submitted_at IS NOT NULL OR s.expires_at<=UTC_TIMESTAMP(3))) ORDER BY r.id DESC LIMIT 10", userID)
 	if err != nil {
 		return nil, err
 	}
