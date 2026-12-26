@@ -2,6 +2,16 @@ import { request, upload } from './http'
 import { getToken } from '../lib/token'
 import type { DiaryEntry, Paper, Photo } from '../pages/diary/diaryStore'
 
+export type DiaryIndexItem = { at: number; date: string; tags: string[]; deleted: boolean }
+export type DiaryCard = Pick<DiaryEntry, 'at' | 'title' | 'paper' | 'paperColor' | 'mood'> & { excerpt: string }
+
+export const diaryIndexQuery = (userId: number | undefined) => ({
+  queryKey: ['diary', userId, 'index'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    request<DiaryIndexItem[]>('GET', '/api/diary/index', undefined, { signal }),
+  enabled: userId !== undefined,
+})
+
 export const diaryListQuery = (userId: number | undefined) => ({
   queryKey: ['diary', userId, 'all'] as const,
   queryFn: async ({ signal }: { signal: AbortSignal }) => (await diaryApi.list('all', signal)).items.map(toDiaryEntry),
@@ -64,6 +74,12 @@ export function toDiaryEntry(dto: DiaryEntryDto): DiaryEntry {
 }
 
 export const diaryApi = {
+  cards(ids: number[], signal: AbortSignal) {
+    return request<DiaryCard[]>('GET', '/api/diary/cards?ids=' + ids.join(','), undefined, { signal })
+  },
+  matches(keyword: string, signal: AbortSignal) {
+    return request<number[]>('GET', '/api/diary/matches?q=' + encodeURIComponent(keyword), undefined, { signal })
+  },
   async list(scope: 'active' | 'deleted' | 'all', signal?: AbortSignal) {
     const token = getToken()
     const items = new Map<number, DiaryEntryDto>()

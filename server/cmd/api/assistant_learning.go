@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -223,27 +224,70 @@ func queryLearningNotes(ctx context.Context, db *sql.DB, grant *assistantNoteGra
 	if query.Day != "" && !validDiaryDay(query.Day) {
 		return nil, invalidStudy("请选择有效的笔记日期")
 	}
-	keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
-	const size = 6
-	start, total := (query.Page-1)*size, 0
-	items := make([]map[string]any, 0, size)
-	err := scanDiaryEntries(ctx, db, grant.owner, query.Scope, "", 0, func(entry diaryEntry) error {
-		if (query.Scope == "active" && slices.Contains(grant.draftEntryIDs, entry.ID)) ||
-			(keyword == "" && query.Day != "" && entry.Date != query.Day) ||
-			(query.Tag != "" && !slices.Contains(entry.Tags, query.Tag)) {
-			return nil
+	where := " WHERE owner_id=?"
+	args := []any{grant.owner}
+	if query.Scope == "active" {
+		where += " AND deleted_at IS NULL"
+		if len(grant.draftEntryIDs) > 0 {
+			where += " AND id NOT IN (" + strings.Repeat("?,", len(grant.draftEntryIDs)-1) + "?)"
+			for _, id := range grant.draftEntryIDs {
+				args = append(args, id)
+			}
 		}
-		if keyword != "" && !strings.Contains(strings.ToLower(strings.Join(append([]string{entry.Title, entry.Body, entry.Mood}, entry.Tags...), "\n")), keyword) {
-			return nil
-		}
-		if total >= start && len(items) < size {
-			items = append(items, map[string]any{"id": entry.ID, "title": entry.Title, "date": entry.Date, "time": entry.EntryTime,
-				"mood": entry.Mood, "tags": entry.Tags, "deletedAt": entry.DeletedAt})
-		}
-		total++
-		return nil
-	})
+	} else {
+		where += " AND deleted_at IS NOT NULL"
+	}
+	if query.Day != "" {
+		where += " AND entry_date=?"
+		args = append(args, query.Day)
+	}
+	if query.Tag != "" {
+		where += " AND JSON_CONTAINS(tags,JSON_QUOTE(?))"
+		args = append(args, query.Tag)
+	}
+	if keyword := strings.TrimSpace(query.Keyword); keyword != "" {
+		where += diaryKeywordFilter
+		args = append(args, keyword, keyword, keyword, keyword)
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var total int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM diary_entry"+where, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	const size = 6
+	start := (query.Page - 1) * size
+	items := make([]map[string]any, 0, size)
+	if start < total {
+		rows, err := tx.QueryContext(ctx, "SELECT id,title,entry_date,COALESCE(entry_time,''),mood,tags,deleted_at FROM diary_entry"+where+" ORDER BY entry_date DESC,id DESC LIMIT ? OFFSET ?", append(args, size, start)...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var entry diaryEntry
+			var date time.Time
+			var tags []byte
+			if err := rows.Scan(&entry.ID, &entry.Title, &date, &entry.EntryTime, &entry.Mood, &tags, &entry.DeletedAt); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(tags, &entry.Tags); err != nil {
+				return nil, err
+			}
+			if entry.DeletedAt != nil {
+				at := utcWall(*entry.DeletedAt)
+				entry.DeletedAt = &at
+			}
+			items = append(items, map[string]any{"id": entry.ID, "title": entry.Title, "date": date.Format(time.DateOnly), "time": entry.EntryTime, "mood": entry.Mood, "tags": entry.Tags, "deletedAt": entry.DeletedAt})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return map[string]any{"items": items, "total": total, "hasMore": start+len(items) < total, "page": query.Page}, nil

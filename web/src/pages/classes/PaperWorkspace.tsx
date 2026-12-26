@@ -425,11 +425,13 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
   const number = index + 1
   const question = questions[index]
   const answer = value.answers[number] ?? ''
-  const { parts, change, dirty, error: saveError, flush, trySave, leaveDialog } = useAnswerDraft(
+  const { parts, change, dirty, error: saveError, flush, trySave, leaveDialog, conflictPanel } = useAnswerDraft(
     active ? `class.${value.id}.${number}` : undefined,
-    async ([text]) => {
-      if (Date.now() >= deadline) throw new Error('本次作答已到时')
-      onUpdate(await studyApi.answer(value.id, number, text), true)
+    [answer], deadline,
+    async ([text], base) => {
+      const saved = await studyApi.answer(value.id, number, text, base)
+      onUpdate(saved, true)
+      return [saved.answers[number] ?? '']
     },
   )
   const draft = parts ? parts[0] : answer
@@ -633,6 +635,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
 
       {error && <p className={styles.error} role="alert">{error}</p>}
       {active && saveError && <p className={styles.error} role="alert">答案未保存，{saveError}</p>}
+      {active && left > 0 && conflictPanel}
       {finishError && <div className={styles.actions}>
         <span className={styles.error} role="alert">交卷状态未确认，{finishError}</span>
         <button type="button" className="bh-btn bh-btn-ghost" onClick={() => {
@@ -654,7 +657,7 @@ function AnswerWorkspace({ classId, paper, value, manager, onUpdate }: {
       {active && (
         <div className={styles.actions}>
           {!saveError && (parts || answer) && <span className={styles.smallMeta} role="status">{dirty ? '正在保存…' : '本题已保存'}</span>}
-          <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy} onClick={() => void trySave()}>{saveError ? '重试保存' : '保存本题'}</button>
+          <button type="button" className="bh-btn bh-btn-ghost" disabled={!dirty || !left || busy || Boolean(conflictPanel)} onClick={() => void trySave()}>{saveError ? '重试保存' : '保存本题'}</button>
           <button type="button" className="bh-btn bh-btn-grape" disabled={busy || !left} onClick={() => setConfirm(true)}>交卷</button>
         </div>
       )}

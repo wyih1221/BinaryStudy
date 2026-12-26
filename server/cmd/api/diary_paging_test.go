@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -67,4 +68,70 @@ func TestDiaryPagingAndOlderNotes(t *testing.T) {
 	call(owner, "DELETE", fmt.Sprintf("%s/%d", path, older.ID), "", 200, nil)
 	check("active", 0)
 	check("deleted", 1)
+}
+
+func TestDiaryCombinedFiltersAndSummary(t *testing.T) {
+	db := isolatedDB(t)
+	owner, other := fixtureUser(t, db), fixtureUser(t, db)
+	call := fixtureAPI(t, db)
+	insert := func(user int64, date, tag, body string, deleted bool) int64 {
+		t.Helper()
+		result, err := db.Exec("INSERT INTO diary_entry(owner_id,title,body,entry_date,tags,photos,deleted_at) VALUES (?,'test',?,?,JSON_ARRAY(?),JSON_ARRAY(),IF(?,UTC_TIMESTAMP(),NULL))", user, body, date, tag, deleted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	const day = "2026-12-26"
+	body := strings.Repeat("甲", 1024) + "Tcp_100%"
+	foreign := insert(other, day, "网络", body, false)
+	grant := &assistantNoteGrant{owner: owner}
+	var first int64
+	for _, scope := range []string{"active", "deleted"} {
+		deleted := scope == "deleted"
+		for i := 0; i < 7; i++ {
+			id := insert(owner, day, "网络", body, deleted)
+			if i == 0 {
+				first = id
+			}
+		}
+		insert(owner, "2026-12-25", "网络", body, deleted)
+		insert(owner, day, "其它", body, deleted)
+		insert(owner, day, "网络", "tcpX1001", deleted)
+		if !deleted {
+			grant.draftEntryIDs = []int64{insert(owner, day, "网络", body, false)}
+		}
+		for page, want := range []int{6, 1, 0} {
+			data, err := queryLearningNotes(t.Context(), db, grant, learningQuery{Page: page + 1, Day: day, Tag: "网络", Keyword: "TCP_100%", Scope: scope})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := data.(map[string]any)
+			items := result["items"].([]map[string]any)
+			if result["total"] != 7 || len(items) != want || result["hasMore"] != (page == 0) || (page == 1 && items[0]["id"] != first) {
+				t.Fatalf("%s page %d: %v", scope, page+1, result)
+			}
+		}
+	}
+	var cards []map[string]any
+	call(owner, "GET", fmt.Sprintf("/diary/cards?ids=%d,%d", first, foreign), "", 200, &cards)
+	if len(cards) != 1 || cards[0]["body"] != nil || cards[0]["photos"] != nil || cards[0]["excerpt"] != strings.Repeat("甲", 512) {
+		t.Fatalf("bad cards: %v", cards)
+	}
+	var index []map[string]any
+	call(owner, "GET", "/diary/index", "", 200, &index)
+	if len(index) != 21 || len(index[0]) != 4 || index[0]["body"] != nil {
+		t.Fatalf("bad index: %v", index)
+	}
+	var matches []int64
+	call(owner, "GET", "/diary/matches?q=tcp_100%25", "", 200, &matches)
+	if len(matches) != 19 {
+		t.Fatalf("matches: %v", matches)
+	}
+	call(owner, "GET", "/diary/cards?ids=0", "", 400, nil)
+	call(owner, "GET", "/diary/cards?ids=1,2,3,4,5,6,7", "", 400, nil)
 }

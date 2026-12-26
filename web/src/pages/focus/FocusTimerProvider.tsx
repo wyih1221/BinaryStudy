@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'react-router-dom'
 import { libraryMinePath, libraryOfficialPath, mindMapMinePath, mindMapOfficialPath, notesDeletedPath, notesDraftsPath, practiceMinePath, practiceOfficialPath } from '../../lib/studyRoutes'
 import { focusApi, type FocusRecord, type FocusStatus } from '../../api/focus'
+import { ApiError } from '../../api/http'
 import { getToken } from '../../lib/token'
 import { mmss } from '../../lib/time'
 import { toast } from '../../lib/toast'
@@ -39,6 +40,15 @@ function timerStorageKey(userId: number) {
 
 function pendingKey(userId: number) {
   return `bh.focus.pending:${userId}:`
+}
+
+function sameRecord(a: FocusRecord, b: FocusRecord) {
+  return a.label === b.label && a.plannedMinutes === b.plannedMinutes && a.actualSeconds === b.actualSeconds &&
+    a.status === b.status && Date.parse(a.startedAt) === Date.parse(b.startedAt) && Date.parse(a.finishedAt) === Date.parse(b.finishedAt)
+}
+
+function describeRecord(record: FocusRecord) {
+  return `「${record.label}」计划 ${record.plannedMinutes} 分钟，实际 ${record.actualSeconds} 秒，${record.status === 'completed' ? '完成' : '提前结束'}于 ${new Date(record.finishedAt).toLocaleString()}`
 }
 
 function pendingRecords(userId: number | undefined) {
@@ -188,24 +198,37 @@ function useFocusTimerState(userId: number | undefined) {
     if (userId == null) return
     setSaving(true)
     let saved = 0
+    let conflicts = 0
     try {
       for (const record of records) {
         const session = useAuth.getState()
         if (session.user?.id !== userId || session.token !== getToken()) return
-        await focusApi.create(record)
-        saved++
-        setPending((current) => current.filter((item) => item.startedAt !== record.startedAt))
+        const { session: stored } = await focusApi.create(record).catch((error: unknown) => {
+          if (error instanceof ApiError && error.code === 40905) return error.data as { session: FocusRecord }
+          throw error
+        })
+        if (useAuth.getState().user?.id !== userId || session.token !== getToken()) return
+        if (!sameRecord(stored, record)) {
+          conflicts++
+          if (Date.parse(stored.startedAt) !== Date.parse(record.startedAt)) throw new Error('专注记录开始时间不匹配')
+          if (!window.confirm(`同一次专注有两份记录。\n服务器：${describeRecord(stored)}\n本地：${describeRecord(record)}\n确定采用服务器记录并移除本地待同步项？取消将保留本地记录。`)) continue
+        } else {
+          saved++
+        }
+        setPending((current) => current.filter((item) => !sameRecord(item, record)))
         try {
-          localStorage.removeItem(pendingKey(userId) + record.startedAt)
+          const key = pendingKey(userId) + record.startedAt
+          const raw = localStorage.getItem(key)
+          if (raw && sameRecord(JSON.parse(raw), record)) localStorage.removeItem(key)
         } catch {
           // Replaying the same timer is idempotent.
         }
       }
-      toast(records.length > 1 ? '专注记录已同步' : records[0].status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
+      if (!conflicts) toast(records.length > 1 ? '专注记录已同步' : records[0].status === 'completed' ? '专注完成，已记入历史记录' : '已提前保存本次专注记录', 'ok')
     } catch (error) {
       toast(`${error instanceof Error ? error.message : '专注记录保存失败'}，可在专注页重试`, 'error')
     } finally {
-      if (saved > 0) {
+      if (saved > 0 || conflicts > 0) {
         setRecordVersion((version) => version + 1)
         void queryClient.invalidateQueries({ queryKey: ['focus', userId] })
       }

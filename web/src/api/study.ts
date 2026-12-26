@@ -149,8 +149,8 @@ export const studyApi = {
   roster: (id: number, page: number) => request<Page<RosterRow>>('GET', '/api/papers/' + id + '/submissions?page=' + page),
   exportRoster: (id: number) => request<Page<RosterRow>>('GET', '/api/papers/' + id + '/submissions?export=all'),
   submission: (id: number) => request<Submission>('GET', '/api/submissions/' + id),
-  answer: (id: number, question: number, answer: string) =>
-    request<Submission>('POST', '/api/submissions/' + id + '/answers', { question, answer }),
+  answer: (id: number, question: number, answer: string, base: string[]) =>
+    request<Submission>('POST', '/api/submissions/' + id + '/answers', { question, answer, base }),
   submit: (id: number) => request<Submission>('POST', '/api/submissions/' + id + '/submit'),
   grade: (id: number, grades: Record<string, number>, comments?: Record<string, string>) =>
     request<Submission>('PATCH', '/api/submissions/' + id + '/grade', { grades, comments }),

@@ -45,7 +45,7 @@ import {
   type Draft,
   type Photo,
 } from './diaryStore'
-import { diaryApi, diaryListQuery } from '../../api/diary'
+import { diaryApi, diaryDetailQuery, diaryIndexQuery, toDiaryEntry, type DiaryCard, type DiaryIndexItem } from '../../api/diary'
 import { importLocalDiary } from './diaryImport'
 import { ApiError } from '../../api/http'
 import styles from './DiaryPage.module.css'
@@ -54,12 +54,15 @@ const prompts = ['今天最有成就感的一件小事', '卡了我最久的一�
 const entryTagLimit = 3
 const outlineGlyphs = ['●', '○', '–', '·', '↳'] as const
 
-function recordDate(record: DiaryEntry | Draft) {
+type NoteRef = Pick<DiaryEntry, 'at' | 'date'>
+type DeleteTarget = Pick<DiaryEntry, 'at' | 'title' | 'deleted'>
+
+function recordDate(record: NoteRef | Draft) {
   if ('savedAt' in record) return record.date || format(record.savedAt, 'yyyy-MM-dd')
   return entryDate(record)
 }
 
-function recordId(record: DiaryEntry | Draft) {
+function recordId(record: NoteRef | Draft) {
   return 'savedAt' in record ? record.id : String(record.at)
 }
 
@@ -99,10 +102,8 @@ export function DiaryPage() {
   const user = useAuth((s) => s.user)
   const userId = user?.id
   const queryClient = useQueryClient()
-  const diaryQuery = useQuery(diaryListQuery(userId))
+  const diaryQuery = useQuery(diaryIndexQuery(userId))
   const entries = diaryQuery.data ?? []
-  const loading = diaryQuery.isPending
-  const loadError = diaryQuery.isError && !diaryQuery.data
   const [drafts, setDrafts] = useState(readDrafts)
   const [unclaimedDrafts, setUnclaimedDrafts] = useState(readUnclaimedDrafts)
   const [quarantinedCount, setQuarantinedCount] = useState(() => readQuarantinedDrafts().length)
@@ -115,7 +116,7 @@ export function DiaryPage() {
   const tagRowRef = useRef<HTMLDivElement>(null)
   const [month, setMonth] = useState(() => startOfMonth(day ? parseISO(day) : new Date()))
   const [skipDelete, setSkipDelete] = useState(readSkipDelete)
-  const [pendingDelete, setPendingDelete] = useState<DiaryEntry | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null)
   const [pendingDraftDelete, setPendingDraftDelete] = useState<Draft | null>(null)
   const [rememberDeleteChoice, setRememberDeleteChoice] = useState(false)
   const [preview, setPreview] = useState<Photo | null>(null)
@@ -130,10 +131,10 @@ export function DiaryPage() {
   const todayKey = format(today, 'yyyy-MM-dd')
   const monthKey = format(month, 'yyyy-MM')
 
-  const draftEntries = new Set(drafts.map((draft) => draft.at))
-  const scoped = showDrafts ? drafts : sortEntries(entries.filter((entry) => (
+  const draftEntries = useMemo(() => new Set(drafts.map((draft) => draft.at)), [drafts])
+  const scoped = useMemo(() => showDrafts ? drafts : sortEntries(entries.filter((entry) => (
     showDeleted ? entry.deleted : !entry.deleted && !draftEntries.has(entry.at)
-  )))
+  ))), [entries, drafts, draftEntries, showDeleted, showDrafts])
   const daysWithEntries = new Set(scoped.map(recordDate))
   const tagCounts = new Map<string, number>()
   scoped
@@ -147,9 +148,18 @@ export function DiaryPage() {
   const tag = tags.includes(tagFilter) ? tagFilter : null
   const query = search.trim().toLocaleLowerCase()
   // 搜索是全局的：带关键词时不再受选中日期限制
+  const searching = !showDrafts && query !== ''
+  const matches = useQuery({
+    queryKey: ['diary', userId, 'matches', query],
+    queryFn: ({ signal }) => diaryApi.matches(query, signal),
+    enabled: userId !== undefined && searching,
+  })
+  const matchedIds = useMemo(() => new Set(matches.data), [matches.data])
   const visible = scoped.filter((entry) => (!day || query || recordDate(entry) === day) &&
     (!tag || entry.tags?.includes(tag)) &&
-    [entry.title, entry.body, entry.mood, ...(entry.tags ?? [])].join('\n').toLocaleLowerCase().includes(query))
+    (!query || ('savedAt' in entry
+      ? [entry.title, entry.body, entry.mood, ...entry.tags].join('\n').toLocaleLowerCase().includes(query)
+      : matchedIds.has(entry.at))))
   const [columns, setColumns] = useState(() => window.matchMedia('(max-width: 640px)').matches ? 1 : 2)
 
   useLayoutEffect(() => {
@@ -161,11 +171,32 @@ export function DiaryPage() {
   }, [])
 
   const pagination = useQueryListPagination(
-    visible, columns * 3, searchParams, setSearchParams, viewMode === 'grid' && (showDrafts || (!loading && !loadError)),
+    visible, columns * 3, searchParams, setSearchParams, viewMode === 'grid' &&
+      (showDrafts || (diaryQuery.isSuccess && (!searching || matches.isSuccess))),
   )
-  const current = !at || invalidLink ? undefined : (showDrafts && !noteId
+  const ids = pagination.items.flatMap((entry) => 'savedAt' in entry ? [] : [entry.at])
+  const needCards = viewMode === 'grid' && ids.length > 0
+  const cards = useQuery({
+    queryKey: ['diary', userId, 'cards', ids],
+    queryFn: ({ signal }) => diaryApi.cards(ids, signal),
+    enabled: userId !== undefined && needCards,
+  })
+  const pageItems: (Draft | (DiaryIndexItem & DiaryCard))[] = []
+  for (const entry of pagination.items) {
+    if ('savedAt' in entry) pageItems.push(entry)
+    else {
+      const card = cards.data?.find((item) => item.at === entry.at)
+      if (card) pageItems.push({ ...entry, ...card })
+    }
+  }
+
+  const selected = !showDrafts && !invalidLink && entries.find((entry) => String(entry.at) === at && entry.deleted === showDeleted)
+  const detail = useQuery({ ...diaryDetailQuery(userId, selected ? selected.at : NaN), select: toDiaryEntry })
+  const current = !at || invalidLink ? undefined : showDrafts
     ? drafts.find((entry) => entry.id === at)
-    : entries.find((entry) => String(entry.at) === at && Boolean(entry.deleted) === showDeleted))
+    : selected ? detail.data : undefined
+  const loading = diaryQuery.isPending || (searching && matches.isPending) || (needCards && cards.isPending) || (selected && detail.isPending)
+  const loadError = [diaryQuery, matches, cards, detail].find((result) => result.isError && !result.data)
   const currentDate = current && recordDate(current)
   const currentPhotos = current?.photos
   const monthCount = scoped.filter((entry) => recordDate(entry).startsWith(monthKey)).length
@@ -177,7 +208,7 @@ export function DiaryPage() {
     [current?.body, currentPhotos],
   )
 
-  const currentIndex = current ? visible.findIndex((entry) => entry === current) : -1
+  const currentIndex = current ? visible.findIndex((entry) => recordId(entry) === at) : -1
   const canPrevEntry = currentIndex > 0
   const canNextEntry = currentIndex >= 0 && currentIndex < visible.length - 1
 
@@ -369,7 +400,7 @@ export function DiaryPage() {
     }
   }
 
-  function openRecord(entry: DiaryEntry | Draft, replace = false) {
+  function openRecord(entry: NoteRef | Draft, replace = false) {
     const params = new URLSearchParams(searchParams)
     params.delete('at')
     params.delete('draft')
@@ -394,7 +425,7 @@ export function DiaryPage() {
     navigate(path, { state: { from: location.pathname + location.search, fromDiaryPage: true } })
   }
 
-  async function setDeleted(entry: DiaryEntry, deleted: boolean) {
+  async function setDeleted(entry: DeleteTarget, deleted: boolean) {
     try {
       if (deleted) await diaryApi.remove(entry.at)
       else await diaryApi.restore(entry.at)
@@ -402,15 +433,16 @@ export function DiaryPage() {
       toast(error instanceof ApiError ? error.message : '操作失败，请稍后重试', 'error')
       return false
     }
-    queryClient.setQueryData<DiaryEntry[]>(diaryListQuery(userId).queryKey, (current = []) =>
-      current.map((item) => item.at === entry.at ? { ...item, deleted } : item),
+    queryClient.setQueryData<DiaryIndexItem[]>(diaryIndexQuery(userId).queryKey, (current) =>
+      current?.map((item) => item.at === entry.at ? { ...item, deleted } : item),
     )
+    void queryClient.invalidateQueries({ queryKey: ['diary', userId] })
     if (at === String(entry.at)) setView({ at: null })
     toast(deleted ? '已移到最近删除' : '已恢复', 'ok')
     return true
   }
 
-  function requestDelete(entry: DiaryEntry) {
+  function requestDelete(entry: DeleteTarget) {
     if (skipDelete && !entry.deleted) {
       setDeleted(entry, true)
       return
@@ -481,9 +513,10 @@ export function DiaryPage() {
         toast(error instanceof ApiError ? error.message : '删除失败，请稍后重试', 'error')
         return
       }
-      queryClient.setQueryData<DiaryEntry[]>(diaryListQuery(userId).queryKey, (current = []) =>
-        current.filter((item) => item.at !== pendingDelete.at),
+      queryClient.setQueryData<DiaryIndexItem[]>(diaryIndexQuery(userId).queryKey, (current) =>
+        current?.filter((item) => item.at !== pendingDelete.at),
       )
+      void queryClient.invalidateQueries({ queryKey: ['diary', userId] })
       if (at === String(pendingDelete.at)) setView({ at: null })
       toast('已永久删除笔记', 'ok')
     } else {
@@ -672,7 +705,7 @@ export function DiaryPage() {
 
           <div>
             <section className={`v3-card ${styles.stageCard}`} data-view={viewMode} aria-label={viewMode === 'read' ? '笔记阅读' : '笔记预览'}>
-              {viewMode === 'grid' && (visible.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
+              {viewMode === 'grid' && (pageItems.length > 0 || (showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0))) ? (
                 <div className={showDrafts && (corruptedStorage !== null || unclaimedDrafts.length > 0 || quarantinedCount > 0) ? styles.draftGroups : undefined}>
                   {showDrafts && corruptedStorage !== null && (
                     <section className={styles.corruptedBanner} role="alert" aria-label="本机草稿数据异常">
@@ -734,13 +767,13 @@ export function DiaryPage() {
                   )}
                   {visible.length > 0 ? (
                     <div className={styles.wall} data-reveal="split" aria-label={showDrafts ? '笔记草稿卡片墙' : '笔记卡片墙'}>
-                      {pagination.items.map((entry, index) => {
+                      {pageItems.map((entry, index) => {
                         const date = recordDate(entry)
                         const title = entry.title || '无标题'
                         const isLatest = pagination.offset + index === 0
                         const entryTags = entry.tags ?? []
                         const shownTags = entryTags.slice(0, entryTagLimit)
-                        const excerpt = plainText(entry.body)
+                        const excerpt = plainText('savedAt' in entry ? entry.body : entry.excerpt)
                         return (
                           <article
                             key={recordId(entry)}
@@ -876,7 +909,7 @@ export function DiaryPage() {
                 loading && !showDrafts && !invalidLink ? <div className={styles.empty} aria-busy="true" /> : loadError && !showDrafts && !invalidLink ? (
                 <div className={styles.empty} data-reveal="item">
                   <h2>暂时读不到笔记</h2>
-                  <button type="button" className="bh-btn bh-btn-grape" onClick={() => void diaryQuery.refetch()}>重试</button>
+                  <button type="button" className="bh-btn bh-btn-grape" onClick={() => void loadError.refetch()}>重试</button>
                 </div>
                 ) : (
                 <div className={styles.empty} data-reveal="item">

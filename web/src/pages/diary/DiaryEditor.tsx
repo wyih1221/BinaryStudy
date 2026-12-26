@@ -18,7 +18,7 @@ import { DiarySource } from './DiarySource'
 import { paperColorStyle } from './paperColor'
 import { ensurePhotos } from './photoDb'
 import { photoTokenIds, photoInsertion } from './diaryMarkdown'
-import { diaryApi, diaryDetailQuery, diaryListQuery, photoUrl, type DiaryEntryDto, type DiaryInput } from '../../api/diary'
+import { diaryApi, diaryDetailQuery, diaryIndexQuery, photoUrl, type DiaryEntryDto, type DiaryInput } from '../../api/diary'
 import { ApiError } from '../../api/http'
 import { useAuth } from '../../stores/auth'
 import {
@@ -130,7 +130,7 @@ function DiaryEditorForm() {
     cachedDetail && !cachedDetail.deletedAt ? withInlinePhotos(entryToDraft(cachedDetail)) : initial.form
   ))
   const [loaded, setLoaded] = useState(() => !initial.needsLoad || Boolean(cachedDetail && !cachedDetail.deletedAt))
-  const diaryList = useQuery(diaryListQuery(userId))
+  const diaryList = useQuery(diaryIndexQuery(userId))
   const tagPool = useMemo(() => {
     const counts = new Map<string, number>()
     ;(diaryList.data ?? []).forEach((item) => item.tags?.forEach((tag) => counts.set(tag, (counts.get(tag) ?? 0) + 1)))

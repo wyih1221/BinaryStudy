@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,10 +22,11 @@ type practiceAnswer struct {
 }
 
 type practiceWrong struct {
-	ID     string               `json:"id"`
-	Pick   string               `json:"pick"`
-	At     int64                `json:"at"`
-	Source *practiceWrongSource `json:"source,omitempty"`
+	ID      string               `json:"id"`
+	Pick    string               `json:"pick"`
+	At      int64                `json:"at"`
+	EventAt int64                `json:"eventAt,omitempty"`
+	Source  *practiceWrongSource `json:"source,omitempty"`
 }
 
 type practiceWrongSource struct {
@@ -150,29 +152,21 @@ func readPractice(ctx context.Context, tx *sql.Tx, userID int64) (practiceSnapsh
 		}
 		snapshot.Round = &practiceRound{ID: activeRound.String, Answers: answers}
 	}
-	err = scanPracticeRows(ctx, tx, `SELECT w.question_id,COALESCE(r.chosen,w.chosen),w.created_at,
-			r.id IS NOT NULL AND r.practice_round_id IS NULL,a.paper_key,a.paper_title
-		FROM wrong_book w
-		LEFT JOIN answer_record r ON r.id=(
-			SELECT id FROM answer_record
-			WHERE user_id=w.user_id AND question_id=w.question_id AND is_correct=0
-			ORDER BY id DESC LIMIT 1
-		)
-		LEFT JOIN practice_attempt a ON a.id=r.practice_round_id AND a.user_id=w.user_id
-		WHERE w.user_id=? ORDER BY w.created_at DESC,w.question_id`,
+	err = scanPracticeRows(ctx, tx, `SELECT question_id,chosen,created_at,event_at,source_key,source_title FROM wrong_book WHERE user_id=? ORDER BY created_at DESC,question_id`,
 		func(rows *sql.Rows) error {
 			var item practiceWrong
 			var at time.Time
-			var single bool
+			var event sql.NullTime
 			var key, title sql.NullString
-			if err := rows.Scan(&item.ID, &item.Pick, &at, &single, &key, &title); err != nil {
+			if err := rows.Scan(&item.ID, &item.Pick, &at, &event, &key, &title); err != nil {
 				return err
 			}
 			item.At = at.UTC().UnixMilli()
+			if event.Valid {
+				item.EventAt = event.Time.UnixMilli()
+			}
 			if key.Valid && title.Valid {
 				item.Source = &practiceWrongSource{Key: key.String, Title: title.String}
-			} else if single {
-				item.Source = &practiceWrongSource{Key: "single", Title: "单题练习"}
 			}
 			snapshot.Wrong = append(snapshot.Wrong, item)
 			return nil
@@ -395,15 +389,45 @@ func submitPracticeAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userI
 		return err
 	}
 	if auto {
-		err = putPracticeWrong(ctx, tx, userID, input.QuestionID, input.Pick, now)
+		err = putPracticeWrong(ctx, tx, userID, input.QuestionID, input.Pick, now, input.RoundID)
 		change.AddedToWrong = err == nil
 	}
 	return err
 }
 
-func putPracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID, pick string, at time.Time) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE chosen=?",
-		userID, questionID, pick, at, pick)
+type wrongBookEvent struct {
+	userID           int64
+	questionID, pick string
+	at               time.Time
+	source           practiceWrongSource
+}
+
+func writeWrongEvents(ctx context.Context, tx *sql.Tx, events []wrongBookEvent) (sql.Result, error) {
+	args := make([]any, 0, len(events)*6)
+	for _, e := range events {
+		args = append(args, e.userID, e.questionID, e.pick, e.at, e.source.Key, e.source.Title)
+	}
+	// Compare against the original timestamp before updating it in the final assignment.
+	return tx.ExecContext(ctx, `INSERT INTO wrong_book(user_id,question_id,chosen,created_at,event_at,source_key,source_title) VALUES `+
+		strings.TrimSuffix(strings.Repeat("(?,?,?,UTC_TIMESTAMP(3),?,?,?),", len(events)), ",")+` AS incoming
+		ON DUPLICATE KEY UPDATE
+		chosen=IF(wrong_book.event_at IS NULL OR incoming.event_at>wrong_book.event_at,incoming.chosen,wrong_book.chosen),
+		source_key=IF(wrong_book.event_at IS NULL OR incoming.event_at>wrong_book.event_at,incoming.source_key,wrong_book.source_key),
+		source_title=IF(wrong_book.event_at IS NULL OR incoming.event_at>wrong_book.event_at,incoming.source_title,wrong_book.source_title),
+		event_at=IF(wrong_book.event_at IS NULL OR incoming.event_at>wrong_book.event_at,incoming.event_at,wrong_book.event_at)`, args...)
+}
+
+func putPracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID, pick string, at time.Time, roundID *string) error {
+	source := practiceWrongSource{Key: "single", Title: "单题练习"}
+	if roundID != nil {
+		err := tx.QueryRowContext(ctx, "SELECT paper_key,paper_title FROM practice_attempt WHERE user_id=? AND id=?", userID, *roundID).Scan(&source.Key, &source.Title)
+		if errors.Is(err, sql.ErrNoRows) {
+			source = practiceWrongSource{Key: "round", Title: "轮次练习"}
+		} else if err != nil {
+			return err
+		}
+	}
+	_, err := writeWrongEvents(ctx, tx, []wrongBookEvent{{userID, questionID, pick, at, source}})
 	return err
 }
 
@@ -411,23 +435,18 @@ func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	questionID := c.Param("qid")
 	var pick string
 	var correct bool
-	err := tx.QueryRowContext(ctx, "SELECT chosen,is_correct FROM answer_record WHERE user_id=? AND question_id=? ORDER BY id DESC LIMIT 1",
-		userID, questionID).Scan(&pick, &correct)
+	var at time.Time
+	var round *string
+	err := tx.QueryRowContext(ctx, "SELECT chosen,is_correct,created_at,practice_round_id FROM answer_record WHERE user_id=? AND question_id=? ORDER BY id DESC LIMIT 1",
+		userID, questionID).Scan(&pick, &correct, &at, &round)
 	if errors.Is(err, sql.ErrNoRows) {
-		var hasWritten bool
-		err = tx.QueryRowContext(ctx,
-			"SELECT EXISTS(SELECT 1 FROM practice_written_answer w JOIN practice_attempt pa ON pa.id=w.attempt_id "+
-				"WHERE pa.user_id=? AND w.question_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL)",
-			userID, questionID,
-		).Scan(&hasWritten)
-		if err != nil {
-			return err
+		err = tx.QueryRowContext(ctx, `SELECT pa.id,pa.submitted_at FROM practice_written_answer w JOIN practice_attempt pa ON pa.id=w.attempt_id
+			WHERE pa.user_id=? AND w.question_id=? AND pa.submitted_at IS NOT NULL AND pa.result_deleted_at IS NULL
+			ORDER BY pa.submitted_at DESC,pa.id DESC LIMIT 1`, userID, questionID).Scan(&round, &at)
+		if errors.Is(err, sql.ErrNoRows) {
+			badAccountInput(c, "只能收录最近一次答错的题目")
+			return nil
 		}
-		if hasWritten {
-			return putPracticeWrong(ctx, tx, userID, questionID, "", time.Now().UTC())
-		}
-		badAccountInput(c, "只能收录最近一次答错的题目")
-		return nil
 	}
 	if err == nil && correct {
 		badAccountInput(c, "只能收录最近一次答错的题目")
@@ -436,7 +455,7 @@ func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if err != nil {
 		return err
 	}
-	return putPracticeWrong(ctx, tx, userID, questionID, pick, time.Now().UTC())
+	return putPracticeWrong(ctx, tx, userID, questionID, pick, at, round)
 }
 
 func deletePracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID string) (sql.Result, error) {

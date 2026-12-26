@@ -489,15 +489,17 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
   const question = customQuestion ? undefined : list[cur]
   const isWrittenQuestion = Boolean(attempt && question?.type === '综合题')
   const writtenId = isWrittenQuestion && !attempt?.submitted ? question?.id : undefined
-  const writtenDraft = useAnswerDraft(attempt && writtenId ? `practice.${attempt.id}.${writtenId}` : undefined, async (parts) => {
+  const writtenDraft = useAnswerDraft(attempt && writtenId ? `practice.${attempt.id}.${writtenId}` : undefined,
+    writtenId ? attempt?.written?.[writtenId]?.parts ?? [] : [], attempt?.deadlineAt, async (parts, base) => {
     if (!attempt || !writtenId || !updateAttempt) throw new Error('作答轮次已变化，请刷新')
     const saved = preview
       ? (parts.some((part) => part.trim()) ? { parts } : undefined)
-      : await practicePapersApi.saveWritten(attempt.id, writtenId, parts)
+      : await practicePapersApi.saveWritten(attempt.id, writtenId, parts, base)
     const next = { ...attempt.written }
     if (saved) next[writtenId] = saved
     else delete next[writtenId]
     updateAttempt({ written: next })
+    return saved?.parts ?? []
   })
   const { flush: persistWritten, trySave, markSubmitted } = writtenDraft
   // Submission updates the current attempt before the result route takes over. Only that route owns grading.
@@ -1161,13 +1163,14 @@ export function PracticeQuestions({ attempt, questionId, updateAttempt, library,
             ) : null)}
 
             {isWrittenQuestion && question && renderWrittenQuestion(question)}
-            {writtenId && !preview && (writtenDraft.error ? (
+            {writtenId && (!preview || writtenDraft.conflictPanel) && (writtenDraft.error ? (
               <div className="bh-q-result-actions">
                 <span role="alert">答案未保存，{writtenDraft.error}</span>
-                {!expired && <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void trySave()}>重试保存</button>}
+                {!expired && !writtenDraft.conflictPanel && <button type="button" className="bh-btn bh-btn-ghost" disabled={busy} onClick={() => void trySave()}>重试保存</button>}
               </div>
             ) : (writtenDraft.parts || attempt?.written?.[writtenId]) &&
               <p className="bh-hint" role="status">{writtenDraft.dirty ? '正在保存…' : '本题已保存'}</p>)}
+            {!expired && writtenDraft.conflictPanel}
             {writtenDraft.leaveDialog}
 
             {mistakesPaper && question?.type === '综合题' && (

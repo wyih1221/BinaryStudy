@@ -947,6 +947,47 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("休", lunar["holiday"]["status"])
         self.assertIn("yi", lunar["almanac"])
 
+    def test_calendar_final_round(self):
+        for pages, mixed in [(11, False), (12, False), (12, True)]:
+            for stream in (False, True):
+                span = {"from": "2026-10-01", "to": "2026-10-31"}
+                calls = [tool_call("query_calendar", **span, page=p) for p in range(1, pages + 1)]
+                if mixed:
+                    calls.insert(0, tool_call("query_calendar", date="2026-10-02"))
+                read = min(12 - int(mixed), pages)
+
+                async def gateway(access, path, payload):
+                    dates = {"from": payload["date"], "to": payload["date"]} if "date" in payload else span
+                    p = payload.get("page", 1)
+                    more = dates == span and p < pages
+                    notes = [{"id": (p - 1) * 100 + i + 1} for i in range(100 if more else 1)]
+                    return {**dates, "page": p, "courses": [], "notes": notes, "notesHasMore": more}
+
+                async def reply(key, messages, tools, **kwargs):
+                    if calls and tools:
+                        return calls.pop(0)
+                    self.assertEqual(bool(tools), read + int(mixed) < 12)
+                    results = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+                    self.assertIn("lunar", results[int(mixed)])
+                    self.assertNotIn("lunar", results[-1])
+                    self.assertNotIn("courses", results[-1])
+                    self.assertEqual(results[-1]["notesRead"], 1100 if mixed else (pages - 1) * 100 + 1)
+                    self.assertEqual(results[-1]["notesHasMore"], mixed)
+                    return {"content": "已汇总"}
+
+                async def streamed(*args, **kwargs):
+                    yield "message", await reply(*args, **kwargs)
+
+                with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply), \
+                        patch("main.complete_stream", side_effect=streamed):
+                    if stream:
+                        events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+                        self.assertEqual(events[-1][0], "done")
+                        result = events[-1][1]
+                    else:
+                        result = self.client.post("/v7/run", json=self.input).json()
+                    self.assertEqual(result["message"], "已汇总")
+
     def test_mindmap_query_creation_preview_and_plan(self):
         self.input["message"] = "新建一张《操作系统复盘》导图并加一个进程管理分支"
         calls = [

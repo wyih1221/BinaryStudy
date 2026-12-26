@@ -59,6 +59,13 @@ func TestFocusRetryPreservesCompletionTime(t *testing.T) {
 	if got := retry.Session.FinishedAt.UTC().Format(time.RFC3339); got != "2026-01-01T15:55:00Z" {
 		t.Errorf("using retry time instead of completion time: %s", got)
 	}
+	for _, change := range [][2]string{{"review", "other"}, {"Minutes\":5", "Minutes\":6"}, {"120", "121"}, {"stopped", "completed"}, {"23:55", "23:56"}} {
+		var conflict struct{ Session focusSession }
+		call(owner, "POST", path, strings.Replace(input, change[0], change[1], 1), 409, &conflict)
+		if conflict.Session != first.Session {
+			t.Fatalf("conflict didn't return original session: %+v", conflict)
+		}
+	}
 	for _, invalid := range []string{"2026-01-01T23:49:00+08:00", "2026-01-01T23:51:00+08:00", "wrong-date"} {
 		call(owner, "POST", path, strings.Replace(input, "2026-01-01T23:55:00+08:00", invalid, 1), 400, nil)
 	}

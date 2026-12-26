@@ -871,11 +871,12 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 	id := c.Param("id")
 	var submitted bool
 	var gradingMode string
+	var source practiceWrongSource
 	err := tx.QueryRowContext(ctx,
-		"SELECT submitted_at IS NOT NULL, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant') "+
+		"SELECT submitted_at IS NOT NULL,paper_key,paper_title, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings,'$.gradingMode')),'instant') "+
 			"FROM practice_attempt WHERE id=? AND user_id=? AND result_deleted_at IS NULL FOR UPDATE",
 		id, userID,
-	).Scan(&submitted, &gradingMode)
+	).Scan(&submitted, &source.Key, &source.Title, &gradingMode)
 	if err != nil {
 		return nil, err
 	}
@@ -918,7 +919,7 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 						return nil, err
 					}
 				} else if auto {
-					if err = putPracticeWrong(ctx, tx, userID, row.questionID, row.chosen, now); err != nil {
+					if _, err = writeWrongEvents(ctx, tx, []wrongBookEvent{{userID, row.questionID, row.chosen, now, source}}); err != nil {
 						return nil, err
 					}
 				}

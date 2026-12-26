@@ -521,7 +521,7 @@ PLAN_SCHEDULE = tool(
 )
 QUERY_CALENDAR = tool(
     "query_calendar",
-    "查询日期范围（含首尾最多31天）内的主课表课程、笔记、农历/节气/节日/调休和可选黄历。笔记每页100条，notesHasMore 为真时用相同范围和下一页 page 继续查，未查完须说明笔记不完整。",
+    "查询日期范围（含首尾最多31天）内的主课表课程、笔记、农历/节气/节日/调休和可选黄历。相同范围的课程和农历只返回一次。笔记每页100条，notesRead 为本范围已读条数，notesHasMore 为真时用相同范围和下一页 page 继续查，未查完须说明笔记不完整。",
     QueryCalendarArgs.model_json_schema(by_alias=True)["properties"],
     required=[],
 )
@@ -804,6 +804,7 @@ class RunState(TypedDict, total=False):
     fortune_mutated: bool
     focus_mutated: bool
     pending_timer: dict
+    calendar_pages: dict[str, dict[int, int]]
     steps: int
     api_key: str
     model: str
@@ -1033,7 +1034,6 @@ async def complete_stream(
     payload = {
         "model": active_model,
         "messages": messages,
-        "tools": tools,
         "stream": True,
         "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), has_read_note, supports_thinking, thinking_effort),
     }
@@ -1045,6 +1045,8 @@ async def complete_stream(
         deep_thinking=deep_thinking,
         thinking_effort=thinking_effort,
     )
+    if tools:
+        payload["tools"] = tools
     if force:
         payload["tool_choice"] = {"type": "function", "function": {"name": force}}
     timeout = httpx.Timeout(connect=10.0, read=45.0, write=10.0, pool=10.0)
@@ -1253,15 +1255,24 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
     return update
 
 
+MAX_TOOL_ROUNDS = 12
+
+
+def round_inputs(state: RunState):
+    if state["steps"] < MAX_TOOL_ROUNDS:
+        tools, force = _build_tools_and_force(state)
+        return state["messages"], tools, force
+    instruction = "工具调用轮次已用完。根据已有结果直接回答，说明未完成的操作。日历笔记未查完时明确报告已读条数和还有未读页，不得当作完整汇总。"
+    return [*state["messages"], {"role": "user", "content": instruction}], [], None
+
+
 async def act(state: RunState):
     steps = state["steps"] + 1
-    if steps > 12:
-        return {"result": {"message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"}}
-    tools, force = _build_tools_and_force(state)
+    messages, tools, force = round_inputs(state)
     access = state.get("note_access")
     message = await complete(
         state["api_key"],
-        state["messages"],
+        messages,
         tools,
         force=force,
         model=state.get("model"),
@@ -1273,6 +1284,8 @@ async def act(state: RunState):
         max_output_tokens=int(state.get("max_output_tokens", 8192)),
     )
     calls = message.get("tool_calls") or []
+    if calls and not tools:
+        return {"result": {"message": "工具调用轮次已用完，请缩小查询范围后重试。"}}
     if not calls:
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
@@ -1910,16 +1923,25 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
         if access and name == "query_calendar":
             args = QueryCalendarArgs.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, "/calendar", args.model_dump(by_alias=True, exclude_none=True, exclude={"include_almanac"}))
+            ranges = state.get("calendar_pages", {}).copy()
             if "from" in data and "to" in data:
                 d1 = dt_date.fromisoformat(data["from"])
                 d2 = dt_date.fromisoformat(data["to"])
+                key = f"{d1}/{d2}/{args.include_almanac or d1 == d2}"
+                pages = ranges.get(key, {})
+                ranges[key] = {**pages, args.page or 1: len(data["notes"])}
+                data["notesRead"] = sum(ranges[key].values())
+                if pages:
+                    for field in ("courses", "tableId", "tableName"):
+                        data.pop(field, None)
+                    return {"steps": steps, "calendar_pages": ranges, "messages": tool_result(state, message, call, data)}
                 lunar_days = []
                 cur = d1
                 while cur <= d2:
                     lunar_days.append(calendar_lunar_info(cur.isoformat(), include_almanac=args.include_almanac or d1 == d2))
                     cur += timedelta(days=1)
                 data["lunar"] = lunar_days
-            return {"steps": steps, "messages": tool_result(state, message, call, data)}
+            return {"steps": steps, "calendar_pages": ranges, "messages": tool_result(state, message, call, data)}
         if access and name == "query_mindmap":
             args = QueryMindMapArgs.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, "/mindmaps", args.model_dump(exclude_none=True))
@@ -2117,13 +2139,10 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
 
             while True:
                 steps = state["steps"] + 1
-                if steps > 12:
-                    yield sse_event("done", {**update_summary, "message": "这次未能完成笔记查询，请提供更具体的标题、关键词或日期后重试。"})
-                    return
                 title_parser = TitleTagStreamParser(body.need_title)
                 step_reasoning_parts: list[str] = []
                 step_reasoning_t0: float | None = None
-                tools, force = _build_tools_and_force(state)
+                round_messages, tools, force = round_inputs(state)
                 can_delegate_turn = bool(
                     body.output_model
                     and output_key
@@ -2137,7 +2156,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 message = None
                 async for kind, payload in complete_stream(
                     state["api_key"],
-                    state["messages"],
+                    round_messages,
                     tools,
                     force=force,
                     model=state.get("model"),
@@ -2185,6 +2204,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
                 calls = message.get("tool_calls") or []
+                if calls and not tools:
+                    yield sse_event("done", {**update_summary, "message": "工具调用轮次已用完，请缩小查询范围后重试。"})
+                    return
                 if not calls:
                     if planner_streamed:
                         rem = title_parser.finish()

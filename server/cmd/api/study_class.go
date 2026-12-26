@@ -99,9 +99,16 @@ func studyEndpoint(db *sql.DB, secret []byte, status int, action studyAction) gi
 	}
 }
 
+type answerConflict []string
+
+func (answerConflict) Error() string { return "服务器答案已变化，请选择保留哪份答案" }
+
 func writeStudyError(c *gin.Context, err error) {
 	var problem studyError
+	var conflict answerConflict
 	switch {
+	case errors.As(err, &conflict):
+		c.JSON(http.StatusConflict, response{Code: 40912, Message: conflict.Error(), Data: conflict})
 	case errors.As(err, &problem):
 		c.JSON(problem.status, response{Code: problem.status*100 + 1, Message: problem.message})
 	case errors.Is(err, sql.ErrNoRows):

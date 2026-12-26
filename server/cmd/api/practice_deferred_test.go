@@ -103,7 +103,7 @@ func TestDeferredPracticeKeepsOnlyFinalAnswers(t *testing.T) {
 	answer(first, "C", 1, 200)
 	answer(second, "A", 3, 200)
 	answer(second, "D", 4, 200)
-	call("PUT", path+"/written/exam-2027-41", `{"parts":["idea",""]}`, 200, nil)
+	call("PUT", path+"/written/exam-2027-41", `{"parts":["idea",""],"base":[]}`, 200, nil)
 	call("GET", path, "", 200, &attempt)
 	if attempt.Submitted || attempt.Answers[first].Pick != "A" || attempt.Answers[second].Pick != "D" || attempt.Answers[second].OK != nil {
 		t.Fatalf("incorrect in-progress state: %+v", attempt.Answers)

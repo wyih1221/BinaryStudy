@@ -13,7 +13,7 @@ export interface ApiEnvelope<T> {
 
 export class ApiError extends Error {
   readonly code: number
-  constructor(code: number, message: string) {
+  constructor(code: number, message: string, readonly data?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.code = code
@@ -67,7 +67,7 @@ async function readEnvelope<T>(res: Response): Promise<T> {
   }
 
   if (!payload || payload.code !== 0) {
-    throw new ApiError(payload?.code ?? res.status, payload?.message ?? '请求失败')
+    throw new ApiError(payload?.code ?? res.status, payload?.message ?? '请求失败', payload?.data)
   }
 
   return payload.data

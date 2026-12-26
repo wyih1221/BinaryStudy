@@ -1,7 +1,7 @@
 import { questions } from '../data/questions'
 import type { AnswerRecord, Question } from '../data/types'
 import { useAuth } from '../stores/auth'
-import { request, USE_MOCK } from './http'
+import { ApiError, request, USE_MOCK } from './http'
 
 export type GradingMode = 'instant' | 'after_submit'
 
@@ -336,11 +336,15 @@ export const practicePapersApi = {
     saveDemo(data)
     return { submitted: true, answers: attempt.answers, written: attempt.written }
   },
-  async saveWritten(id: string, questionId: string, parts: string[]): Promise<PracticeWrittenAnswer | null> {
-    if (!USE_MOCK) return request('PUT', writtenPath(id, questionId), { parts })
+  async saveWritten(id: string, questionId: string, parts: string[], base: string[]): Promise<PracticeWrittenAnswer | null> {
+    if (!USE_MOCK) return request('PUT', writtenPath(id, questionId), { parts, base })
     const data = loadDemo()
     const attempt = demoAttempt(data, id)
     const written = attempt.written ??= {}
+    const current = written[questionId]?.parts ?? []
+    if (JSON.stringify(current) !== JSON.stringify(base) && JSON.stringify(current) !== JSON.stringify(parts)) {
+      throw new ApiError(40912, '服务器答案已变化，请选择保留哪份答案', current)
+    }
     const answer = parts.some((part) => part.trim()) ? { parts } : null
     if (answer) written[questionId] = answer
     else delete written[questionId]

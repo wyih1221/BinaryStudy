@@ -212,12 +212,12 @@ async function preloadRoute(url: URL) {
       pushData(import('./pages/schedule/schedule').then(({ scheduleQuery }) => queryClient.ensureQueryData(scheduleQuery(user.id))))
       pushData(import('./api/diary').then(({ diaryListQuery }) => queryClient.ensureQueryData(diaryListQuery(user.id))))
     } else if (page.Page === DiaryPage) {
-      pushData(import('./api/diary').then(({ diaryListQuery }) => queryClient.ensureQueryData(diaryListQuery(user.id))))
+      pushData(import('./api/diary').then(({ diaryIndexQuery }) => queryClient.ensureQueryData(diaryIndexQuery(user.id))))
     } else if (page.Page === DiaryEditor) {
       const editMatch = matchPath('/notes/write/:at', effectivePath)
       const editAt = editMatch?.params.at ? Number(editMatch.params.at) : NaN
-      pushData(import('./api/diary').then(({ diaryListQuery, diaryDetailQuery }) => Promise.all([
-        queryClient.ensureQueryData(diaryListQuery(user.id)),
+      pushData(import('./api/diary').then(({ diaryIndexQuery, diaryDetailQuery }) => Promise.all([
+        queryClient.ensureQueryData(diaryIndexQuery(user.id)),
         Number.isFinite(editAt) ? queryClient.ensureQueryData(diaryDetailQuery(user.id, editAt)) : Promise.resolve(),
       ])))
     } else if (page.Page === ClassesPage) {

@@ -77,6 +77,9 @@ const selectDiaryEntry = "SELECT id,title,body,entry_date,COALESCE(entry_time,''
 type diaryAction func(*gin.Context, context.Context, *sql.DB, int64) (any, error)
 
 func diaryRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
+	router.GET("/api/diary/index", diaryEndpoint(db, secret, http.StatusOK, diaryIndex))
+	router.GET("/api/diary/cards", diaryEndpoint(db, secret, http.StatusOK, diaryCards))
+	router.GET("/api/diary/matches", diaryEndpoint(db, secret, http.StatusOK, diaryMatches))
 	router.GET("/api/diary/entries", diaryEndpoint(db, secret, http.StatusOK, diaryList))
 	router.GET("/api/diary/entries/:id", diaryEndpoint(db, secret, http.StatusOK, diaryDetail))
 	router.POST("/api/diary/entries", auditAssistantBusinessWrite("note", "create", diaryEndpoint(db, secret, http.StatusCreated, diaryCreate)))
@@ -129,6 +132,95 @@ func diaryFailure(c *gin.Context, err error) {
 	default:
 		c.JSON(http.StatusInternalServerError, response{Code: 50001, Message: "笔记操作失败，请稍后重试"})
 	}
+}
+
+// Only the fields needed for calendar counts, tag filtering and page navigation.
+func diaryIndex(_ *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	type item struct {
+		ID      int64           `json:"at"`
+		Day     string          `json:"date"`
+		Tags    json.RawMessage `json:"tags"`
+		Deleted bool            `json:"deleted"`
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id,DATE_FORMAT(entry_date,'%Y-%m-%d'),tags,deleted_at IS NOT NULL FROM diary_entry WHERE owner_id=?", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []item{}
+	for rows.Next() {
+		var entry item
+		if err := rows.Scan(&entry.ID, &entry.Day, &entry.Tags, &entry.Deleted); err != nil {
+			return nil, err
+		}
+		items = append(items, entry)
+	}
+	return items, rows.Err()
+}
+
+// Match literal substrings, including % and _, against individual tag values.
+const diaryKeywordFilter = ` AND (LOCATE(LOWER(?),LOWER(title) COLLATE utf8mb4_bin)>0
+ OR LOCATE(LOWER(?),LOWER(mood) COLLATE utf8mb4_bin)>0
+ OR LOCATE(LOWER(?),LOWER(body) COLLATE utf8mb4_bin)>0
+ OR EXISTS (SELECT 1 FROM JSON_TABLE(tags, '$[*]' COLUMNS(tag TEXT CHARACTER SET utf8mb4 PATH '$')) AS jt
+ WHERE LOCATE(LOWER(?),LOWER(jt.tag) COLLATE utf8mb4_bin)>0))`
+
+func diaryMatches(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	keyword := strings.TrimSpace(c.Query("q"))
+	if keyword == "" {
+		return nil, diaryInputError("请输入搜索关键词")
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id FROM diary_entry WHERE owner_id=?"+diaryKeywordFilter, owner, keyword, keyword, keyword, keyword)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func diaryCards(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
+	ids := strings.Split(c.Query("ids"), ",")
+	if len(ids) > 6 {
+		return nil, diaryInputError("每页最多读取 6 条笔记摘要")
+	}
+	args := []any{owner}
+	for _, raw := range ids {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, diaryInputError("笔记编号无效")
+		}
+		args = append(args, id)
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id,title,LEFT(body,512),paper,paper_color,mood FROM diary_entry WHERE owner_id=? AND id IN ("+strings.Repeat("?,", len(ids)-1)+"?)", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type card struct {
+		ID         int64   `json:"at"`
+		Title      string  `json:"title"`
+		Excerpt    string  `json:"excerpt"`
+		Paper      string  `json:"paper"`
+		PaperColor *string `json:"paperColor,omitempty"`
+		Mood       string  `json:"mood"`
+	}
+	cards := []card{}
+	for rows.Next() {
+		var item card
+		if err := rows.Scan(&item.ID, &item.Title, &item.Excerpt, &item.Paper, &item.PaperColor, &item.Mood); err != nil {
+			return nil, err
+		}
+		cards = append(cards, item)
+	}
+	return cards, rows.Err()
 }
 
 func diaryList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {

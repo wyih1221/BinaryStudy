@@ -368,6 +368,11 @@ func focusCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err != nil {
 		return nil, err
 	}
+	if session.Label != label || session.PlannedMinutes != plannedMinutes || session.ActualSeconds != actualSeconds ||
+		session.Status != status || (input.FinishedAt != "" && !session.FinishedAt.Equal(finishedAt.Truncate(time.Millisecond))) {
+		c.JSON(http.StatusConflict, response{Code: 40905, Message: "同一开始时间已有不同的专注记录", Data: gin.H{"session": session}})
+		return nil, nil
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

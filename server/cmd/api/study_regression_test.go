@@ -139,7 +139,12 @@ func TestClassJoinDeadlineAndAnalytics(t *testing.T) {
 		if !done.ExpiresAt.Equal(due) || done.SubmittedAt == nil {
 			t.Fatal("changed a submitted attempt")
 		}
-		call(first, "POST", sub(active.ID)+"/answers", fmt.Sprintf(`{"question":1,"answer":%q}`, paper.Questions[0].Answer), 200, nil)
+		call(first, "POST", sub(active.ID)+"/answers", fmt.Sprintf(`{"question":1,"answer":%q,"base":[""]}`, paper.Questions[0].Answer), 200, nil)
+		var current []string
+		call(first, "POST", sub(active.ID)+"/answers", `{"question":1,"answer":"","base":[""]}`, 409, &current)
+		if len(current) != 1 || current[0] != paper.Questions[0].Answer {
+			t.Fatalf("wrong conflict response: %v", current)
+		}
 		call(first, "POST", sub(active.ID)+"/submit", "", 200, nil)
 		memberPath := fmt.Sprintf("%s/members/%d", path, second)
 		call(teacher, "PATCH", memberPath, `{"role":"assistant"}`, 200, nil)
@@ -180,7 +185,7 @@ func TestClosedBrowserSubmissions(t *testing.T) {
 			sub := fmt.Sprintf("/submissions/%d", attempt.ID)
 			call(teacher, "PATCH", sub+"/grade", `{"comments":{"1":"early"}}`, 409, nil)
 			call(teacher, "POST", p+"/remind", fmt.Sprintf(`{"userIds":[%d]}`, student), 200, nil)
-			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q}`, paper.Questions[0].Answer), 200, nil)
+			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q,"base":[""]}`, paper.Questions[0].Answer), 200, nil)
 			if _, err := db.Exec("UPDATE study_submission SET started_at=UTC_TIMESTAMP(3)-INTERVAL 61 SECOND,expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", attempt.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -258,8 +263,8 @@ func TestClassWrongBookFailureRollsBackSubmission(t *testing.T) {
 	if paper.Questions[0].Answer == wrong {
 		wrong = "B"
 	}
-	call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q}`, wrong), 200, nil)
-	if _, err := db.Exec(`CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3))`); err != nil {
+	call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q,"base":[""]}`, wrong), 200, nil)
+	if _, err := db.Exec(`CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3),event_at DATETIME(3),source_key VARCHAR(32),source_title VARCHAR(100))`); err != nil {
 		t.Fatal(err)
 	}
 	call(student, "POST", sub+"/submit", "", 500, nil)
@@ -319,7 +324,7 @@ func TestClassWrongBookRelease(t *testing.T) {
 			if paper.Questions[0].Answer == wrong {
 				wrong = "B"
 			}
-			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q}`, wrong), 200, nil)
+			call(student, "POST", sub+"/answers", fmt.Sprintf(`{"question":1,"answer":%q,"base":[""]}`, wrong), 200, nil)
 			if scenario == "timeout" {
 				exec("UPDATE study_submission SET expires_at=UTC_TIMESTAMP(3) WHERE id=?", attempt.ID)
 				call(student, "GET", sub, "", 200, nil)
@@ -361,7 +366,7 @@ func TestClassWrongBookRelease(t *testing.T) {
 				check("")
 				call(student, "POST", sub+"/sync-wrongbook", "", 200, nil)
 			case "delayed":
-				exec("CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3))")
+				exec("CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen='!'),created_at DATETIME(3),event_at DATETIME(3),source_key VARCHAR(32),source_title VARCHAR(100))")
 				call(student, "GET", "/me/practice", "", 500, nil)
 				exec("DROP TEMPORARY TABLE wrong_book")
 			}

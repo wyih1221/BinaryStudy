@@ -37,7 +37,17 @@ func TestTimedPracticeKeepsOnlyConfirmedAnswers(t *testing.T) {
 	call(owner, "POST", "/practice/papers/"+paper.Key+"/attempts", "", 200, &attempt)
 	path := "/practice/attempts/" + attempt.ID
 	answer := path + "/written/exam-2027-41"
-	call(owner, "PUT", answer, `{"parts":["confirmed",""]}`, 200, nil)
+	call(owner, "PUT", answer, `{"parts":["confirmed",""],"base":[]}`, 200, nil)
+	var current []string
+	call(owner, "PUT", answer, `{"parts":["stale",""],"base":[]}`, 409, &current)
+	if len(current) != 2 || current[0] != "confirmed" {
+		t.Fatalf("wrong conflict response: %v", current)
+	}
+	call(owner, "PUT", answer, `{"parts":["",""],"base":[]}`, 409, nil)
+	call(owner, "PUT", answer, `{"parts":["confirmed",""],"base":[]}`, 200, nil)
+	call(owner, "PUT", answer, `{"parts":["",""],"base":["confirmed",""]}`, 200, nil)
+	call(owner, "PUT", answer, `{"parts":["stale",""],"base":["confirmed",""]}`, 409, nil)
+	call(owner, "PUT", answer, `{"parts":["confirmed",""],"base":[]}`, 200, nil)
 	if _, err := db.Exec("UPDATE practice_attempt SET started_at=UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE WHERE id=?", attempt.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +106,7 @@ func TestWrittenGradeTransaction(t *testing.T) {
 	first := create(1)
 	check(nil, 0)
 	// Shadow the wrong book on this test connection only. A rejected insert must roll the grade back.
-	exec(`CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen<>''),created_at DATETIME(3))`)
+	exec(`CREATE TEMPORARY TABLE wrong_book(user_id BIGINT,question_id VARCHAR(64),chosen CHAR(1) CHECK(chosen<>''),created_at DATETIME(3),event_at DATETIME(3),source_key VARCHAR(32),source_title VARCHAR(100))`)
 	if err := save(first, 3); err == nil {
 		t.Fatal("wrong book failure ignored")
 	}

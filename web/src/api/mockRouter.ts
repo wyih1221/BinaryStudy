@@ -373,12 +373,13 @@ function handleMockFocus(method: string, path: string, body: unknown, userId: nu
       actualSeconds?: number
       status?: 'completed' | 'stopped'
       startedAt?: string
+      finishedAt?: string
     }
     const label = (input.label ?? '').trim()
     const plannedMinutes = Number(input.plannedMinutes) || 25
     const actualSeconds = Number(input.actualSeconds) || 0
     if (actualSeconds < 60) throw new MockError(40001, '专注满 1 分钟才可记入记录')
-    const finishedAt = new Date().toISOString()
+    const finishedAt = input.finishedAt ?? new Date().toISOString()
     const startedAt = input.startedAt || new Date(Date.now() - actualSeconds * 1000).toISOString()
     const nextId = list.reduce((max, item) => Math.max(max, item.id), 0) + 1
     const session: FocusSession = {

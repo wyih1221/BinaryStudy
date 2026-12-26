@@ -107,23 +107,23 @@ export function validDiaryDay(value: string | null): value is string {
   return value !== null && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) && isMatch(value, 'yyyy-MM-dd')
 }
 
-export function entryDate(entry: DiaryEntry): string {
+export function entryDate(entry: Pick<DiaryEntry, 'date' | 'at'>): string {
   return entry.date ?? format(new Date(entry.at), 'yyyy-MM-dd')
 }
 
-export function sortEntries(list: DiaryEntry[]) {
+export function sortEntries<T extends Pick<DiaryEntry, 'date' | 'at'>>(list: T[]) {
   return list
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => entryDate(b.entry).localeCompare(entryDate(a.entry)) || b.entry.at - a.entry.at || b.index - a.index)
     .map(({ entry }) => entry)
 }
 
-export function activeEntries(entries: DiaryEntry[]) {
+export function activeEntries<T extends Pick<DiaryEntry, 'deleted'>>(entries: T[]) {
   return entries.filter((entry) => !entry.deleted)
 }
 
 /** 连续记录：今天还没写就从昨天往前数，避免早上打开看到 0 天 */
-export function computeStreak(entries: DiaryEntry[], today: Date): number {
+export function computeStreak(entries: Pick<DiaryEntry, 'date' | 'at' | 'deleted'>[], today: Date): number {
   const days = new Set(activeEntries(entries).map(entryDate))
   let cursor = startOfDay(today)
   if (!days.has(format(cursor, 'yyyy-MM-dd'))) cursor = subDays(cursor, 1)

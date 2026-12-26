@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -213,14 +214,21 @@ func saveStudyAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int
 	if s.SubmittedAt != nil || !time.Now().Before(s.ExpiresAt) {
 		return nil, conflictStudy("本次作答已结束")
 	}
-	var in studyAnswerInput
+	var in struct {
+		studyAnswerInput
+		Base []string
+	}
 	if err = readStudyJSON(c, &in, false); err != nil {
 		return nil, err
 	}
 	if s.SubmittedAt != nil || !time.Now().Before(s.ExpiresAt) {
 		return nil, conflictStudy("本次作答已结束")
 	}
-	err = writeStudyAnswer(ctx, tx, paper, &s, in)
+	current := s.Answers[in.Question]
+	if (len(in.Base) != 1 || current != in.Base[0]) && current != strings.TrimSpace(in.Answer) {
+		return nil, answerConflict{current}
+	}
+	err = writeStudyAnswer(ctx, tx, paper, &s, in.studyAnswerInput)
 	return submissionView(s, paper, false, time.Now()), err
 }
 
@@ -286,27 +294,79 @@ func settleExpiredSubmissions(ctx context.Context, tx *sql.Tx, paper studyPaper,
 		query += " AND user_id=?"
 		args = append(args, *student)
 	}
-	var expired []studySubmission
+	var expired []*studySubmission
 	err := scanPracticeRows(ctx, tx, query+" ORDER BY id FOR UPDATE", func(row *sql.Rows) error {
 		s, err := scanStudySubmission(row)
 		if err != nil {
 			return err
 		}
-		expired = append(expired, s)
+		expired = append(expired, &s)
 		return nil
 	}, args...)
 	if err != nil {
 		return err
 	}
-	for i := range expired {
-		if err := finishStudySubmission(ctx, tx, paper, &expired[i], now); err != nil {
+	return finishStudyBatch(ctx, tx, paper, expired, now)
+}
+
+func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, now time.Time) error {
+	return finishStudyBatch(ctx, tx, paper, []*studySubmission{s}, now)
+}
+
+func finishStudyBatch(ctx context.Context, tx *sql.Tx, paper studyPaper, submissions []*studySubmission, now time.Time) error {
+	if len(submissions) == 0 {
+		return nil
+	}
+	disabled := map[int64]bool{}
+	if !paper.TotalOnly {
+		ids := make([]any, len(submissions))
+		for i, s := range submissions {
+			ids[i] = s.UserID
+		}
+		query := "SELECT user_id FROM user_setting WHERE wrongbook_auto=0 AND user_id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+		err := scanPracticeRows(ctx, tx, query, func(rows *sql.Rows) error {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			disabled[id] = true
+			return nil
+		}, ids...)
+		if err != nil {
 			return err
 		}
+	}
+	const batchSize = 500
+	var events []wrongBookEvent
+	for _, s := range submissions {
+		if err := scoreStudySubmission(ctx, tx, paper, s, now); err != nil {
+			return err
+		}
+		if paper.TotalOnly || disabled[s.UserID] {
+			continue
+		}
+		if !paper.scoresReleased(now) {
+			if _, err := tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=1 WHERE id=?", s.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		events = appendSubmissionWrongs(events, paper, s)
+		for len(events) >= batchSize {
+			if _, err := writeWrongEvents(ctx, tx, events[:batchSize]); err != nil {
+				return err
+			}
+			events = events[batchSize:]
+		}
+	}
+	if len(events) > 0 {
+		_, err := writeWrongEvents(ctx, tx, events)
+		return err
 	}
 	return nil
 }
 
-func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, now time.Time) error {
+func scoreStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission, now time.Time) error {
 	submitted := now.UTC().Truncate(time.Millisecond)
 	if s.ExpiresAt.Before(submitted) {
 		submitted = s.ExpiresAt
@@ -327,25 +387,7 @@ func finishStudySubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s 
 			s.Grades[number] = 0
 		}
 	}
-	if err := writeStudyGrades(ctx, tx, paper, s); err != nil {
-		return err
-	}
-	if paper.TotalOnly {
-		return nil
-	}
-	var auto bool
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", s.UserID).Scan(&auto); err != nil {
-		return err
-	}
-	if auto {
-		if !paper.scoresReleased(now) {
-			_, err := tx.ExecContext(ctx, "UPDATE study_submission SET wrong_book_pending=1 WHERE id=?", s.ID)
-			return err
-		}
-		_, err := upsertWrongBookFromSubmission(ctx, tx, paper, s)
-		return err
-	}
-	return nil
+	return writeStudyGrades(ctx, tx, paper, s)
 }
 
 func (paper studyPaper) scoresReleased(now time.Time) bool {
@@ -360,7 +402,7 @@ func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
 		paper      studyPaper
 	}
 	var ready []pending
-	err := scanPracticeRows(ctx, tx, `SELECT s.id,s.answers,p.questions FROM study_submission s
+	err := scanPracticeRows(ctx, tx, `SELECT s.id,s.answers,s.submitted_at,p.id,p.title,p.questions FROM study_submission s
 		JOIN study_paper p ON p.id=s.paper_id
 		WHERE s.user_id=? AND s.wrong_book_pending=1 AND s.returned_at IS NULL
 		AND p.total_only=0 AND (p.release_mode='immediate' OR p.due_at<=UTC_TIMESTAMP(3))
@@ -368,7 +410,7 @@ func releaseStudyWrongBook(ctx context.Context, tx *sql.Tx, owner int64) error {
 		var item pending
 		item.submission.UserID = owner
 		var answers, questions []byte
-		if err := rows.Scan(&item.submission.ID, &answers, &questions); err != nil {
+		if err := rows.Scan(&item.submission.ID, &answers, &item.submission.SubmittedAt, &item.paper.ID, &item.paper.Title, &questions); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(answers, &item.submission.Answers); err != nil {
@@ -400,8 +442,8 @@ func syncReleasedWrongBook(ctx context.Context, tx *sql.Tx, paper studyPaper, s 
 	return added, err
 }
 
-func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
-	added := 0
+func appendSubmissionWrongs(events []wrongBookEvent, paper studyPaper, s *studySubmission) []wrongBookEvent {
+	source := practiceWrongSource{Key: fmt.Sprintf("class:%d", paper.ID), Title: paper.Title}
 	for index, q := range paper.Questions {
 		if q.OfficialID == "" || q.Type != "choice" {
 			continue
@@ -411,9 +453,16 @@ func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyP
 		if chosen == "" || chosen == q.Answer || len(chosen) > 1 {
 			continue
 		}
-		res, err := tx.ExecContext(ctx,
-			"INSERT INTO wrong_book (user_id,question_id,chosen,created_at) VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE chosen=?",
-			s.UserID, q.OfficialID, chosen, chosen)
+		events = append(events, wrongBookEvent{s.UserID, q.OfficialID, chosen, *s.SubmittedAt, source})
+	}
+	return events
+}
+
+func upsertWrongBookFromSubmission(ctx context.Context, tx *sql.Tx, paper studyPaper, s *studySubmission) (int, error) {
+	// Manual sync reports changed questions, whereas MySQL counts updated rows twice.
+	added := 0
+	for _, event := range appendSubmissionWrongs(nil, paper, s) {
+		res, err := writeWrongEvents(ctx, tx, []wrongBookEvent{event})
 		if err != nil {
 			return 0, err
 		}

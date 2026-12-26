@@ -95,7 +95,7 @@ func readPracticeWrittenAnswers(ctx context.Context, tx *sql.Tx, attemptID strin
 }
 
 func savePracticeWrittenAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, owner int64) (any, error) {
-	var input struct{ Parts []string }
+	var input struct{ Parts, Base []string }
 	if err := readStudyJSON(c, &input, false); err != nil {
 		return nil, err
 	}
@@ -118,6 +118,20 @@ func savePracticeWrittenAnswer(c *gin.Context, ctx context.Context, tx *sql.Tx, 
 			return nil, invalidStudy("每小问答案最多 4000 个字符")
 		}
 		blank = blank && input.Parts[i] == ""
+	}
+	// lockOpenPracticeAttempt serializes saves even when this question has no row yet.
+	current := []string{}
+	var raw []byte
+	err = tx.QueryRowContext(ctx, "SELECT parts FROM practice_written_answer WHERE attempt_id=? AND question_id=?", id, question).Scan(&raw)
+	if err == nil {
+		if err = json.Unmarshal(raw, &current); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if (input.Base == nil || !slices.Equal(current, input.Base)) && !slices.Equal(current, input.Parts) && !(blank && len(current) == 0) {
+		return nil, answerConflict(current)
 	}
 	if blank {
 		_, err = tx.ExecContext(ctx, "DELETE FROM practice_written_answer WHERE attempt_id=? AND question_id=?", id, question)
@@ -273,7 +287,7 @@ func persistWrittenGrade(ctx context.Context, db *sql.DB, owner, version int64, 
 				return err
 			}
 			if auto {
-				if err := putPracticeWrong(ctx, tx, owner, questionID, "", time.Now().UTC()); err != nil {
+				if err := putPracticeWrong(ctx, tx, owner, questionID, "", time.Now().UTC(), &id); err != nil {
 					return err
 				}
 			}
