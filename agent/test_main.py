@@ -1461,6 +1461,123 @@ class StreamTest(unittest.TestCase):
                 ] if supports_vision else "看看这张图"
                 self.assertEqual({"role": "user", "content": expected}, captured[-3])
 
+    def test_study_plan_rechecks_original_task_and_repairs_once(self):
+        task = "分析近 30 天错题、生成复习笔记、制定七天计划"
+        source = {"period": "last30", "distinctBySubject": {"计算机网络": 1},
+                  "items": [{"id": "q1", "chosen": "A", "answer": "B", "stem": "TCP 慢启动"}]}
+        first = "## 错题分析\n计算机网络错了 1 道，慢启动误选 A，应选 B。\n## 复习笔记\n慢启动阶段窗口按轮次翻倍。\n## 七天计划\n"
+        first += "\n".join(f"第{i}天：{action}" for i, action in enumerate(
+            ["重读错题", "整理概念", "推算窗口", "对比拥塞避免", "画出曲线", "重做错题"], 1))
+        fixed = first + "\n第7天：闭卷复述慢启动并订正。"
+        passed = {"content": '{"verdict":"通过","issues":[]}'}
+        for path in ("/v7/run", "/v7/stream"):
+            for attempt_write in (False, True):
+                replies = iter([tool_call("mutate_schedule")] * int(attempt_write) +
+                               [{"content": first}, passed, {"content": fixed}, passed])
+                reviews = []
+
+                async def reply(key, messages, tools, **kwargs):
+                    if tools:
+                        self.assertFalse({"mutate_schedule", "plan_schedule", "plan_learning_creation", "create_note"}
+                                         & {t["function"]["name"] for t in tools})
+                        self.assertIn("错题分析", messages[0]["content"])
+                    else:
+                        reviews.append(json.loads(messages[1]["content"]))
+                    return next(replies)
+
+                async def stream(*args, **kwargs):
+                    yield "message", await reply(*args, **kwargs)
+
+                with patch("main.gateway_data", return_value=source) as gateway, \
+                        patch("main.complete", side_effect=reply), patch("main.complete_stream", side_effect=stream):
+                    response = self.client.post(path, json={**self.input, "message": task})
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertEqual(1, gateway.await_count)
+                self.assertEqual(("/practice-mistakes", {"period": "last30"}), gateway.await_args.args[1:])
+                if path.endswith("stream"):
+                    events = parse_sse(response.text)
+                    self.assertEqual([fixed], [v["content"] for k, v in events if k == "delta"])
+                    result = events[-1][1]
+                else:
+                    result = response.json()
+                self.assertEqual(fixed, result["message"])
+                self.assertEqual(3, len(reviews))
+                self.assertEqual(task, reviews[0]["task"])
+                self.assertEqual(source, json.loads(reviews[0]["results"][0]))
+                self.assertEqual(["错题分析", "复习笔记"], reviews[0]["plan"][2]["requires"])
+                self.assertEqual(["七天计划：缺少第7天"], reviews[1]["checks"])
+                self.assertEqual(["已覆盖"] * 3, [p["status"] for p in reviews[2]["plan"]])
+
+    def test_study_note_does_not_end_the_plan_early(self):
+        task = "分析近30天错题、生成并保存复习笔记、制定七天计划"
+        note = "慢启动阶段按轮次推算拥塞窗口。"
+        body = f"## 错题分析\n慢启动误选 A，应选 B。\n## 复习笔记\n{note}\n## 七天计划\n"
+        body += "\n".join(f"第{i}天：练习第{i}组题" for i in range(1, 8))
+        for path in ("/v7/run", "/v7/stream"):
+            for passed in (True, False):
+                responses = iter([tool_call("create_note", title="网络", body="未复核的草稿", paper="cream"),
+                                  {"content": body}, {"content": '{"verdict":"通过","issues":[]}' if passed else "{}"}])
+
+                async def stream(*args, **kwargs):
+                    yield "message", next(responses)
+
+                with patch("main.gateway_data", return_value={"items": [{"id": "q1", "chosen": "A", "answer": "B"}]}), \
+                        patch("main.complete", side_effect=lambda *a, **kw: next(responses)), \
+                        patch("main.complete_stream", side_effect=stream):
+                    response = self.client.post(path, json={**self.input, "message": task})
+                result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+                self.assertIn("第7天", result["message"])
+                if passed:
+                    self.assertTrue(result["keepStudyAnswer"])
+                    self.assertEqual(note, result["note"]["body"])
+                else:
+                    self.assertNotIn("note", result)
+                    self.assertIn("未提交保存", result["message"])
+
+    def test_missing_study_evidence_blocks_personal_claims(self):
+        for path in ("/v7/run", "/v7/stream"):
+            for data, reason in [({"items": []}, "没有可用"), ({"error": "无权读取"}, "无权读取")]:
+                with patch("main.gateway_data", return_value=data), patch("main.complete") as model, \
+                        patch("main.complete_stream") as stream:
+                    response = self.client.post(path, json={
+                        **self.input, "message": "分析近30天错题、生成复习笔记、制定7天计划"})
+                self.assertEqual(200, response.status_code)
+                for text in (reason, "错题分析缺少依据", "复习笔记", "七天计划"):
+                    self.assertIn(text, response.text)
+                model.assert_not_called()
+                stream.assert_not_called()
+
+    def test_week_plan_checks_sections_and_each_day(self):
+        from main import check_study_plan, study_plan
+
+        plan = study_plan("不要分析近30天错题，只制定七天计划")
+        self.assertEqual(["七天计划"], [p["name"] for p in plan])
+        self.assertEqual([], study_plan("查看本周计划"))
+        self.assertEqual([], study_plan("制定17天计划"))
+        complete = "## 七天计划\n" + "\n".join(f"第{i}天：复习" for i in "一二三四五六七")
+        self.assertEqual([], check_study_plan(plan, complete))
+        self.assertEqual(["七天计划：缺少第7天"], check_study_plan(plan, complete.removesuffix("复习")))
+        self.assertTrue(check_study_plan(plan, complete + "\n第1天：重复"))
+        multi = study_plan("分析过去三十天的错题，整理笔记并制定一周复习计划")
+        self.assertEqual(["错题分析：缺少正文", "复习笔记：缺少正文"], check_study_plan(multi, complete))
+
+    def test_study_prefetch_counts_toward_twelve_round_limit(self):
+        for path in ("/v7/run", "/v7/stream"):
+            async def reply(*args, **kwargs):
+                return tool_call("mutate_schedule")
+
+            async def stream(*args, **kwargs):
+                yield "message", await reply()
+
+            with patch("main.gateway_data", return_value={"items": [{"id": "q1"}]}) as gateway, \
+                    patch("main.complete", side_effect=reply) as model, \
+                    patch("main.complete_stream", side_effect=stream) as streaming:
+                response = self.client.post(path, json={
+                    **self.input, "message": "分析近30天错题，制定七天计划，不要写入课表"})
+            self.assertIn("工具调用轮次已用完", response.text)
+            self.assertEqual(1, gateway.await_count)
+            self.assertEqual(12, model.call_count + streaming.call_count)
+
     def test_review_delivery(self):
         task = "生成 TCP 拥塞控制复习笔记，包含知识点、易错点和三道带答案的例题"
         draft = "知识点：慢启动\n易错点：阈值\n例题1：窗口 $1$ 加一\n答案：1+1=3\n例题2：窗口 2 加一\n答案：2+1=3"

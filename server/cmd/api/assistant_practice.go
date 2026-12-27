@@ -29,21 +29,49 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 1024))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || (input.Period != "recent" && input.Period != "today") {
+	if err := decoder.Decode(&input); err != nil || (input.Period != "recent" && input.Period != "today" && input.Period != "last30") {
 		return nil, diaryInputError("错题查询范围无效")
 	}
-	auditAssistantOperation(ctx, input.Period, "recent", "today")
+	auditAssistantOperation(ctx, input.Period, "recent", "today", "last30")
 	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
 		return nil, err
 	}
 
 	filter := "user_id=? AND is_correct=0"
 	args := []any{grant.owner}
-	if input.Period == "today" {
+	if input.Period == "today" || input.Period == "last30" {
 		local := now.In(statsLocation)
 		start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, statsLocation)
-		filter += " AND created_at>=? AND created_at<?"
-		args = append(args, start.UTC(), start.AddDate(0, 0, 1).UTC())
+		if input.Period == "last30" {
+			filter += " AND created_at>=? AND created_at<=?"
+			args = append(args, start.AddDate(0, 0, -29).UTC(), now.UTC())
+		} else {
+			filter += " AND created_at>=? AND created_at<?"
+			args = append(args, start.UTC(), start.AddDate(0, 0, 1).UTC())
+		}
+	}
+	result := map[string]any{"period": input.Period, "limit": 5}
+	if input.Period == "last30" {
+		rows, err := db.QueryContext(ctx, `SELECT d.subject,COUNT(DISTINCT r.question_id)
+			FROM answer_record r JOIN practice_question_detail d ON d.question_id=r.question_id
+			WHERE `+filter+` GROUP BY d.subject`, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		counts := map[string]int{}
+		for rows.Next() {
+			var subject string
+			var count int
+			if err := rows.Scan(&subject, &count); err != nil {
+				return nil, err
+			}
+			counts[subject] = count
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		result["distinctBySubject"] = counts
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT r.question_id,d.subject,
@@ -79,5 +107,6 @@ func handleAssistantPracticeMistakes(ctx context.Context, db *sql.DB, grant *ass
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return map[string]any{"period": input.Period, "limit": 5, "items": items}, nil
+	result["items"] = items
+	return result, nil
 }

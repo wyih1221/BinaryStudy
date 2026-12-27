@@ -1,0 +1,99 @@
+package main
+
+import (
+	"io"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestAssistantStudyPeriod(t *testing.T) {
+	db := isolatedDB(t)
+	owner, other := fixtureUser(t, db), fixtureUser(t, db)
+	now := time.Date(2026, 12, 27, 9, 0, 0, 0, statsLocation)
+	first := time.Date(2026, 11, 28, 0, 0, 0, 0, statsLocation)
+	add := func(user int64, id string, at time.Time, correct bool) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO answer_record(user_id,question_id,submission_id,chosen,is_correct,created_at)
+			VALUES (?,?,UUID(),'A',?,?)`, user, id, correct, at.UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"01", "02", "03", "04", "05", "06"} {
+		add(owner, "exam-2009-"+id, first, false)
+	}
+	add(owner, "exam-2009-01", now, false)
+	add(owner, "exam-2009-07", first.Add(-time.Millisecond), false)
+	add(owner, "exam-2009-08", now.Add(time.Millisecond), false)
+	add(owner, "exam-2009-09", now, true)
+	add(other, "exam-2009-10", now, false)
+	result, err := handleAssistantPracticeMistakes(t.Context(), db, &assistantNoteGrant{owner: owner},
+		io.NopCloser(strings.NewReader(`{"period":"last30"}`)), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := result.(map[string]any)
+	total := 0
+	for _, n := range data["distinctBySubject"].(map[string]int) {
+		total += n
+	}
+	items := data["items"].([]assistantPracticeMistake)
+	if total != 6 || len(items) != 5 || items[0].ID != "exam-2009-01" {
+		t.Fatalf("wrong period or owner: total %d, samples %d", total, len(items))
+	}
+}
+
+func TestAssistantNoteDeliveryStatus(t *testing.T) {
+	db := isolatedDB(t)
+	for _, auto := range []bool{false, true} {
+		owner := fixtureUser(t, db)
+		result, err := db.Exec("INSERT INTO assistant_conversation(owner_id,title,updated_at) VALUES (?,'fixture',UTC_TIMESTAMP(3))", owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		prep := &assistantPreparedRun{owner: owner, autoExecute: auto, conversation: assistantConversation{ID: id},
+			message: "生成并保存复习笔记", activity: assistantActivity{Date: "2026-12-27"}}
+		reply := assistantReply{KeepStudyAnswer: true, Message: "七天计划正文", Note: &diaryInput{Title: "复习笔记", Body: "慢启动", Paper: "cream"}}
+		data, warning, err := validateAndSaveAssistantReply(t.Context(), db, prep, reply)
+		if err != nil || warning != "" {
+			t.Fatalf("save: %v %s", err, warning)
+		}
+		answer := data["messages"].([]assistantMessage)[1]
+		if auto {
+			if answer.NoteID == nil || answer.Content != "七天计划正文\n\n已保存学习笔记。" {
+				t.Fatal("missing saved note")
+			}
+		} else if answer.NoteID != nil || answer.ScheduleChanges == nil || answer.ScheduleChanges.Status != "pending" ||
+			answer.Content != "七天计划正文\n\n笔记已生成，保存待确认。" {
+			t.Fatal("missing pending preview")
+		}
+		var count int
+		if !auto {
+			if err := db.QueryRow("SELECT COUNT(*) FROM diary_entry WHERE owner_id=?", owner).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("preview saved unexpectedly: %d %v", count, err)
+			}
+			res := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(res)
+			c.Params = gin.Params{{Key: "id", Value: strconv.FormatInt(id, 10)}, {Key: "messageId", Value: strconv.FormatInt(answer.ID, 10)}}
+			c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"action":"confirm","revision":0}`))
+			if err := assistantScheduleChangeAction(db)(c, t.Context(), owner, 0); err != nil || res.Code != 200 {
+				t.Fatalf("confirm: %d %v", res.Code, err)
+			}
+			var content string
+			if err := db.QueryRow("SELECT content FROM assistant_message WHERE id=?", answer.ID).Scan(&content); err != nil || content != "七天计划正文\n\n已保存学习笔记。" {
+				t.Fatalf("history: %s %v", content, err)
+			}
+		}
+		if err := db.QueryRow("SELECT COUNT(*) FROM diary_entry WHERE owner_id=?", owner).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("saved notes: %d %v", count, err)
+		}
+	}
+}

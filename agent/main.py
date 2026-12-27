@@ -242,7 +242,7 @@ def tool(name, description, properties, required=None):
 
 READ = tool("today_activity", "读取当前用户今天的做题和专注统计", {})
 REVIEW_MISTAKES = tool("review_practice_mistakes", "读取当前用户最近答错的实际练习题，含错选、正确选项和解析", {
-    "period": {"type": "string", "enum": ["recent", "today"]},
+    "period": {"type": "string", "enum": ["recent", "today", "last30"]},
 })
 CREATE = tool("create_note", "根据用户明确指令保存学习笔记", {
     "title": {"type": "string"},
@@ -792,6 +792,10 @@ PLAN_UTILITY = tool(
 
 
 class RunState(TypedDict, total=False):
+    study_plan: list[dict]
+    study_tools: set[str]
+    pending_study_note: dict
+    verified_note_body: str
     messages: list
     activity: dict
     saved_note_ids: set[int]
@@ -961,6 +965,101 @@ def has_action(state: RunState) -> bool:
         "pending_timer", "schedule_mutated", "mindmap_mutated", "fortune_mutated", "focus_mutated"))
 
 
+def study_plan(message: str) -> list[dict]:
+    text = re.sub(r"\s+", "", message)
+    text = re.sub(r"(?:不要|无需|不用|不必|禁止|别再|不想)[^，。；、,;]*?(?=只|但|，|。|；|、|,|;|$)", "", text)
+    analysis = re.search(r"(?:近|过去)(?:30|三十)天[^，。；、,;]{0,12}错题|错题.{0,6}(?:近|过去)(?:30|三十)天", text)
+    week = re.search(r"(?<![0-9十])(?:七天|7天|一周)(?:的)?(?:学习|复习|备考)?(?:计划|安排)|计划.{0,6}(?<![0-9十])(?:七天|7天|一周)", text)
+    notes = re.search(r"(?:生成|整理|写|制作|归纳|总结|创建|保存).*笔记", text)
+    if not (week or (analysis and notes)) or not re.search(r"分析|复盘|制定|生成|整理|写|做|给|规划|安排|设计|列出|拟定|制订", text):
+        return []
+    plan = []
+    if analysis:
+        plan.append({"name": "错题分析", "source": "last30", "requires": [],
+                     "criterion": "按各科去重错题数分析，最多五道样本仅作举例，不推断全期错误率"})
+    if notes:
+        plan.append({"name": "复习笔记", "source": "正文", "requires": [p["name"] for p in plan],
+                     "criterion": "给出具体知识点和复习内容"})
+    if week:
+        plan.append({"name": "七天计划", "source": "正文", "requires": [p["name"] for p in plan],
+                     "criterion": "第1天至第7天各用一行开头并写明任务，每天恰好一次"})
+    return plan
+
+
+async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) -> str | None:
+    if not plan:
+        return None
+    state["study_plan"] = plan
+    allowed = READ_ONLY_BATCH_TOOLS.copy()
+    for clause in re.split(r"[，。；、,;]|并且|然后", body.message):
+        if re.search(r"不要|别|无需|不用|禁止|不必|不保存|不写入", clause):
+            continue
+        if (any(p["name"] == "复习笔记" for p in plan)
+                and re.search(r"(?:保存|新建|创建|存为).*笔记|笔记.*保存", clause)):
+            allowed.add("create_note")
+        if re.search(r"(?:写入|添加到|加入|排入|录入|同步到|放进|安排到|排进).*(?:课表|日程)", clause):
+            allowed.update({"plan_schedule", "plan_schedule_changes", "mutate_schedule"})
+    state["study_tools"] = allowed
+    for item in plan:
+        item["status"] = "待生成"
+    if plan[0]["source"] == "last30":
+        call = {"id": "study_mistakes", "type": "function", "function": {
+            "name": "review_practice_mistakes", "arguments": '{"period":"last30"}'}}
+        try:
+            data = await gateway_data(state["note_access"], "/practice-mistakes", {"period": "last30"})
+        except HTTPException as exc:
+            if exc.status_code != 502:
+                raise
+            data = {"error": "错题服务暂不可用"}
+        state["steps"] += 1
+        if "error" in data or not data["items"]:
+            reason = data["error"] if "error" in data else "近 30 天没有可用的错题记录"
+            for item in plan:
+                item["status"] = "受阻"
+            return f"{reason}，错题分析缺少依据，无法判断薄弱章节。" + "".join(
+                f"\n\n{p['name']}：缺少错题分析，未生成针对性内容。" for p in plan[1:])
+        state["mistakes_by_period"] = {"last30": data}
+        state["messages"] = tool_result(state, {}, call, data)
+        plan[0]["status"] = "已读取资料，待分析"
+    state["messages"][0]["content"] += "\n" + _prompt_sections["STUDY_PLAN"] + json.dumps(plan, ensure_ascii=False)
+    return None
+
+
+def study_sections(answer: str) -> dict[str, str]:
+    sections = re.split(r"(?m)^[ \t#*]*(错题分析|复习笔记|七天计划)[ \t*：:]*\r?$", answer)
+    return dict(zip(sections[1::2], sections[2::2]))
+
+
+def check_study_plan(plan: list[dict], answer: str) -> list[str]:
+    errors = []
+    contents = study_sections(answer)
+    for item in plan:
+        name = item["name"]
+        item["status"] = "已覆盖"
+        if name not in contents or not contents[name].strip():
+            item["status"] = "缺少正文"
+        elif name == "七天计划":
+            normalized = contents[name].translate(str.maketrans("一二三四五六七八九", "123456789"))
+            normalized = re.sub(r"(?i)\bday[ \t]*(\d+)\b", r"第\1天", normalized)
+            days = re.findall(r"(?m)^[ \t#>*-]*第[ \t]*(\d+)[ \t]*天[ \t*：:、-]*[^\s*：:、-]", normalized)
+            missing = [f"第{i}天" for i in range(1, 8) if str(i) not in days]
+            if missing:
+                item["status"] = "缺少" + "、".join(missing)
+            elif len(days) != 7:
+                item["status"] = "日期重复或超出七天"
+        if item["status"] != "已覆盖":
+            errors.append(f"{name}：{item['status']}")
+    return errors
+
+
+def attach_study_note(state: RunState, result: dict):
+    if "verified_note_body" in state:
+        result["note"] = {**state["pending_study_note"], "body": state["verified_note_body"]}
+        result["keepStudyAnswer"] = True
+    elif "study_tools" in state and "create_note" in state["study_tools"]:
+        result["message"] += "\n\n笔记未提交保存。"
+
+
 def needs_review(body: RunInput) -> bool:
     text = re.sub(r"\s+", "", body.message)
     if (re.fullmatch(r"(?:请|帮我|请帮我)?(?:查找|查一下|查询|查看|打开|搜索).*(?:例题|习题|综合题|笔记)[。？！]?", text)
@@ -1040,6 +1139,9 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
     problems = []
     for attempt in range(2):
         checks = check_answer(body.message, answer)
+        if plan := state.get("study_plan"):
+            checks.extend(check_study_plan(plan, answer))
+            evidence["plan"] = plan
         try:
             effort = "high" if deadline - time.monotonic() >= 30 else "medium"
             raw = await ask(_prompt_sections["ANSWER_REVIEW"], effort, answer=answer, checks=checks)
@@ -1050,6 +1152,8 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
                 raise ValueError("Inconsistent review verdict")
             problems = checks + [f"{i.location}：{i.basis}。{i.fix}" for i in report.issues]
             if not problems:
+                if "pending_study_note" in state:
+                    state["verified_note_body"] = study_sections(answer)["复习笔记"].strip()
                 return answer
             if report.verdict == "证据不足" or attempt:
                 status = "证据不足" if report.verdict == "证据不足" else "复查仍有问题"
@@ -1344,9 +1448,23 @@ def log_tool_error(state: RunState, steps: int, reason: str, names: list, valida
 
 
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
+    if "study_tools" in state and any(
+        c.get("function", {}).get("name") not in state["study_tools"]
+        or (c["function"]["name"] == "create_note" and (len(calls) != 1 or "pending_study_note" in state))
+        for c in calls
+    ):
+        return {"steps": steps, "messages": [
+            *state["messages"], {"role": "assistant", "content": message.get("content"), "tool_calls": calls},
+            *[{"role": "tool", "tool_call_id": c["id"], "content": "本轮未执行该操作。请直接给出正文。"} for c in calls],
+        ]}
     if len(calls) == 1:
         call = calls[0]
         update = await _apply_tool_call(state, message, call, steps)
+        if "study_plan" in state and (note := update.get("result", {}).get("note")):
+            return {"steps": steps, "pending_study_note": note, "messages": tool_result(state, message, call, {
+                "status": "笔记草稿已生成，尚未保存。请继续交付全部正文，复习笔记小节将作为待保存内容。",
+                "draft": note["body"],
+            })}
         timer = update.get("result", {}).get("utilityPlan")
         if state.get("pending_timer") and timer and timer["action"] == "start_timer":
             return {
@@ -1836,6 +1954,9 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
         "note_access": access,
         "steps": 0,
     }
+    plan = study_plan(body.message) if request.url.path == f"/v{PROTOCOL_VERSION}/run" else []
+    if blocked := await prepare_study_plan(run_state, body, plan):
+        return {"message": blocked, **update_summary}
     state = await agent.ainvoke(run_state)
     result = dict(state["result"])
     if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
@@ -1854,8 +1975,9 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
             and should_delegate_output(body.output_model, result["message"])):
         result["message"] = await delegate_output(body.output_model, output_key, result["message"])
     if (request.url.path == f"/v{PROTOCOL_VERSION}/run" and state.get("text_answer")
-            and needs_review(body) and not has_action(state)):
+            and (plan or needs_review(body)) and not has_action(state)):
         result["message"] = await review_answer(body, state, result["message"], deadline)
+        attach_study_note(state, result)
     result["message"] += calendar_notice(state)
     return {**result, **update_summary}
 
@@ -1968,6 +2090,10 @@ def _build_tools_and_force(state: RunState):
             latest = state["messages"][-1]
             if latest["role"] == "user" and EXPLICIT_RECENT_NOTE_EDIT.match(latest["content"].strip()):
                 force = "preview_note_edit"
+    if "study_tools" in state:
+        tools = [t for t in tools if t["function"]["name"] in state["study_tools"]]
+        if "pending_study_note" in state:
+            tools = [t for t in tools if t != CREATE]
     return tools, force
 
 
@@ -2018,7 +2144,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             return {"result": {"message": "已准备批量改名。", "rename": rename.model_dump()}}
         if access and name == "review_practice_mistakes":
             arguments = json.loads(call["function"]["arguments"])
-            if not isinstance(arguments, dict) or arguments.keys() != {"period"} or arguments["period"] not in ("recent", "today"):
+            if not isinstance(arguments, dict) or arguments.keys() != {"period"} or arguments["period"] not in ("recent", "today", "last30"):
                 raise ValueError("Invalid practice mistakes period")
             period = arguments["period"]
             by_period = state.get("mistakes_by_period", {})
@@ -2214,7 +2340,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             }
         if name == "create_note" and (state["has_activity"] or state.get("mistakes_by_period")):
             note = Note.model_validate_json(call["function"]["arguments"])
-            return {"result": {"message": "已保存学习笔记。", "note": note.model_dump()}}
+            return {"result": {"message": "笔记已生成。", "note": note.model_dump()}}
         if name == "open_saved_note":
             note_id = json.loads(call["function"]["arguments"])["id"]
             if type(note_id) is int and note_id in state["saved_note_ids"] and "open_note_id" not in state:
@@ -2278,7 +2404,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {"message": text, "openNoteId": recent["id"]})
                     return
 
-            review = is_v7 and needs_review(body)
+            plan = study_plan(body.message) if is_v7 else []
+            review = is_v7 and (bool(plan) or needs_review(body))
             if review:
                 yield sse_event("status", {"text": "正在准备回答，交付前将核对内容"})
             prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
@@ -2314,6 +2441,22 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             reasoning_ms = 0
             tool_steps_log: list[dict] = []
             process_steps_log: list[dict] = []
+            lookup = plan and plan[0]["source"] == "last30"
+            if lookup:
+                label = "正在查询近 30 天错题"
+                yield sse_event("status", {"text": label, "tool": "review_practice_mistakes"})
+                started = time.monotonic()
+            blocked = await prepare_study_plan(state, body, plan)
+            if lookup:
+                step = {"tool": "review_practice_mistakes", "label": label,
+                        "durationMs": max(1, int((time.monotonic() - started) * 1000))}
+                tool_steps_log.append(step)
+                process_steps_log.append({"kind": "tool", **step})
+            if blocked:
+                yield sse_event("delta", {"content": blocked})
+                yield sse_event("done", {"message": blocked, "toolSteps": tool_steps_log,
+                                         "processSteps": process_steps_log, **update_summary})
+                return
 
             while True:
                 steps = state["steps"] + 1
@@ -2462,6 +2605,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if state.get("focus_mutated"):
                         result["focusMutated"] = True
                     if review:
+                        attach_study_note(state, result)
                         yield sse_event("delta", {"content": result["message"]})
                     yield sse_event("done", {**result, **update_summary})
                     return

@@ -539,6 +539,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 		message.ScheduleChanges = &plan
 		auditResult := "no_change"
 		if plan.Revision == input.Revision {
+			studyAnswer, hasStudyAnswer := strings.CutSuffix(message.Content, "\n\n"+pendingNoteStatus)
 			changed, err := advanceScheduleChanges(ctx, tx, owner, input.Action, &message)
 			if err != nil {
 				return err
@@ -560,6 +561,9 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 					message.NoteID, message.NoteTitle = &id, &item.Note.Title
 					message.Content = "已保存学习笔记。"
 					edit = nil
+				}
+				if plan.SingleNote && hasStudyAnswer {
+					message.Content = studyAnswer + "\n\n" + message.Content
 				}
 				if _, err = tx.ExecContext(ctx, "UPDATE assistant_message SET content=?,note_edit=?,note_id=?,note_title=?,created_note=? WHERE id=?",
 					message.Content, edit, message.NoteID, message.NoteTitle, message.NoteID != nil, messageID); err != nil {

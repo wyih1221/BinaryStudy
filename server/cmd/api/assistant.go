@@ -27,6 +27,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	KeepStudyAnswer  bool                       `json:"keepStudyAnswer,omitempty"`
 	Plan             json.RawMessage            `json:"notePlan,omitempty"`
 	SchedulePlan     json.RawMessage            `json:"schedulePlan,omitempty"`
 	ScheduleMutated  bool                       `json:"scheduleMutated,omitempty"`

@@ -401,6 +401,8 @@ func sanitizeConversationTitle(raw string) string {
 	return text
 }
 
+const pendingNoteStatus = "笔记已生成，保存待确认。"
+
 func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, error) {
 	started := time.Now()
 	owner, version, revision := prep.owner, prep.version, prep.revision
@@ -506,7 +508,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		answer.Content = "这是批量创建预览。请核对笔记、思维导图和课程内容，确认后才会保存。"
 		if reply.Note != nil {
 			answer.ScheduleChanges.SingleNote = true
-			answer.Content = "请查看笔记创建预览，确认后才会保存。"
+			answer.Content = pendingNoteStatus
 		}
 		if noteMessage := deferredLearningNoteMessage(answer.ScheduleChanges); noteMessage != "" {
 			answer.Content = noteMessage
@@ -534,6 +536,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 		answer.NoteID, answer.NoteTitle = &saved.ID, &saved.Title
+		answer.Content = "已保存学习笔记。"
 	} else if reply.EditNote != nil {
 		if err := previewAssistantNoteEdit(ctx, tx, owner, *reply.EditNote, &answer); err != nil {
 			return nil, err
@@ -551,6 +554,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
+	if reply.KeepStudyAnswer && reply.Note != nil {
+		answer.Content = reply.Message + "\n\n" + answer.Content
+	}
 	if prep.autoExecute && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
 		changed, err := advanceScheduleChanges(ctx, tx, owner, "confirm", &answer)
 		if err != nil {
