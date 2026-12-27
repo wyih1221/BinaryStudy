@@ -805,6 +805,7 @@ class RunState(TypedDict, total=False):
     focus_mutated: bool
     pending_timer: dict
     calendar_pages: dict[str, dict[int, list[int]]]
+    calendar_almanac: list[str]
     steps: int
     api_key: str
     model: str
@@ -1927,21 +1928,23 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             if "from" in data and "to" in data:
                 d1 = dt_date.fromisoformat(data["from"])
                 d2 = dt_date.fromisoformat(data["to"])
-                key = f"{d1}/{d2}/{args.include_almanac or d1 == d2}"
+                key = f"{d1}/{d2}"
+                almanac = state.get("calendar_almanac", [])
+                include = args.include_almanac or d1 == d2
                 pages = ranges.get(key, {})
                 ranges[key] = {**pages, args.page or 1: [note["id"] for note in data["notes"]]}
                 data["notesRead"] = len({note_id for ids in ranges[key].values() for note_id in ids})
                 if pages:
                     for field in ("courses", "tableId", "tableName"):
                         data.pop(field, None)
-                    return {"steps": steps, "calendar_pages": ranges, "messages": tool_result(state, message, call, data)}
-                lunar_days = []
-                cur = d1
-                while cur <= d2:
-                    lunar_days.append(calendar_lunar_info(cur.isoformat(), include_almanac=args.include_almanac or d1 == d2))
-                    cur += timedelta(days=1)
-                data["lunar"] = lunar_days
-            return {"steps": steps, "calendar_pages": ranges, "messages": tool_result(state, message, call, data)}
+                if not pages or (include and key not in almanac):
+                    data["lunar"] = [calendar_lunar_info((d1 + timedelta(days=i)).isoformat(), include_almanac=include)
+                                     for i in range((d2 - d1).days + 1)]
+                    if include:
+                        almanac = [*almanac, key]
+                return {"steps": steps, "calendar_pages": ranges, "calendar_almanac": almanac,
+                        "messages": tool_result(state, message, call, data)}
+            return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name == "query_mindmap":
             args = QueryMindMapArgs.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, "/mindmaps", args.model_dump(exclude_none=True))

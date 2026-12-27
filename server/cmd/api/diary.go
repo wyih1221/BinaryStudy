@@ -432,7 +432,7 @@ func deleteDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, perm
 			args = append(args, photoID)
 		}
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-		if _, err = db.ExecContext(ctx, "DELETE FROM diary_photo WHERE owner_id=? AND id IN ("+placeholders+")", args...); err != nil {
+		if _, err = db.ExecContext(ctx, "DELETE FROM diary_photo WHERE owner_id=? AND resource_id IS NULL AND id IN ("+placeholders+")", args...); err != nil {
 			return err
 		}
 	}
@@ -488,10 +488,10 @@ func diaryUploadPhoto(c *gin.Context, ctx context.Context, db *sql.DB, owner int
 			return nil, err
 		}
 	}
-	var existing int64
-	err = db.QueryRowContext(ctx, "SELECT owner_id FROM diary_photo WHERE id=?", id).Scan(&existing)
+	var existing sql.NullInt64
+	err = db.QueryRowContext(ctx, "SELECT IF(resource_id IS NULL,owner_id,NULL) FROM diary_photo WHERE id=?", id).Scan(&existing)
 	switch {
-	case err == nil && existing == owner:
+	case err == nil && existing.Valid && existing.Int64 == owner:
 		_, err = db.ExecContext(ctx, "UPDATE diary_photo SET content_type=?,bytes=? WHERE id=?", contentType, data, id)
 	case err == nil:
 		id, err = newDiaryPhotoID()

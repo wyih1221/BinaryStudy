@@ -328,6 +328,25 @@ func markReminderRead(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	return gin.H{"read": true}, nil
 }
 
+func checkinProgress(ctx context.Context, tx *sql.Tx, userID int64, day time.Time) (map[string]int, error) {
+	counts := make(map[string]int)
+	err := scanPracticeRows(ctx, tx, `SELECT d.subject,COUNT(DISTINCT a.question_id)
+		FROM answer_record a LEFT JOIN practice_question_detail d ON d.question_id=a.question_id
+		WHERE a.user_id=? AND a.created_at>=? AND a.created_at<? GROUP BY d.subject`, func(rows *sql.Rows) error {
+		var subject sql.NullString
+		var count int
+		if err := rows.Scan(&subject, &count); err != nil {
+			return err
+		}
+		counts[""] += count
+		if subject.String != "" {
+			counts[subject.String] = count
+		}
+		return nil
+	}, userID, day.UTC(), day.AddDate(0, 0, 1).UTC())
+	return counts, err
+}
+
 func listCheckinTasks(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
 	classID, _, err := requireClass(c, ctx, tx, userID, false)
 	if err != nil {
@@ -337,15 +356,30 @@ func listCheckinTasks(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM study_class_member m JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL WHERE m.class_id=?", classID).Scan(&memberCount); err != nil {
 		return nil, err
 	}
-	today := statsToday().Format("2006-01-02")
+	page, err := studyPage(c)
+	if err != nil {
+		return nil, err
+	}
+	// Clients predating pagination expect a bare list when page is omitted.
+	_, paged := c.GetQuery("page")
+	size := 10
+	if !paged {
+		size = 50
+	}
+	var total int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM study_class_checkin_task WHERE class_id=?", classID).Scan(&total); err != nil {
+		return nil, err
+	}
+	day := statsToday()
+	today := day.Format(time.DateOnly)
 	rows, err := tx.QueryContext(ctx,
 		"SELECT t.id,t.title,t.description,t.subject,t.target_count,COALESCE(t.question_id,''),DATE_FORMAT(t.start_date,'%Y-%m-%d'),DATE_FORMAT(t.end_date,'%Y-%m-%d'),"+
-			"(SELECT COUNT(*) FROM study_class_checkin_log l WHERE l.task_id=t.id AND l.checkin_date=?),"+
+			"(SELECT COUNT(*) FROM study_class_checkin_log l JOIN study_class_member m ON m.user_id=l.user_id JOIN "+userTable+" u ON u.id=m.user_id AND u.deleted_at IS NULL WHERE m.class_id=t.class_id AND l.task_id=t.id AND l.checkin_date=?),"+
 			"EXISTS (SELECT 1 FROM study_class_checkin_log l WHERE l.task_id=t.id AND l.user_id=? AND l.checkin_date=?),"+
 			"COALESCE((SELECT l.note FROM study_class_checkin_log l WHERE l.task_id=t.id AND l.user_id=? AND l.checkin_date=?),''),"+
 			"(SELECT COUNT(*) FROM study_class_checkin_log l WHERE l.task_id=t.id AND l.user_id=?) "+
-			"FROM study_class_checkin_task t WHERE t.class_id=? ORDER BY t.end_date>=?, t.id DESC LIMIT 50",
-		today, userID, today, userID, today, userID, classID, today)
+			"FROM study_class_checkin_task t WHERE t.class_id=? ORDER BY (? BETWEEN t.start_date AND t.end_date) DESC,t.start_date>? DESC,t.id DESC LIMIT ? OFFSET ?",
+		today, userID, today, userID, today, userID, classID, today, today, size, (page-1)*size)
 	if err != nil {
 		return nil, err
 	}
@@ -378,19 +412,19 @@ func listCheckinTasks(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 	}
 
 	items := make([]gin.H, 0, len(list))
-	startUTC := statsToday().UTC()
-	endUTC := startUTC.Add(24 * time.Hour)
+	var progress map[string]int
+	if len(list) > 0 {
+		progress, err = checkinProgress(ctx, tx, userID, day)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, r := range list {
-		autoProgress := 0
-		if r.Subject != "" {
-			_ = tx.QueryRowContext(ctx,
-				"SELECT COUNT(DISTINCT a.question_id) FROM answer_record a JOIN practice_question_detail d ON d.question_id=a.question_id "+
-					"WHERE a.user_id=? AND d.subject=? AND a.created_at>=? AND a.created_at<?",
-				userID, r.Subject, startUTC, endUTC).Scan(&autoProgress)
-		} else {
-			_ = tx.QueryRowContext(ctx,
-				"SELECT COUNT(DISTINCT question_id) FROM answer_record WHERE user_id=? AND created_at>=? AND created_at<?",
-				userID, startUTC, endUTC).Scan(&autoProgress)
+		status := "active"
+		if today < r.StartDate {
+			status = "upcoming"
+		} else if today > r.EndDate {
+			status = "ended"
 		}
 		items = append(items, gin.H{
 			"id": r.ID, "classId": classID, "title": r.Title, "description": r.Description,
@@ -398,10 +432,13 @@ func listCheckinTasks(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 			"startDate": r.StartDate, "endDate": r.EndDate,
 			"memberCount": memberCount, "todayCheckinCount": r.TodayCount,
 			"checkedToday": r.CheckedToday, "myNote": r.MyNote, "myTotalDays": r.MyDays,
-			"todayProgress": autoProgress,
+			"todayProgress": progress[r.Subject], "status": status,
 		})
 	}
-	return items, nil
+	if !paged {
+		return items, nil
+	}
+	return gin.H{"items": items, "pageCount": (total + size - 1) / size}, nil
 }
 
 func createCheckinTask(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -489,12 +526,18 @@ func completeCheckinTask(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if err != nil {
 		return nil, err
 	}
-	var targetCount int
-	if err = tx.QueryRowContext(ctx, "SELECT target_count FROM study_class_checkin_task WHERE id=? AND class_id=?", taskID, classID).Scan(&targetCount); err != nil {
+	day := statsToday()
+	today := day.Format(time.DateOnly)
+	var subject string
+	var active bool
+	if err = tx.QueryRowContext(ctx, "SELECT subject,? BETWEEN start_date AND end_date FROM study_class_checkin_task WHERE id=? AND class_id=?", today, taskID, classID).Scan(&subject, &active); err != nil {
 		return nil, err
 	}
+	if !active {
+		return nil, invalidStudy("当前不在任务打卡日期内")
+	}
 	var in struct {
-		CompletedCount int
+		CompletedCount int // Accepted for older clients. Only recorded answers count.
 		Note           string
 	}
 	if err = readStudyJSON(c, &in, true); err != nil {
@@ -504,11 +547,11 @@ func completeCheckinTask(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if utf8.RuneCountInString(note) > 300 {
 		return nil, invalidStudy("打卡备注最多 300 字")
 	}
-	count := in.CompletedCount
-	if count < 1 {
-		count = targetCount
+	progress, err := checkinProgress(ctx, tx, userID, day)
+	if err != nil {
+		return nil, err
 	}
-	today := statsToday().Format("2006-01-02")
+	count := progress[subject]
 	_, err = tx.ExecContext(ctx,
 		"INSERT INTO study_class_checkin_log (task_id,user_id,checkin_date,completed_count,note) VALUES (?,?,?,?,?) "+
 			"ON DUPLICATE KEY UPDATE completed_count=?,note=?",
@@ -563,14 +606,36 @@ func listClassResources(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	if kind != "" && kind != "note" && kind != "mindmap" && kind != "question" {
 		return nil, invalidStudy("资源类型无效")
 	}
-	query := "SELECT r.id,r.shared_by,u.username,r.kind,r.source_id,r.title,r.summary,r.created_at " +
-		"FROM study_class_resource r JOIN " + userTable + " u ON u.id=r.shared_by WHERE r.class_id=?"
+	page, err := studyPage(c)
+	if err != nil {
+		return nil, err
+	}
+	_, paged := c.GetQuery("page")
+	size := 12
+	if !paged {
+		size = 60
+	}
+	query := " FROM study_class_resource r JOIN " + userTable + " u ON u.id=r.shared_by WHERE r.class_id=?"
 	args := []any{classID}
 	if kind != "" {
 		query += " AND r.kind=?"
 		args = append(args, kind)
 	}
-	query += " ORDER BY r.id DESC LIMIT 60"
+	anchor, err := strconv.ParseInt(c.DefaultQuery("anchor", "0"), 10, 64)
+	if err != nil || anchor < 0 {
+		return nil, invalidStudy("资源分页位置无效")
+	}
+	if anchor > 0 {
+		query += " AND r.id<=?"
+		args = append(args, anchor)
+	}
+	var total int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(MAX(r.id),0)"+query, args...).Scan(&total, &anchor); err != nil {
+		return nil, err
+	}
+	query = "SELECT r.id,r.shared_by,u.username,r.kind,r.source_id,r.title,r.summary,r.created_at " +
+		query + " AND r.id<=? ORDER BY r.id DESC LIMIT ? OFFSET ?"
+	args = append(args, anchor, size, (page-1)*size)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -589,7 +654,53 @@ func listClassResources(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 			"kind": rKind, "sourceId": sourceID, "title": title, "summary": summary, "createdAt": createdAt.UTC(),
 		})
 	}
-	return items, rows.Err()
+	if !paged {
+		return items, rows.Err()
+	}
+	return gin.H{"items": items, "pageCount": (total + size - 1) / size, "anchor": anchor}, rows.Err()
+}
+
+// A shared snapshot and each private copy own separate bytes. Never resolve
+// missing photos from a later version of the author's note.
+func copyNotePhotos(ctx context.Context, tx *sql.Tx, note *diaryInput, owner int64, fromResource, toResource *int64) error {
+	ids := make(map[string]string)
+	for i, photo := range note.Photos {
+		if id, ok := ids[photo.ID]; ok {
+			note.Photos[i].ID = id
+			continue
+		}
+		id, err := newDiaryPhotoID()
+		if err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO diary_photo(id,owner_id,resource_id,content_type,bytes)
+			SELECT ?,?,?,content_type,bytes FROM diary_photo
+			WHERE id=? AND resource_id <=> ? AND (? IS NOT NULL OR owner_id=?)`, id, owner, toResource, photo.ID, fromResource, fromResource, owner)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return invalidStudy("笔记图片已失效，请检查原笔记后重新共享")
+		}
+		ids[photo.ID] = id
+		note.Photos[i].ID = id
+	}
+	missing := false
+	note.Body = diaryTokenPattern.ReplaceAllStringFunc(note.Body, func(token string) string {
+		id := strings.TrimSuffix(strings.TrimPrefix(token, "(photo:"), ")")
+		replacement, ok := ids[id]
+		if !ok {
+			missing = true
+			return token
+		}
+		return "(photo:" + replacement + ")"
+	})
+	if missing {
+		return invalidStudy("笔记缺少图片，请检查原笔记后重新共享")
+	}
+	return nil
 }
 
 func shareClassResource(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64) (any, error) {
@@ -609,25 +720,20 @@ func shareClassResource(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 	}
 	var title, summary string
 	var snapshot []byte
-
+	var note diaryInput
 	switch in.Kind {
 	case "note":
-		var body, entryDate, entryTime, paper, paperColor, mood string
-		var tags []byte
-		err = tx.QueryRowContext(ctx,
-			"SELECT title,body,DATE_FORMAT(entry_date,'%Y-%m-%d'),COALESCE(entry_time,''),paper,COALESCE(paper_color,''),mood,tags FROM diary_entry WHERE id=? AND owner_id=? AND deleted_at IS NULL",
-			in.SourceID, userID).Scan(&title, &body, &entryDate, &entryTime, &paper, &paperColor, &mood, &tags)
+		entry, err := scanDiaryEntry(tx.QueryRowContext(ctx, selectDiaryEntry+" WHERE id=? AND owner_id=? AND deleted_at IS NULL", in.SourceID, userID))
 		if err != nil {
 			return nil, err
 		}
+		title = entry.Title
 		if strings.TrimSpace(title) == "" {
 			title = "无标题笔记"
 		}
-		summary = truncateText(body, 120)
-		snapshot, err = json.Marshal(gin.H{
-			"title": title, "body": body, "date": entryDate, "time": entryTime,
-			"paper": paper, "paperColor": paperColor, "mood": mood, "tags": json.RawMessage(tags),
-		})
+		summary = truncateText(diaryTokenPattern.ReplaceAllString(entry.Body, "[图片]"), 120)
+		note = diaryInput{Title: title, Body: entry.Body, Date: entry.Date, EntryTime: entry.EntryTime, Paper: entry.Paper, PaperColor: entry.PaperColor, Mood: entry.Mood, Tags: entry.Tags, Photos: entry.Photos}
+		snapshot = []byte("{}")
 	case "mindmap":
 		var subject, chapter, data string
 		var tags []byte
@@ -656,12 +762,27 @@ func shareClassResource(c *gin.Context, ctx context.Context, tx *sql.Tx, userID 
 		return nil, err
 	}
 	res, err := tx.ExecContext(ctx,
-		"INSERT INTO study_class_resource (class_id,shared_by,kind,source_id,title,summary,snapshot) VALUES (?,?,?,?,?,?,?)",
+		"INSERT INTO study_class_resource (class_id,shared_by,kind,source_id,title,summary,snapshot,created_at) VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(3))",
 		classID, userID, in.Kind, in.SourceID, truncateText(title, 180), truncateText(summary, 480), string(snapshot))
 	if err != nil {
 		return nil, err
 	}
 	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if in.Kind == "note" {
+		if err = copyNotePhotos(ctx, tx, &note, userID, nil, &id); err != nil {
+			return nil, err
+		}
+		snapshot, err = json.Marshal(note)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE study_class_resource SET snapshot=? WHERE id=?", snapshot, id); err != nil {
+			return nil, err
+		}
+	}
 	return gin.H{"id": id, "classId": classID, "kind": in.Kind, "title": title, "summary": summary}, err
 }
 
@@ -706,33 +827,23 @@ func copyClassResource(c *gin.Context, ctx context.Context, tx *sql.Tx, userID i
 	}
 	switch kind {
 	case "note":
-		var p struct {
-			Title      string          `json:"title"`
-			Body       string          `json:"body"`
-			Paper      string          `json:"paper"`
-			PaperColor string          `json:"paperColor"`
-			Mood       string          `json:"mood"`
-			Tags       json.RawMessage `json:"tags"`
-		}
-		if err = json.Unmarshal([]byte(snapshot), &p); err != nil {
+		var note diaryInput
+		if err = json.Unmarshal([]byte(snapshot), &note); err != nil {
 			return nil, err
 		}
-		if p.Paper == "" {
-			p.Paper = "cream"
+		if err = copyNotePhotos(ctx, tx, &note, userID, &resID, nil); err != nil {
+			return nil, err
 		}
-		tags := string(p.Tags)
-		if tags == "" {
-			tags = "[]"
+		note.Date = statsToday().Format(time.DateOnly)
+		note.EntryTime = ""
+		if note.Photos == nil {
+			note.Photos = []diaryPhoto{}
 		}
-		today := statsToday().Format("2006-01-02")
-		res, err := tx.ExecContext(ctx,
-			"INSERT INTO diary_entry (owner_id,title,body,entry_date,entry_time,paper,paper_color,mood,tags,photos,created_at,updated_at) VALUES (?,?,?,?,NULL,?,?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
-			userID, p.Title, p.Body, today, p.Paper, nullableString(p.PaperColor), p.Mood, tags, "[]")
+		entry, err := insertDiaryEntry(ctx, tx, userID, note)
 		if err != nil {
 			return nil, err
 		}
-		id, _ := res.LastInsertId()
-		return gin.H{"kind": kind, "id": id}, nil
+		return gin.H{"kind": kind, "id": entry.ID}, nil
 	case "mindmap":
 		var p struct {
 			Title   string          `json:"title"`

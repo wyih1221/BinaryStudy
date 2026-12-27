@@ -82,6 +82,7 @@ export interface ClassNotices {
   announcements: { id: number; classId: number; className: string; title: string; pinned: boolean; createdAt: string }[]
 }
 export interface CheckinTask {
+  status: 'active' | 'upcoming' | 'ended'
   id: number; classId: number; title: string; description: string; subject: string
   targetCount: number; questionId: string; startDate: string; endDate: string
   memberCount: number; todayCheckinCount: number; checkedToday: boolean
@@ -94,7 +95,7 @@ export type ResourceKind = 'note' | 'mindmap' | 'question'
 export interface ClassResource {
   id: number; classId: number; sharedBy: number; sharerName: string; kind: ResourceKind
   sourceId: number; title: string; summary: string; createdAt: string
-  snapshot?: Record<string, unknown>
+  snapshot?: Record<string, unknown> & { photos?: Array<{ id: string; name: string }> }
 }
 export interface Discussion {
   id: number; classId: number; paperId: number | null; paperTitle: string; questionNo: number | null
@@ -172,7 +173,8 @@ export const studyApi = {
   deleteAnnouncement: (classId: number, id: number) =>
     request<{ deleted: boolean }>('DELETE', '/api/classes/' + classId + '/announcements/' + id),
 
-  checkins: (classId: number) => request<CheckinTask[]>('GET', '/api/classes/' + classId + '/checkins'),
+  checkins: (classId: number, page: number) =>
+    request<{ items: CheckinTask[]; pageCount: number }>('GET', `/api/classes/${classId}/checkins?page=${page}`),
   createCheckin: (classId: number, input: { title: string; description?: string; subject?: string; targetCount?: number; startDate?: string; endDate?: string }) =>
     request<{ id: number }>('POST', '/api/classes/' + classId + '/checkins', input),
   deleteCheckin: (classId: number, taskId: number) =>
@@ -182,8 +184,9 @@ export const studyApi = {
   checkinMembers: (classId: number, taskId: number) =>
     request<CheckinMember[]>('GET', '/api/classes/' + classId + '/checkins/' + taskId + '/members'),
 
-  resources: (classId: number, kind: ResourceKind | '' = '') =>
-    request<ClassResource[]>('GET', '/api/classes/' + classId + '/resources' + (kind ? '?kind=' + kind : '')),
+  resources: (classId: number, kind: ResourceKind | '', page: number, anchor: number) =>
+    request<{ items: ClassResource[]; pageCount: number; anchor: number }>('GET',
+      `/api/classes/${classId}/resources?` + new URLSearchParams({ kind, page: String(page), anchor: String(anchor) })),
   shareResource: (classId: number, kind: ResourceKind, sourceId: number) =>
     request<{ id: number }>('POST', '/api/classes/' + classId + '/resources', { kind, sourceId }),
   readResource: (classId: number, id: number) =>

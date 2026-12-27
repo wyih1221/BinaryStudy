@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { studyApi, type Announcement, type CheckinTask } from '../../api/study'
 import { DropdownSelect } from '../../components/DropdownSelect'
+import { Pagination } from '../../components/Pagination'
 import { Modal } from '../../components/Modal'
 import { QuestionMarkdown } from '../../components/QuestionMarkdown'
 import { toast } from '../../lib/toast'
@@ -26,9 +27,11 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
     queryKey: ['study', userId, 'announcements', classId],
     queryFn: () => studyApi.announcements(classId),
   })
+  const [checkinPage, setCheckinPage] = useState(1)
+  const checkinTop = useRef<HTMLElement>(null)
   const checkins = useQuery({
-    queryKey: ['study', userId, 'checkins', classId],
-    queryFn: () => studyApi.checkins(classId),
+    queryKey: ['study', userId, 'checkins', classId, checkinPage],
+    queryFn: () => studyApi.checkins(classId, checkinPage),
   })
   const openPapers = useQuery({
     queryKey: ['study', userId, 'papers', classId, 1, '', 'open'],
@@ -121,6 +124,7 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
       setCDesc('')
       setCSubject('')
       setCTarget('10')
+      setCheckinPage(1)
       void client.invalidateQueries({ queryKey: ['study', userId, 'checkins', classId] })
     } catch (error) {
       toast(error instanceof Error ? error.message : '创建失败', 'error')
@@ -133,10 +137,12 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
     try {
       await studyApi.completeCheckin(classId, noteTask.id, checkinNote)
       toast('今日打卡成功', 'ok')
+      void client.invalidateQueries({ queryKey: ['study', userId, 'checkin-members', classId, noteTask.id] })
       setNoteTask(null)
       setCheckinNote('')
       void client.invalidateQueries({ queryKey: ['study', userId, 'checkins', classId] })
     } catch (error) {
+      void client.invalidateQueries({ queryKey: ['study', userId, 'checkins', classId] })
       toast(error instanceof Error ? error.message : '打卡失败', 'error')
     } finally { setBusy(false) }
   }
@@ -147,6 +153,7 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
     try {
       await studyApi.deleteCheckin(classId, id)
       toast('已删除打卡任务', 'ok')
+      if (checkins.data?.items.length === 1 && checkinPage > 1) setCheckinPage(checkinPage - 1)
       void client.invalidateQueries({ queryKey: ['study', userId, 'checkins', classId] })
     } catch (error) {
       toast(error instanceof Error ? error.message : '删除失败', 'error')
@@ -184,16 +191,16 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
         </div>
       </section>
 
-      <div className={styles.grid2}>
-        <section className={`v3-card ${styles.card}`}>
+      <div className={styles.grid2} style={{ alignItems: 'start' }}>
+        <section ref={checkinTop} className={`v3-card ${styles.card}`} style={{ scrollMarginTop: 80 }}>
           <div className={styles.sectionHead}>
             <h2>每日打卡</h2>
             {manager && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setCheckinModal(true)}>新建打卡</button>}
           </div>
           {checkins.isError && <p className={styles.error} role="alert">{checkins.error.message}</p>}
-          {checkins.data?.length === 0 && <div className={styles.empty}>暂无打卡任务</div>}
+          {checkins.data?.items.length === 0 && <div className={styles.empty}>暂无打卡任务</div>}
           <div className={styles.stackTight}>
-            {checkins.data?.map((task) => {
+            {checkins.data?.items.map((task) => {
               const pct = Math.min(100, Math.round((task.todayProgress / Math.max(1, task.targetCount)) * 100))
               return (
                 <article key={task.id} className={styles.subCard}>
@@ -201,9 +208,11 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
                     <h3>{task.title}</h3>
                     <div className={styles.badges}>
                       {task.subject && <span className={`${styles.badge} ${styles.badgeNeutral}`}>{task.subject}</span>}
+                      {task.status !== 'active' && <span className={`${styles.badge} ${styles.badgeNeutral}`}>{task.status === 'upcoming' ? '未开始' : '已结束'}</span>}
                       {task.checkedToday && <span className={`${styles.badge} ${styles.badgeOk}`}>今日已打卡</span>}
                     </div>
                   </div>
+                  <span className={styles.smallMeta}>{task.startDate} 至 {task.endDate}</span>
                   {task.description && <p className={styles.metaText} style={{ margin: 0 }}>{task.description}</p>}
                   <div className={styles.stackTight}>
                     <div className={styles.sectionHead}>
@@ -215,9 +224,9 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
                     </div>
                   </div>
                   <div className={styles.actions}>
-                    <button type="button" className={task.checkedToday ? 'bh-btn bh-btn-ghost' : 'bh-btn bh-btn-grape'}
+                    <button type="button" disabled={task.status !== 'active'} className={task.checkedToday ? 'bh-btn bh-btn-ghost' : 'bh-btn bh-btn-grape'}
                       onClick={() => { setNoteTask(task); setCheckinNote(task.myNote) }}>
-                      {task.checkedToday ? '更新打卡' : '立即打卡'}
+                      {task.status === 'active' ? (task.checkedToday ? '更新打卡' : '立即打卡') : '不可打卡'}
                     </button>
                     <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setMembersTask(task)}>查看名单</button>
                     {manager && <button type="button" className="bh-btn bh-btn-ghost" onClick={() => void removeCheckin(task.id)}>删除</button>}
@@ -225,6 +234,8 @@ export function ClassOverviewTab({ classId, manager }: { classId: number; manage
                 </article>
               )
             })}
+            {checkins.data && <Pagination compact label="每日打卡分页" page={checkinPage} pageCount={checkins.data.pageCount}
+              onChange={(next) => { setCheckinPage(next); checkinTop.current?.scrollIntoView({ block: 'start' }) }} />}
           </div>
         </section>
 

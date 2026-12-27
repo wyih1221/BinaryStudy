@@ -966,6 +966,29 @@ class StreamTest(unittest.TestCase):
         with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
             self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
 
+    def test_calendar_almanac_switch_keeps_notes(self):
+        for flags in ((False, True, True), (True, False, True)):
+            calls = [tool_call("query_calendar", **{"from": "2026-10-01", "to": "2026-10-02",
+                                                   "include_almanac": flag, "page": page})
+                     for flag, page in zip(flags, (1, 2, 2))]
+
+            async def gateway(access, path, payload):
+                ids = range(100) if payload["page"] == 1 else [100]
+                return {"from": payload["from"], "to": payload["to"], "courses": [],
+                        "notes": [{"id": i} for i in ids], "notesHasMore": payload["page"] == 1}
+
+            async def reply(key, messages, tools, **kwargs):
+                if calls:
+                    return calls.pop(0)
+                data = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+                self.assertEqual([d["notesRead"] for d in data], [100, 101, 101])
+                self.assertEqual(["courses" in d for d in data], [True, False, False])
+                self.assertEqual(["lunar" in d for d in data], [True, not flags[0], False])
+                return {"content": "已汇总"}
+
+            with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
+                self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
+
     def test_calendar_final_round(self):
         for pages, mixed in [(11, False), (12, False), (12, True)]:
             for stream in (False, True):
