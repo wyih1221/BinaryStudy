@@ -521,7 +521,7 @@ PLAN_SCHEDULE = tool(
 )
 QUERY_CALENDAR = tool(
     "query_calendar",
-    "查询日期范围（含首尾最多31天）内的主课表课程、笔记、农历/节气/节日/调休和可选黄历。相同范围的课程和农历只返回一次。笔记每页100条，notesRead 为本范围已读条数，notesHasMore 为真时用相同范围和下一页 page 继续查，未查完须说明笔记不完整。",
+    "查询日期范围（含首尾最多31天）内的主课表课程、笔记、农历/节气/节日/调休和可选黄历。相同范围的课程和农历只返回一次。笔记每页100条，notesRead 为本范围已读条数，notesHasMore 仅表示当前页之后还有数据。notesComplete 为假时用相同范围和 notesNextPage 指定的页码继续查，未查完须说明笔记不完整。",
     QueryCalendarArgs.model_json_schema(by_alias=True)["properties"],
     required=[],
 )
@@ -806,6 +806,7 @@ class RunState(TypedDict, total=False):
     pending_timer: dict
     calendar_pages: dict[str, dict[int, list[int]]]
     calendar_almanac: list[str]
+    calendar_gaps: dict[str, int]
     steps: int
     api_key: str
     model: str
@@ -1259,6 +1260,13 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
 MAX_TOOL_ROUNDS = 12
 
 
+def calendar_notice(state: RunState) -> str:
+    return "".join(
+        f"\n\n{span} 的笔记尚未查全，仍需读取第 {page} 页。"
+        for span, page in state.get("calendar_gaps", {}).items()
+    )
+
+
 def round_inputs(state: RunState):
     if state["steps"] < MAX_TOOL_ROUNDS:
         tools, force = _build_tools_and_force(state)
@@ -1695,6 +1703,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
             and isinstance(result.get("message"), str)
             and should_delegate_output(body.output_model, result["message"])):
         result["message"] = await delegate_output(body.output_model, output_key, result["message"])
+    result["message"] += calendar_notice(state)
     return {**result, **update_summary}
 
 
@@ -1928,12 +1937,20 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             if "from" in data and "to" in data:
                 d1 = dt_date.fromisoformat(data["from"])
                 d2 = dt_date.fromisoformat(data["to"])
-                key = f"{d1}/{d2}"
+                key = str(d1) if d1 == d2 else f"{d1} 至 {d2}"
                 almanac = state.get("calendar_almanac", [])
                 include = args.include_almanac or d1 == d2
                 pages = ranges.get(key, {})
                 ranges[key] = {**pages, args.page or 1: [note["id"] for note in data["notes"]]}
                 data["notesRead"] = len({note_id for ids in ranges[key].values() for note_id in ids})
+                gaps = state.get("calendar_gaps", {}).copy()
+                missing = next((p for p in range(1, data["notesPageCount"] + 1) if p not in ranges[key]), None)
+                data["notesComplete"] = missing is None
+                if missing is None:
+                    gaps.pop(key, None)
+                else:
+                    data["notesNextPage"] = missing
+                    gaps[key] = missing
                 if pages:
                     for field in ("courses", "tableId", "tableName"):
                         data.pop(field, None)
@@ -1942,7 +1959,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                                      for i in range((d2 - d1).days + 1)]
                     if include:
                         almanac = [*almanac, key]
-                return {"steps": steps, "calendar_pages": ranges, "calendar_almanac": almanac,
+                return {"steps": steps, "calendar_pages": ranges, "calendar_almanac": almanac, "calendar_gaps": gaps,
                         "messages": tool_result(state, message, call, data)}
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name == "query_mindmap":
@@ -2246,6 +2263,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                                     yield sse_event("delta", {"content": ev_val})
                         else:
                             yield sse_event("delta", {"content": content})
+                    if notice := calendar_notice(state):
+                        yield sse_event("delta", {"content": notice})
+                        content += notice
                     result: dict = {"message": content}
                     if extracted_title:
                         result["title"] = extracted_title
@@ -2308,6 +2328,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         res_payload["toolSteps"] = tool_steps_log
                     if is_v7 and process_steps_log:
                         res_payload["processSteps"] = process_steps_log
+                    res_payload["message"] += calendar_notice(state)
                     yield sse_event("done", res_payload)
                     return
                 state.update(update)

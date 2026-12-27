@@ -891,13 +891,14 @@ func handleAssistantCalendar(ctx context.Context, db *sql.DB, grant *assistantNo
 		}
 	}
 	return map[string]any{
-		"from":         from,
-		"to":           to,
-		"tableId":      tableID,
-		"tableName":    tableName,
-		"courses":      courses,
-		"notes":        notes,
-		"page":         req.Page,
-		"notesHasMore": end < len(ids),
+		"from":           from,
+		"to":             to,
+		"tableId":        tableID,
+		"tableName":      tableName,
+		"courses":        courses,
+		"notes":          notes,
+		"page":           req.Page,
+		"notesHasMore":   end < len(ids),
+		"notesPageCount": (len(ids) + pageSize - 1) / pageSize,
 	}, nil
 }

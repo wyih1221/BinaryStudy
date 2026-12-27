@@ -459,13 +459,19 @@ func addPracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID in
 }
 
 func deletePracticeWrong(ctx context.Context, tx *sql.Tx, userID int64, questionID string) (sql.Result, error) {
+	return clearPracticeWrongs(ctx, tx, userID, []any{questionID})
+}
+
+func clearPracticeWrongs(ctx context.Context, tx *sql.Tx, userID int64, ids []any) (sql.Result, error) {
+	args := append([]any{userID}, ids...)
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	// Keep the clear even when the older class submission has not been released yet.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO wrong_book_clear(user_id,question_id,cleared_at)
-        SELECT ?,id,UTC_TIMESTAMP(3) FROM practice_question WHERE id=?
-        ON DUPLICATE KEY UPDATE cleared_at=GREATEST(cleared_at,UTC_TIMESTAMP(3))`, userID, questionID); err != nil {
+        SELECT ?,id,UTC_TIMESTAMP(3) FROM practice_question WHERE id IN (`+marks+`)
+        ON DUPLICATE KEY UPDATE cleared_at=GREATEST(cleared_at,UTC_TIMESTAMP(3))`, args...); err != nil {
 		return nil, err
 	}
-	return tx.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id=?", userID, questionID)
+	return tx.ExecContext(ctx, "DELETE FROM wrong_book WHERE user_id=? AND question_id IN ("+marks+")", args...)
 }
 
 func removePracticeWrong(c *gin.Context, ctx context.Context, tx *sql.Tx, userID int64, _ *practiceChange) error {

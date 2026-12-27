@@ -11,7 +11,35 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-sql-driver/mysql"
 )
+
+func TestDatabaseUsesUTC(t *testing.T) {
+	dsn := os.Getenv("BS_ASSISTANT_AUTH_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires an isolated MySQL database")
+	}
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Loc, err = time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDatabase(cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var stamp time.Time
+	if err := db.QueryRow("SELECT CAST('2026-12-27 00:01:00' AS DATETIME)").Scan(&stamp); err != nil {
+		t.Fatal(err)
+	}
+	if stamp.Format(time.RFC3339) != "2026-12-27T00:01:00Z" {
+		t.Fatalf("unexpected time: %s", stamp)
+	}
+}
 
 func isolatedDB(t *testing.T) *sql.DB {
 	t.Helper()
@@ -19,7 +47,7 @@ func isolatedDB(t *testing.T) *sql.DB {
 	if dsn == "" {
 		t.Skip("requires an isolated, migrated MySQL database")
 	}
-	db, err := sql.Open("mysql", dsn)
+	db, err := openDatabase(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

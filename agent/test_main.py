@@ -928,7 +928,7 @@ class StreamTest(unittest.TestCase):
             self.assertEqual(path, "/calendar")
             self.assertEqual(payload, {"date": "2026-10-01", "page": 2})
             return {
-                "notesHasMore": True,
+                "notesHasMore": True, "notesPageCount": 3,
                 "from": "2026-10-01",
                 "to": "2026-10-01",
                 "tableId": "t1",
@@ -954,7 +954,7 @@ class StreamTest(unittest.TestCase):
             page = payload["page"]
             ids = (3, 2) if page == 1 else (2, 1)
             return {"from": payload["date"], "to": payload["date"], "notes": [{"id": i} for i in ids],
-                    "notesHasMore": page == 1}
+                    "notesHasMore": page == 1, "notesPageCount": 2}
 
         async def reply(key, messages, tools, **kwargs):
             if calls:
@@ -975,7 +975,7 @@ class StreamTest(unittest.TestCase):
             async def gateway(access, path, payload):
                 ids = range(100) if payload["page"] == 1 else [100]
                 return {"from": payload["from"], "to": payload["to"], "courses": [],
-                        "notes": [{"id": i} for i in ids], "notesHasMore": payload["page"] == 1}
+                        "notes": [{"id": i} for i in ids], "notesHasMore": payload["page"] == 1, "notesPageCount": 2}
 
             async def reply(key, messages, tools, **kwargs):
                 if calls:
@@ -988,6 +988,38 @@ class StreamTest(unittest.TestCase):
 
             with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
                 self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
+
+    def test_calendar_missing_pages(self):
+        for stream in (False, True):
+            for order in ((1, 3), (3, 1, 2), (1, 4, 3, 2)):
+                calls = [tool_call("query_calendar", date="2026-10-01", page=p) for p in order]
+                results = []
+
+                async def gateway(access, path, payload):
+                    page = payload["page"]
+                    ids = range((page - 1) * 100, min(page * 100, 201))
+                    return {"from": payload["date"], "to": payload["date"], "notesPageCount": 3,
+                            "notes": [{"id": i} for i in ids], "notesHasMore": page < 3}
+
+                async def reply(key, messages, tools, **kwargs):
+                    if calls:
+                        return calls.pop(0)
+                    results.extend(json.loads(m["content"]) for m in messages if m["role"] == "tool")
+                    return {"content": "日历汇总"}
+
+                async def streamed(*args, **kwargs):
+                    yield "message", await reply(*args, **kwargs)
+
+                with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply), patch("main.complete_stream", side_effect=streamed):
+                    if stream:
+                        result = parse_sse(self.client.post("/v7/stream", json=self.input).text)[-1][1]
+                    else:
+                        result = self.client.post("/v7/run", json=self.input).json()
+                complete = 2 in order
+                self.assertEqual(results[-1]["notesRead"], 201 if complete else 101)
+                self.assertEqual(results[-1].get("notesComplete"), complete)
+                self.assertEqual(results[-1].get("notesNextPage"), None if complete else 2)
+                self.assertEqual("第 2 页" in result["message"], not complete)
 
     def test_calendar_final_round(self):
         for pages, mixed in [(11, False), (12, False), (12, True)]:
@@ -1003,7 +1035,7 @@ class StreamTest(unittest.TestCase):
                     p = payload.get("page", 1)
                     more = dates == span and p < pages
                     notes = [{"id": (p - 1) * 100 + i + 1} for i in range(100 if more else 1)]
-                    return {**dates, "page": p, "courses": [], "notes": notes, "notesHasMore": more}
+                    return {**dates, "page": p, "courses": [], "notes": notes, "notesHasMore": more, "notesPageCount": pages if dates == span else 1}
 
                 async def reply(key, messages, tools, **kwargs):
                     if calls and tools:
@@ -1028,7 +1060,10 @@ class StreamTest(unittest.TestCase):
                         result = events[-1][1]
                     else:
                         result = self.client.post("/v7/run", json=self.input).json()
-                    self.assertEqual(result["message"], "已汇总")
+                    if mixed:
+                        self.assertIn("第 12 页", result["message"])
+                    else:
+                        self.assertEqual(result["message"], "已汇总")
 
     def test_mindmap_query_creation_preview_and_plan(self):
         self.input["message"] = "新建一张《操作系统复盘》导图并加一个进程管理分支"

@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,11 +19,26 @@ type response struct {
 	Message string `json:"message"`
 }
 
+// Application DATETIME values use UTC wall time, regardless of the host timezone.
+func openDatabase(dsn string) (*sql.DB, error) {
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Loc = time.UTC
+	cfg.ParseTime = true
+	connector, err := mysql.NewConnector(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(connector), nil
+}
+
 func main() {
 	router := gin.Default()
 	dsn := os.Getenv("MYSQL_DSN")
 	if dsn != "" {
-		db, err := sql.Open("mysql", dsn)
+		db, err := openDatabase(dsn)
 		if err != nil {
 			log.Print("invalid MySQL configuration")
 			os.Exit(1)

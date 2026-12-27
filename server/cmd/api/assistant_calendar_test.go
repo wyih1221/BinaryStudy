@@ -38,7 +38,7 @@ func TestCalendarNotePages(t *testing.T) {
 		SELECT ?,CONCAT('note ',n),'','2026-01-01',JSON_ARRAY(),JSON_ARRAY() FROM seq`, owner); err != nil {
 		t.Fatal(err)
 	}
-	check := func(body string, count int, more bool) {
+	check := func(body string, count int, more bool, pages int) {
 		t.Helper()
 		result, err := query(body)
 		if err != nil {
@@ -49,10 +49,11 @@ func TestCalendarNotePages(t *testing.T) {
 			t.Fatal(err)
 		}
 		var page struct {
-			Notes        []struct{ Date string }
-			NotesHasMore *bool
+			Notes          []struct{ Date string }
+			NotesHasMore   *bool
+			NotesPageCount int
 		}
-		if err := json.Unmarshal(raw, &page); err != nil || len(page.Notes) != count || page.NotesHasMore == nil || *page.NotesHasMore != more {
+		if err := json.Unmarshal(raw, &page); err != nil || len(page.Notes) != count || page.NotesHasMore == nil || *page.NotesHasMore != more || page.NotesPageCount != pages {
 			t.Fatalf("wrong calendar page: %d notes, hasMore=%v, error=%v", len(page.Notes), page.NotesHasMore, err)
 		}
 		if count == 1 && page.Notes[0].Date != "2026-01-31" {
@@ -60,26 +61,35 @@ func TestCalendarNotePages(t *testing.T) {
 		}
 	}
 	const month = `{"from":"2026-01-01","to":"2026-01-31"}`
-	check(month, 100, false)
+	check(month, 100, false, 1)
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO diary_entry (owner_id,title,body,entry_date,tags,photos)
 		VALUES (?,'last','','2026-01-31',JSON_ARRAY(),JSON_ARRAY())`, owner); err != nil {
 		t.Fatal(err)
 	}
 	grant = &assistantNoteGrant{owner: owner}
-	check(month, 100, true)
+	check(month, 100, true, 2)
 	const page2 = `{"from":"2026-01-01","to":"2026-01-31","page":2}`
 	if _, err := db.Exec(`INSERT INTO diary_entry(owner_id,title,body,entry_date,tags,photos) VALUES (?,'new','','2026-01-01',JSON_ARRAY(),JSON_ARRAY())`, owner); err != nil {
 		t.Fatal(err)
 	}
-	check(page2, 1, false)
+	check(page2, 1, false, 2)
 	if _, err := db.Exec("UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3) WHERE owner_id=? AND title IN ('note 3','note 4')", owner); err != nil {
 		t.Fatal(err)
 	}
-	check(page2, 1, false)
+	check(page2, 1, false, 2)
 	if _, err := db.Exec("UPDATE diary_entry SET deleted_at=UTC_TIMESTAMP(3) WHERE owner_id=? AND title='last'", owner); err != nil {
 		t.Fatal(err)
 	}
-	check(page2, 0, false)
+	check(page2, 0, false, 2)
 	grant = &assistantNoteGrant{owner: owner}
-	check(month, 99, false)
+	check(month, 99, false, 1)
+	if _, err := db.Exec(`INSERT INTO diary_entry (owner_id,title,body,entry_date,tags,photos)
+		WITH RECURSIVE seq AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM seq WHERE n<102)
+		SELECT ?,CONCAT('more ',n),'','2026-01-31',JSON_ARRAY(),JSON_ARRAY() FROM seq`, owner); err != nil {
+		t.Fatal(err)
+	}
+	grant = &assistantNoteGrant{owner: owner}
+	check(month, 100, true, 3)
+	check(`{"from":"2026-01-01","to":"2026-01-31","page":3}`, 1, false, 3)
+	check(page2, 100, true, 3)
 }

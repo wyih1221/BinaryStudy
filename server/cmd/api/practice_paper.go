@@ -904,36 +904,40 @@ func finishPracticeAttempt(c *gin.Context, ctx context.Context, tx *sql.Tx, user
 			if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT wrongbook_auto FROM user_setting WHERE user_id=?),1)", userID).Scan(&auto); err != nil {
 				return nil, err
 			}
-			type gradedRow struct {
-				questionID string
-				chosen     string
-				ok         bool
-			}
-			var graded []gradedRow
+			var cleared []any
+			var wrongs []wrongBookEvent
 			err = scanPracticeRows(ctx, tx,
 				"SELECT r.question_id,r.chosen,r.is_correct FROM answer_record r "+
-					"JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=? AND practice_round_id=? GROUP BY question_id) latest ON latest.id=r.id",
+					"JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=? AND practice_round_id=? GROUP BY question_id) latest ON latest.id=r.id ORDER BY r.question_id",
 				func(rows *sql.Rows) error {
-					var row gradedRow
-					if err := rows.Scan(&row.questionID, &row.chosen, &row.ok); err != nil {
+					var questionID, chosen string
+					var correct bool
+					if err := rows.Scan(&questionID, &chosen, &correct); err != nil {
 						return err
 					}
-					graded = append(graded, row)
+					if correct {
+						cleared = append(cleared, questionID)
+					} else if auto {
+						wrongs = append(wrongs, wrongBookEvent{userID, questionID, chosen, now, source})
+					}
 					return nil
 				}, userID, id)
 			if err != nil {
 				return nil, err
 			}
-			for _, row := range graded {
-				if row.ok {
-					if _, err = deletePracticeWrong(ctx, tx, userID, row.questionID); err != nil {
-						return nil, err
-					}
-				} else if auto {
-					if _, err = writeWrongEvents(ctx, tx, []wrongBookEvent{{userID, row.questionID, row.chosen, now, source}}); err != nil {
-						return nil, err
-					}
+			for len(cleared) > 0 {
+				n := min(wrongBatchSize, len(cleared))
+				if _, err = clearPracticeWrongs(ctx, tx, userID, cleared[:n]); err != nil {
+					return nil, err
 				}
+				cleared = cleared[n:]
+			}
+			for len(wrongs) > 0 {
+				n := min(wrongBatchSize, len(wrongs))
+				if _, err = writeWrongEvents(ctx, tx, wrongs[:n]); err != nil {
+					return nil, err
+				}
+				wrongs = wrongs[n:]
 			}
 		}
 	}
