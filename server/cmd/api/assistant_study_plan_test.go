@@ -87,6 +87,14 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 			if err := assistantScheduleChangeAction(db)(c, t.Context(), owner, 0); err != nil || res.Code != 200 {
 				t.Fatalf("confirm: %d %v", res.Code, err)
 			}
+			replay := httptest.NewRecorder()
+			again, _ := gin.CreateTestContext(replay)
+			again.Params = c.Params
+			again.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"action":"confirm","revision":0}`))
+			if err := assistantScheduleChangeAction(db)(again, t.Context(), owner, 0); err != nil || replay.Code != 200 ||
+				!strings.Contains(replay.Body.String(), "已保存学习笔记。") {
+				t.Fatalf("replay: %s %v", replay.Body, err)
+			}
 			var content string
 			if err := db.QueryRow("SELECT content FROM assistant_message WHERE id=?", answer.ID).Scan(&content); err != nil || content != "七天计划正文\n\n已保存学习笔记。" {
 				t.Fatalf("history: %s %v", content, err)
@@ -95,5 +103,6 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 		if err := db.QueryRow("SELECT COUNT(*) FROM diary_entry WHERE owner_id=?", owner).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("saved notes: %d %v", count, err)
 		}
+		checkStaleNote(t, db, owner)
 	}
 }

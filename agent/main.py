@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 import re
 import time
+import uuid
 from typing import Annotated, Literal, TypedDict
 
 import httpx
@@ -794,6 +795,8 @@ PLAN_UTILITY = tool(
 
 
 class RunState(TypedDict, total=False):
+    write_input: RunInput
+    write_receipts: dict[str, dict]
     current_start: int
     compact_tools: set[str]
     compact_active: bool
@@ -1189,6 +1192,8 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
         "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references],
         "results": review_results(state, body),
     }
+    if "pending_study_note" in state:
+        evidence["noteMetadata"] = {k: v for k, v in state["pending_study_note"].items() if k != "body"}
     if images:
         evidence["imageOrder"] = [im.name for im in images]
     if body.draft and "草稿" in body.message:
@@ -1444,14 +1449,23 @@ async def complete_stream(
 
 
 async def gateway_data(access: NoteAccess, path: str, payload: dict):
+    writing = (path == "/mindmaps" and payload.get("operation") not in {"list", "detail", "search_nodes"}
+               or path == "/practice-coach" and payload.get("operation") == "create"
+               or path == "/fortune" and payload.get("action") == "draw"
+               or path == "/focus" and payload.get("action") == "create")
+    headers = {"Authorization": f"Bearer {access.token}"}
+    if writing:
+        headers["X-Assistant-Write"] = uuid.uuid4().hex
     async with httpx.AsyncClient(timeout=6, trust_env=False) as client:
         try:
             reply = await client.post(
                 f"http://127.0.0.1:{access.port}{path}",
                 json=payload,
-                headers={"Authorization": f"Bearer {access.token}"},
+                headers=headers,
             )
             if reply.status_code == 409:
+                if path == "/mindmaps":
+                    return {"error": "导图已变化，请重新读取并核对修改"}
                 return {"error": "课表已在其他页面更新，请刷新后重试"}
             if reply.status_code == 401:
                 return {"error": "登录状态已失效，请重新登录"}
@@ -1466,7 +1480,14 @@ async def gateway_data(access: NoteAccess, path: str, payload: dict):
             reply.raise_for_status()
             return reply.json()
         except (httpx.HTTPError, ValueError):
-            raise HTTPException(502, "Gateway service unavailable") from None
+            if not writing:
+                raise HTTPException(502, "Gateway service unavailable") from None
+        try:
+            receipt = await client.post(f"http://127.0.0.1:{access.port}/write-receipt", headers=headers)
+            receipt.raise_for_status()
+            return receipt.json()
+        except (httpx.HTTPError, ValueError):
+            return {"error": "写入结果尚未核实，未重复提交。请先在相应页面核对记录。"}
 
 
 async def note_data(access: NoteAccess, operation: str, arguments: dict):
@@ -1527,7 +1548,96 @@ def log_tool_error(state: RunState, steps: int, reason: str, names: list, valida
                    state.get("model"), steps, reason, tools, validation_errors)
 
 
+async def review_write(state: RunState, proposal: dict) -> str | None:
+    body = state["write_input"]
+    if state.get("image_gap") or state.get("calendar_gaps"):
+        return "资料不完整，请补齐后再提交。"
+    evidence = review_results(state, body)
+    target = proposal.get("editNote", {}).get("id")
+    if target:
+        for m in state["messages"]:
+            if m["role"] == "tool":
+                data = json.loads(m["content"])
+                if isinstance(data, dict) and data.get("id") == target and "body" in data:
+                    evidence.append(m["content"])
+    previous = [im for m in body.history for im in m.images] if state.get("follow_image") else []
+    images = unique_images([*previous, *body.images, *state.get("tool_images", [])])
+    payload = {"task": body.message, "proposal": proposal, "evidence": evidence,
+               "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references]}
+    content = json.dumps(payload, ensure_ascii=False)
+    messages = [{"role": "system", "content": _prompt_sections["WRITE_REVIEW"]},
+                {"role": "user", "content": user_content_with_images(content, images) if images else content}]
+    output = min(4096, state["max_output_tokens"])
+    if estimated_tokens(messages) + output + 128 > state["context_window"]:
+        return "待写内容与依据超出审查窗口，请缩小范围。"
+    try:
+        result = await complete(state["api_key"], messages, [], model=state["model"], base_url=state["base_url"],
+                                supports_thinking=state["supports_thinking"], thinking_effort="high",
+                                has_images=bool(images), max_output_tokens=output)
+        if not isinstance(result, dict) or result.get("tool_calls") or not isinstance(result.get("content"), str):
+            return "未收到有效写入审查结果。"
+        report = ReviewReport.model_validate_json(result["content"])
+    except (HTTPException, ValueError, TimeoutError):
+        return "未完成写入审查，请稍后重试。"
+    if report.verdict != "通过" or report.issues:
+        return report.issues[0].basis if report.issues else "缺少可靠依据。"
+    return None
+
+
+async def direct_write(state: RunState, message: dict, call: dict, steps: int, path: str, payload: dict) -> dict:
+    key = path + json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    receipts = state.get("write_receipts", {})
+    if key in receipts:
+        return {"steps": steps, "messages": tool_result(state, message, call, receipts[key])}
+    if "write_input" in state:
+        proposal = {call["function"]["name"]: payload}
+        if path == "/mindmaps":
+            target = payload.get("source_id") if payload["operation"] == "create" else payload.get("id")
+            if not target:
+                return {"result": {"message": "缺少目标导图，未提交修改。"}}
+            detail = await gateway_data(state["note_access"], path, {"operation": "detail", "id": target})
+            if detail.get("id") != target:
+                return {"result": {"message": detail.get("error", "未核实目标导图，未提交修改。")}}
+            proposal["currentMap"] = detail
+        if problem := await review_write(state, proposal):
+            return {"result": {"message": "本次操作未提交。" + problem}}
+    data = await gateway_data(state["note_access"], path, payload)
+    if not isinstance(data, dict) or "error" in data:
+        return {"result": {"message": data["error"] if isinstance(data, dict) else "写入结果不明，请先核对记录。"}}
+    if path == "/mindmaps":
+        flag = "mindmap_mutated"
+        valid = (data.get("mutated") is True and data.get("updatedAt") and data.get("id")
+                 and (payload["operation"] == "create" or data["id"] == payload["id"]))
+    elif path == "/focus":
+        flag = "focus_mutated"
+        session = data.get("session")
+        valid = isinstance(session, dict) and session.get("id") and session.get("actualSeconds") == payload["actualSeconds"]
+    else:
+        flag = "fortune_mutated"
+        valid = isinstance(data.get("draw"), dict) and data["draw"].get("id")
+    if not valid:
+        return {"result": {"message": "写入回执不完整，未重复提交。请先在相应页面核对记录。"}}
+    return {"steps": steps, flag: True, "write_receipts": {**receipts, key: data},
+            "messages": tool_result(state, message, call, data)}
+
+
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
+    update = await validated_tool_calls(state, message, calls, steps)
+    result = update.get("result")
+    if result and "write_input" in state:
+        proposal = {k: v for k, v in result.items() if k in {
+            "note", "editNote", "notePlan", "rename", "paperWrites", "learningCreation", "scheduleChanges",
+        }}
+        for key in ("mindMapPlan", "schedulePlan", "utilityPlan"):
+            if key in result and result[key]["action"] not in {"export", "start_timer", "pause_timer", "resume_timer", "end_timer"}:
+                proposal[key] = result[key]
+        if proposal and proposal.get("notePlan", {}).get("action") != "list":
+            if problem := await review_write(state, proposal):
+                return {"result": {"message": "本次操作未提交。" + problem}}
+    return update
+
+
+async def validated_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
     if state.get("compact_active") and any(
         call["function"]["name"] not in state["compact_tools"] for call in calls
     ):
@@ -1768,6 +1878,8 @@ async def create_coach_practice(state: PracticeCoachState) -> dict:
 
 def render_coach_practice(state: PracticeCoachState) -> dict:
     snapshot = state["snapshot"]
+    if "error" in snapshot:
+        return {"message": snapshot["error"]}
     latest = snapshot["latest"]
     target = snapshot["target"]
     reviewed = snapshot.get("previous") or (latest if latest and latest["reviewed"] else None)
@@ -1808,7 +1920,7 @@ coach_builder.add_node("render", render_coach_practice)
 coach_builder.add_edge(START, "inspect")
 coach_builder.add_conditional_edges(
     "inspect",
-    lambda state: "create" if state["action"] == "create" and state["snapshot"]["target"] else "render",
+    lambda state: "create" if state["action"] == "create" and state["snapshot"].get("target") else "render",
     {"create": "create", "render": "render"},
 )
 coach_builder.add_edge("create", "render")
@@ -1929,6 +2041,7 @@ def select_history(body: RunInput) -> bool:
 def context_settings(body: RunInput, messages: list[dict]) -> dict:
     follow_image = bool(re.search(r"(?:上[一张个]*|刚才|之前|前面|先前).{0,5}图", body.message))
     settings = {
+        "write_input": body,
         "current_start": len(messages) - 1 - bool(body.draft) - bool(body.references),
         "follow_image": follow_image,
         "max_output_tokens": min(body.max_output_tokens, body.context_window // 3),
@@ -2024,13 +2137,87 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str, *, sc
 
 
 class PracticeGradeInput(OutputModel):
+    supports_thinking: bool = Field(default=False, alias="supportsThinking")
     stem: str
     reference: str
-    answers: list[str]
+    answers: list[str] = Field(min_length=1)
     rubric: list[dict] | None = None
     max_score: int | None = Field(default=None, ge=1, alias="maxScore")
     part_max_scores: list[int] | None = Field(default=None, alias="partMaxScores")
     images: list[ImageItem] = Field(default_factory=list)
+
+
+GRADE_SECONDS = 90  # Shared by all calls, below the Go client's 95-second timeout.
+
+
+class GradeReview(ReviewReport):
+    checkedParts: list[Annotated[int, Field(strict=True)]]
+
+
+def check_grade(grade: dict, payload: dict) -> list[str]:
+    parts = grade.get("parts")
+    answers = payload["answers"]
+    maxima = payload["partMaxScores"]
+    if not isinstance(parts, list) or len(parts) != len(answers):
+        return ["小问数量与作答不符"]
+    errors = []
+    allocated = 0
+    for number, (answer, part) in enumerate(zip(answers, parts), 1):
+        if not isinstance(part, dict) or type(part.get("number")) is not int or part["number"] != number:
+            errors.append(f"第{number}问编号错误")
+            continue
+        maximum = part.get("maxScore")
+        if type(maximum) is not int or maximum <= 0 or (maxima and maximum != maxima[number - 1]):
+            errors.append(f"第{number}问满分错误")
+            continue
+        allocated += maximum
+        if not answer.strip():
+            part.update(score=0, feedback="未作答")
+        if type(part.get("score")) is not int or not 0 <= part["score"] <= maximum:
+            errors.append(f"第{number}问得分越界")
+        if not isinstance(part.get("feedback"), str) or not part["feedback"].strip():
+            errors.append(f"第{number}问缺少评语")
+    if allocated != payload["maxScore"]:
+        errors.append("各问满分之和与整题满分不符")
+    return errors
+
+
+async def reviewed_grade(body: PracticeGradeInput, api_key: str, payload: dict) -> dict:
+    numbers = list(range(1, len(body.answers) + 1))
+    output = min(body.max_output_tokens, body.context_window // 3)
+
+    async def ask(prompt: str, **extra) -> dict:
+        content = json.dumps({**payload, **extra}, ensure_ascii=False)
+        messages = [{"role": "system", "content": prompt},
+                    {"role": "user", "content": user_content_with_images(content, body.images) if body.images else content}]
+        if estimated_tokens(messages) + output + 128 > body.context_window:
+            raise HTTPException(422, "Grading context too large")
+        reply = await complete(api_key, messages, [], model=body.model, base_url=body.base_url,
+                               supports_thinking=body.supports_thinking, thinking_effort="high",
+                               has_images=bool(body.images), max_output_tokens=output)
+        if not isinstance(reply, dict) or reply.get("tool_calls") or not isinstance(reply.get("content"), str):
+            raise ValueError("Invalid grade response")
+        data = json.loads(re.sub(r"\A```(?:json)?\s*|\s*```\Z", "", reply["content"].strip()))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid grade JSON")
+        return data
+
+    grade = await ask(PRACTICE_GRADING_PROMPT)
+    for attempt in range(2):
+        checks = check_grade(grade, payload)
+        report = GradeReview.model_validate(await ask(
+            _prompt_sections["GRADE_REVIEW"], candidate=grade, checks=checks))
+        if report.checkedParts != numbers or report.verdict == "证据不足":
+            break
+        if (report.verdict == "通过") == bool(report.issues):
+            break
+        if not checks and report.verdict == "通过":
+            return {"parts": grade["parts"], "reviewedParts": numbers, "imageCount": len(body.images)}
+        if attempt:
+            break
+        grade = await ask(PRACTICE_GRADING_PROMPT + "\n" + _prompt_sections["GRADE_REPAIR"],
+                          candidate=grade, checks=checks, issues=[i.model_dump() for i in report.issues])
+    raise HTTPException(502, "Grade review incomplete")
 
 
 @app.post(f"/v{PROTOCOL_VERSION}/practice/grade")
@@ -2051,31 +2238,13 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
         payload["partMaxScores"] = marks or None
     if body.images:
         payload["imageOrder"] = [image.name for image in body.images]
-    content = json.dumps(payload, ensure_ascii=False)
-    reply = await complete(
-        api_key,
-        [
-            {"role": "system", "content": PRACTICE_GRADING_PROMPT},
-            {"role": "user", "content": user_content_with_images(content, body.images) if body.images else content},
-        ],
-        [],
-        model=body.model,
-        base_url=body.base_url,
-        supports_thinking=False,
-        max_output_tokens=body.max_output_tokens,
-    )
-    content = reply.get("content")
-    if not isinstance(content, str):
-        raise HTTPException(502, "Model returned no usable grade")
+    maxima = payload["partMaxScores"]
+    if maxima and (len(maxima) != len(body.answers) or min(maxima) <= 0 or sum(maxima) != payload["maxScore"]):
+        raise HTTPException(422, "Invalid part marks")
     try:
-        grade = json.loads(re.sub(r"\A```(?:json)?\s*|\s*```\Z", "", content.strip()))
-    except ValueError:
-        raise HTTPException(502, "Model returned invalid grade JSON") from None
-    if not isinstance(grade, dict) or not isinstance(grade.get("parts"), list):
-        raise HTTPException(502, "Model returned invalid grade structure")
-    if body.images:
-        grade["imageCount"] = len(body.images)
-    return grade
+        return await asyncio.wait_for(reviewed_grade(body, api_key, payload), GRADE_SECONDS)
+    except (ValueError, TimeoutError):
+        raise HTTPException(502, "Grade review incomplete") from None
 
 
 @app.post("/run", include_in_schema=False)
@@ -2491,11 +2660,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 if creation is None:
                     raise ValueError("Missing mind map title")
                 return {"result": learning_creation_reply(creation)}
-            data = await gateway_data(access, "/mindmaps", args.model_dump(exclude_none=True))
-            update: dict = {"steps": steps, "messages": tool_result(state, message, call, data)}
-            if data.get("mutated"):
-                update["mindmap_mutated"] = True
-            return update
+            return await direct_write(state, message, call, steps, "/mindmaps", args.model_dump(exclude_none=True))
         if access and name == "plan_mindmap":
             plan = MindMapPlan.model_validate_json(call["function"]["arguments"])
             if not plan.id and not (plan.title and plan.title.strip()):
@@ -2517,13 +2682,11 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name == "draw_fortune":
             args = DrawFortuneArgs.model_validate_json(call["function"]["arguments"])
-            data = await gateway_data(access, "/fortune", {
+            return await direct_write(state, message, call, steps, "/fortune", {
                 "action": "draw",
                 "subject": args.subject,
                 "wish": args.wish,
             })
-            return {"steps": steps, "fortune_mutated": bool(state.get("fortune_mutated")) or "draw" in data,
-                    "messages": tool_result(state, message, call, data)}
         if access and name == "query_focus":
             args = QueryFocusArgs.model_validate_json(call["function"]["arguments"])
             payload = {"action": "list", "range": args.range, "page": args.page, "pageSize": args.page_size}
@@ -2545,9 +2708,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 payload["status"] = args.status
             if args.started_at:
                 payload["startedAt"] = args.started_at
-            data = await gateway_data(access, "/focus", payload)
-            return {"steps": steps, "focus_mutated": bool(state.get("focus_mutated")) or "session" in data,
-                    "messages": tool_result(state, message, call, data)}
+            return await direct_write(state, message, call, steps, "/focus", payload)
         if access and name == "plan_utility":
             plan = UtilityPlan.model_validate_json(call["function"]["arguments"])
             if plan.action in ("delete_fortune", "delete_focus") and not plan.id and not (plan.keyword and plan.keyword.strip()):

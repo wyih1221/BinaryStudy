@@ -520,17 +520,23 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 		}
 		message := assistantMessage{ID: messageID, Role: "assistant"}
 		var raw []byte
-		err = tx.QueryRowContext(ctx, `SELECT m.content,m.note_edit
+		err = tx.QueryRowContext(ctx, `SELECT m.content,m.note_edit,m.note_id,m.note_title
 			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-			WHERE m.id=? AND s.id=? AND s.owner_id=? AND m.note_id IS NULL
-			AND JSON_UNQUOTE(JSON_EXTRACT(m.note_edit,'$.kind'))='schedule' FOR UPDATE`,
-			messageID, conversationID, owner).Scan(&message.Content, &raw)
+			WHERE m.id=? AND s.id=? AND s.owner_id=? AND (
+				(m.note_id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(m.note_edit,'$.kind'))='schedule')
+				OR (m.created_note=1 AND m.note_id IS NOT NULL AND m.note_edit IS NULL AND ?='confirm')
+			) FOR UPDATE`, messageID, conversationID, owner, input.Action).Scan(&message.Content, &raw, &message.NoteID, &message.NoteTitle)
 		if errors.Is(err, sql.ErrNoRows) {
 			c.JSON(http.StatusNotFound, response{Code: 40431, Message: "课表修改预览不存在"})
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if message.NoteID != nil {
+			auditAssistantPlan(assistantAuditFromContext(ctx), message, "stale_or_replayed")
+			c.JSON(http.StatusOK, response{Data: message})
+			return nil
 		}
 		var plan assistantScheduleChanges
 		if err := json.Unmarshal(raw, &plan); err != nil {

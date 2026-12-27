@@ -24,6 +24,8 @@ type assistantNoteGrant struct {
 	draftEntryIDs                []int64
 	traceID                      string
 	reads                        sync.Map
+	writeReceipts                sync.Map
+	mapReads                     sync.Map
 	calendarNoteIDs              sync.Map // Ordered IDs per date range for this conversation turn.
 }
 
@@ -83,6 +85,16 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 				w.WriteHeader(status)
 				return
 			}
+			writeID := r.Header.Get("X-Assistant-Write")
+			if writeID != "" && (r.URL.Path == "/mindmaps" || r.URL.Path == "/focus" || r.URL.Path == "/fortune" || r.URL.Path == "/practice-coach") {
+				if _, loaded := grant.writeReceipts.LoadOrStore(writeID, nil); loaded {
+					status = http.StatusConflict
+					w.WriteHeader(status)
+					return
+				}
+			} else {
+				writeID = ""
+			}
 			data, err := fn(ctx, grant, r)
 			var invalid diaryInputError
 			var mmInvalid mindMapInputError
@@ -103,6 +115,9 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			case errors.As(err, &invalid) || errors.As(err, &mmInvalid) || errors.As(err, &fortInvalid) || errors.As(err, &focusInvalid) || errors.As(err, &customInvalid):
 				status = http.StatusBadRequest
 			case err == nil:
+				if writeID != "" {
+					grant.writeReceipts.Store(writeID, data)
+				}
 				status = http.StatusOK
 				w.Header().Set("Content-Type", "application/json")
 				if err := json.NewEncoder(w).Encode(data); err != nil {
@@ -113,6 +128,13 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			w.WriteHeader(status)
 		})
 	}
+	handle("POST /write-receipt", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
+		data, ok := grant.writeReceipts.Load(r.Header.Get("X-Assistant-Write"))
+		if !ok || data == nil {
+			return nil, sql.ErrNoRows
+		}
+		return data, nil
+	})
 	handle("POST /notes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		var query assistantNoteQuery
 		decoder := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096))

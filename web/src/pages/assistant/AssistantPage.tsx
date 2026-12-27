@@ -808,8 +808,8 @@ export function AssistantPage() {
     setEditingMessageId(null)
     setError('')
 
+    let id = currentId
     try {
-      let id = currentId
       if (id == null) {
         id = String((await ensureNewConversation()).id)
         setParams({ conversation: id }, { replace: true })
@@ -1048,7 +1048,8 @@ export function AssistantPage() {
                     }
                     messages.push(updated.content || '已自动执行课表/批量操作。')
                   } catch (failure) {
-                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
+                    const notice = await checkAction(String(turn.conversation.id), lastMsg.id, failure)
+                    messages.push(notice || '已从会话记录恢复操作结果。')
                   }
                 }
                 if (pendingNoteEdit && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
@@ -1058,7 +1059,8 @@ export function AssistantPage() {
                     void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
                     messages.push(updated.content || '已自动更新笔记。')
                   } catch (failure) {
-                    messages.push(`自动执行失败：${failure instanceof Error ? failure.message : '操作失败'}`)
+                    const notice = await checkAction(String(turn.conversation.id), lastMsg.id, failure)
+                    messages.push(notice || '已从会话记录恢复操作结果。')
                   }
                 }
                 if (messages.length && useAuth.getState().user?.id === owner) {
@@ -1085,6 +1087,17 @@ export function AssistantPage() {
           setMessage((next) => next || raw)
           setImages((next) => next.length > 0 ? next : activeImages)
         }
+      } else if (id != null) {
+        const recovered = await recoverConversation(id)
+        if (useAuth.getState().user?.id !== owner) return
+        const last = recovered?.messages.at(-1)
+        if (last?.role === 'assistant' && recovered?.messages.at(-2)?.content === raw &&
+            !transcript.data?.messages.some(item => item.id === last.id)) {
+          writeInflight(null)
+        } else {
+          const reason = failure instanceof Error ? failure.message : '连接中断'
+          setError(reason + '。结果尚未核实，请先查看会话和相关记录，避免重复提交。')
+        }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
         setFailedTurn({ userText: raw, error: errMsg, options: retryOptions })
@@ -1105,6 +1118,28 @@ export function AssistantPage() {
       setStreamToolSteps([])
     setStreamProcessEntries([])
     }
+  }
+
+  async function recoverConversation(id: string) {
+    if (useAuth.getState().user?.id !== owner) return
+    const fresh = await getConversation(id).catch(() => undefined)
+    if (!fresh || useAuth.getState().user?.id !== owner) return
+    queryClient.setQueryData([...historyKey, id], fresh)
+    void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
+    for (const key of ['diary', 'mind-maps', 'mind-map', 'schedule', 'practice-paper-detail']) {
+      void queryClient.invalidateQueries({ queryKey: [key, owner] })
+    }
+    void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
+    return fresh
+  }
+
+  async function checkAction(id: string, messageId: number, failure: unknown) {
+    const fresh = await recoverConversation(id)
+    const item = fresh?.messages.find(message => message.id === messageId)
+    const status = item?.noteEdit?.status ?? item?.renamePlan?.status ?? item?.scheduleChanges?.status
+    if (status === 'applied' || status === 'cancelled' || (item?.noteId && !status)) return ''
+    const reason = failure instanceof Error ? failure.message : '未收到确认结果'
+    return reason + '。请先核对最新记录，避免重复提交。'
   }
 
   async function handleEditAction(edit:
@@ -1165,7 +1200,8 @@ export function AssistantPage() {
         }
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '更新失败，请重试')
+      const notice = await checkAction(currentId, edit.id, failure)
+      if (useAuth.getState().user?.id === owner) setError(notice)
     } finally {
       setPending(undefined)
     }

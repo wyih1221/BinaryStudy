@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -178,7 +177,7 @@ func applyLearningCreationItem(ctx context.Context, tx *sql.Tx, owner int64, ite
 		if err != nil {
 			return err
 		}
-		if saved.Title != item.Note.Title || !slices.Equal(saved.Tags, item.Note.Tags) {
+		if !matchesAssistantNoteInput(saved, *item.Note) {
 			return fmt.Errorf("新建笔记回读不一致")
 		}
 		item.URL = fmt.Sprintf("/notes/%d", saved.ID)
@@ -188,12 +187,8 @@ func applyLearningCreationItem(ctx context.Context, tx *sql.Tx, owner int64, ite
 		if err != nil {
 			return err
 		}
-		var title string
-		if err := tx.QueryRowContext(ctx, "SELECT title FROM mind_map WHERE id=? AND owner_id=? AND is_official=0", id, owner).Scan(&title); err != nil {
+		if _, err := verifyAssistantMap(ctx, tx, owner, id, *draft); err != nil {
 			return err
-		}
-		if title != draft.Title {
-			return fmt.Errorf("新建导图回读不一致")
 		}
 		item.URL = fmt.Sprintf("/mind-map/%d", id)
 	}

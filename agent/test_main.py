@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import unittest
@@ -15,6 +16,8 @@ TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
 
 
 class PracticeGradingTest(unittest.TestCase):
+    passed = {"content": '{"checkedParts":[1],"verdict":"通过","issues":[]}'}
+
     def test_sends_stem_and_reference_images_in_order(self):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         images = [
@@ -22,14 +25,16 @@ class PracticeGradingTest(unittest.TestCase):
             {"name": "参考解析 /api/exam-assets/exam-2025-42/explanation-1.png", "dataUrl": "data:image/png;base64,BBBB"},
         ]
         grade = {"parts": [{"number": 1, "feedback": "图中边权算错", "score": 5, "maxScore": 10}]}
-        with patch("main.complete", new_callable=AsyncMock, return_value={"content": json.dumps(grade)}) as model:
+        with patch("main.complete", side_effect=[{"content": json.dumps(grade)}, self.passed]) as model:
             response = client.post("/v7/practice/grade", json={
                 **TEST_MODEL, "contextWindow": 8192, "maxOutputTokens": 2048, "maxScore": 10,
                 "stem": "见题图", "reference": "见解析图", "answers": ["作答"], "images": images,
             })
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual(2, response.json()["imageCount"])
+        self.assertEqual(2, model.await_count)
         content = model.await_args.args[1][1]["content"]
+        self.assertEqual(content[1:], model.await_args_list[0].args[1][1]["content"][1:])
         self.assertEqual([image["name"] for image in images], json.loads(content[0]["text"])["imageOrder"])
         self.assertEqual(
             [{"type": "image_url", "image_url": {"url": image["dataUrl"]}} for image in images],
@@ -39,17 +44,129 @@ class PracticeGradingTest(unittest.TestCase):
     def test_grading_without_a_rubric_sends_scoring_limits(self):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         grade = {"parts": [{"number": 1, "feedback": "漏写初始化", "score": 80, "maxScore": 100}]}
-        with patch("main.complete", new_callable=AsyncMock, return_value={"content": json.dumps(grade)}) as model:
+        with patch("main.complete", side_effect=[{"content": json.dumps(grade)}, self.passed]) as model:
             response = client.post("/v7/practice/grade", json={
                 **TEST_MODEL, "contextWindow": 8192, "maxOutputTokens": 2048,
                 "stem": "设计一个算法", "reference": "参考解法", "answers": ["作答"], "maxScore": 100,
             })
         self.assertEqual(200, response.status_code, response.text)
-        self.assertEqual(grade, response.json())
+        self.assertEqual(grade["parts"], response.json()["parts"])
+        self.assertEqual([1], response.json()["reviewedParts"])
         payload = json.loads(model.await_args.args[1][1]["content"])
         self.assertEqual(100, payload["maxScore"])
         self.assertIsNone(payload["partMaxScores"])
         self.assertIsNone(payload["rubric"])
+
+
+    def grade(self, answers, replies):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        with patch("main.complete", side_effect=replies) as model:
+            response = client.post("/v7/practice/grade", json={
+                **TEST_MODEL, "contextWindow": 8192, "maxOutputTokens": 2048,
+                "supportsThinking": True, "stem": "求和", "reference": "1+2",
+                "answers": answers, "maxScore": 10, "partMaxScores": [10 // len(answers)] * len(answers),
+            })
+        for request in model.await_args_list:
+            self.assertEqual([], request.args[2])
+            self.assertEqual("test-model", request.kwargs["model"])
+            self.assertTrue(request.kwargs["supports_thinking"])
+            self.assertEqual("high", request.kwargs["thinking_effort"])
+        return response, model.await_count
+
+    def test_equivalent_answer_repaired_and_reviewed_again(self):
+        wrong = {"content": '{"parts":[{"number":1,"score":0,"maxScore":10,"feedback":"顺序错误"}]}'}
+        issue = {"content": '{"checkedParts":[1],"verdict":"需修正","issues":[{"location":"1","basis":"加法交换律","fix":"给满分"}]}'}
+        fixed = {"content": '{"parts":[{"number":1,"score":10,"maxScore":10,"feedback":"等价"}]}'}
+        response, count = self.grade(["2+1"], [wrong, issue, fixed, self.passed])
+        self.assertEqual(4, count)
+        self.assertEqual(10, response.json()["parts"][0]["score"])
+
+    def test_blank_part_and_missing_review(self):
+        candidate = {"content": json.dumps({"parts": [
+            {"number": i, "score": 5, "maxScore": 5, "feedback": "正确"} for i in (1, 2)]})}
+        passed = {"content": '{"checkedParts":[1,2],"verdict":"通过","issues":[]}'}
+        response, _ = self.grade(["3", " "], [candidate, passed])
+        part = response.json()["parts"][1]
+        self.assertEqual((0, "未作答"), (part["score"], part["feedback"]))
+        self.assertEqual(502, self.grade(["3", " "], [candidate, self.passed])[0].status_code)
+
+    def test_out_of_range_cannot_pass_and_timeout_is_shared(self):
+        invalid = {"content": '{"parts":[{"number":1,"score":11,"maxScore":10,"feedback":"正确"}]}'}
+        response, count = self.grade(["3"], [invalid, self.passed] * 2)
+        self.assertEqual((502, 4), (response.status_code, count))
+
+        from main import PRACTICE_GRADING_PROMPT
+
+        async def slow(*args, **kwargs):
+            if args[1][0]["content"] == PRACTICE_GRADING_PROMPT:
+                return invalid
+            await asyncio.sleep(1)
+        with patch("main.GRADE_SECONDS", 0.05):
+            response, count = self.grade(["3"], slow)
+        self.assertEqual((502, 2), (response.status_code, count))
+
+
+class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
+    def test_v7_review_gates_both_endpoints(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        body = {**TEST_MODEL, "message": "新建笔记，正文是栈的特点", "activity": {"date": "2026-12-27"},
+                "noteAccess": {"port": 12345, "token": "b" * 64}}
+        call = tool_call("plan_notes", scope="active", action="create", title="栈", body="后进先出")
+
+        async def stream(*args, **kwargs):
+            yield "message", call
+
+        for verdict in ("通过", "证据不足"):
+            report = {"content": json.dumps({"verdict": verdict, "issues": []})}
+            with patch("main.complete", side_effect=[call, report, report]) as model, \
+                    patch("main.complete_stream", stream):
+                reply = client.post("/v7/run", json=body).json()
+                event, streamed = parse_sse(client.post("/v7/stream", json=body).text)[-1]
+                self.assertEqual("done", event, streamed)
+                for result in (reply, streamed):
+                    self.assertEqual(verdict == "通过", "notePlan" in result, result)
+                self.assertEqual(3, model.await_count)
+                for request in model.await_args_list[1:]:
+                    self.assertEqual([], request.args[2])
+                    self.assertIn("后进先出", request.args[1][1]["content"])
+
+    async def test_lost_receipt_only_queries_status(self):
+        from main import gateway_data
+        for status in (200, 404):
+            requests = []
+
+            def respond(req):
+                requests.append(req)
+                if req.url.path == "/focus":
+                    raise httpx.ReadTimeout("lost")
+                return httpx.Response(status, json={"session": {"id": 1}})
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+            with patch("main.httpx.AsyncClient", return_value=client):
+                result = await gateway_data(NoteAccess(port=1234, token="a"*64), "/focus", {"action": "create"})
+            self.assertIn("session" if status == 200 else "error", result)
+            self.assertEqual(["/focus", "/write-receipt"], [r.url.path for r in requests])
+            self.assertEqual(*[r.headers["X-Assistant-Write"] for r in requests])
+
+    async def test_review_blocks_note_and_deduplicates_direct_writes(self):
+        from main import RunInput, _apply_tool_calls, direct_write
+        state = dict(write_input=RunInput(message="保存笔记", activity={}, **TEST_MODEL), messages=[],
+                     has_activity=True, api_key="test", model="chosen", base_url=TEST_MODEL["baseUrl"],
+                     supports_thinking=False, max_output_tokens=1024, context_window=8192, note_access=None)
+        call = {"id": "1", "function": {"name": "create_note", "arguments": '{"title":"标题","body":"正文","paper":"cream"}'}}
+        with patch("main.complete", return_value={"content": '{"verdict":"证据不足","issues":[]}'}) as review:
+            result = await _apply_tool_calls(state, {}, [call], 1)
+            self.assertNotIn("note", result["result"])
+            self.assertIn("正文", review.await_args.args[1][1]["content"])
+            self.assertEqual([], review.await_args.args[2])
+        call = {"id": "2", "function": {"name": "mutate_focus"}}
+        with patch("main.complete", return_value={"content": '{"verdict":"通过","issues":[]}'}) as review, \
+                patch("main.gateway_data", return_value={"session": {"id": 1, "actualSeconds": 60}}) as gateway:
+            for i in (1, 2):
+                state.update(await direct_write(state, {}, call, i, "/focus", {"actualSeconds": 60}))
+            self.assertTrue(state["focus_mutated"])
+            gateway.assert_awaited_once()
+            review.assert_awaited_once()
 
 
 class AssistantPermissionInventoryTest(unittest.TestCase):
@@ -126,6 +243,7 @@ class RecentNoteTest(unittest.TestCase):
 
 class PersonalNoteTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("main.review_write", return_value=None))
         self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         self.input = {
             **TEST_MODEL,
@@ -233,6 +351,7 @@ def parse_sse(text: str) -> list[tuple[str, dict]]:
 
 class StreamTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("main.review_write", return_value=None))
         self.client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         self.input = {
             **TEST_MODEL,

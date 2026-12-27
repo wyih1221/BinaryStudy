@@ -44,8 +44,9 @@ type assistantNoteChange struct {
 }
 
 type assistantNoteEdit struct {
-	Status  string                `json:"status"`
-	Changes []assistantNoteChange `json:"changes"`
+	Snapshot string                `json:"snapshot,omitempty"`
+	Status   string                `json:"status"`
+	Changes  []assistantNoteChange `json:"changes"`
 }
 
 func assistantPaper(note diaryEntry) string {
@@ -123,7 +124,11 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 		answer.Content = "无法预览修改。" + err.Error()
 		return nil
 	}
-	edit := assistantNoteEdit{Status: "pending"}
+	snapshot, err := assistantNoteFingerprint(note)
+	if err != nil {
+		return err
+	}
+	edit := assistantNoteEdit{Status: "pending", Snapshot: snapshot}
 	if input.Date != nil {
 		addAssistantNoteChange(&edit, "date", note.Date, proposed.Date)
 	}
@@ -201,7 +206,7 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 		changed := edit.Status == "pending"
 		if changed {
 			if input.Action == "confirm" {
-				title, err := applyAssistantNoteEdit(ctx, tx, owner, noteID, edit.Changes)
+				title, err := applyAssistantNoteEdit(ctx, tx, owner, noteID, edit)
 				if errors.Is(err, errAssistantNoteEditStale) || errors.Is(err, sql.ErrNoRows) {
 					c.JSON(http.StatusConflict, response{Code: 40932, Message: "笔记已变更或不可用，请取消这次预览后重新发起修改"})
 					return nil
@@ -250,12 +255,19 @@ func applyAssistantChange[T string | []string](change assistantNoteChange, curre
 	return json.Unmarshal(change.After, current)
 }
 
-func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, changes []assistantNoteChange) (string, error) {
+func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, edit assistantNoteEdit) (string, error) {
 	note, err := readAssistantNoteForEdit(ctx, tx, owner, id)
 	if err != nil {
 		return "", err
 	}
-	for _, change := range changes {
+	current, err := assistantNoteFingerprint(note)
+	if err != nil {
+		return "", err
+	}
+	if current != edit.Snapshot {
+		return "", errAssistantNoteEditStale
+	}
+	for _, change := range edit.Changes {
 		switch change.Field {
 		case "date":
 			err = applyAssistantChange(change, &note.Date)
@@ -283,5 +295,16 @@ func applyAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner, id int64, ch
 	tags, _ := json.Marshal(note.Tags)
 	_, err = tx.ExecContext(ctx, `UPDATE diary_entry SET title=?,body=?,entry_date=?,entry_time=?,tags=?,mood=?,paper=?,paper_color=?,updated_at=UTC_TIMESTAMP(3)
 		WHERE id=? AND owner_id=? AND deleted_at IS NULL`, note.Title, note.Body, note.Date, nullIfEmpty(note.EntryTime), tags, note.Mood, note.Paper, nullIfEmpty(note.PaperColor), id, owner)
-	return note.Title, err
+	if err != nil {
+		return "", err
+	}
+	saved, err := readAssistantNoteForEdit(ctx, tx, owner, id)
+	if err != nil {
+		return "", err
+	}
+	if !matchesAssistantNoteInput(saved, diaryInput{Title: note.Title, Body: note.Body, Date: note.Date,
+		EntryTime: note.EntryTime, Tags: note.Tags, Mood: note.Mood, Paper: note.Paper, PaperColor: note.PaperColor}) {
+		return "", errors.New("修改笔记回读不一致")
+	}
+	return saved.Title, nil
 }

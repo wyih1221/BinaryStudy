@@ -322,7 +322,8 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 	}
 	body, err := json.Marshal(gin.H{
 		"model": model.ModelID, "baseUrl": model.BaseURL, "maxOutputTokens": model.MaxOutputTokens, "contextWindow": model.ContextWindow,
-		"stem": question.Stem, "reference": question.Explanation, "answers": answers, "rubric": rubric,
+		"supportsThinking": model.SupportsThinking,
+		"stem":             question.Stem, "reference": question.Explanation, "answers": answers, "rubric": rubric,
 		"maxScore": maxScore, "partMaxScores": partMaxScores, "images": images,
 	})
 	if err != nil {
@@ -336,20 +337,31 @@ func requestWrittenGrade(ctx context.Context, client *http.Client, model *resolv
 	req.Header.Set("Authorization", "Bearer "+string(model.apiKey))
 	res, err := client.Do(req)
 	if err != nil {
-		return grade, errors.New("判题服务连接失败，请稍后重试")
+		return grade, errors.New("判题或复核未完成，未保存成绩，请稍后重试")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return grade, errors.New("默认模型未能完成判题，请检查模型配置或重试")
+		return grade, errors.New("判题或复核未完成，未保存成绩，请检查模型配置后重试")
 	}
 	var result struct {
 		practiceWrittenGrade
-		ImageCount int `json:"imageCount"`
+		ImageCount    int   `json:"imageCount"`
+		ReviewedParts []int `json:"reviewedParts"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(&result); err != nil {
 		return grade, errors.New("模型返回的判题格式无效，请重试")
 	}
-	if len(images) > 0 && result.ImageCount != len(images) {
+	if len(result.ReviewedParts) != len(answers) || len(result.Parts) != len(answers) || len(answers) == 0 {
+		return grade, errors.New("未完成逐问复核，未保存成绩，请重试")
+	}
+	for i, number := range result.ReviewedParts {
+		part := result.Parts[i]
+		if number != i+1 || (len(partMaxScores) > 0 && (len(partMaxScores) != len(answers) || part.MaxScore != partMaxScores[i])) ||
+			(strings.TrimSpace(answers[i]) == "" && (part.Score == nil || *part.Score != 0)) {
+			return grade, errors.New("小问复核结果不完整，未保存成绩，请重试")
+		}
+	}
+	if result.ImageCount != len(images) {
 		return grade, errors.New("判题服务未处理题目图片，请重启 Agent 后重试")
 	}
 	grade = result.practiceWrittenGrade

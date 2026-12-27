@@ -539,6 +539,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		if err != nil {
 			return nil, err
 		}
+		if !matchesAssistantNoteInput(saved, *reply.Note) {
+			return nil, errors.New("新建笔记回读不一致")
+		}
 		answer.NoteID, answer.NoteTitle = &saved.ID, &saved.Title
 		answer.Content = "已保存学习笔记。"
 	} else if reply.EditNote != nil {
@@ -583,7 +586,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 		if edit.Status == "pending" {
-			title, err := applyAssistantNoteEdit(ctx, tx, owner, *answer.NoteID, edit.Changes)
+			title, err := applyAssistantNoteEdit(ctx, tx, owner, *answer.NoteID, edit)
 			if err != nil && !errors.Is(err, errAssistantNoteEditStale) && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}

@@ -157,6 +157,12 @@ func TestAssistantToolAuthorization(t *testing.T) {
 		t.Fatalf("map owner did not receive the updated map: %s", body)
 	}
 	request(gateway, outsider.tool, "POST", "/mindmaps", mapDetail, http.StatusNotFound)
+	second, _, closeSecond := tools.grant(owner.id, 0, owner.conversation)
+	defer closeSecond()
+	request(gateway, second, "POST", "/mindmaps", strings.Replace(updateMap, "updated fixture", "concurrent", 1), http.StatusOK)
+	request(gateway, owner.tool, "POST", "/mindmaps", updateMap, http.StatusConflict)
+	request(gateway, owner.tool, "POST", "/mindmaps", mapDetail, http.StatusOK)
+	request(gateway, owner.tool, "POST", "/mindmaps", updateMap, http.StatusOK)
 	mapURL := fmt.Sprintf("/api/mind-maps/%d", mapID)
 	request(web, outsider.login, "DELETE", mapURL, "", http.StatusNotFound)
 	request(web, owner.login, "DELETE", mapURL, "", http.StatusOK)

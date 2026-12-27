@@ -143,11 +143,22 @@ func TestAssistantNoteAndPaperWriteLifecycle(t *testing.T) {
 		}
 	}
 	stale := notePlan(owner, "active", "delete", fmt.Sprint(a.ID), "")
+	mixed := notePlan(owner, "active", "edit", ids, `,"append":"partial fixture"`)
 	var current diaryEntry
 	call(owner, "GET", fmt.Sprintf("/api/diary/entries/%d", a.ID), "", http.StatusOK, &current)
 	call(owner, "PATCH", fmt.Sprintf("/api/diary/entries/%d", a.ID), fmt.Sprintf(`{"baseUpdatedAt":%q,"title":"Changed outside assistant","body":"original","date":"2026-12-23","paper":"cream"}`, current.UpdatedAt.Format(time.RFC3339Nano)), http.StatusOK, nil)
 	if item := confirm(owner, owner, stale, "confirm", http.StatusOK).ScheduleChanges.Items[0]; item.Status != "failed" {
 		t.Fatalf("stale delete applied: %+v", item)
+	}
+	for range 2 {
+		result := confirm(owner, owner, mixed, "confirm", http.StatusOK)
+		if !strings.Contains(result.Content, "成功 1 项，失败 1 项") || len(result.ScheduleChanges.Retry) != 0 {
+			t.Fatal(result.Content)
+		}
+	}
+	call(owner, "GET", fmt.Sprintf("/api/diary/entries/%d", b.ID), "", http.StatusOK, &current)
+	if strings.Count(current.Body, "partial fixture") != 1 {
+		t.Fatal("partial success replayed")
 	}
 	deletion := message(owner, assistantReply{Plan: json.RawMessage(fmt.Sprintf(`{"scope":"active","action":"delete","ids":[%s]}`, ids))})
 	if deletion.ScheduleChanges.Status != "applied" {

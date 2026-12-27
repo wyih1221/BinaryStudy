@@ -401,6 +401,7 @@ export async function streamConversationMessage(
     } catch {
       // keep default status error message
     }
+    if (res.status >= 500 || res.status === 408 || res.ok) throw new Error(errMsg)
     callbacks.onError(errMsg)
     return
   }
@@ -457,4 +458,5 @@ export async function streamConversationMessage(
       }
     }
   }
+  throw new Error('连接中断，未收到最终结果')
 }

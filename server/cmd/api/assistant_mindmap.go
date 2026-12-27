@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -457,6 +458,20 @@ func mmApplyDocMutation(rawData string, req assistantMindMapRequest) (string, ma
 	return validated, meta, nil
 }
 
+func verifyAssistantMap(ctx context.Context, tx *sql.Tx, owner, id int64, draft assistantMapDraft) (time.Time, error) {
+	var title, subject, chapter, data string
+	var tags []byte
+	var updated time.Time
+	err := tx.QueryRowContext(ctx, "SELECT title,subject,chapter,tags,data,updated_at FROM mind_map WHERE id=? AND owner_id=? AND is_official=0", id, owner).Scan(&title, &subject, &chapter, &tags, &data, &updated)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if title != draft.Title || subject != draft.Subject || chapter != draft.Chapter || data != draft.Data || !slices.Equal(unmarshalMindMapTags(tags), draft.Tags) {
+		return time.Time{}, fmt.Errorf("导图回读不一致")
+	}
+	return updated, nil
+}
+
 func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, body io.ReadCloser) (any, error) {
 	if err := verifyAssistantOwner(ctx, db, grant.owner, grant.version); err != nil {
 		return nil, err
@@ -547,6 +562,9 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
+		if before, loaded := grant.mapReads.Swap(detail.ID, detail.UpdatedAt); loaded && !before.(time.Time).Equal(detail.UpdatedAt) {
+			return nil, conflictStudy("导图已更新，请重新读取")
+		}
 		doc, root, err := mmParseRawDoc(detail.Data)
 		if err != nil {
 			return nil, err
@@ -592,6 +610,7 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
+		grant.mapReads.Store(detail.ID, detail.UpdatedAt)
 		_, root, err := mmParseRawDoc(detail.Data)
 		if err != nil {
 			return nil, err
@@ -622,6 +641,9 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 			src, err := readMindMapDetail(ctx, db, grant.owner, req.SourceID)
 			if err != nil {
 				return nil, err
+			}
+			if before, ok := grant.mapReads.Load(src.ID); ok && !before.(time.Time).Equal(src.UpdatedAt) {
+				return nil, conflictStudy("来源导图已更新，请重新读取")
 			}
 			data = src.Data
 			if req.Tags == nil {
@@ -661,26 +683,29 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 				return nil, err
 			}
 		}
-		tagsJSON, err := json.Marshal(tags)
+		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return nil, err
 		}
-		result, err := db.ExecContext(ctx,
-			"INSERT INTO mind_map (owner_id,is_official,official_key,subject,chapter,title,tags,sort_order,data,created_at,updated_at) VALUES (?,0,NULL,?,?,?,?,0,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",
-			grant.owner, subject, chapter, title, tagsJSON, data,
-		)
+		defer tx.Rollback()
+		id, err := insertPersonalMindMap(ctx, tx, grant.owner, title, subject, chapter, tags, data)
 		if err != nil {
 			return nil, err
 		}
-		id, err := result.LastInsertId()
+		version, err := verifyAssistantMap(ctx, tx, grant.owner, id, assistantMapDraft{title, subject, chapter, tags, data})
 		if err != nil {
 			return nil, err
 		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		grant.mapReads.Store(id, version)
 		if event := assistantAuditFromContext(ctx); event != nil {
 			event.targetID("mindmap", id, "applied")
 		}
 		return map[string]any{
 			"id":        id,
+			"updatedAt": version,
 			"title":     title,
 			"subject":   subject,
 			"chapter":   chapter,
@@ -698,10 +723,16 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 	var mapOwner sql.NullInt64
 	var curTitle, curSubject, curChapter, curData string
 	var curTagsRaw []byte
-	err := db.QueryRowContext(ctx,
-		"SELECT is_official,owner_id,title,subject,chapter,tags,data FROM mind_map WHERE id=?",
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var version time.Time
+	err = tx.QueryRowContext(ctx,
+		"SELECT is_official,owner_id,title,subject,chapter,tags,data,updated_at FROM mind_map WHERE id=? FOR UPDATE",
 		req.ID,
-	).Scan(&isOfficial, &mapOwner, &curTitle, &curSubject, &curChapter, &curTagsRaw, &curData)
+	).Scan(&isOfficial, &mapOwner, &curTitle, &curSubject, &curChapter, &curTagsRaw, &curData, &version)
 	if err != nil {
 		return nil, err
 	}
@@ -710,6 +741,22 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 	}
 	if !mapOwner.Valid || mapOwner.Int64 != grant.owner {
 		return nil, sql.ErrNoRows
+	}
+	if before, ok := grant.mapReads.Load(req.ID); ok && !before.(time.Time).Equal(version) {
+		grant.mapReads.Delete(req.ID)
+		return nil, conflictStudy("导图已更新，请重新读取")
+	}
+	finish := func(draft assistantMapDraft, meta map[string]any) (any, error) {
+		updated, err := verifyAssistantMap(ctx, tx, grant.owner, req.ID, draft)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		grant.mapReads.Store(req.ID, updated)
+		meta["updatedAt"], meta["mutated"] = updated, true
+		return meta, nil
 	}
 
 	if req.Operation == "update_meta" {
@@ -740,13 +787,13 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
-		if _, err := db.ExecContext(ctx,
-			"UPDATE mind_map SET title=?,subject=?,chapter=?,tags=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND is_official=0",
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE mind_map SET title=?,subject=?,chapter=?,tags=?,updated_at=GREATEST(UTC_TIMESTAMP(3),updated_at+INTERVAL 1000 MICROSECOND) WHERE id=? AND owner_id=? AND is_official=0",
 			title, subject, chapter, tagsJSON, req.ID, grant.owner,
 		); err != nil {
 			return nil, err
 		}
-		return map[string]any{
+		return finish(assistantMapDraft{title, subject, chapter, tags, curData}, map[string]any{
 			"id":        req.ID,
 			"title":     title,
 			"subject":   subject,
@@ -754,16 +801,15 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 			"tags":      tags,
 			"nodeCount": countMindMapNodes(curData),
 			"url":       fmt.Sprintf("/mind-map/%d", req.ID),
-			"mutated":   true,
-		}, nil
+		})
 	}
 
 	nextData, meta, err := mmApplyDocMutation(curData, req)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx,
-		"UPDATE mind_map SET data=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND is_official=0",
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE mind_map SET data=?,updated_at=GREATEST(UTC_TIMESTAMP(3),updated_at+INTERVAL 1000 MICROSECOND) WHERE id=? AND owner_id=? AND is_official=0",
 		nextData, req.ID, grant.owner,
 	); err != nil {
 		return nil, err
@@ -772,6 +818,5 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 	meta["title"] = curTitle
 	meta["nodeCount"] = countMindMapNodes(nextData)
 	meta["url"] = fmt.Sprintf("/mind-map/%d", req.ID)
-	meta["mutated"] = true
-	return meta, nil
+	return finish(assistantMapDraft{curTitle, curSubject, curChapter, unmarshalMindMapTags(curTagsRaw), nextData}, meta)
 }

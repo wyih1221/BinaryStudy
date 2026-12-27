@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 )
 
 type coachTarget struct {
@@ -88,6 +89,13 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 		(paper_id,subject,topic,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
 		paperID, target.Subject, target.Topic, baseline, target.Missed, target.Attempted); err != nil {
 		return nil, err
+	}
+	saved, err := readAssistantPaperState(ctx, tx, grant.owner, paper.Key)
+	if err != nil {
+		return nil, err
+	}
+	if saved.Paper.Title != paper.Title || !slices.Equal(saved.QuestionIDs, target.Questions) {
+		return nil, errors.New("复练试卷回读不一致")
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err

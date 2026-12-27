@@ -12,7 +12,7 @@ import (
 
 var assistantGatewayResources = []string{
 	"notes", "schedule", "calendar", "mindmaps", "fortune", "focus", "practice-mistakes",
-	"practice-coach", "classes", "questions", "practice", "note-list", "stats",
+	"practice-coach", "classes", "questions", "practice", "note-list", "stats", "write-receipt",
 }
 
 func captureAssistantAudit(t *testing.T) func() ([]assistantAuditEvent, string) {
