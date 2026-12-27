@@ -89,7 +89,7 @@ func auditLearningQuery(ctx context.Context, dataset string, query learningQuery
 			event.targetKey("question", query.ID, "")
 		}
 	case "practice":
-		auditAssistantOperation(ctx, query.Operation, "records", "wrongbook", "history", "papers", "paper", "attempt")
+		auditAssistantOperation(ctx, query.Operation, "records", "wrongbook", "history", "papers", "paper", "attempt", "paper_profile")
 		switch query.Operation {
 		case "history":
 			event.targetKey("question", query.ID, "")
@@ -162,6 +162,8 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 
 func queryLearningPractice(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (any, error) {
 	switch query.Operation {
+	case "paper_profile":
+		return paperProfile(ctx, tx, owner)
 	case "records", "wrongbook":
 		snapshot, err := readPractice(ctx, tx, owner)
 		if err != nil {

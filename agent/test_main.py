@@ -154,6 +154,21 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([], request.args[2])
                     self.assertIn("后进先出", request.args[1][1]["content"])
 
+    def test_note_repair_cannot_switch_targets(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        body = {**TEST_MODEL, "message": "把第一篇栈笔记改为后进先出", "activity": {"date": "2026-12-27"},
+                "noteAccess": {"port": 12345, "token": "b" * 64}}
+        first = tool_call("plan_notes", scope="active", action="edit", ids=[1], body="先进先出")
+        issues = [{"location": "正文", "basis": "栈的顺序错误", "fix": "后进先出"}]
+        repair = {"content": json.dumps({"verdict": "需修正", "issues": issues})}
+        passed = {"content": json.dumps({"verdict": "通过", "issues": []})}
+        for target in (1, 2):
+            revised = tool_call("plan_notes", scope="active", action="edit", ids=[target], body="后进先出")
+            with patch("main.complete", side_effect=[first, repair, revised, passed]) as model:
+                result = client.post("/v7/run", json=body).json()
+                self.assertEqual(target == 1, "notePlan" in result)
+                self.assertEqual(4 if target == 1 else 3, model.await_count)
+
     async def test_lost_receipt_only_queries_status(self):
         from main import gateway_data
         for status in (200, 404):
@@ -371,6 +386,99 @@ def parse_sse(text: str) -> list[tuple[str, dict]]:
         if event_name and data_line:
             events.append((event_name, json.loads(data_line)))
     return events
+
+
+class PaperRecoveryTest(unittest.TestCase):
+    task = "综合我全部的答题历史与错题记录，给我量身定制5套试卷"
+
+    variants = ["exam-2016-01", "exam-2016-02", "exam-2023-02", "exam-2024-01", "exam-2026-02", "exam-2027-01"]
+
+    def setUp(self):
+        self.profile = {
+            "history": {"exam-2021-01": {"attempts": 4, "wrong": 2, "saved": True, "ungraded": 0}},
+            "catalog": {qid: {"subject": "数据结构", "topics": ["链表"]}
+                        for qid in ["exam-2021-01", *self.variants]},
+        }
+
+    def papers(self, start, count=5):
+        return tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": f"链表训练 {i+1}", "questionIds": [self.variants[(i+start-1) % len(self.variants)]]}
+            for i in range(count)])
+
+    def run_case(self, endpoint, actions, verdicts):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        body = {**TEST_MODEL, "message": self.task, "activity": {"date": "2026-12-27"},
+                "noteAccess": {"port": 12345, "token": "b" * 64}}
+        self.reviews = []
+
+        def model(key, messages, tools, **kwargs):
+            if tools:
+                return actions.pop(0)
+            self.reviews.append(json.loads(messages[-1]["content"]))
+            verdict = verdicts.pop(0)
+            issues = [] if verdict == "通过" else [{"location": "卷一", "basis": "exam-2021-01", "fix": "检查选题"}]
+            return {"content": json.dumps({"verdict": verdict, "issues": issues})}
+
+        async def stream(*args, **kwargs):
+            yield "delta", "未核实的草稿 exam-2021-01"
+            yield "message", model(*args, **kwargs)
+
+        with patch("main.complete", side_effect=model), patch("main.complete_stream", stream), \
+                patch("main.gateway_data", side_effect=[self.profile, {"items": [{"id": "exam-2027-01"}]}]) as gateway:
+            response = client.post("/v7/" + endpoint, json=body)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual({"operation": "paper_profile"}, gateway.call_args_list[0].args[2])
+            self.assertNotIn("exam-2021-01", response.text)
+            if endpoint == "stream":
+                event, result = parse_sse(response.text)[-1]
+                self.assertEqual("done", event, result)
+                return result
+            return response.json()
+
+    def test_recheck_variants(self):
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1), self.papers(2)], ["需修正", "通过"])
+            self.assertEqual(5, len(result["paperWrites"]))
+            self.assertEqual(["exam-2016-02"], result["paperWrites"][0]["questionIds"])
+            self.assertEqual(2, len(self.reviews))
+            self.assertEqual(4, self.reviews[1]["profile"]["作答次数"])
+            self.assertNotIn("exam-2021-01", self.reviews[1]["selected"])
+            self.assertEqual(["warning", "done"], [p["status"] for p in result["processSteps"] if p["tool"] == "write"])
+
+    def test_research_and_count(self):
+        query = tool_call("query_questions", operation="list", scope="official")
+        result = self.run_case("stream", [self.papers(1, 4), self.papers(1), query, self.papers(2)], ["证据不足", "通过"])
+        self.assertEqual(5, len(result["paperWrites"]))
+        self.assertEqual(1, sum(s["tool"] == "research" for s in result["processSteps"]))
+
+    def test_no_unsafe_or_repeated_retries(self):
+        for actions, verdicts in [
+            ([self.papers(1), self.papers(1)], ["需修正"]),
+            ([self.papers(1), tool_call("mutate_focus", action="create")], ["需修正"]),
+            ([self.papers(1)], ["禁止"]), ([self.papers(1)], ["需澄清"]),
+            ([self.papers(1), {"content": "已保存"}], ["需修正"]),
+            ([self.papers(i) for i in range(1, 5)], ["需修正"] * 4),
+        ]:
+            result = self.run_case("run", actions, verdicts)
+            self.assertNotIn("paperWrites", result)
+            self.assertIn("未提交", result["message"])
+        self.profile["history"] = {}
+        self.assertIn("没有可用", self.run_case("stream", [], [])["message"])
+
+    def test_same_draft_can_be_verified_after_research(self):
+        query = tool_call("query_questions", operation="list", scope="official")
+        result = self.run_case("run", [self.papers(1), query, self.papers(1)], ["证据不足", "通过"])
+        self.assertEqual(5, len(result["paperWrites"]))
+        self.assertIn("exam-2027-01", str(self.reviews[-1]["evidence"]))
+
+    def test_only_authorized_targets_and_time_budget(self):
+        from main import personal_papers
+        self.assertFalse(personal_papers("列出试卷里的错题"))
+        self.assertFalse(personal_papers("根据错题分析，不要组卷"))
+        with patch("main.CHAT_SECONDS", 10):
+            self.assertIn("时间不足", self.run_case("run", [self.papers(1)], ["需修正"])["message"])
+        query = tool_call("query_questions", operation="list", scope="custom")
+        self.assertNotIn("paperWrites", self.run_case("stream", [self.papers(1), query], ["证据不足"]))
 
 
 class StreamTest(unittest.TestCase):

@@ -47,6 +47,20 @@ func TestAssistantStudyPeriod(t *testing.T) {
 	if total != 6 || len(items) != 5 || items[0].ID != "exam-2009-01" {
 		t.Fatalf("wrong period or owner: total %d, samples %d", total, len(items))
 	}
+	if _, err := db.Exec("INSERT INTO wrong_book(user_id,question_id,chosen,created_at) VALUES (?,'exam-2009-10','A',UTC_TIMESTAMP(3))", owner); err != nil {
+		t.Fatal(err)
+	}
+	result, err = queryAssistantLearning(t.Context(), db, &assistantNoteGrant{owner: owner},
+		"practice", io.NopCloser(strings.NewReader(`{"operation":"paper_profile"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := result.(*assistantPaperProfile)
+	if h := p.History; len(h) != 10 || h["exam-2009-01"].Attempts != 2 || h["exam-2009-01"].Wrong != 2 ||
+		h["exam-2009-09"].Wrong != 0 || !h["exam-2009-10"].Saved || h["exam-2009-10"].Attempts != 0 ||
+		p.Catalog["exam-2009-01"] == nil {
+		t.Fatalf("unexpected personal paper data: %+v", h)
+	}
 }
 
 func TestAssistantNoteDeliveryStatus(t *testing.T) {
