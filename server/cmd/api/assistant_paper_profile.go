@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 type paperHistory struct {
@@ -20,11 +21,12 @@ type profileQuestion struct {
 type assistantPaperProfile struct {
 	History map[string]*paperHistory    `json:"history"`
 	Catalog map[string]*profileQuestion `json:"catalog"`
+	Recent  []string                    `json:"recent,omitempty"`
 }
 
 // Count every visible practice attempt once, before joining questions to their topics.
 func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaperProfile, error) {
-	p := &assistantPaperProfile{map[string]*paperHistory{}, map[string]*profileQuestion{}}
+	p := &assistantPaperProfile{History: map[string]*paperHistory{}, Catalog: map[string]*profileQuestion{}}
 	history := func(id string) *paperHistory {
 		if p.History[id] == nil {
 			p.History[id] = &paperHistory{}
@@ -103,6 +105,26 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 	}
 	for _, event := range events {
 		history(event.questionID).Saved = true
+	}
+	// Prefer new questions without counting a saved paper as an attempt.
+	rows, err = tx.QueryContext(ctx, "SELECT question_ids FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 10", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var ids []string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return nil, err
+		}
+		p.Recent = append(p.Recent, ids...)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT d.question_id,d.subject,t.topic FROM practice_question_detail d
 		LEFT JOIN practice_question_topic t ON t.question_id=d.question_id WHERE `+catalogScope+" ORDER BY d.question_id,t.topic")

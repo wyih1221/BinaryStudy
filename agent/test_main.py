@@ -204,6 +204,59 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                     raise httpx.RemoteProtocolError("partial response")
         self.assertEqual([data, data], requests)
 
+    async def test_incomplete_stream_never_delivers_partial_tool_calls(self):
+        from main import complete_stream
+        chunks = json.dumps({"choices": [{"delta": tool_call("plan_practice_papers", operations=[])}]})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, text="data: " + chunks + "\n\n")))
+        output = []
+        with patch("main.httpx.AsyncClient", return_value=client), self.assertRaises(HTTPException) as error:
+            async for item in complete_stream("test", [], [], model="test", base_url=TEST_MODEL["baseUrl"]):
+                output.append(item)
+        self.assertEqual("interrupted", error.exception.detail["failure"])
+        self.assertEqual([], output)
+
+    async def test_failed_request_logs_stage_and_time_without_payload(self):
+        from main import complete
+
+        class BrokenBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"choices":['
+                raise httpx.RemoteProtocolError("private error")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, stream=BrokenBody())))
+        with patch("main.httpx.AsyncClient", return_value=client), self.assertLogs("main", level="WARNING") as logs:
+            with self.assertRaises(HTTPException):
+                await complete("private key", [{"role": "user", "content": "private question"}], [],
+                               model="test", base_url=TEST_MODEL["baseUrl"], review_id="review.1")
+        entry = " ".join(logs.output)
+        self.assertNotIn("private", entry)
+        for label in ("id=", "attempt=1", "headers_ms=", "read_ms=", "RemoteProtocolError", "http=200"):
+            self.assertIn(label, entry)
+
+    async def test_model_failure_stage_excludes_request_data(self):
+        from main import complete
+
+        class BrokenBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'{"choices":['
+                raise httpx.ReadTimeout("hidden")
+
+        for failure, want in [(httpx.ReadTimeout("hidden"), "headers_timeout"),
+                              (httpx.ConnectTimeout("hidden"), "connect_timeout"),
+                              (httpx.RemoteProtocolError("hidden"), "disconnected"),
+                              (httpx.Response(200, stream=BrokenBody()), "read_timeout"),
+                              (httpx.Response(200, json={"choices": []}), "invalid_response")]:
+            def respond(request):
+                if isinstance(failure, Exception):
+                    raise failure
+                return failure
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+            with patch("main.httpx.AsyncClient", return_value=client), self.assertRaises(HTTPException) as error:
+                await complete("secret", [], [], model="test", base_url=TEST_MODEL["baseUrl"], review_id="review.1")
+            self.assertEqual({"failure": want}, error.exception.detail)
+
     async def test_lost_receipt_only_queries_status(self):
         from main import gateway_data
         for status in (200, 404):
@@ -440,17 +493,29 @@ class PaperRecoveryTest(unittest.TestCase):
             {"operation": "create", "title": f"链表训练 {i+1}", "questionIds": [self.variants[(i+start-1) % len(self.variants)]]}
             for i in range(count)])
 
-    def run_case(self, endpoint, actions, verdicts, *, empty_query=False):
+    def run_case(self, endpoint, actions, verdicts, *, empty_query=False, need_title=False, image_detail=False):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         body = {**TEST_MODEL, "message": self.task, "activity": {"date": "2026-12-27"},
+                "needTitle": need_title, "supportsVision": not image_detail,
                 "noteAccess": {"port": 12345, "token": "b" * 64}}
         self.reviews = []
+        self.events = []
+        self.repair_drafts = []
+        self.offered = []
 
         def model(key, messages, tools, **kwargs):
             if tools:
+                self.offered.append([t["function"]["name"] for t in tools])
+                self.last_draft_input = messages[-1]["content"]
+                if messages[-1]["role"] == "tool" and messages[-2]["tool_calls"][0]["function"]["name"] == "plan_practice_papers":
+                    self.repair_drafts.append(json.loads(messages[-2]["tool_calls"][0]["function"]["arguments"])["operations"])
                 return actions.pop(0)
             self.reviews.append(json.loads(messages[-1]["content"]))
             verdict = verdicts.pop(0)
+            if isinstance(verdict, Exception):
+                raise verdict
+            if isinstance(verdict, dict):
+                return verdict
             issues = [] if verdict == "通过" else [{"location": "卷一", "basis": "exam-2021-01", "fix": "检查选题"}]
             return {"content": json.dumps({"verdict": verdict, "issues": issues})}
 
@@ -461,18 +526,210 @@ class PaperRecoveryTest(unittest.TestCase):
         responses = [self.profile]
         if empty_query:
             responses.append({"items": []})
-        responses.append({"items": [{"id": "exam-2027-01"}]})
+        if image_detail:
+            responses.append({"stem": "根据图示", "contextImages": [{"name": "图", "dataUrl": "data:image/png;base64,YQ=="}]})
+        else:
+            responses.append({"items": [{"id": "exam-2027-01"}]})
         with patch("main.complete", side_effect=model), patch("main.complete_stream", stream), \
                 patch("main.gateway_data", side_effect=responses) as gateway:
             response = client.post("/v7/" + endpoint, json=body)
+            self.lookup_count = gateway.call_count
             self.assertEqual(200, response.status_code)
             self.assertEqual({"operation": "paper_profile"}, gateway.call_args_list[0].args[2])
             self.assertNotIn("exam-2021-01", response.text)
             if endpoint == "stream":
-                event, result = parse_sse(response.text)[-1]
+                self.events = parse_sse(response.text)
+                event, result = self.events[-1]
                 self.assertEqual("done", event, result)
                 return result
             return response.json()
+
+    def test_enough_profile_candidates_do_not_require_reading_question_images(self):
+        query = tool_call("query_questions", operation="detail", scope="official", id=self.variants[0])
+        for endpoint in ("stream", "run"):
+            self.task = "综合全部错题定制一套试卷"
+            result = self.run_case(endpoint, [query, self.papers(1, 1)], ["通过"], image_detail=True)
+            self.assertEqual(1, self.lookup_count)
+            self.assertEqual(["plan_practice_papers"], self.offered[0])
+            self.assertIn("paperWrites", result)
+            self.task += "，根据题目图示选题"
+            result = self.run_case(endpoint, [query, self.papers(1, 1)], [], image_detail=True)
+            self.assertEqual(2, self.lookup_count)
+            self.assertIn("query_questions", self.offered[0])
+            self.assertNotIn("paperWrites", result)
+            self.assertIn("资料不完整", result["message"])
+
+    def test_personal_papers_do_not_wait_for_an_extra_title_request(self):
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1)], ["通过"], need_title=True)
+            self.assertIn("5套试卷", result["title"])
+            self.assertEqual(1, len(self.reviews))
+
+    def test_stream_preview_time_excludes_review_client_setup(self):
+        import time
+        with patch("main.time", wraps=time) as clock:
+            clock.monotonic.return_value = 100
+
+            async def review(state, proposal, progress):
+                progress({"kind": "phase", "tool": "write", "label": "正在审查", "status": "running"})
+                clock.monotonic.return_value += 2
+
+            with patch("main.review_write", review):
+                result = self.run_case("stream", [self.papers(1)], [])
+            steps = {s["tool"]: s for s in result["processSteps"]}
+            self.assertEqual(1, steps["plan_practice_papers"]["durationMs"])
+            self.assertEqual(2000, steps["write"]["durationMs"])
+
+    def test_only_review_retries_with_original_proposal(self):
+        for endpoint in ("run", "stream"):
+            for failure in (TimeoutError(), HTTPException(502, {"upstreamStatus": 503}),
+                            {"content": "{"}, {"content": "", "truncated": True}):
+                with self.subTest(endpoint=endpoint, failure=failure):
+                    result = self.run_case(endpoint, [self.papers(1)], [failure, "通过"])
+                    self.assertEqual(5, len(result["paperWrites"]))
+                    self.assertEqual(2, len(self.reviews))
+                    self.assertEqual(self.reviews[0]["proposal"], self.reviews[1]["proposal"])
+                    self.assertEqual(1, sum("将重试审查" in s["label"] for s in result["processSteps"]))
+                    if endpoint == "stream":
+                        running = [s["label"] for ev, s in self.events if ev == "process" and s["status"] == "running"]
+                        self.assertTrue(any("审查" in label for label in running))
+                        self.assertTrue(any("重试" in label for label in running))
+
+    def test_review_failures_remain_blocked_and_distinct(self):
+        for failures, expected in [
+            ([TimeoutError(), TimeoutError()], "超时"),
+            ([HTTPException(502, {"upstreamStatus": 401})], "401"),
+            ([HTTPException(502, {"upstreamStatus": 429})], "429"),
+            ([{"content": "invalid"}] * 2, "格式"),
+            ([HTTPException(502, {"failure": "interrupted"})] * 2, "中断"),
+        ]:
+            count = len(failures)
+            result = self.run_case("stream", [self.papers(1)], failures)
+            self.assertNotIn("paperWrites", result)
+            self.assertIn(expected, result["message"])
+            self.assertEqual(count, len(self.reviews))
+            last = result["processSteps"][-1]
+            self.assertEqual("blocked", last["status"])
+            self.assertIn(expected, last["label"])
+            self.assertIn("durationMs", last)
+
+    def test_specific_repair_reason_and_change_are_visible(self):
+        issue = {"location": "第1卷第3题", "basis": "标题与选题不符 exam-2021-01", "fix": "调整标题"}
+        verdict = {"content": json.dumps({"verdict": "需修正", "issues": [issue]})}
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1), self.papers(2)], [verdict, "通过"])
+            labels = [s["label"] for s in result["processSteps"]]
+            self.assertTrue(any("标题" in s and "第1卷第3题" in s for s in labels), labels)
+            self.assertTrue(any("换题" in s and "第1卷" in s for s in labels), labels)
+            self.assertIn("复查通过", labels[-1])
+
+    def test_repair_uses_the_actual_reviewed_papers(self):
+        self.profile["recent"] = [self.variants[0]]
+        for endpoint in ("run", "stream"):
+            first = self.papers(1)
+            self.run_case(endpoint, [first, self.papers(2)], ["需修正", "通过"])
+            self.assertEqual(self.reviews[0]["proposal"]["paperWrites"], self.repair_drafts[0])
+
+    def test_repair_reason_uses_the_finding_before_its_suggested_fix(self):
+        issue = {"location": "第3卷第2题", "basis": "跨卷重复", "fix": "换题并同步更新标题"}
+        verdict = {"content": json.dumps({"verdict": "需修正", "issues": [issue]})}
+        result = self.run_case("stream", [self.papers(1), self.papers(2)], [verdict, "通过"])
+        self.assertIn("第3卷第2题 题目重复", str(result["processSteps"]))
+
+    def test_repeated_draft_can_replan_once_with_question_level_evidence(self):
+        self.profile["catalog"][self.variants[1]]["topics"].append("顺序表")
+        issue = {"location": "第2卷第1题", "basis": "试卷标题遗漏考点", "fix": "请核实知识点"}
+        rejected = {"content": json.dumps({"verdict": "需修正", "issues": [issue]})}
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1), self.papers(1), self.papers(2)], [rejected, "通过"])
+            self.assertEqual(5, len(result["paperWrites"]))
+            self.assertEqual(2, len(self.reviews))
+            self.assertIn("顺序表", self.last_draft_input)
+            self.assertEqual(1, sum(s["tool"] == "replan" for s in result["processSteps"]))
+            result = self.run_case(endpoint, [self.papers(1)] * 3, [rejected])
+            self.assertNotIn("paperWrites", result)
+            self.assertIn("方案重复", result["message"])
+            self.assertEqual(1, len(self.reviews))
+
+    def test_title_only_repair_is_not_undone_before_recheck(self):
+        self.task = "根据错题定制一套试卷"
+        self.profile["catalog"][self.variants[0]]["topics"].append("顺序表")
+        title = "链表与顺序表对比训练"
+        edited = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": title, "questionIds": [self.variants[0]]}])
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1, 1), edited], ["需修正", "通过"])
+            self.assertEqual(2, len(self.reviews))
+            self.assertEqual(title, self.reviews[1]["proposal"]["paperWrites"][0]["title"])
+            self.assertEqual(title, result["paperWrites"][0]["title"])
+            self.assertIn("第1卷调整标题", str(result["processSteps"]))
+
+    def test_short_practice_does_not_turn_into_long_mistitled_papers(self):
+        self.task = "根据错题定制一套试卷"
+        proposal = {"operation": "create", "title": "链表、堆与排序专项", "questionIds": self.variants}
+        call = tool_call("plan_practice_papers", operations=[proposal])
+        paper = self.run_case("run", [call], ["通过"])["paperWrites"][0]
+        self.assertNotIn("排序", paper["title"])
+        self.assertEqual(5, len(paper["questionIds"]))
+        self.task += "，每套6题"
+        self.assertEqual(6, len(self.run_case("run", [call], ["通过"])["paperWrites"][0]["questionIds"]))
+
+    def test_ungraded_or_correct_only_data_cannot_establish_weakness(self):
+        for ungraded in (0, 1):
+            self.profile["history"]["exam-2021-01"].update(wrong=0, saved=False, ungraded=ungraded)
+            result = self.run_case("stream", [self.papers(1)], ["通过"])
+            self.assertNotIn("paperWrites", result)
+            self.assertIn("薄弱", result["message"])
+            self.assertEqual([], self.reviews)
+
+    def test_personal_selection_repairs_mistitled_irrelevant_and_reused_questions(self):
+        self.profile["recent"] = [self.variants[0]]
+        self.profile["catalog"]["right"] = {"subject": "数据结构", "topics": ["堆的概念"]}
+        self.profile["history"]["right"] = {"wrong": 0, "attempts": 1, "saved": False, "ungraded": 0}
+        self.profile["catalog"]["other"] = {"subject": "操作系统", "topics": ["链表"]}
+        self.profile["catalog"]["untagged"] = {"subject": "数据结构", "topics": []}
+        call = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "堆与排序", "questionIds": [qid]}
+            for qid in ["right", "other", "untagged", self.variants[0], self.variants[0]]])
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [call], ["通过"])
+            papers = result["paperWrites"]
+            self.assertEqual(papers, self.reviews[0]["proposal"]["paperWrites"])
+            self.assertEqual(set(self.variants[1:]), {p["questionIds"][0] for p in papers})
+            self.assertTrue(all("链表" in p["title"] and "堆" not in p["title"] for p in papers))
+            self.assertIn("跨卷", str(result["processSteps"]))
+
+    def test_deliberately_requested_originals_are_not_replaced(self):
+        self.task = "综合答题历史与错题记录，定制一套试卷，只用做错的原题，命名为回顾"
+        self.profile["recent"] = [self.variants[0]]
+        self.profile["history"][self.variants[0]] = {"wrong": 1, "attempts": 1, "saved": True, "ungraded": 0}
+        original = {"operation": "create", "questionIds": [self.variants[0]], "title": "回顾"}
+        result = self.run_case("stream", [tool_call("plan_practice_papers", operations=[original])], ["通过"])
+        self.assertEqual([original], result["paperWrites"])
+
+    def test_limited_pool_discloses_reuse_instead_of_adding_unrelated_questions(self):
+        self.task = "根据错题定制两套试卷"
+        self.profile["history"][self.variants[2]] = self.profile["history"].pop("exam-2021-01")
+        self.profile["catalog"] = {k: self.profile["catalog"][k] for k in self.variants[:3]}
+        self.profile["catalog"]["other"] = {"subject": "数据结构", "topics": ["堆"]}
+        operations = [{"operation": "create", "title": "练习", "questionIds": ids} for ids in [
+            self.variants[:2], [self.variants[2], "other"]]]
+        result = self.run_case("stream", [tool_call("plan_practice_papers", operations=operations)], ["通过"])
+        self.assertNotIn("other", self.reviews[0]["selected"])
+        self.assertIn("跨卷复用 1 题", str(result["processSteps"]))
+
+    def test_all_history_balances_missing_subjects_without_overriding_focus(self):
+        self.profile["history"]["missed"] = {"attempts": 1, "wrong": 1, "saved": False, "ungraded": 0}
+        for key in ("missed", "fresh"):
+            self.profile["catalog"][key] = {"subject": "操作系统", "topics": ["进程状态"]}
+        result = self.run_case("stream", [self.papers(1)], ["通过"])
+        ids = [q for paper in result["paperWrites"] for q in paper["questionIds"]]
+        self.assertIn("fresh", ids)
+        self.assertNotIn("missed", ids)
+        self.assertIn("操作系统", str(result["processSteps"]))
+        self.task = "综合全部错题记录定制5套数据结构试卷"
+        result = self.run_case("stream", [self.papers(1)], ["通过"])
+        self.assertNotIn("操作系统", str(result["paperWrites"]))
 
     def test_missing_action_then_repair_or_research(self):
         missing = {"content": "已保存"}

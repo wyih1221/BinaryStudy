@@ -63,6 +63,51 @@ func TestAssistantStudyPeriod(t *testing.T) {
 	}
 }
 
+func TestPersonalPaperCatalog(t *testing.T) {
+	db := isolatedDB(t)
+	owner, other := fixtureUser(t, db), fixtureUser(t, db)
+	for _, user := range []int64{owner, other} {
+		number := 1
+		if user == other {
+			number = 2
+		}
+		if _, err := db.Exec("INSERT INTO practice_paper(user_id,title,question_ids) VALUES (?, 'fixture', JSON_ARRAY(?))",
+			user, "exam-2009-0"+strconv.Itoa(number)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := queryAssistantLearning(t.Context(), db, &assistantNoteGrant{owner: owner},
+		"practice", io.NopCloser(strings.NewReader(`{"operation":"paper_profile"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := result.(*assistantPaperProfile)
+	for id, q := range p.Catalog {
+		if len(q.Topics) == 0 {
+			t.Fatalf("%s has no topics", id)
+		}
+	}
+	for id, want := range map[string][2]string{
+		"exam-2009-01": {"数据结构", "队列"},
+		"exam-2009-11": {"计算机组成原理", "计算机体系结构"},
+		"exam-2009-41": {"数据结构", "最短路径"},
+		"exam-2009-42": {"数据结构", "链表"},
+		"exam-2009-44": {"计算机组成原理", "数据通路"},
+		"exam-2014-43": {"计算机网络", "路由表"},
+		"exam-2016-41": {"计算机网络", "TCP滑动窗口"},
+		"exam-2019-43": {"操作系统", "信号量"},
+		"exam-2019-46": {"计算机组成原理", "cache映射方式"},
+		"exam-2025-42": {"数据结构", "关键路径"},
+	} {
+		if q := p.Catalog[id]; q == nil || q.Subject != want[0] || !slices.Contains(q.Topics, want[1]) {
+			t.Fatalf("incorrect classification of %s: %+v", id, q)
+		}
+	}
+	if !slices.Equal(p.Recent, []string{"exam-2009-01"}) || len(p.History) != 0 {
+		t.Fatalf("recent papers must be owner-scoped and separate from attempts: %+v", p.Recent)
+	}
+}
+
 func TestAssistantNoteDeliveryStatus(t *testing.T) {
 	db := isolatedDB(t)
 	for _, auto := range []bool{false, true} {

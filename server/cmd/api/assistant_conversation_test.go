@@ -1,10 +1,40 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestAssistantServiceFailure(t *testing.T) {
+	for err, want := range map[error]string{
+		fmt.Errorf("private: %w", context.DeadlineExceeded): "超时",
+		io.ErrUnexpectedEOF:   "中断",
+		io.EOF:                "中断",
+		fmt.Errorf("private"): "服务连接失败",
+	} {
+		if msg := assistantTransportMessage(err); !strings.Contains(msg, want) || strings.Contains(msg, "private") {
+			t.Fatalf("unexpected transport message: %s", msg)
+		}
+	}
+}
+
+func TestAssistantFailureReasons(t *testing.T) {
+	for cause, want := range map[string]string{
+		"connect_timeout": "连接模型服务超时", "headers_timeout": "响应头超时",
+		"read_timeout": "读取模型响应超时", "disconnected": "响应头前",
+		"interrupted": "中断", "invalid_response": "格式",
+	} {
+		res := &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader(
+			`{"detail":{"failure":"` + cause + `","private":"hidden"}}`))}
+		if msg := assistantErrorMessage(res, "provider"); !strings.Contains(msg, want) || strings.Contains(msg, "hidden") {
+			t.Fatalf("%s: %s", cause, msg)
+		}
+	}
+}
 
 func TestNormalizeConversationTitle(t *testing.T) {
 	title, ok := normalizeConversationTitle("  新对话标题  ")

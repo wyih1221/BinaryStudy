@@ -477,7 +477,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		res, err := client.Do(req)
 		if err != nil {
-			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
+			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: assistantTransportMessage(err)})
 			return
 		}
 		defer res.Body.Close()
@@ -543,10 +543,9 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		res, err := streamClient.Do(req)
 		if err != nil {
-			if ctx.Err() != nil {
-				return
+			if c.Request.Context().Err() == nil {
+				c.JSON(http.StatusBadGateway, response{Code: 50201, Message: assistantTransportMessage(err)})
 			}
-			c.JSON(http.StatusBadGateway, response{Code: 50201, Message: "助手服务连接失败，请检查 Agent 是否已启动"})
 			return
 		}
 		defer res.Body.Close()
@@ -603,13 +602,11 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {
-					Status int `json:"status"`
-					Detail struct {
-						UpstreamStatus int `json:"upstreamStatus"`
-					} `json:"detail"`
+					Status int                 `json:"status"`
+					Detail assistantModelError `json:"detail"`
 				}
 				_ = json.Unmarshal(eventData, &payload)
-				writeError(mapAssistantErrorStatus(payload.Status, payload.Detail.UpstreamStatus, prep.providerName))
+				writeError(payload.Detail.message(payload.Status, prep.providerName))
 				return
 			case "done":
 				var reply assistantReply
@@ -635,8 +632,23 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return
 			}
 		}
+		if ctx.Err() == context.DeadlineExceeded {
+			writeError("助手执行超时，请先核对会话再重试")
+		} else if c.Request.Context().Err() == nil {
+			writeError("助手响应中断，未收到最终结果，请先核对会话再重试")
+		}
 	})
 	return nil
+}
+
+func assistantTransportMessage(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "等待助手服务响应超时，请先核对会话再重试"
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return "助手服务连接中断，请先核对会话再重试"
+	}
+	return "助手服务连接失败，请检查 Agent 是否已启动"
 }
 
 func parseSSEBlock(lines []string) (string, []byte) {
@@ -680,17 +692,44 @@ func mapAssistantErrorStatus(statusCode, upstreamStatus int, providerName string
 	return "模型连接失败或响应无效，请稍后重试"
 }
 
+type assistantModelError struct {
+	UpstreamStatus int    `json:"upstreamStatus"`
+	Failure        string `json:"failure"`
+}
+
+func (e assistantModelError) message(status int, provider string) string {
+	if status == http.StatusGatewayTimeout && e.UpstreamStatus == 0 {
+		return "助手执行超过时间限制，请缩小任务范围后重试"
+	}
+	switch e.Failure {
+	case "connect_timeout":
+		return "连接模型服务超时"
+	case "write_timeout":
+		return "向模型服务发送请求超时"
+	case "headers_timeout":
+		return "等待模型响应头超时"
+	case "read_timeout":
+		return "读取模型响应超时"
+	case "timeout":
+		return "模型请求超时"
+	case "connection":
+		return "无法连接模型服务，请检查网络和模型地址"
+	case "disconnected":
+		return "收到响应头前模型连接已断开"
+	case "interrupted":
+		return "模型响应中断，未收到完整结果"
+	case "invalid_response":
+		return "模型返回的数据格式无效"
+	}
+	return mapAssistantErrorStatus(status, e.UpstreamStatus, provider)
+}
+
 func assistantErrorMessage(res *http.Response, providerName string) string {
 	var payload struct {
-		Detail struct {
-			UpstreamStatus int `json:"upstreamStatus"`
-		} `json:"detail"`
+		Detail assistantModelError `json:"detail"`
 	}
-	var upstream int
-	if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&payload); err == nil {
-		upstream = payload.Detail.UpstreamStatus
-	}
-	return mapAssistantErrorStatus(res.StatusCode, upstream, providerName)
+	_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&payload)
+	return payload.Detail.message(res.StatusCode, providerName)
 }
 
 func readAssistantActivity(ctx context.Context, db *sql.DB, owner int64, now time.Time) (assistantActivity, error) {
