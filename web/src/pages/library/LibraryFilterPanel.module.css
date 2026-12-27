@@ -63,6 +63,11 @@
 .subjectSlider {
   max-width: 100%;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.subjectSlider::-webkit-scrollbar {
+  display: none;
 }
 
 .subjectSlider > button {
@@ -448,7 +453,7 @@
   }
 
   .subjectSlider > button {
-    padding-inline: 4px;
+    padding-inline: 3px;
   }
 
   .comboBtn {
