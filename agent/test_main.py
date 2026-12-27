@@ -961,11 +961,12 @@ class StreamTest(unittest.TestCase):
             if calls:
                 return calls.pop(0)
             reads = [json.loads(m["content"])["notesRead"] for m in messages if m["role"] == "tool"]
-            self.assertEqual(reads, [2, 3, 3])
+            self.assertEqual(reads, [2, 3])
             return {"content": "已汇总"}
 
-        with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
+        with patch("main.gateway_data", side_effect=gateway) as lookup, patch("main.complete", side_effect=reply):
             self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
+        self.assertEqual(3, lookup.await_count)
 
     def test_calendar_almanac_switch_keeps_notes(self):
         for flags in ((False, True, True), (True, False, True)):
@@ -1461,6 +1462,118 @@ class StreamTest(unittest.TestCase):
                 ] if supports_vision else "看看这张图"
                 self.assertEqual({"role": "user", "content": expected}, captured[-3])
 
+    def test_context_switch_and_separate_review_budget(self):
+        ref = {"kind": "mistake", "id": "q2", "title": "新题", "content": "本题公共材料"}
+        task = {**self.input, "message": "详细解析这道新题", "references": [ref, ref],
+                "memory": "私人记忆", "summary": "旧题摘要", "contextWindow": 4096, "maxOutputTokens": 1024,
+                "history": [{"role": "user", "content": "旧题干"}, {"role": "assistant", "content": "旧答案" * 4000}]}
+        for path in ("/v7/run", "/v7/stream"):
+            for size in (1, 4000):
+                requests = []
+
+                async def reply(key, messages, tools, **kwargs):
+                    requests.append(messages)
+                    if len(requests) == 1:
+                        return {"content": "新解答" * size}
+                    return {"content": '{"verdict":"通过","issues":[]}'}
+
+                async def stream(*args, **kwargs):
+                    yield "message", await reply(*args, **kwargs)
+
+                with patch("main.complete", side_effect=reply), patch("main.complete_stream", side_effect=stream):
+                    response = self.client.post(path, json=task)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(2 if size == 1 else 1, len(requests))
+                for messages in requests:
+                    self.assertNotIn("旧", str(messages))
+                    self.assertNotIn("私人记忆", str(messages))
+                    self.assertEqual(1, str(messages).count("本题公共材料"))
+                self.assertEqual(size > 1, "审查窗口" in response.text)
+            with patch("main.complete") as model, patch("main.complete_stream") as stream:
+                response = self.client.post(path, json={**task, "references": [{**ref, "content": "长" * 9000}]})
+            self.assertIn("上下文窗口", response.text)
+            model.assert_not_called()
+            stream.assert_not_called()
+
+    def test_relevant_history_is_selected_as_complete_turns(self):
+        history = []
+        for subject in ("无关内容", "TCP窗口", "TCP窗口", "较近话题", "最新话题"):
+            history.extend([{"role": "user", "content": subject}, {"role": "assistant", "content": subject + "回答"}])
+        with patch("main.complete", return_value={"content": "解释"}) as model:
+            response = self.client.post("/v7/run", json={**self.input, "message": "继续解释TCP窗口", "history": history})
+        self.assertEqual(200, response.status_code)
+        messages = model.await_args.args[1]
+        self.assertEqual(["TCP窗口", "TCP窗口回答", "较近话题", "较近话题回答", "最新话题", "最新话题回答"],
+                         [m["content"] for m in messages[1:-1]])
+
+    def test_invalid_image_and_small_window_tool_selection(self):
+        with patch("main.complete", return_value={"content": "测试"}) as model:
+            response = self.client.post("/v7/run", json={**self.input, "images": [{"dataUrl": "data:image/png;base64,??"}]})
+            self.assertIn("图片数据不完整", response.text)
+            model.assert_not_called()
+            response = self.client.post("/v7/run", json={**self.input, "message": "查今天的课表", "contextWindow": 4096})
+            self.assertEqual("测试", response.json()["message"])
+            self.assertEqual(["query_schedule"], [t["function"]["name"] for t in model.await_args.args[2]])
+
+    def test_question_images_and_material_reach_review_in_order(self):
+        images = [{"name": str(i), "dataUrl": "data:image/png;base64," + s}
+                  for i, s in enumerate(["YQ==", "Yg=="])]
+        for path in ("/v7/run", "/v7/stream"):
+            requests = []
+
+            async def reply(key, messages, tools, **kwargs):
+                requests.append(messages)
+                if len(requests) == 1:
+                    return tool_call("query_questions", operation="detail", scope="official", id="exam-2009-44")
+                self.assertTrue(kwargs["has_images"])
+                if len(requests) == 2:
+                    return {"content": "题目解析"}
+                return {"content": '{"verdict":"通过","issues":[]}'}
+
+            async def stream(*args, **kwargs):
+                yield "message", await reply(*args, **kwargs)
+
+            data = {"stem": "第 45 题公共材料及本题", "contextImages": images}
+            with patch("main.gateway_data", return_value=data), patch("main.complete", side_effect=reply), \
+                    patch("main.complete_stream", side_effect=stream):
+                response = self.client.post(path, json={**self.input, "message": "详细解析这道综合题"})
+            self.assertIn("题目解析", response.text)
+            self.assertEqual(3, len(requests))
+            for messages in requests[1:]:
+                self.assertIn(data["stem"], str(messages))
+                parts = messages[-1]["content"]
+                self.assertEqual([im["dataUrl"] for im in images], [p["image_url"]["url"] for p in parts[1:]])
+                self.assertNotIn("base64", parts[0]["text"])
+
+    def test_review_does_not_certify_partial_calendar(self):
+        for path in ("/v7/run", "/v7/stream"):
+            data = {"from": "2026-10-01", "to": "2026-10-01", "notes": [{"id": 1}],
+                    "notesHasMore": True, "notesPageCount": 2}
+            replies = iter([tool_call("query_calendar", date="2026-10-01", page=1), {"content": "已读第一页。"}])
+
+            async def stream(*args, **kwargs):
+                yield "message", next(replies)
+
+            with patch("main.gateway_data", return_value=data), patch("main.complete_stream", side_effect=stream), \
+                    patch("main.complete", side_effect=lambda *a, **kw: next(replies)):
+                response = self.client.post(path, json={**self.input, "message": "详细分析日历中的复习安排"})
+            self.assertIn("未完成审查", response.text)
+            self.assertIn("第 2 页", response.text)
+
+    def test_review_filters_unreferenced_private_evidence(self):
+        from main import review_results, RunInput
+
+        body = RunInput.model_validate({**self.input, "message": "详细分析日历"})
+        state = {"messages": []}
+        for name, data in [("read_note", {"id": 8, "body": "私人正文"}),
+                           ("query_calendar", {"notes": [{"title": "私人标题"}], "courses": ["数学"]}),
+                           ("query_questions", {"items": ["无关题目"]}),
+                           ("query_questions", {"stem": "当前题干"})]:
+            state["messages"].extend([{"role": "assistant", **tool_call(name)}, {"role": "tool", "tool_call_id": name,
+                                                       "content": json.dumps(data, ensure_ascii=False)}])
+        self.assertEqual([{"courses": ["数学"]}, {"stem": "当前题干"}],
+                         [json.loads(s) for s in review_results(state, body)])
+
     def test_study_plan_rechecks_original_task_and_repairs_once(self):
         task = "分析近 30 天错题、生成复习笔记、制定七天计划"
         source = {"period": "last30", "distinctBySubject": {"计算机网络": 1},
@@ -1828,7 +1941,8 @@ class StreamTest(unittest.TestCase):
         with patch("main.complete_stream", side_effect=step1):
             events = parse_sse(self.client.post("/v7/stream", json=payload).text)
         done = [data for name, data in events if name == "done"][-1]
-        self.assertEqual("已按纯文本处理。", done["message"])
+        self.assertTrue(done["message"].startswith("已按纯文本处理。"))
+        self.assertIn("无法核实图片内容", done["message"])
         self.assertFalse(captured.get("has_images"))
         last_user = captured["messages"][-1]
         self.assertIsInstance(last_user["content"], str)

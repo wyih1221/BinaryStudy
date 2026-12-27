@@ -44,10 +44,11 @@ type assistantProcessStep struct {
 }
 
 type assistantReference struct {
-	Kind    string `json:"kind"`
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Content string `json:"content,omitempty"`
+	ContextImages []assistantImage `json:"contextImages,omitempty"`
+	Kind          string           `json:"kind"`
+	ID            string           `json:"id"`
+	Title         string           `json:"title"`
+	Content       string           `json:"content,omitempty"`
 }
 
 type assistantImage struct {
@@ -444,6 +445,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		return nil, errAssistantConversationChanged
 	}
 
+	if reply.SummarySkipped {
+		prep.through = 0
+	}
 	if prep.through > 0 || prep.resetSummary {
 		if prep.through > 0 && (strings.TrimSpace(reply.Summary) == "" || len(reply.Summary) > 65535) {
 			return nil, errors.New("invalid conversation summary")

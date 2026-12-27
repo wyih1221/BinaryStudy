@@ -42,6 +42,7 @@ type assistantReply struct {
 	ProcessSteps     []assistantProcessStep     `json:"processSteps,omitempty"`
 	Suggestions      []string                   `json:"suggestions,omitempty"`
 	Summary          string                     `json:"summary"`
+	SummarySkipped   bool                       `json:"summarySkipped,omitempty"`
 	Title            string                     `json:"title,omitempty"`
 	Message          string                     `json:"message"`
 	Note             *diaryInput                `json:"note,omitempty"`
@@ -160,35 +161,24 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		badAccountInput(c, "单轮最多引用 10 项内容")
 		return nil, false
 	}
-	for _, ref := range input.References {
-		switch ref.Kind {
-		case "note", "mistake", "mindmap", "file":
+	references, err = resolveAssistantReferences(ctx, db, owner, version, input.References)
+	if err != nil {
+		var invalid diaryInputError
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			badAccountInput(c, "引用已失效或无权访问，请移除后重新选择")
+		case errors.As(err, &invalid):
+			badAccountInput(c, invalid.Error())
 		default:
-			badAccountInput(c, "不支持的引用类型")
-			return nil, false
+			accountFailure(c, err)
 		}
-		titleRunes := []rune(strings.TrimSpace(ref.Title))
-		if len(titleRunes) > 120 {
-			titleRunes = titleRunes[:120]
-		}
-		contentRunes := []rune(strings.TrimSpace(ref.Content))
-		if len(contentRunes) > 8000 {
-			contentRunes = contentRunes[:8000]
-		}
-		title := string(titleRunes)
-		if title == "" {
-			continue
-		}
-		references = append(references, assistantReference{
-			Kind:    ref.Kind,
-			ID:      strings.TrimSpace(ref.ID),
-			Title:   title,
-			Content: string(contentRunes),
-		})
+		return nil, false
+	}
+	for _, ref := range references {
 		referenceSummary = append(referenceSummary, assistantReference{
 			Kind:  ref.Kind,
 			ID:    strings.TrimSpace(ref.ID),
-			Title: title,
+			Title: ref.Title,
 		})
 	}
 	if input.ReplaceFromMessageID > 0 {

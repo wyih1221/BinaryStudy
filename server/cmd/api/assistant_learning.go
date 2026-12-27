@@ -146,9 +146,9 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 	switch query.Operation {
 	case "detail":
 		if year, kind, number, ok := parseLearningQuestionCode(query.ID); ok {
-			return scanCatalogQuestion(tx.QueryRowContext(ctx, catalogSelect+" WHERE d.exam_year=? AND d.exam_number=? AND (d.question_type='综合题')=?", year, number, kind == '1'))
+			return assistantQuestionDetail(tx.QueryRowContext(ctx, catalogSelect+" WHERE d.exam_year=? AND d.exam_number=? AND (d.question_type='综合题')=?", year, number, kind == '1'))
 		}
-		return scanCatalogQuestion(tx.QueryRowContext(ctx, catalogSelect+" WHERE q.id=?", query.ID))
+		return assistantQuestionDetail(tx.QueryRowContext(ctx, catalogSelect+" WHERE q.id=?", query.ID))
 	case "list":
 		favorites, err := practiceFavorites(ctx, tx, owner)
 		if err != nil {

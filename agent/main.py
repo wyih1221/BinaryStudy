@@ -1,4 +1,5 @@
 import asyncio
+import base64
 from datetime import date as dt_date, timedelta
 import json
 import logging
@@ -323,6 +324,7 @@ class ReferenceItem(BaseModel):
     id: str = ""
     title: str = Field(max_length=200)
     content: str = Field(default="", max_length=12000)
+    context_images: list[ImageItem] = Field(default_factory=list, alias="contextImages")
 
 
 class OutputModel(BaseModel):
@@ -792,6 +794,12 @@ PLAN_UTILITY = tool(
 
 
 class RunState(TypedDict, total=False):
+    current_start: int
+    compact_tools: set[str]
+    compact_active: bool
+    follow_image: bool
+    tool_images: list[ImageItem]
+    image_gap: str
     study_plan: list[dict]
     study_tools: set[str]
     pending_study_note: dict
@@ -1110,32 +1118,102 @@ def check_answer(task: str, answer: str) -> list[str]:
     return errors
 
 
+class ContextLimit(Exception):
+    pass
+
+
+def estimated_tokens(value) -> int:
+    # Provider tokenizers and image tiling differ. Never count base64 as prompt text.
+    if isinstance(value, dict) and value.get("type") == "image_url":
+        return 1536
+    if isinstance(value, dict):
+        return 4 + sum(estimated_tokens(k) + estimated_tokens(v) for k, v in value.items())
+    if isinstance(value, list):
+        return sum(estimated_tokens(v) for v in value)
+    text = str(value)
+    return 1 + (len(text.encode()) + 2) // 3
+
+
+def unique_images(images: list[ImageItem]) -> list[ImageItem]:
+    seen = set()
+    result = []
+    for image in images:
+        if image.data_url not in seen:
+            result.append(image)
+            seen.add(image.data_url)
+    return result
+
+
+def review_results(state: RunState, body: RunInput) -> list[str]:
+    calls = {}
+    results = []
+    for message in state["messages"]:
+        for call in message.get("tool_calls", []):
+            calls[call["id"]] = call["function"]["name"]
+        if message["role"] != "tool":
+            continue
+        name = calls[message["tool_call_id"]]
+        content = message["content"]
+        # Referenced notes are already included from the server-authorized snapshot.
+        if name not in {"query_questions", "review_practice_mistakes", "query_calendar", "query_schedule",
+                        "query_learning_stats", "query_practice", "query_mindmap", "today_activity", "query_focus"}:
+            continue
+        if name == "query_questions" and "items" in json.loads(content) and not re.search(r"题库|列表|列出|筛选", body.message):
+            continue
+        if name == "query_mindmap" and "导图" not in body.message:
+            continue
+        if name in {"query_focus", "today_activity", "query_learning_stats"} and not re.search(
+                r"今天|今日|专注|记录|统计|学习情况|薄弱|进度|学习计划|错题", body.message):
+            continue
+        if name in {"query_practice", "review_practice_mistakes"} and not re.search(
+                r"练习|做题|作答|试卷|错题|答错|错的题|复盘|记录", body.message):
+            continue
+        if name in {"query_calendar", "query_schedule"} and not re.search(r"日历|课表|课程|日程|安排|空闲", body.message):
+            continue
+        if name == "query_calendar":
+            calendar = json.loads(content)
+            calendar.pop("notes", None)
+            content = json.dumps(calendar, ensure_ascii=False)
+        if content not in results:
+            results.append(content)
+    return results
+
+
 async def review_answer(body: RunInput, state: RunState, answer: str, deadline: float) -> str:
+    previous = [im for m in body.history for im in m.images] if state.get("follow_image") else []
+    images = unique_images([*previous, *body.images, *state.get("tool_images", [])])
+    if state.get("image_gap") or state.get("calendar_gaps"):
+        return answer + "\n\n未完成审查，资料不全，无法核实全部结论。"
     evidence = {
         "task": body.message,
-        "references": [ref.model_dump(exclude={"id"}) for ref in body.references],
-        "draft": body.draft,
-        "results": [m["content"] for m in state["messages"] if m["role"] == "tool"],
+        "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references],
+        "results": review_results(state, body),
     }
+    if images:
+        evidence["imageOrder"] = [im.name for im in images]
+    if body.draft and "草稿" in body.message:
+        evidence["draft"] = body.draft
 
     async def ask(prompt: str, effort: str | None, **data) -> str:
         remaining = deadline - time.monotonic()
         if remaining < 3:
             raise TimeoutError
+        payload = json.dumps({**evidence, **data}, ensure_ascii=False)
         messages = [{"role": "system", "content": prompt},
-                    {"role": "user", "content": json.dumps({**evidence, **data}, ensure_ascii=False)}]
+                    {"role": "user", "content": user_content_with_images(payload, images) if images else payload}]
+        output = min(body.max_output_tokens, body.context_window // 3)
+        if estimated_tokens(messages) + output + 128 > body.context_window:
+            raise ContextLimit
         reply = await asyncio.wait_for(complete(
             state["api_key"], messages, [], model=body.model, base_url=body.base_url,
             supports_thinking=body.supports_thinking, thinking_effort=effort, deep_thinking=body.deep_thinking,
-            max_output_tokens=body.max_output_tokens,
+            max_output_tokens=output, has_images=bool(images),
         ), timeout=remaining)
         if (not isinstance(reply, dict) or reply.get("tool_calls")
                 or not isinstance(reply.get("content"), str) or not reply["content"].strip()):
             raise ValueError("Invalid review response")
         return reply["content"].strip()
 
-    if body.images:
-        return answer + "\n\n未完成审查，本轮包含图片，纯文本审查无法核实图片内容。"
     problems = []
     for attempt in range(2):
         checks = check_answer(body.message, answer)
@@ -1162,6 +1240,8 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
                 raise TimeoutError
             answer = await ask(_prompt_sections["ANSWER_REPAIR"] + MATH_FORMAT_INSTRUCTION,
                                state["thinking_effort"], answer=answer, checks=checks, issues=problems)
+        except ContextLimit:
+            return answer + "\n\n未完成审查，审查窗口无法同时容纳必要资料和完整回答，请缩小范围。"
         except (TimeoutError, HTTPException, ValueError):
             warning = "\n\n未完成审查，请核实以上内容。"
             pending = checks or problems
@@ -1448,6 +1528,10 @@ def log_tool_error(state: RunState, steps: int, reason: str, names: list, valida
 
 
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
+    if state.get("compact_active") and any(
+        call["function"]["name"] not in state["compact_tools"] for call in calls
+    ):
+        raise ContextLimit("当前窗口仅提供本轮所需的只读工具，未执行该操作。请缩小任务范围。")
     if "study_tools" in state and any(
         c.get("function", {}).get("name") not in state["study_tools"]
         or (c["function"]["name"] == "create_note" and (len(calls) != 1 or "pending_study_note" in state))
@@ -1520,19 +1604,87 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
 MAX_TOOL_ROUNDS = 12
 
 
-def calendar_notice(state: RunState) -> str:
-    return "".join(
+def context_notice(state: RunState) -> str:
+    image_notice = "\n\n" + state["image_gap"] if state.get("image_gap") else ""
+    return image_notice + "".join(
         f"\n\n{span} 的笔记尚未查全，仍需读取第 {page} 页。"
         for span, page in state.get("calendar_gaps", {}).items()
     )
 
 
+def compact_tool_turns(messages: list[dict]) -> list[dict]:
+    # Keep a batch and all its replies together. A detail supersedes a search list.
+    groups = []
+    for message in messages:
+        if message["role"] == "tool":
+            groups[-1].append(message)
+        else:
+            groups.append([message])
+    kept = []
+    seen = set()
+    detail = False
+    for group in reversed(groups):
+        calls = group[0].get("tool_calls", [])
+        if len(calls) == 1 and len(group) == 2:
+            fn = calls[0]["function"]
+            key = (fn["name"], fn["arguments"], group[1]["content"])
+            if key in seen and fn["name"] in READ_ONLY_BATCH_TOOLS:
+                continue
+            seen.add(key)
+            if fn["name"] == "query_questions":
+                result = json.loads(group[1]["content"])
+                if detail and "items" in result:
+                    continue
+                detail = detail or "stem" in result
+        kept.append(group)
+    return [message for group in reversed(kept) for message in group]
+
+
 def round_inputs(state: RunState):
+    messages = state["messages"]
     if state["steps"] < MAX_TOOL_ROUNDS:
         tools, force = _build_tools_and_force(state)
-        return state["messages"], tools, force
-    instruction = "工具调用轮次已用完。根据已有结果直接回答，说明未完成的操作。日历笔记未查完时明确报告已读条数和还有未读页，不得当作完整汇总。"
-    return [*state["messages"], {"role": "user", "content": instruction}], [], None
+    else:
+        tools, force = [], None
+        instruction = "工具调用轮次已用完。根据已有结果直接回答，说明未完成的操作。日历笔记未查完时明确报告已读条数和还有未读页，不得当作完整汇总。"
+        messages = [*messages, {"role": "user", "content": instruction}]
+    if "current_start" not in state:
+        return messages, tools, force
+    if state.get("tool_images"):
+        images = state["tool_images"]
+        labels = "\n".join(image.name for image in images)
+        messages = [*messages, {"role": "user", "content": user_content_with_images("题目图片，依次为：\n" + labels, images)}]
+    if state.get("image_gap"):
+        messages = [dict(messages[0], content=messages[0]["content"] + "\n" + state["image_gap"]), *messages[1:]]
+    start = state["current_start"]
+    current = compact_tool_turns(messages[start:]) if state["steps"] else messages[start:]
+    budget = state["context_window"] - state["max_output_tokens"] - 128
+    required = estimated_tokens(messages[0]) + estimated_tokens(current)
+    tool_cost = estimated_tokens(tools)
+    if required + tool_cost > budget and not force and "compact_tools" in state:
+        state["compact_active"] = True
+        tools = [t for t in tools if t["function"]["name"] in state["compact_tools"]]
+        tool_cost = estimated_tokens(tools)
+        compact = messages[0]["content"].replace(NOTE_SYSTEM_PROMPT, _prompt_sections["DIRECT_CONTEXT"] + MATH_FORMAT_INSTRUCTION)
+        messages = [dict(messages[0], content=compact), *messages[1:]]
+        required = estimated_tokens(messages[0]) + estimated_tokens(current)
+    if required + tool_cost > budget:
+        raise ContextLimit("当前模型的上下文窗口无法容纳本轮要求、必要资料及工具，无法完整作答。请减少引用或选择更大窗口的模型。")
+    remaining = budget - required - tool_cost
+    history = []
+    turns = []
+    for message in messages[1:start]:
+        if not turns or message["role"] == "user":
+            turns.append([])
+        turns[-1].append(message)
+    for turn in reversed(turns):
+        cost = estimated_tokens(turn)
+        if cost <= remaining:
+            history[:0] = turn
+            remaining -= cost
+        elif state["follow_image"] and any(isinstance(m["content"], list) for m in turn):
+            raise ContextLimit("当前模型窗口放不下此前引用的图片，无法核实图中信息。请重新上传需要的图片。")
+    return [messages[0], *history, *current], tools, force
 
 
 async def act(state: RunState):
@@ -1546,7 +1698,7 @@ async def act(state: RunState):
         force=force,
         model=state.get("model"),
         deep_thinking=bool(state.get("deep_thinking")),
-        has_images=bool(state.get("has_images")),
+        has_images=bool(state.get("has_images") or state.get("tool_images")),
         base_url=state.get("base_url"),
         thinking_effort=state.get("thinking_effort"),
         supports_thinking=bool(state.get("supports_thinking", True)),
@@ -1737,16 +1889,82 @@ def user_content_with_images(text: str, images: list[ImageItem]) -> list[dict]:
     ]
 
 
-async def conversation_messages(body: RunInput, prompt: str, api_key: str):
+def select_history(body: RunInput) -> bool:
+    refs = {}
+    for ref in body.references:
+        refs.setdefault((ref.kind, ref.id, ref.title, ref.content), ref)
+    body.references = list(refs.values())
+    body.images = unique_images([image for ref in body.references for image in ref.context_images] + body.images)
+    for image in body.images:
+        try:
+            if not base64.b64decode(image.data_url.partition(",")[2], validate=True):
+                raise ValueError
+        except ValueError:
+            raise ContextLimit("图片数据不完整，无法核实题图，请重新上传。") from None
+    follow_up = re.search(r"上一|上面|之前|刚才|继续|接着|前面|上个|对比|再解释|刚刚", body.message)
+    new_question = (any(ref.kind == "mistake" for ref in body.references) or body.images
+                    or re.search(r"换一?题|下一题|新题|题干[：:]|exam-\d{4}-\d+|\d{4}年.*第?\d+题", body.message))
+    if new_question and not follow_up:
+        body.history = []
+        return True
+    turns = []
+    for message in body.history:
+        if not turns or message.role == "user":
+            turns.append([])
+        turns[-1].append(message)
+    keywords = set(re.findall(r"(?=([\u4e00-\u9fff]{2}))", body.message))
+    keywords.update(re.findall(r"[a-zA-Z0-9]{2,}", body.message))
+    selected = []
+    seen = set()
+    for i, turn in enumerate(reversed(turns)):
+        key = tuple((m.role, m.content, tuple(im.data_url for im in m.images)) for m in turn)
+        if key in seen or (i >= 2 and not any(word in turn[0].content for word in keywords)):
+            continue
+        seen.add(key)
+        selected[:0] = turn
+    body.history = selected
+    return False
+
+
+def context_settings(body: RunInput, messages: list[dict]) -> dict:
+    follow_image = bool(re.search(r"(?:上[一张个]*|刚才|之前|前面|先前).{0,5}图", body.message))
+    settings = {
+        "current_start": len(messages) - 1 - bool(body.draft) - bool(body.references),
+        "follow_image": follow_image,
+        "max_output_tokens": min(body.max_output_tokens, body.context_window // 3),
+    }
+    if not re.search(r"保存|创建|新建|删除|修改|写入|添加|移除|导出|启动|组卷|更新|发布|确认", body.message):
+        scoped = {name for name, pattern in (
+            ("query_calendar", "日历|日程"), ("query_schedule", "课表|课程|有.*课"),
+            ("query_questions", r"题库|exam-\d{4}|年.*题|真题"),
+            ("query_practice", "错题本|做题记录"), ("review_practice_mistakes", "错题|答错"),
+            ("query_learning_stats", "统计|学习记录|薄弱"), ("today_activity", "今天.*学习"),
+            ("search_notes", "笔记"), ("read_note", "笔记"), ("query_mindmap", "导图"),
+        ) if re.search(pattern, body.message)}
+        if scoped or body.references or body.images or re.search(r"解释|解析|概括|推导|计算|证明|你好|谢谢|什么是", body.message):
+            settings["compact_tools"] = scoped
+    if follow_image and not any(m.images for m in body.history):
+        settings["image_gap"] = "无法读取此前的图片，相关结论无法核实。请重新上传原图。"
+    elif not body.supports_vision and (body.images or follow_image):
+        settings["image_gap"] = "当前模型不支持识图，无法核实图片内容。请改用支持识图的模型或补充文字。"
+    return settings
+
+
+async def conversation_messages(body: RunInput, prompt: str, api_key: str, *, scoped=False):
+    fresh = scoped and select_history(body)
     summary = body.summary
-    chunk_byte_limit = max(12000, min(500_000, int(body.context_window * 500_000 / 128_000)))
+    summary_output = min(body.max_output_tokens, 4096, body.context_window // 4)
     start = 0
-    while start < len(body.compact):
+    while not fresh and start < len(body.compact):
         end = start
-        size = 0
-        while end < len(body.compact) and size < chunk_byte_limit:
-            size += len(body.compact[end].content.encode()) + 16
+        remaining = body.context_window - summary_output - 256 - estimated_tokens(CONVERSATION_SUMMARY_PROMPT) - estimated_tokens(summary)
+        while end < len(body.compact):
+            remaining -= estimated_tokens(body.compact[end].content) + 8
+            if remaining < 0:
+                break
             end += 1
+        if end == start:
+            raise ContextLimit("较早的对话超出当前模型窗口，无法完整整理。请切换更大窗口的模型或新建对话。")
         result = await complete(
             api_key,
             [
@@ -1758,7 +1976,7 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str):
             model=body.model,
             base_url=body.base_url,
             supports_thinking=False,
-            max_output_tokens=min(body.max_output_tokens, 4096),
+            max_output_tokens=summary_output,
         )
         summary = result.get("content")
         if not isinstance(summary, str) or not summary.strip() or len(summary.encode()) > 65535:
@@ -1766,10 +1984,10 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str):
         start = end
 
     messages = [{"role": "system", "content": prompt}]
-    if body.agents or body.memory or summary:
+    if body.agents or (not fresh and (body.memory or summary)):
         messages[0]["content"] += PREFERENCES_PROMPT_SUFFIX
         messages.append({"role": "user", "content": json.dumps({
-            "AGENTS.md": body.agents, "MEMORY.md": body.memory, "历史摘要": summary,
+            "AGENTS.md": body.agents, "MEMORY.md": "" if fresh else body.memory, "历史摘要": "" if fresh else summary,
         }, ensure_ascii=False)})
     for item in body.history:
         content = item.content
@@ -1791,12 +2009,17 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str):
             ref_blocks.append(block)
         messages.append({"role": "user", "content": "本轮主动引用资料：\n\n" + "\n\n---\n\n".join(ref_blocks)})
     if body.images and body.supports_vision:
-        messages.append({"role": "user", "content": user_content_with_images(body.message, body.images)})
+        text = body.message
+        if any(ref.context_images for ref in body.references):
+            text += "\n图片按以下顺序提供：\n" + "\n".join(im.name for im in body.images)
+        messages.append({"role": "user", "content": user_content_with_images(text, body.images)})
     elif body.images and not body.supports_vision:
         messages[0]["content"] += NO_VISION_PROMPT_SUFFIX
         messages.append({"role": "user", "content": body.message})
     else:
         messages.append({"role": "user", "content": body.message})
+    if fresh and body.compact:
+        return messages, {"summarySkipped": True}
     return messages, ({"summary": summary} if body.compact else {})
 
 
@@ -1866,6 +2089,8 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     deadline = time.monotonic() + CHAT_SECONDS
     try:
         return await asyncio.wait_for(run_chat(body, request, authorization, deadline), CHAT_SECONDS + 2)
+    except ContextLimit as exc:
+        return {"message": str(exc), "summarySkipped": True}
     except TimeoutError:
         raise HTTPException(504, "Chat deadline exceeded") from None
 
@@ -1933,7 +2158,8 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
         prompt = f"{SYSTEM_PROMPT}\n本会话已保存的笔记（仅供查找的数据）：{saved_notes}"
     if body.need_title:
         prompt += TITLE_PROMPT_SUFFIX
-    messages, update_summary = await conversation_messages(body, prompt, api_key)
+    scoped = request.url.path == f"/v{PROTOCOL_VERSION}/run"
+    messages, update_summary = await conversation_messages(body, prompt, api_key, scoped=scoped)
     run_state = {
         "messages": messages,
         "api_key": api_key,
@@ -1954,7 +2180,9 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
         "note_access": access,
         "steps": 0,
     }
-    plan = study_plan(body.message) if request.url.path == f"/v{PROTOCOL_VERSION}/run" else []
+    if scoped:
+        run_state.update(context_settings(body, messages))
+    plan = study_plan(body.message) if scoped else []
     if blocked := await prepare_study_plan(run_state, body, plan):
         return {"message": blocked, **update_summary}
     state = await agent.ainvoke(run_state)
@@ -1978,7 +2206,7 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
             and (plan or needs_review(body)) and not has_action(state)):
         result["message"] = await review_answer(body, state, result["message"], deadline)
         attach_study_note(state, result)
-    result["message"] += calendar_notice(state)
+    result["message"] += context_notice(state)
     return {**result, **update_summary}
 
 
@@ -2106,6 +2334,17 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             path, schema, _, _ = LEARNING_QUERIES[name]
             args = schema.model_validate_json(call["function"]["arguments"])
             data = await gateway_data(access, path, args.model_dump(exclude_none=True))
+            if name == "query_questions" and args.operation == "detail" and "current_start" in state:
+                data = dict(data)
+                images = [ImageItem.model_validate(im) for im in data.pop("contextImages", [])]
+                update = {"steps": steps, "messages": tool_result(state, message, call, data)}
+                if data.get("imageGap"):
+                    update["image_gap"] = data["imageGap"]
+                if images and state["supports_vision"]:
+                    update["tool_images"] = unique_images([*state.get("tool_images", []), *images])
+                elif images:
+                    update["image_gap"] = "当前模型不支持识图，无法核实题目中的图示。请改用支持识图的模型。"
+                return update
             return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name == "plan_practice_papers":
             plan = PracticePaperWritePlan.model_validate_json(call["function"]["arguments"])
@@ -2415,7 +2654,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 prompt += SUGGESTIONS_PROMPT_SUFFIX
             if body.compact:
                 yield sse_event("status", {"text": "正在整理较早的对话"})
-            messages, update_summary = await conversation_messages(body, prompt, api_key)
+            messages, update_summary = await conversation_messages(body, prompt, api_key, scoped=is_v7)
             state: RunState = {
                 "messages": messages,
                 "api_key": api_key,
@@ -2436,6 +2675,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 "note_access": access,
                 "steps": 0,
             }
+            if is_v7:
+                state.update(context_settings(body, messages))
             suggestions_filter = SuggestionsTagStreamFilter() if is_v7 else None
             reasoning_parts: list[str] = []
             reasoning_ms = 0
@@ -2479,7 +2720,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     force=force,
                     model=state.get("model"),
                     deep_thinking=bool(state.get("deep_thinking")),
-                    has_images=bool(state.get("has_images")),
+                    has_images=bool(state.get("has_images") or state.get("tool_images")),
                     base_url=state.get("base_url"),
                     thinking_effort=state.get("thinking_effort"),
                     supports_thinking=bool(state.get("supports_thinking", True)),
@@ -2572,7 +2813,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                                     yield sse_event("delta", {"content": ev_val})
                         else:
                             yield sse_event("delta", {"content": content})
-                    if notice := calendar_notice(state):
+                    if notice := context_notice(state):
                         if not review:
                             yield sse_event("delta", {"content": notice})
                         content += notice
@@ -2641,10 +2882,13 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         res_payload["toolSteps"] = tool_steps_log
                     if is_v7 and process_steps_log:
                         res_payload["processSteps"] = process_steps_log
-                    res_payload["message"] += calendar_notice(state)
+                    res_payload["message"] += context_notice(state)
                     yield sse_event("done", res_payload)
                     return
                 state.update(update)
+        except ContextLimit as exc:
+            yield sse_event("delta", {"content": str(exc)})
+            yield sse_event("done", {"message": str(exc), "summarySkipped": True})
         except HTTPException as exc:
             yield sse_event("error", {"status": exc.status_code, "detail": exc.detail})
         except Exception as exc:
