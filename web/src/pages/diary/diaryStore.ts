@@ -459,7 +459,7 @@ export function writeDraft(draft: Draft, options?: WriteDraftOptions): boolean {
   }
 }
 
-export function clearDraft(id: string, at: Draft['at'] = null): boolean {
+export function clearDraft(id: string, at: Draft['at'] = null, expectedSavedAt?: number): boolean {
   const owner = useAuth.getState().user?.id
   if (owner === undefined || !Number.isFinite(owner)) return false
   const mig = migrateLegacyDrafts()
@@ -467,10 +467,13 @@ export function clearDraft(id: string, at: Draft['at'] = null): boolean {
   const main = parseDraftStorage(readStorage(DRAFT_KEY))
   if (!main.ok) return false
 
+  const matches = (item: Draft) => isOwnerDraft(item, owner) && (item.id === id || (at !== null && item.at === at))
+  const targets = main.owned.filter(matches)
+  if (!targets.length) return true
+  if (expectedSavedAt !== undefined && targets.some((item) => item.id !== id || item.savedAt !== expectedSavedAt)) return false
+
   try {
-    const remaining = main.owned.filter(
-      (item) => !isOwnerDraft(item, owner) || (item.id !== id && (at === null || item.at !== at)),
-    )
+    const remaining = main.owned.filter((item) => !matches(item))
     const unmigrated = mig.ok ? [] : [...main.unowned, ...main.quarantined]
     writeStorageList(DRAFT_KEY, [...remaining, ...unmigrated])
     return true

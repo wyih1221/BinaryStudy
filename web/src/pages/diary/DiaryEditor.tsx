@@ -290,7 +290,7 @@ function DiaryEditorForm() {
   }
 
   async function addPhotos(files: File[], position?: number) {
-    if (photoTask.current) return
+    if (photoTask.current || saveTask.current) return
     photoTask.current = true
     const original = latest.current.body
     setTouched(true)
@@ -377,12 +377,18 @@ function DiaryEditorForm() {
     // 给新像素分配单独的 ID，放弃编辑时旧笔记和已存草稿仍引用原图。
     let updated = { ...photo, ...changes }
     if (source) {
+      if (photoTask.current || saveTask.current) return
+      photoTask.current = true
+      setLoadingPhotos(true)
       try {
         const uploaded = await diaryApi.uploadPhoto(await toBlob(source))
         updated = { ...updated, id: uploaded.id, src: undefined, url: uploaded.url }
       } catch {
         toast('图片上传失败，请稍后重试', 'error')
         return
+      } finally {
+        photoTask.current = false
+        setLoadingPhotos(false)
       }
     }
     setTouched(true)
@@ -425,7 +431,7 @@ function DiaryEditorForm() {
   }
 
   async function save(proceed?: () => void, copy = false) {
-    if (loadingPhotos || saveTask.current) return
+    if (loadingPhotos || photoTask.current || saveTask.current || finished.current) return
     if (!validDiaryDay(form.date)) {
       toast('请选择有效的笔记日期', 'error')
       return
@@ -439,6 +445,7 @@ function DiaryEditorForm() {
     const photos: DiaryInput['photos'] = []
     let body = form.body
     saveTask.current = true
+    setSelectedPhoto(null)
     setSaving(true)
     try {
       for (const photo of referenced) {
@@ -468,9 +475,9 @@ function DiaryEditorForm() {
       queryClient.setQueryData(diaryDetailQuery(userId, saved.id).queryKey, saved)
       setConflict(undefined)
       finished.current = true
-      clearDraft(form.id, form.at)
+      const cleared = clearDraft(form.id, form.at, form.savedAt)
       void queryClient.invalidateQueries({ queryKey: ['diary', userId], refetchType: 'none' })
-      toast('已保存笔记', 'ok')
+      toast(cleared ? '已保存笔记' : '笔记已保存，本地草稿未清除，请检查草稿箱', 'ok')
       if (proceed) {
         proceed()
         return
@@ -493,8 +500,10 @@ function DiaryEditorForm() {
       }
       toast(error instanceof ApiError ? error.message : '保存失败，请稍后重试', 'error')
     } finally {
-      saveTask.current = false
-      setSaving(false)
+      if (!finished.current) {
+        saveTask.current = false
+        setSaving(false)
+      }
     }
   }
 
@@ -513,7 +522,7 @@ function DiaryEditorForm() {
 
   return (
     <main className="v3-theme min-h-screen pt-16 md:ml-[260px] md:pt-0 v41-main" style={{ background: 'var(--color-bg)' }}>
-      <div ref={contentRef} className={`app-page-content ${styles.editorPage}`}>
+      <div ref={contentRef} className={`app-page-content ${styles.editorPage}`} aria-busy={saving} {...(saving ? { inert: '' } : {})}>
         <div className={styles.editorBar}>
           <button type="button" className={styles.back} onClick={leave}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -524,8 +533,8 @@ function DiaryEditorForm() {
           </button>
           <div className={styles.barActions}>
             {isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" onClick={leave}>取消</button>}
-            {!isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos} onClick={saveDraft}>存草稿</button>}
-            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => void save()}>{isSavedEntry ? '保存' : '发布'}{needsDraftChoice && <span aria-label="有未保存的修改">*</span>}</button>
+            {!isSavedEntry && <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingPhotos || saving} onClick={saveDraft}>存草稿</button>}
+            <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos || saving} onClick={() => void save()}>{saving ? '保存中' : isSavedEntry ? '保存' : '发布'}{needsDraftChoice && !saving && <span aria-label="有未保存的修改">*</span>}</button>
           </div>
         </div>
 
@@ -556,6 +565,7 @@ function DiaryEditorForm() {
             <input
               className={'bs-text-input ' + (styles.titleInput)}
               value={form.title}
+              disabled={saving}
               onChange={(event) => set('title', event.target.value)}
               placeholder="无标题"
               aria-label="标题"
@@ -715,7 +725,7 @@ function DiaryEditorForm() {
             <>
               <button type="button" className="bh-btn bh-btn-ghost" disabled={saving} onClick={() => blocker.reset?.()}>继续写</button>
               <button type="button" className="bh-btn bh-btn-ghost" disabled={saving} onClick={() => blocker.proceed?.()}>不保存</button>
-              <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>
+              <button type="button" className="bh-btn bh-btn-grape" disabled={loadingPhotos || saving} onClick={() => { if (saveDraft()) blocker.proceed?.() }}>保存草稿</button>
             </>
           }
         >

@@ -744,6 +744,18 @@ function resetEnv() {
   const drafts = readDrafts()
   assert.equal(drafts.length, 1)
   assert.equal(drafts[0].title, 'v2')
+  // Publishing an older snapshot must not remove the draft saved in another tab.
+  assert.equal(clearDraft('tab-draft', null, 1000), false)
+  assert.equal(readDrafts()[0].title, 'v2')
+  assert.equal(clearDraft('tab-draft', null, 2000), true)
+  assert.equal(readDrafts().length, 0)
+  assert.equal(clearDraft('tab-draft', null, 2000), true)
+
+  assert.equal(writeDraft({ ...drafts[0], at: 42 }), true)
+  assert.equal(clearDraft('42', 42, 2000), false)
+  assert.equal(readDrafts()[0].title, 'v2')
+  assert.equal(clearDraft('tab-draft'), true)
+  assert.equal(readDrafts().length, 0)
 }
 
 console.log('✓ test-draft-isolation passed')
