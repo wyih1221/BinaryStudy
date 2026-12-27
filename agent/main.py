@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 from datetime import date as dt_date, timedelta
 import json
 import logging
@@ -798,6 +799,9 @@ class RunState(TypedDict, total=False):
     deadline: float
     paper_profile: dict
     recovery: dict
+    redirect: str | None
+    replans: list[dict]
+    queued_creation: bool
     tool_times: dict[str, int]
     write_input: RunInput
     write_receipts: dict[str, dict]
@@ -878,12 +882,12 @@ def resolve_thinking_effort(body: RunInput) -> str | None:
 def compute_max_tokens(
     max_output_tokens: int,
     has_tools: bool,
-    has_read_note: bool,
+    long_output: bool,
     supports_thinking: bool,
     effort: str | None,
 ) -> int:
     limit = max(512, min(131072, int(max_output_tokens or 8192)))
-    if has_tools and not has_read_note:
+    if has_tools and not long_output:
         return min(limit, 1800)
     if supports_thinking and effort == "low":
         return min(limit, max(1024, int(limit * 0.5)))
@@ -917,6 +921,41 @@ def apply_thinking_params(
     return "reasoning_effort"
 
 
+@asynccontextmanager
+async def model_response(client, url, payload, api_key, optional_param):
+    # Only retry model inference before headers. Never replay a tool or a partially delivered response.
+    async def chunks(body, retry):
+        for offset in range(0, len(body), 1024):
+            if offset and retry:
+                await asyncio.sleep(0.002)
+            yield body[offset:offset + 1024]
+
+    retry = False
+    while True:
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                   "Content-Length": str(len(body))}
+        request = client.build_request("POST", url, content=chunks(body, retry), headers=headers)
+        try:
+            response = await client.send(request, stream=True)
+        except (httpx.ConnectTimeout, httpx.RemoteProtocolError):
+            if retry:
+                raise
+            retry = True
+            logger.warning("Model disconnected before headers, retrying inference once")
+            continue
+        try:
+            if response.status_code == 400 and optional_param and optional_param in payload:
+                logger.warning("HTTP 400, retrying without %s", optional_param)
+                payload.pop(optional_param)
+                continue
+            response.raise_for_status()
+            yield response
+            return
+        finally:
+            await response.aclose()
+
+
 async def complete(
     api_key,
     messages,
@@ -935,11 +974,12 @@ async def complete(
         raise HTTPException(422, "Missing model configuration")
     active_model = model.strip()
     target_url = normalize_chat_completions_url(base_url)
-    has_read_note = any(tool["function"]["name"] == "read_note" for tool in tools) if tools else False
+    long_output = any(t["function"]["name"] in {"read_note", "plan_practice_papers", "plan_learning_creation"}
+                      for t in tools)
     payload = {
         "model": active_model,
         "messages": messages,
-        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), has_read_note, supports_thinking, thinking_effort),
+        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), long_output, supports_thinking, thinking_effort),
     }
     optional_param = apply_thinking_params(
         payload,
@@ -955,17 +995,14 @@ async def complete(
         payload["tool_choice"] = {"type": "function", "function": {"name": force}}
     try:
         async with httpx.AsyncClient(timeout=90 if not tools else 25) as client:
-            response = await client.post(target_url, json=payload, headers={
-                "Authorization": f"Bearer {api_key}",
-            })
-            if response.status_code == 400 and optional_param and optional_param in payload:
-                logger.warning("HTTP 400, retrying without %s", optional_param)
-                payload.pop(optional_param, None)
-                response = await client.post(target_url, json=payload, headers={
-                    "Authorization": f"Bearer {api_key}",
-                })
-            response.raise_for_status()
-            return response.json()["choices"][0]["message"]
+            async with model_response(client, target_url, payload, api_key, optional_param) as response:
+                await response.aread()
+                choice = response.json()["choices"][0]
+            if choice.get("finish_reason") == "length":
+                if choice["message"].get("tool_calls"):
+                    return {"truncated": True, "content": ""}
+                return {**choice["message"], "truncated": True}
+            return choice["message"]
     except httpx.HTTPStatusError as error:
         raise HTTPException(502, {"upstreamStatus": error.response.status_code}) from None
     except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
@@ -1396,12 +1433,13 @@ async def complete_stream(
         raise HTTPException(422, "Missing model configuration")
     active_model = model.strip()
     target_url = normalize_chat_completions_url(base_url)
-    has_read_note = any(tool["function"]["name"] == "read_note" for tool in tools) if tools else False
+    long_output = any(t["function"]["name"] in {"read_note", "plan_practice_papers", "plan_learning_creation"}
+                      for t in tools)
     payload = {
         "model": active_model,
         "messages": messages,
         "stream": True,
-        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), has_read_note, supports_thinking, thinking_effort),
+        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), long_output, supports_thinking, thinking_effort),
     }
     optional_param = apply_thinking_params(
         payload,
@@ -1419,67 +1457,60 @@ async def complete_stream(
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
     tool_calls_by_index: dict[int, dict] = {}
+    truncated = False
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            for attempt in range(2):
-                async with client.stream(
-                    "POST",
-                    target_url,
-                    json=payload,
-                    headers={"Authorization": f"Bearer {api_key}"},
-                ) as response:
-                    if response.status_code == 400 and attempt == 0 and optional_param and optional_param in payload:
-                        logger.warning("HTTP 400, retrying without %s", optional_param)
-                        payload.pop(optional_param, None)
+            async with model_response(client, target_url, payload, api_key, optional_param) as response:
+                if payload.get("thinking") == {"type": "enabled"}:
+                    yield ("status", "已开启思考")
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
                         continue
-                    response.raise_for_status()
-                    if payload.get("thinking") == {"type": "enabled"}:
-                        yield ("status", "已开启思考")
-                    async for line in response.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        raw = line[5:].strip()
-                        if not raw or raw == "[DONE]":
-                            continue
-                        chunk = json.loads(raw)
-                        choices = chunk.get("choices") or []
-                        if not choices:
-                            continue
-                        delta = choices[0].get("delta") or {}
-                        if delta.get("reasoning_content") and not tool_calls_by_index:
-                            r_piece = delta["reasoning_content"]
-                            reasoning_parts.append(r_piece)
-                            yield ("reasoning", r_piece)
-                        if delta.get("tool_calls"):
-                            if reasoning_parts and not tool_calls_by_index:
-                                yield ("reasoning_end", None)
-                            for tc in delta["tool_calls"]:
-                                idx = tc.get("index", 0)
-                                entry = tool_calls_by_index.setdefault(
-                                    idx,
-                                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
-                                )
-                                if tc.get("id"):
-                                    entry["id"] = tc["id"]
-                                fn = tc.get("function") or {}
-                                if fn.get("name"):
-                                    entry["function"]["name"] += fn["name"]
-                                if fn.get("arguments"):
-                                    entry["function"]["arguments"] += fn["arguments"]
-                        elif delta.get("content") and not tool_calls_by_index:
-                            piece = delta["content"]
-                            content_parts.append(piece)
-                            yield ("delta", piece)
-                    break
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    chunk = json.loads(raw)
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    if choices[0].get("finish_reason") == "length":
+                        truncated = True
+                    delta = choices[0].get("delta") or {}
+                    if delta.get("reasoning_content") and not tool_calls_by_index:
+                        r_piece = delta["reasoning_content"]
+                        reasoning_parts.append(r_piece)
+                        yield ("reasoning", r_piece)
+                    if delta.get("tool_calls"):
+                        if reasoning_parts and not tool_calls_by_index:
+                            yield ("reasoning_end", None)
+                        for tc in delta["tool_calls"]:
+                            idx = tc.get("index", 0)
+                            entry = tool_calls_by_index.setdefault(
+                                idx,
+                                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            if tc.get("id"):
+                                entry["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                entry["function"]["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                entry["function"]["arguments"] += fn["arguments"]
+                    elif delta.get("content") and not tool_calls_by_index:
+                        piece = delta["content"]
+                        content_parts.append(piece)
+                        yield ("delta", piece)
     except httpx.HTTPStatusError as error:
         raise HTTPException(502, {"upstreamStatus": error.response.status_code}) from None
     except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(502, "Model returned no usable message") from None
 
     assembled: dict = {"content": "".join(content_parts)}
+    if truncated:
+        assembled["truncated"] = True
     if reasoning_parts:
         assembled["reasoning"] = "".join(reasoning_parts)
-    if tool_calls_by_index:
+    if tool_calls_by_index and not truncated:
         assembled["tool_calls"] = [tool_calls_by_index[i] for i in sorted(tool_calls_by_index)]
     yield ("message", assembled)
 
@@ -1588,12 +1619,12 @@ class WriteReview(ReviewReport):
     verdict: Literal["通过", "需修正", "证据不足", "需澄清", "禁止"]
 
 
-PAPER_TOOLS = {"query_questions", "query_practice", "query_learning_stats", "review_practice_mistakes",
-               "plan_practice_papers"}
+PAPER_TOOLS = {"query_questions", "plan_practice_papers"}
 
 
 def personal_papers(task: str) -> bool:
-    return bool(re.search(r"试卷|组卷|套卷|套题", task) and re.search(r"错题|答题历史|做题记录|作答记录|薄弱", task)
+    return bool(not re.search(r"如何|怎么|能否|假设|先别|暂不|只想了解|不要.*(?:出|定制|创建|生成)", task)
+                and re.search(r"试卷|组卷|套卷|套题", task) and re.search(r"错题|答题历史|做题记录|作答记录|薄弱", task)
                 and re.search(r"定制|(?<![列找筛导])出\s*(?:卷|[一二两三四五六七八九十0-9几]|试卷)|生成|组卷|创建|新建|设计|制作|安排", task)
                 and not re.search(r"(?:不要|无需|不用|不需要|不想|不)(?:生成|创建|组卷|试卷|出卷)|编辑|删除|修改|导出", task))
 
@@ -1641,8 +1672,11 @@ async def load_paper_profile(state: RunState) -> str | None:
                "分组": [[*key, *g[:4], g[4][:8] if i < sample_groups else [], g[5] if i < sample_groups else []]
                       for i, (key, g) in enumerate(ordered)]}
     state["paper_profile"] = {"catalog": catalog, "summary": summary, "history": history}
-    state["messages"][0] = {**state["messages"][0], "content": state["messages"][0]["content"] +
-        "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。候选不足时查询官方题库。\n"
+    if state["write_input"].thinking_effort == "auto":
+        state["thinking_effort"] = "low"
+    prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, _prompt_sections["PAPER_DRAFT"])
+    state["messages"][0] = {**state["messages"][0], "content": prompt +
+        "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时按每套约 5 道短练习设计，优先直接一次提交全部试卷，只传 operation、title、questionIds，不要输出选题过程。候选不足时查询官方题库。\n"
         + json.dumps(summary, ensure_ascii=False, separators=(",", ":"))}
     return None
 
@@ -1677,11 +1711,17 @@ async def review_write(state: RunState, proposal: dict) -> str | WriteReview | N
     if estimated_tokens(messages) + output + 128 > state["context_window"]:
         return "待写内容与依据超出审查窗口，请缩小范围。"
     try:
-        result = await complete(state["api_key"], messages, [], model=state["model"], base_url=state["base_url"],
-                                supports_thinking=state["supports_thinking"], thinking_effort="high",
-                                has_images=bool(images), max_output_tokens=output)
-        if not isinstance(result, dict) or result.get("tool_calls") or not isinstance(result.get("content"), str):
-            return "未收到有效写入审查结果。"
+        for effort in ("high", "low"):
+            result = await complete(state["api_key"], messages, [], model=state["model"], base_url=state["base_url"],
+                                    supports_thinking=state["supports_thinking"], thinking_effort=effort,
+                                    has_images=bool(images), max_output_tokens=output)
+            if not isinstance(result, dict) or result.get("tool_calls"):
+                return "未收到有效写入审查结果。"
+            if not result.get("truncated") and isinstance(result.get("content"), str) and result["content"].strip():
+                break
+            if effort == "low" or not state["supports_thinking"] or state["deadline"] - time.monotonic() < 15:
+                return "审查模型未返回完整结论，请稍后重试。"
+            logger.warning("No complete write verdict, retrying review with lower thinking effort")
         report = WriteReview.model_validate_json(result["content"])
     except (HTTPException, ValueError, TimeoutError):
         return "未完成写入审查，请稍后重试。"
@@ -1800,6 +1840,69 @@ def repair_scope(proposal: dict, task: str):
     return None
 
 
+def required_step(state: RunState) -> str | None:
+    """Only require a tool for a known, unfinished action. Never infer a direct write."""
+    if "write_input" not in state or has_action(state) or "study_plan" in state:
+        return None
+    if recovery := state.get("recovery"):
+        return next(iter(recovery["reads"]), recovery["name"])
+    if "paper_profile" in state:
+        return "plan_practice_papers"
+    if state.get("queued_creation"):
+        return "plan_learning_creation"
+    task = state["write_input"].message
+    if re.search(r"不要|不必|无需|不用|先别|暂不|不保存|如何|怎么|能否|可以吗|举例|假设|只看|仅看|只需|删除|修改|编辑|[?？]", task):
+        return None
+    if re.search(r"(?:新建|创建|定制|生成|制作|帮我出).{0,16}(?:试卷|套卷)|(?:帮我|给我)组卷", task):
+        return "plan_practice_papers"
+    if re.search(r"(?:新建|创建|保存|存为).{0,10}笔记", task):
+        if re.search(r"导图|课程|课表", task):
+            return "plan_learning_creation"
+        return "plan_notes"
+    if re.search(r"(?:加入|添加到|写入|排入|放进).{0,4}课表", task):
+        return "plan_schedule_changes"
+    return None
+
+
+def replan(state: RunState, steps: int, reason: str) -> dict:
+    target = required_step(state)
+    attempts = state.get("replans", [])
+    if not target:
+        return stop_write(reason + "，没有可安全重试的操作。", [])
+    if len(attempts) >= 2 or steps >= MAX_TOOL_ROUNDS - 1:
+        return stop_write(reason + "，自动纠错次数已用完。", [])
+    if state["deadline"] - time.monotonic() < 15:
+        return stop_write(reason + "，剩余时间不足以重新生成并复查。", [])
+    # Ask for the prerequisite first if the original request had no verified candidates.
+    if target == "plan_practice_papers" and "paper_profile" not in state and not state.get("recovery"):
+        if not any(c["function"]["name"] in {"query_questions", "query_practice", "review_practice_mistakes"}
+                   for m in state["messages"][state["current_start"]:] for c in m.get("tool_calls", [])):
+            target = "query_questions"
+    instruction = (f"{reason}。任务尚未完成。依据原请求和已核实的资料，仅调用 {target}，按工具定义传完整参数。"
+                   "不得虚构记录、扩大授权或声称成功。缺少必须由用户决定的信息时只问一个具体问题。")
+    return {"steps": steps, "redirect": target,
+            "replans": [*attempts, phase("replan", reason + "，重新规划", status="warning")],
+            "messages": [*state["messages"], {"role": "user", "content": instruction}]}
+
+
+def missing_step(state: RunState, message: dict, steps: int) -> dict:
+    target = required_step(state)
+    content = message["content"].strip() if isinstance(message.get("content"), str) else ""
+    if content.endswith(("？", "?")) and len(content) <= 160 and not re.search(
+            r"exam-|https?://|[\r\n{}<>]|已(?:保存|成功|创建|完成|提交|生成)|密码|密钥|令牌", content, re.I):
+        if (not message.get("truncated") and re.search(r"哪(?:一|个|篇|门|份|天|些)|具体时间|同名|二选一|冲突", content)
+                and not re.search(r"题量|几题|多少题|难度|时限", content)):
+            return stop_write(content, [])
+    if message.get("truncated"):
+        reason = "模型输出达到长度上限"
+    elif target in READ_ONLY_BATCH_TOOLS:
+        reason = "模型未调用必要的查询工具"
+    else:
+        reason = "模型未提交" + {"plan_practice_papers": "组卷", "plan_notes": "笔记",
+                             "plan_schedule_changes": "课表"}.get(target, "操作") + "方案"
+    return replan(state, steps, reason)
+
+
 def stop_write(reason: str, log: list[dict]) -> dict:
     return {"result": {"message": "本次操作未提交。" + reason,
                        "processSteps": [*log, phase("write", "未提交操作", status="blocked")]}}
@@ -1835,7 +1938,8 @@ def request_repair(state, message, calls, steps, proposal, problem, started):
     label = "审查需要补充资料" if research else "方案需要修正"
     entry = phase("write", label, started, "warning")
     recovery = {"name": name, "scope": scope, "reads": reads, "seen": [*seen, signature], "log": [*log, entry]}
-    return {"steps": steps, "messages": tool_result(state, message, calls[0], feedback), "recovery": recovery}
+    return {"steps": steps, "messages": tool_result(state, message, calls[0], feedback),
+            "recovery": recovery, "redirect": None}
 
 
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
@@ -1855,14 +1959,42 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
             if (name == "query_questions" and args.get("scope") != "official" or
                     name == "read_note" and args.get("id") != recovery["scope"][1]):
                 return stop_write("补查目标超出原任务范围。", recovery["log"])
-    if "paper_profile" in state and any(c["function"]["name"] not in PAPER_TOOLS for c in calls):
-        return stop_write("操作超出组卷范围。", [])
-    update = await validated_tool_calls(state, message, calls, steps)
+    redirect = state.get("redirect")
+    if redirect and (len(calls) != 1 or calls[0]["function"]["name"] != redirect):
+        return stop_write("重新规划后尝试了任务范围外的操作。", [])
+    if "paper_profile" in state or redirect == "query_questions":
+        for call in calls:
+            fn = call["function"]
+            if fn["name"] not in PAPER_TOOLS:
+                return stop_write("操作超出组卷范围。", [])
+            if fn["name"] == "query_questions":
+                try:
+                    query = QueryQuestionsArgs.model_validate_json(fn["arguments"])
+                except (ValueError, KeyError, TypeError):
+                    return replan(state, steps, "查询题库的参数无效")
+                if query.scope != "official":
+                    return stop_write("组卷仅可补查官方题库。", [])
+                if steps > 1 and not recovery and not redirect:
+                    return replan(state, steps, "已有题目资料，仍在重复查询")
+    try:
+        update = await validated_tool_calls(state, message, calls, steps)
+    except HTTPException as exc:
+        if (exc.status_code != 422 or exc.detail != "Invalid tool arguments"
+                or len(calls) != 1 or calls[0]["function"]["name"] != required_step(state)):
+            raise
+        return replan(state, steps, "工具参数不完整或格式有误")
+    if redirect:
+        update["redirect"] = None
     result = update.get("result")
     if recovery and recovery["reads"]:
         if not update.get("messages"):
             return stop_write("补查失败，未能核实方案。", recovery["log"])
         data = json.loads(update["messages"][-1]["content"])
+        if name == "query_questions" and isinstance(data, dict) and "error" not in data and data.get("items") == []:
+            retry = replan(state, steps, "补查没有匹配题目，请调整检索条件")
+            if "messages" in retry:
+                retry["messages"] = [*update["messages"], retry["messages"][-1]]
+            return retry
         if not isinstance(data, dict) or "error" in data or data.get("items") == []:
             return stop_write("未查到可用的补充资料。", recovery["log"])
         entry = phase("research", "已补查相关资料", started)
@@ -1877,6 +2009,8 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
             retry["messages"] = update["messages"]
         return retry
     if recovery and not result:
+        if recovery["name"] == "plan_practice_papers":
+            return replan(state, steps, "修正后题量不足或卷内存在重复题")
         return stop_write("修正方案未通过参数校验。", recovery["log"])
     if result and "write_input" in state:
         proposal = {k: v for k, v in result.items() if k in {
@@ -1885,6 +2019,13 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
         for key in ("mindMapPlan", "schedulePlan", "utilityPlan"):
             if key in result and result[key]["action"] not in {"export", "start_timer", "pause_timer", "resume_timer", "end_timer"}:
                 proposal[key] = result[key]
+        if redirect and not recovery:
+            if (redirect == "plan_notes" and proposal.get("notePlan", {}).get("action") != "create"
+                    or redirect == "plan_schedule_changes" and any(
+                        c["operation"] != "add_course" for c in proposal.get("scheduleChanges", []))
+                    or redirect == "plan_practice_papers" and any(
+                        p["operation"] != "create" for p in proposal.get("paperWrites", []))):
+                return stop_write("重新规划不得修改或删除现有内容。", [])
         if recovery:
             if repair_scope(proposal, state["write_input"].message) != recovery["scope"]:
                 return stop_write("修正方案改变了操作类型或目标。", recovery["log"])
@@ -1969,6 +2110,7 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
             continue
         if call in creation_calls:
             queued = {"status": "尚未创建", "next": "读取本轮查询结果后，单独调用 plan_learning_creation 预览完整批次"}
+            update["queued_creation"] = True
             responses.append(tool_result(state, message, call, queued)[-1])
             continue
         started = time.monotonic()
@@ -2092,8 +2234,8 @@ async def act(state: RunState):
     if calls and not tools:
         return {"result": {"message": "工具调用轮次已用完，请缩小查询范围后重试。"}}
     if not calls:
-        if state.get("recovery") or "paper_profile" in state:
-            return stop_write("没有生成完整方案，请明确具体要求。", state.get("recovery", {}).get("log", []))
+        if required_step(state):
+            return missing_step(state, message, steps)
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
             log_tool_error(state, steps, "empty_model_response", [])
@@ -2644,6 +2786,7 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     started = time.monotonic()
     state = await agent.ainvoke(run_state)
     result = dict(state["result"])
+    progress.extend(state.get("replans", []))
     if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
         result["message"] += "\n\n本轮未启动专注计时器。"
     if body.need_title and isinstance(result.get("message"), str):
@@ -2787,7 +2930,13 @@ def _build_tools_and_force(state: RunState):
         if "pending_study_note" in state:
             tools = [t for t in tools if t != CREATE]
     if "paper_profile" in state:
-        tools = [t for t in tools if t["function"]["name"] in PAPER_TOOLS]
+        allowed = {"plan_practice_papers"}
+        if not state["steps"] or state.get("recovery"):
+            allowed.add("query_questions")
+        tools = [t for t in tools if t["function"]["name"] in allowed]
+    if redirect := state.get("redirect"):
+        tools = [t for t in tools if t["function"]["name"] == redirect]
+        force = redirect if tools else None
     if recovery := state.get("recovery"):
         allowed = recovery["reads"] or {recovery["name"]}
         tools = [t for t in tools if t["function"]["name"] in allowed]
@@ -3179,7 +3328,10 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             while True:
                 steps = state["steps"] + 1
                 recovery = state.get("recovery")
-                if recovery:
+                required = required_step(state)
+                if state.get("redirect"):
+                    yield sse_event("status", {"text": "正在重新规划并补齐操作"})
+                elif recovery:
                     yield sse_event("status", {"text": "正在补查资料" if recovery["reads"] else "正在修正方案并复查"})
                 generation_start = time.monotonic()
                 title_parser = TitleTagStreamParser(body.need_title)
@@ -3221,7 +3373,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if kind == "status":
                         yield sse_event("status", {"text": payload})
                     elif kind == "reasoning":
-                        if review or recovery or "paper_profile" in state:
+                        if review or required:
                             continue
                         if step_reasoning_t0 is None:
                             step_reasoning_t0 = time.monotonic()
@@ -3229,7 +3381,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         step_reasoning_parts.append(payload)
                         yield sse_event("reasoning", {"content": payload})
                     elif kind == "delta":
-                        if review or recovery or "paper_profile" in state:
+                        if review or required:
                             continue
                         out = title_parser.feed(payload)
                         if out and suggestions_filter is not None:
@@ -3254,10 +3406,17 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {**update_summary, "message": "工具调用轮次已用完，请缩小查询范围后重试。"})
                     return
                 if not calls:
-                    if recovery or "paper_profile" in state:
-                        failure = stop_write("没有生成完整方案，请明确具体要求。", process_steps_log)["result"]
-                        yield sse_event("done", {**failure, **update_summary})
-                        return
+                    if required:
+                        update = missing_step(state, message, steps)
+                        if "result" in update:
+                            failure = update["result"]
+                            failure["processSteps"] = process_steps_log + failure["processSteps"]
+                            yield sse_event("done", {**failure, **update_summary})
+                            return
+                        state.update(update)
+                        process_steps_log.append(update["replans"][-1])
+                        yield sse_event("process", process_steps_log[-1])
+                        continue
                     if planner_streamed:
                         rem = title_parser.finish()
                         if rem and suggestions_filter is not None:
@@ -3365,7 +3524,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 state["tool_times"] = {}
                 update = await _apply_tool_calls(state, message, calls, steps)
                 write_steps = update.get("result", {}).get("processSteps", [])[-1:]
-                if "recovery" in update:
+                if "replans" in update:
+                    write_steps = update["replans"][-1:]
+                elif "recovery" in update:
                     write_steps = update["recovery"]["log"][-1:]
                 tool_dur_ms = max(1, round((time.monotonic() - tool_t0) * 1000) - sum(s.get("durationMs", 0) for s in write_steps))
                 if is_v7 and step_labels:
@@ -3398,7 +3559,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         if status != "done":
                             yield sse_event("process", entry)
                 process_steps_log.extend(write_steps)
-                if "recovery" in update:
+                if "recovery" in update or "replans" in update:
                     yield sse_event("process", write_steps[-1])
                 if "result" in update:
                     res_payload = {**update["result"], **update_summary}

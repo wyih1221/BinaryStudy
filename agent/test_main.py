@@ -169,6 +169,41 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(target == 1, "notePlan" in result)
                 self.assertEqual(4 if target == 1 else 3, model.await_count)
 
+    def test_missing_note_action_and_empty_review(self):
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        body = {**TEST_MODEL, "message": "创建笔记，正文是栈的特点", "activity": {"date": "2026-12-27"},
+                "noteAccess": {"port": 12345, "token": "b" * 64}}
+        create = tool_call("plan_notes", action="create", scope="active", title="栈", body="后进先出")
+        delete = tool_call("plan_notes", action="delete", scope="active", ids=[1])
+        passed = {"content": '{"verdict":"通过","issues":[]}'}
+        for last in (passed, {"content": ""}):
+            with patch("main.complete", side_effect=[{"content": "已保存"}, create, {"content": ""}, last]) as model:
+                reply = client.post("/v7/run", json=body).json()
+                self.assertEqual(last == passed, "notePlan" in reply)
+                self.assertEqual("plan_notes", model.await_args_list[1].kwargs["force"])
+                self.assertEqual(["high", "low"], [call.kwargs["thinking_effort"] for call in model.await_args_list[2:]])
+        with patch("main.complete", side_effect=[{"content": ""}, delete]):
+            self.assertNotIn("notePlan", client.post("/v7/run", json=body).json())
+
+    async def test_disconnection_retries_inference_only_before_headers(self):
+        from main import model_response
+        data = {"messages": [{"content": "练习" * 900}]}
+        requests = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            self.assertEqual(len(request.content), int(request.headers["Content-Length"]))
+            if len(requests) == 1:
+                raise httpx.RemoteProtocolError("disconnected")
+            return httpx.Response(200, json={"ok": True})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with self.assertRaises(httpx.RemoteProtocolError):
+                async with model_response(client, "https://example.test", data, "test", None) as response:
+                    self.assertEqual(200, response.status_code)
+                    raise httpx.RemoteProtocolError("partial response")
+        self.assertEqual([data, data], requests)
+
     async def test_lost_receipt_only_queries_status(self):
         from main import gateway_data
         for status in (200, 404):
@@ -405,7 +440,7 @@ class PaperRecoveryTest(unittest.TestCase):
             {"operation": "create", "title": f"链表训练 {i+1}", "questionIds": [self.variants[(i+start-1) % len(self.variants)]]}
             for i in range(count)])
 
-    def run_case(self, endpoint, actions, verdicts):
+    def run_case(self, endpoint, actions, verdicts, *, empty_query=False):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
         body = {**TEST_MODEL, "message": self.task, "activity": {"date": "2026-12-27"},
                 "noteAccess": {"port": 12345, "token": "b" * 64}}
@@ -423,8 +458,12 @@ class PaperRecoveryTest(unittest.TestCase):
             yield "delta", "未核实的草稿 exam-2021-01"
             yield "message", model(*args, **kwargs)
 
+        responses = [self.profile]
+        if empty_query:
+            responses.append({"items": []})
+        responses.append({"items": [{"id": "exam-2027-01"}]})
         with patch("main.complete", side_effect=model), patch("main.complete_stream", stream), \
-                patch("main.gateway_data", side_effect=[self.profile, {"items": [{"id": "exam-2027-01"}]}]) as gateway:
+                patch("main.gateway_data", side_effect=responses) as gateway:
             response = client.post("/v7/" + endpoint, json=body)
             self.assertEqual(200, response.status_code)
             self.assertEqual({"operation": "paper_profile"}, gateway.call_args_list[0].args[2])
@@ -434,6 +473,37 @@ class PaperRecoveryTest(unittest.TestCase):
                 self.assertEqual("done", event, result)
                 return result
             return response.json()
+
+    def test_missing_action_then_repair_or_research(self):
+        missing = {"content": "已保存"}
+        query = tool_call("query_questions", operation="list", scope="official")
+        for endpoint in ("run", "stream"):
+            for actions, verdicts in [
+                ([missing, self.papers(1)], ["通过"]),
+                ([query, missing, self.papers(1)], ["通过"]),
+                ([self.papers(1), missing, self.papers(2)], ["需修正", "通过"]),
+                ([self.papers(1), missing, query, self.papers(2)], ["证据不足", "通过"]),
+                ([self.papers(1), query, missing, self.papers(2)], ["证据不足", "通过"]),
+                ([{"content": "", "truncated": True}, self.papers(1)], ["通过"]),
+                ([tool_call("plan_practice_papers", operations=[]), self.papers(1)], ["通过"]),
+            ]:
+                with self.subTest(endpoint=endpoint, verdicts=verdicts.copy()):
+                    result = self.run_case(endpoint, actions, verdicts)
+                    self.assertEqual(5, len(result["paperWrites"]))
+                    self.assertFalse(verdicts)
+                    self.assertEqual(1, sum(s["tool"] == "replan" for s in result["processSteps"]))
+                    self.assertNotIn("已保存", str(result))
+
+    def test_clarify_or_stop_without_fabricated_success(self):
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [{"content": "请选择哪一门科目？"}], [])
+            self.assertIn("科目", result["message"])
+            result = self.run_case(endpoint, [{"content": "操作已完成"}] * 3, [])
+            self.assertIn("模型未提交组卷方案", result["message"])
+            self.assertNotIn("paperWrites", result)
+            result = self.run_case(endpoint, [{"content": ""}, tool_call("mutate_focus")], [])
+            self.assertIn("未提交", result["message"])
+            self.assertEqual([], self.reviews)
 
     def test_recheck_variants(self):
         for endpoint in ("run", "stream"):
@@ -456,7 +526,7 @@ class PaperRecoveryTest(unittest.TestCase):
             ([self.papers(1), self.papers(1)], ["需修正"]),
             ([self.papers(1), tool_call("mutate_focus", action="create")], ["需修正"]),
             ([self.papers(1)], ["禁止"]), ([self.papers(1)], ["需澄清"]),
-            ([self.papers(1), {"content": "已保存"}], ["需修正"]),
+            ([self.papers(1), *[{"content": "已保存"}] * 3], ["需修正"]),
             ([self.papers(i) for i in range(1, 5)], ["需修正"] * 4),
         ]:
             result = self.run_case("run", actions, verdicts)
@@ -464,6 +534,15 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertIn("未提交", result["message"])
         self.profile["history"] = {}
         self.assertIn("没有可用", self.run_case("stream", [], [])["message"])
+
+    def test_empty_search_replans_without_forgetting_scope(self):
+        for endpoint in ("run", "stream"):
+            queries = [tool_call("query_questions", operation="list", scope="official", keyword=q)
+                       for q in ("单链表指针", "链表")]
+            result = self.run_case(endpoint, [self.papers(1), *queries, self.papers(2)],
+                                   ["证据不足", "通过"], empty_query=True)
+            self.assertEqual(5, len(result["paperWrites"]))
+            self.assertEqual(1, sum(s["tool"] == "replan" for s in result["processSteps"]))
 
     def test_same_draft_can_be_verified_after_research(self):
         query = tool_call("query_questions", operation="list", scope="official")
@@ -474,6 +553,7 @@ class PaperRecoveryTest(unittest.TestCase):
     def test_only_authorized_targets_and_time_budget(self):
         from main import personal_papers
         self.assertFalse(personal_papers("列出试卷里的错题"))
+        self.assertFalse(personal_papers("如何根据错题生成试卷？"))
         self.assertFalse(personal_papers("根据错题分析，不要组卷"))
         with patch("main.CHAT_SECONDS", 10):
             self.assertIn("时间不足", self.run_case("run", [self.papers(1)], ["需修正"])["message"])
@@ -833,7 +913,12 @@ class StreamTest(unittest.TestCase):
                     patch("main.gateway_data") as gateway, self.assertLogs("main", level="WARNING") as logs:
                 response = self.client.post("/v7/stream", json=self.input)
                 event, payload = parse_sse(response.text)[-1]
-                self.assertEqual(("error", 422), (event, payload["status"]))
+                if reason == "invalid_tool_arguments":
+                    self.assertEqual("done", event)
+                    self.assertIn("参数不完整", payload["processSteps"][1]["label"])
+                    self.assertNotIn("paperWrites", payload)
+                else:
+                    self.assertEqual(("error", 422), (event, payload["status"]))
                 self.assertIn(f"step=1 reason={reason}", logs.output[0])
                 self.assertIn("plan_practice_papers", logs.output[0])
                 self.assertNotIn("private-test-title", logs.output[0])
