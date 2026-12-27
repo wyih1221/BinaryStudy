@@ -150,7 +150,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	input.Model = strings.TrimSpace(input.Model)
 	input.ThinkingEffort = strings.TrimSpace(input.ThinkingEffort)
 	switch input.ThinkingEffort {
-	case "", "low", "medium", "high":
+	case "", "auto", "low", "medium", "high":
 	default:
 		badAccountInput(c, "不支持的思考强度档位")
 		return nil, false

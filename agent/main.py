@@ -346,7 +346,7 @@ class RunInput(BaseModel):
     model: str = Field(min_length=1, max_length=120, pattern=r"\S")
     base_url: str = Field(alias="baseUrl", min_length=1, max_length=255, pattern=r"^https?://")
     provider_name: str | None = Field(default=None, alias="providerName")
-    thinking_effort: Literal["low", "medium", "high"] | None = Field(default=None, alias="thinkingEffort")
+    thinking_effort: Literal["auto", "low", "medium", "high"] | None = Field(default=None, alias="thinkingEffort")
     supports_thinking: bool = Field(default=True, alias="supportsThinking")
     supports_vision: bool = Field(default=True, alias="supportsVision")
     context_window: int = Field(default=128000, ge=4096, le=2000000, alias="contextWindow")
@@ -829,6 +829,31 @@ def normalize_chat_completions_url(base_url: str) -> str:
     return f"{cleaned}/chat/completions"
 
 
+def resolve_thinking_effort(body: RunInput) -> str | None:
+    if not body.supports_thinking:
+        return None
+    if body.thinking_effort != "auto":
+        return body.thinking_effort
+
+    text = re.sub(r"\s+", "", body.message).strip("。！？!?")
+    # Match complex work before short queries, including requests that start with a lookup.
+    if re.search(r"推导|证明|逐轮|逐步|分步|多步|综合题|计算.*(?:并|解释|分析|过程)|(?:分析|解释).*计算", text):
+        return "high"
+    domains = {"mistake": "错题|做题记录|练习记录", "note": "笔记", "mindmap": "导图",
+               "schedule": "课表|课程表|日程", "paper": "组卷|试卷", "plan": "复习计划|学习计划"}
+    involved = {ref.kind for ref in body.references if ref.kind in domains}
+    involved.update(kind for kind, pattern in domains.items() if re.search(pattern, text))
+    if len(involved) >= 2:
+        return "high"
+    if re.fullmatch(r"你好呀?|您好|在吗|谢谢你?|再见|hi|hello|thanks", text, re.I):
+        return "low"
+    if re.fullmatch(r"(?:请|帮我|请帮我)?(?:查一下|查查|查询|查看|查|看看|列出|显示|打开)?"
+                    r"(?:我|我的)?(?:今天|今日|明天|昨天|本周|这周|下周|最近)?的?"
+                    r"(?:课表|课程表|课程|有什么课|有哪些课|日程|错题本|学习记录|做题记录|专注时长|笔记列表)(?:有哪些|是什么|是多少)?", text):
+        return "low"
+    return "medium"
+
+
 def compute_max_tokens(
     max_output_tokens: int,
     has_tools: bool,
@@ -913,6 +938,7 @@ async def complete(
                 "Authorization": f"Bearer {api_key}",
             })
             if response.status_code == 400 and optional_param and optional_param in payload:
+                logger.warning("HTTP 400, retrying without %s", optional_param)
                 payload.pop(optional_param, None)
                 response = await client.post(target_url, json=payload, headers={
                     "Authorization": f"Bearer {api_key}",
@@ -1065,9 +1091,12 @@ async def complete_stream(
                     headers={"Authorization": f"Bearer {api_key}"},
                 ) as response:
                     if response.status_code == 400 and attempt == 0 and optional_param and optional_param in payload:
+                        logger.warning("HTTP 400, retrying without %s", optional_param)
                         payload.pop(optional_param, None)
                         continue
                     response.raise_for_status()
+                    if payload.get("thinking") == {"type": "enabled"}:
+                        yield ("status", "已开启思考")
                     async for line in response.aiter_lines():
                         if not line or not line.startswith("data:"):
                             continue
@@ -1672,7 +1701,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         "model": body.model.strip(),
         "base_url": body.base_url,
         "provider_name": body.provider_name,
-        "thinking_effort": body.thinking_effort,
+        "thinking_effort": resolve_thinking_effort(body),
         "supports_thinking": body.supports_thinking,
         "supports_vision": body.supports_vision,
         "context_window": body.context_window,
@@ -2138,7 +2167,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 "model": body.model.strip(),
                 "base_url": body.base_url,
                 "provider_name": body.provider_name,
-                "thinking_effort": body.thinking_effort,
+                "thinking_effort": resolve_thinking_effort(body),
                 "supports_thinking": body.supports_thinking,
                 "supports_vision": body.supports_vision,
                 "context_window": body.context_window,
@@ -2199,7 +2228,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         step_reasoning_t0 = None
                         step_reasoning_parts.clear()
                         yield sse_event("reasoning_end", {"durationMs": duration_ms})
-                    if kind == "reasoning":
+                    if kind == "status":
+                        yield sse_event("status", {"text": payload})
+                    elif kind == "reasoning":
                         if step_reasoning_t0 is None:
                             step_reasoning_t0 = time.monotonic()
                         reasoning_parts.append(payload)

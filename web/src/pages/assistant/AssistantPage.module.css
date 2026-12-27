@@ -2430,8 +2430,13 @@
 
   .modelTrigger {
     max-width: min(190px, 100%);
-    padding: 0 8px;
+    padding: 0 6px;
     gap: 4px;
+  }
+
+  .modelTrigger .modelDot,
+  .modelTrigger .modelChevron {
+    display: none;
   }
 
   .modelMenu {

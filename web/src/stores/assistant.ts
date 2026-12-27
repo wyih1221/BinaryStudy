@@ -16,13 +16,14 @@ interface ConversationModels {
 }
 
 export const ASSISTANT_THINKING_EFFORTS = [
+  { id: 'auto', label: '自动' },
   { id: 'low', label: '低' },
   { id: 'medium', label: '中' },
   { id: 'high', label: '高' },
 ] as const
 
 export type AssistantThinkingEffort = (typeof ASSISTANT_THINKING_EFFORTS)[number]['id']
-export const DEFAULT_ASSISTANT_THINKING_EFFORT: AssistantThinkingEffort = 'medium'
+export const DEFAULT_ASSISTANT_THINKING_EFFORT: AssistantThinkingEffort = 'auto'
 
 interface AssistantPreferences {
   orchestration: Record<string, { planner: string; writer: string; active?: boolean }>

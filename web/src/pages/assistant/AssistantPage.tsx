@@ -828,7 +828,7 @@ export function AssistantPage() {
           model: currentModelConfig.id,
           outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
-          deepThinking: currentModelConfig.supportsThinking && thinkingEffort !== 'low',
+          deepThinking: currentModelConfig.supportsThinking && (thinkingEffort === 'medium' || thinkingEffort === 'high'),
           autoExecute,
           draftEntryIds: [...new Set(readDrafts().flatMap(item => item.at === null ? [] : [item.at]))],
           references: activeReferences.length > 0 ? activeReferences : undefined,

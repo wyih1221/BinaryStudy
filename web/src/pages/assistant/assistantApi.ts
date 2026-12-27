@@ -1,5 +1,6 @@
 import { ApiError, request, USE_MOCK, type ApiEnvelope } from '../../api/http'
 import { getToken } from '../../lib/token'
+import type { AssistantThinkingEffort } from '../../stores/assistant'
 
 export interface Conversation {
   id: number
@@ -281,7 +282,7 @@ export async function streamConversationMessage(
     draftEntryIds?: number[]
     model: string
     outputModel?: string
-    thinkingEffort?: 'low' | 'medium' | 'high'
+    thinkingEffort?: AssistantThinkingEffort
     deepThinking?: boolean
     autoExecute?: boolean
     references?: ChatReference[]

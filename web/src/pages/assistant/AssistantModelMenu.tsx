@@ -30,6 +30,7 @@ interface AssistantModelMenuProps {
 }
 
 const DRAG_THRESHOLD = 4
+const LAST_EFFORT = ASSISTANT_THINKING_EFFORTS.length - 1
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
@@ -62,18 +63,10 @@ export function AssistantModelMenu({
   const currentModelMeta = models.find((item) => item.id === model)
   const supportsThinking = Boolean(currentModelMeta?.supportsThinking)
   const modelLabel = orchestration?.active ? '编排模式' : currentModelMeta?.name
-  const rawEffortIndex = ASSISTANT_THINKING_EFFORTS.findIndex((e) => e.id === thinkingEffort)
-  const effortIndex = rawEffortIndex >= 0 ? rawEffortIndex : 1
+  const effortIndex = ASSISTANT_THINKING_EFFORTS.findIndex((e) => e.id === thinkingEffort)
   const currentEffortMeta = ASSISTANT_THINKING_EFFORTS[effortIndex]
-  const displayProgress = dragProgress ?? effortIndex / 2
-  const reachedEffort: AssistantThinkingEffort =
-    dragProgress === null
-      ? currentEffortMeta.id
-      : dragProgress >= 0.94
-        ? 'high'
-        : dragProgress >= 0.48
-          ? 'medium'
-          : 'low'
+  const displayProgress = dragProgress ?? effortIndex / LAST_EFFORT
+  const reachedEffort = ASSISTANT_THINKING_EFFORTS[Math.round(displayProgress * LAST_EFFORT)]
 
   function getRatioFromClientX(clientX: number) {
     const rect = trackRef.current?.getBoundingClientRect()
@@ -102,7 +95,7 @@ export function AssistantModelMenu({
     const finalRatio = getRatioFromClientX(event.clientX)
     clearPointer(event)
     if (finalRatio !== null) {
-      const nextEffort = ASSISTANT_THINKING_EFFORTS[Math.round(finalRatio * 2)].id
+      const nextEffort = ASSISTANT_THINKING_EFFORTS[Math.round(finalRatio * LAST_EFFORT)].id
       if (nextEffort !== thinkingEffort) {
         onSelectThinkingEffort(nextEffort)
       }
@@ -120,11 +113,11 @@ export function AssistantModelMenu({
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
       nextIndex = Math.max(0, effortIndex - 1)
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-      nextIndex = Math.min(ASSISTANT_THINKING_EFFORTS.length - 1, effortIndex + 1)
+      nextIndex = Math.min(LAST_EFFORT, effortIndex + 1)
     } else if (event.key === 'Home') {
       nextIndex = 0
     } else if (event.key === 'End') {
-      nextIndex = ASSISTANT_THINKING_EFFORTS.length - 1
+      nextIndex = LAST_EFFORT
     } else {
       return
     }
@@ -183,7 +176,7 @@ export function AssistantModelMenu({
             <>
               <div className={styles.modelCardHeader}>
                 <div className={styles.modelEffortValue} aria-live="polite">
-                  {supportsThinking ? currentEffortMeta.label : '标准'}
+                  {supportsThinking ? reachedEffort.label : '标准'}
                 </div>
                 <button
                   type="button"
@@ -204,10 +197,10 @@ export function AssistantModelMenu({
                   tabIndex={0}
                   aria-label="思考强度"
                   aria-valuemin={0}
-                  aria-valuemax={2}
+                  aria-valuemax={LAST_EFFORT}
                   aria-valuenow={effortIndex}
                   aria-valuetext={currentEffortMeta.label}
-                  data-effort={reachedEffort}
+                  data-effort={reachedEffort.id}
                   data-dragging={dragProgress !== null ? 'true' : undefined}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
@@ -222,7 +215,7 @@ export function AssistantModelMenu({
                       <span
                         key={item.id}
                         className={styles.effortDot}
-                        style={{ '--effort-point': index / 2 } as CSSProperties}
+                        style={{ '--effort-point': index / LAST_EFFORT } as CSSProperties}
                         data-passed={index < effortIndex ? 'true' : undefined}
                         data-active={index === effortIndex ? 'true' : undefined}
                         aria-hidden="true"

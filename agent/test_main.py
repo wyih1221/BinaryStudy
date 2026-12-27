@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -1459,6 +1460,60 @@ class StreamTest(unittest.TestCase):
                     {"type": "image_url", "image_url": {"url": image}},
                 ] if supports_vision else "看看这张图"
                 self.assertEqual({"role": "user", "content": expected}, captured[-3])
+
+    def effort_requests(self, path, *, reject=False, **fields):
+        requests = []
+
+        def respond(request):
+            payload = json.loads(request.content)
+            requests.append(payload)
+            if reject and len(requests) == 1:
+                return httpx.Response(400)
+            if payload.get("stream"):
+                return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        with patch("main.httpx.AsyncClient", return_value=client):
+            response = self.client.post(path, json={**self.input, **fields})
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertIn("ok", response.text)
+        return requests, response.text
+
+    def test_auto_effort_on_both_routes(self):
+        for path in ("/v7/run", "/v7/stream"):
+            for message, expected in [
+                ("你好！", "low"), ("查今天的课表", "low"), ("概括 TCP 拥塞控制", "medium"),
+                ("整理一份操作系统笔记", "medium"), ("继续", "medium"),
+                ("逐轮计算拥塞窗口并解释原因", "high"), ("分析错题，生成笔记并安排复习计划", "high"),
+                ("查今天的课表并结合错题制定学习计划", "high"),
+            ]:
+                with self.subTest(path=path, message=message):
+                    requests, _ = self.effort_requests(path, message=message, thinkingEffort="auto")
+                    self.assertEqual([expected], [p["reasoning_effort"] for p in requests])
+            requests, _ = self.effort_requests(path, message="整理成笔记", thinkingEffort="auto",
+                                               references=[{"kind": "mistake", "title": "错题 1"}])
+            self.assertEqual("high", requests[0]["reasoning_effort"])
+
+    def test_effort_compatibility_and_provider_fallback(self):
+        for path in ("/v7/run", "/v7/stream"):
+            for options, expected in [({}, "low"), ({"deepThinking": True}, "medium"),
+                                      ({"thinkingEffort": "low"}, "low"), ({"thinkingEffort": "high"}, "high")]:
+                requests, _ = self.effort_requests(path, message="逐轮计算拥塞窗口", **options)
+                self.assertEqual(expected, requests[0]["reasoning_effort"])
+            requests, _ = self.effort_requests(path, thinkingEffort="auto", supportsThinking=False)
+            self.assertNotIn("reasoning_effort", requests[0])
+            self.assertNotIn("thinking", requests[0])
+            requests, text = self.effort_requests(path, thinkingEffort="auto", baseUrl="https://api.deepseek.com")
+            self.assertEqual({"type": "enabled"}, requests[0]["thinking"])
+            self.assertNotIn("reasoning_effort", requests[0])
+            if path.endswith("stream"):
+                self.assertIn("已开启思考", text)
+            with self.assertLogs("main", level="WARNING") as logs:
+                requests, _ = self.effort_requests(path, thinkingEffort="auto", reject=True)
+            self.assertIn("reasoning_effort", logs.output[0])
+            self.assertEqual(["medium", None], [p.get("reasoning_effort") for p in requests])
+            self.assertEqual(422, self.client.post(path, json={**self.input, "thinkingEffort": "bad"}).status_code)
 
     def test_custom_provider_endpoint_and_effort_stream(self):
         captured: dict = {}
