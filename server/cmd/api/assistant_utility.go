@@ -191,24 +191,10 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 		tzOffset := parseTZOffset(req.TZOffset)
 		nowUTC := time.Now().UTC()
 
-		summaryRows, err := db.QueryContext(ctx, "SELECT actual_seconds,finished_at FROM focus_session WHERE owner_id=? ORDER BY finished_at DESC, id DESC", grant.owner)
+		stats, err := readFocusStats(ctx, db, grant.owner, nowUTC, tzOffset)
 		if err != nil {
 			return nil, err
 		}
-		var summaries []focusSummaryRow
-		for summaryRows.Next() {
-			var row focusSummaryRow
-			if err := summaryRows.Scan(&row.ActualSeconds, &row.FinishedAt); err != nil {
-				summaryRows.Close()
-				return nil, err
-			}
-			summaries = append(summaries, row)
-		}
-		if err := summaryRows.Err(); err != nil {
-			summaryRows.Close()
-			return nil, err
-		}
-		summaryRows.Close()
 
 		where := " WHERE owner_id=?"
 		args := []any{grant.owner}
@@ -263,7 +249,7 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 			"page":     page,
 			"pageSize": pageSize,
 			"hasMore":  offset+len(items) < total,
-			"stats":    computeFocusStats(summaries, nowUTC, tzOffset),
+			"stats":    stats,
 		}, nil
 
 	case "create":

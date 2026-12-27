@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from main import NoteAccess, _build_tools_and_force, app
+from main import MutateFocusArgs, NoteAccess, _build_tools_and_force, app
 
 
 TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
@@ -1109,6 +1109,10 @@ class StreamTest(unittest.TestCase):
         for bad in [{"action": "delete_map"}, {"action": "export", "id": 15}]:
             with patch("main.complete", new_callable=AsyncMock, return_value=tool_call("plan_mindmap", **bad)):
                 self.assertEqual(422, self.client.post("/v7/run", json=self.input).status_code)
+
+    def test_short_focus_does_not_default_to_completed(self):
+        args = MutateFocusArgs(planned_minutes=25, actual_seconds=90)
+        self.assertIsNone(args.status)
 
     def test_fortune_and_focus_tools_and_utility_plan(self):
         self.input["message"] = "帮我抽一签考研，再补记25分钟高数专注"

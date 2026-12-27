@@ -230,10 +230,10 @@ func TestHandleAssistantFocusListAndCreate(t *testing.T) {
 			switch {
 			case strings.Contains(query, "SELECT 1 FROM "+userTable):
 				return stubQueryResult{cols: []string{"1"}, rows: [][]driver.Value{{int64(1)}}}, nil
-			case strings.Contains(query, "SELECT actual_seconds,finished_at FROM focus_session"):
+			case strings.Contains(query, "SELECT status,actual_seconds,finished_at FROM focus_session"):
 				return stubQueryResult{
-					cols: []string{"actual_seconds", "finished_at"},
-					rows: [][]driver.Value{{int64(1500), now}},
+					cols: []string{"status", "actual_seconds", "finished_at"},
+					rows: [][]driver.Value{{"completed", int64(1500), now}},
 				}, nil
 			case strings.Contains(query, "SELECT COUNT(*) FROM focus_session"):
 				return stubQueryResult{cols: []string{"c"}, rows: [][]driver.Value{{int64(1)}}}, nil

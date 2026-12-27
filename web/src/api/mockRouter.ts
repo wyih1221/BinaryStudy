@@ -288,25 +288,22 @@ function computeMockFocusStats(list: FocusSession[]): FocusStats {
   })
   const dailyMap = new Map(daily.map((item) => [item.date, item]))
   const activeDays = new Set<string>()
-  let todayCount = 0
-  let todaySeconds = 0
+  let totalCount = 0
   let weekSeconds = 0
   let totalSeconds = 0
 
   for (const item of list) {
     totalSeconds += item.actualSeconds
     const key = localDateKey(new Date(item.finishedAt))
-    activeDays.add(key)
-    if (key === todayKey) {
-      todayCount += 1
-      todaySeconds += item.actualSeconds
-    }
     const bucket = dailyMap.get(key)
     if (bucket) {
       bucket.seconds += item.actualSeconds
-      bucket.count += 1
       weekSeconds += item.actualSeconds
     }
+    if (item.status !== 'completed') continue
+    totalCount += 1
+    activeDays.add(key)
+    if (bucket) bucket.count += 1
   }
 
   let streakDays = 0
@@ -320,10 +317,11 @@ function computeMockFocusStats(list: FocusSession[]): FocusStats {
   }
 
   return {
-    todayCount,
-    todaySeconds,
+    todayCount: daily[6].count,
+    todaySeconds: daily[6].seconds,
     weekSeconds,
-    totalCount: list.length,
+    recordCount: list.length,
+    totalCount,
     totalSeconds,
     streakDays,
     daily,
@@ -387,7 +385,7 @@ function handleMockFocus(method: string, path: string, body: unknown, userId: nu
       label,
       plannedMinutes,
       actualSeconds,
-      status: input.status === 'stopped' ? 'stopped' : 'completed',
+      status: input.status ?? (actualSeconds < plannedMinutes * 60 ? 'stopped' : 'completed'),
       startedAt,
       finishedAt,
     }

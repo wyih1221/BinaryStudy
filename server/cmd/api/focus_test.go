@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,15 @@ func TestValidateFocusInput(t *testing.T) {
 	}
 }
 
+func TestFocusMissingStatusUsesPlannedDuration(t *testing.T) {
+	for seconds, want := range map[int]string{119: "stopped", 120: "completed", 121: "completed"} {
+		_, _, _, got, _, err := validateFocusInput(focusInput{PlannedMinutes: 2, ActualSeconds: seconds}, time.Now())
+		if err != nil || got != want {
+			t.Fatalf("%ds: got %q, err %v, want %q", seconds, got, err, want)
+		}
+	}
+}
+
 func TestFocusRetryPreservesCompletionTime(t *testing.T) {
 	db := isolatedDB(t)
 	owner, other := fixtureUser(t, db), fixtureUser(t, db)
@@ -82,10 +92,10 @@ func TestComputeFocusStats(t *testing.T) {
 	tzOffset := -480 * time.Minute
 
 	rows := []focusSummaryRow{
-		{ActualSeconds: 1500, FinishedAt: time.Date(2026, 12, 8, 16, 10, 0, 0, time.UTC)}, // 2026-12-09 local (today)
-		{ActualSeconds: 900, FinishedAt: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)},   // 2026-12-08 local (yesterday)
-		{ActualSeconds: 600, FinishedAt: time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)},   // 2026-12-07 local (2 days ago)
-		{ActualSeconds: 1200, FinishedAt: time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)}, // outside 7d window
+		{Status: "completed", ActualSeconds: 1500, FinishedAt: time.Date(2026, 12, 8, 16, 10, 0, 0, time.UTC)}, // 2026-12-09 local (today)
+		{Status: "completed", ActualSeconds: 900, FinishedAt: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)},   // 2026-12-08 local (yesterday)
+		{Status: "completed", ActualSeconds: 600, FinishedAt: time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)},   // 2026-12-07 local (2 days ago)
+		{Status: "completed", ActualSeconds: 1200, FinishedAt: time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)}, // outside 7d window
 	}
 
 	stats := computeFocusStats(rows, nowUTC, tzOffset)
@@ -103,5 +113,45 @@ func TestComputeFocusStats(t *testing.T) {
 	}
 	if len(stats.Daily) != 7 || stats.Daily[6].Date != "2026-12-09" || stats.Daily[6].Seconds != 1500 {
 		t.Fatalf("unexpected daily buckets: %+v", stats.Daily)
+	}
+}
+
+func TestFocusStoppedDoesNotCompleteRound(t *testing.T) {
+	db := isolatedDB(t)
+	owner := fixtureUser(t, db)
+	call := fixtureAPI(t, db)
+	const path = "/focus/sessions"
+	call(owner, "POST", path, `{"plannedMinutes":5,"actualSeconds":90,"status":"stopped","startedAt":"2026-01-01T23:59:00+08:00","finishedAt":"2026-01-02T00:00:30+08:00"}`, 201, nil)
+	call(owner, "POST", path, `{"plannedMinutes":1,"actualSeconds":60,"status":"completed","startedAt":"2026-01-02T00:01:00+08:00","finishedAt":"2026-01-02T00:02:00+08:00"}`, 201, nil)
+	var list struct {
+		Total int
+		Stats focusStats
+	}
+	call(owner, "GET", path, "", 200, &list)
+	if list.Total != 2 || list.Stats.RecordCount != 2 || list.Stats.TotalCount != 1 || list.Stats.TotalSeconds != 150 {
+		t.Errorf("unexpected history: %+v", list)
+	}
+	activity, err := readAssistantActivity(context.Background(), db, owner, time.Date(2026, 1, 1, 17, 0, 0, 0, time.UTC))
+	if err != nil || activity.FocusCount != 1 || activity.FocusSeconds != 150 {
+		t.Errorf("activity = %+v, err = %v", activity, err)
+	}
+}
+
+func TestFocusStreakRequiresCompletedDays(t *testing.T) {
+	now := time.Date(2026, 12, 8, 16, 30, 0, 0, time.UTC)
+	rows := []focusSummaryRow{
+		{Status: "stopped", ActualSeconds: 90, FinishedAt: now},
+		{Status: "completed", ActualSeconds: 60, FinishedAt: now.Add(-time.Hour)},
+		{Status: "stopped", ActualSeconds: 100, FinishedAt: now.Add(-48 * time.Hour)},
+		{Status: "completed", ActualSeconds: 60, FinishedAt: now.Add(-72 * time.Hour)},
+	}
+	stats := computeFocusStats(rows, now, -480*time.Minute)
+	if stats.TodayCount != 0 || stats.TodaySeconds != 90 || stats.Daily[6].Count != 0 || stats.Daily[5].Count != 1 || stats.StreakDays != 1 || stats.WeekSeconds != 310 {
+		t.Fatalf("stopped today should preserve yesterday's streak without extending it: %+v", stats)
+	}
+	rows = append(rows, focusSummaryRow{Status: "completed", ActualSeconds: 60, FinishedAt: now.Add(-5 * time.Minute)})
+	stats = computeFocusStats(rows, now, -480*time.Minute)
+	if stats.TodayCount != 1 || stats.TodaySeconds != 150 || stats.Daily[6].Count != 1 || stats.StreakDays != 2 || stats.TotalCount != 3 || stats.RecordCount != 5 {
+		t.Fatalf("unexpected mixed-day stats: %+v", stats)
 	}
 }

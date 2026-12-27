@@ -745,7 +745,7 @@ class MutateFocusArgs(BaseModel):
     label: str = Field(default="未命名专注", max_length=60)
     planned_minutes: int = Field(ge=1, le=180)
     actual_seconds: int = Field(ge=60, le=180 * 60)
-    status: Literal["completed", "stopped"] = "completed"
+    status: Literal["completed", "stopped"] | None = None
     started_at: str | None = None
 
 
@@ -778,7 +778,7 @@ QUERY_FOCUS = tool(
 )
 MUTATE_FOCUS = tool(
     "mutate_focus",
-    "补记一条已完成的专注记录（至少60秒）。",
+    "补记一条专注记录（至少60秒）。未指定状态时按实际时长是否达到计划判断完成。",
     MutateFocusArgs.model_json_schema()["properties"],
     required=["planned_minutes", "actual_seconds"],
 )
@@ -2022,8 +2022,9 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 "label": args.label,
                 "plannedMinutes": args.planned_minutes,
                 "actualSeconds": args.actual_seconds,
-                "status": args.status,
             }
+            if args.status is not None:
+                payload["status"] = args.status
             if args.started_at:
                 payload["startedAt"] = args.started_at
             data = await gateway_data(access, "/focus", payload)

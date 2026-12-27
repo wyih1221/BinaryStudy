@@ -33,6 +33,7 @@ type focusStats struct {
 	TodayCount   int              `json:"todayCount"`
 	TodaySeconds int              `json:"todaySeconds"`
 	WeekSeconds  int              `json:"weekSeconds"`
+	RecordCount  int              `json:"recordCount"`
 	TotalCount   int              `json:"totalCount"`
 	TotalSeconds int              `json:"totalSeconds"`
 	StreakDays   int              `json:"streakDays"`
@@ -53,6 +54,7 @@ type focusInputError string
 func (err focusInputError) Error() string { return string(err) }
 
 type focusSummaryRow struct {
+	Status        string
 	ActualSeconds int
 	FinishedAt    time.Time
 }
@@ -140,6 +142,9 @@ func validateFocusInput(input focusInput, nowUTC time.Time) (string, int, int, s
 	status := strings.TrimSpace(input.Status)
 	if status == "" {
 		status = "completed"
+		if input.ActualSeconds < input.PlannedMinutes*60 {
+			status = "stopped"
+		}
 	}
 	if status != "completed" && status != "stopped" {
 		return "", 0, 0, "", time.Time{}, focusInputError("专注状态不对")
@@ -165,7 +170,8 @@ func computeFocusStats(rows []focusSummaryRow, nowUTC time.Time, tzOffset time.D
 
 	dailyMap := make(map[string]*focusDailyStat)
 	stats := focusStats{
-		Daily: make([]focusDailyStat, 7),
+		RecordCount: len(rows),
+		Daily:       make([]focusDailyStat, 7),
 	}
 	for i := 0; i < 7; i++ {
 		day := todayDate.AddDate(0, 0, i-6)
@@ -176,22 +182,25 @@ func computeFocusStats(rows []focusSummaryRow, nowUTC time.Time, tzOffset time.D
 
 	activeDays := make(map[string]bool)
 	for _, row := range rows {
-		stats.TotalCount++
 		stats.TotalSeconds += row.ActualSeconds
-
 		dayKey := row.FinishedAt.UTC().Add(-tzOffset).Format("2006-01-02")
-		activeDays[dayKey] = true
-		if dayKey == todayKey {
-			stats.TodayCount++
-			stats.TodaySeconds += row.ActualSeconds
-		}
-		if bucket, ok := dailyMap[dayKey]; ok {
+		bucket := dailyMap[dayKey]
+		if bucket != nil {
 			bucket.Seconds += row.ActualSeconds
-			bucket.Count++
 			stats.WeekSeconds += row.ActualSeconds
+		}
+		if row.Status != "completed" {
+			continue
+		}
+		stats.TotalCount++
+		activeDays[dayKey] = true
+		if bucket != nil {
+			bucket.Count++
 		}
 	}
 
+	stats.TodaySeconds = dailyMap[todayKey].Seconds
+	stats.TodayCount = dailyMap[todayKey].Count
 	cursor := todayDate
 	if !activeDays[todayKey] {
 		cursor = todayDate.AddDate(0, 0, -1)
@@ -202,6 +211,26 @@ func computeFocusStats(rows []focusSummaryRow, nowUTC time.Time, tzOffset time.D
 	}
 
 	return stats
+}
+
+func readFocusStats(ctx context.Context, db *sql.DB, owner int64, nowUTC time.Time, tzOffset time.Duration) (focusStats, error) {
+	statRows, err := db.QueryContext(ctx, "SELECT status,actual_seconds,finished_at FROM focus_session WHERE owner_id=?", owner)
+	if err != nil {
+		return focusStats{}, err
+	}
+	defer statRows.Close()
+	var allSummary []focusSummaryRow
+	for statRows.Next() {
+		var row focusSummaryRow
+		if err := statRows.Scan(&row.Status, &row.ActualSeconds, &row.FinishedAt); err != nil {
+			return focusStats{}, err
+		}
+		allSummary = append(allSummary, row)
+	}
+	if err := statRows.Err(); err != nil {
+		return focusStats{}, err
+	}
+	return computeFocusStats(allSummary, nowUTC, tzOffset), nil
 }
 
 func focusList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (any, error) {
@@ -232,25 +261,10 @@ func focusList(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (an
 	nowUTC := time.Now().UTC()
 	todayStartUTC := localDayStartUTC(nowUTC, tzOffset)
 
-	statRows, err := db.QueryContext(ctx, "SELECT actual_seconds,finished_at FROM focus_session WHERE owner_id=?", owner)
+	stats, err := readFocusStats(ctx, db, owner, nowUTC, tzOffset)
 	if err != nil {
 		return nil, err
 	}
-	var allSummary []focusSummaryRow
-	for statRows.Next() {
-		var row focusSummaryRow
-		if err := statRows.Scan(&row.ActualSeconds, &row.FinishedAt); err != nil {
-			statRows.Close()
-			return nil, err
-		}
-		allSummary = append(allSummary, row)
-	}
-	if err := statRows.Err(); err != nil {
-		statRows.Close()
-		return nil, err
-	}
-	statRows.Close()
-	stats := computeFocusStats(allSummary, nowUTC, tzOffset)
 
 	where := " WHERE owner_id=?"
 	args := []any{owner}

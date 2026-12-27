@@ -712,7 +712,7 @@ func readAssistantActivity(ctx context.Context, db *sql.DB, owner int64, now tim
 	if err != nil {
 		return activity, err
 	}
-	err = db.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(actual_seconds),0) FROM focus_session WHERE owner_id=? AND finished_at>=? AND finished_at<?",
+	err = db.QueryRowContext(ctx, "SELECT COUNT(CASE WHEN status='completed' THEN 1 END),COALESCE(SUM(actual_seconds),0) FROM focus_session WHERE owner_id=? AND finished_at>=? AND finished_at<?",
 		owner, start, end).Scan(&activity.FocusCount, &activity.FocusSeconds)
 	return activity, err
 }

@@ -349,13 +349,13 @@ export function FocusPage() {
               <div className={styles.statItem}>
                 <p className={styles.statLabel}>历史累计</p>
                 <p className={styles.statValue}>{formatDuration(stats?.totalSeconds ?? 0)}</p>
-                <p className={styles.statSub}>累计 {stats?.totalCount ?? 0} 轮</p>
+                <p className={styles.statSub}>完成 {stats?.totalCount ?? 0} 轮</p>
               </div>
               <div className={styles.statItem}>
                 <p className={styles.statLabel}>连续专注</p>
                 <p className={styles.statValue}>{stats?.streakDays ?? 0} 天</p>
                 <p className={styles.statSub}>
-                  {(stats?.todayCount ?? 0) > 0 ? '今日已打卡' : '完成一轮即可延续'}
+                  {(stats?.todayCount ?? 0) > 0 ? '今日已打卡' : stats?.streakDays ? '完成一轮即可延续' : '完成一轮即可打卡'}
                 </p>
               </div>
             </div>
@@ -393,7 +393,7 @@ export function FocusPage() {
             <div className={styles.historyTitleGroup}>
               <h2 className={styles.sectionTitle}>历史专注记录</h2>
               <span className={styles.sectionChip}>
-                {hasFilter ? `匹配 ${total} / 共 ${stats?.totalCount ?? total} 条` : `共 ${total} 条`}
+                {hasFilter ? `匹配 ${total} / 共 ${stats?.recordCount ?? total} 条` : `共 ${total} 条`}
               </span>
             </div>
 

@@ -25,6 +25,7 @@ export interface FocusStats {
   todayCount: number
   todaySeconds: number
   weekSeconds: number
+  recordCount: number
   totalCount: number
   totalSeconds: number
   streakDays: number
