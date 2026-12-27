@@ -795,6 +795,7 @@ PLAN_UTILITY = tool(
 
 
 class RunState(TypedDict, total=False):
+    tool_times: dict[str, int]
     write_input: RunInput
     write_receipts: dict[str, dict]
     current_start: int
@@ -1182,11 +1183,21 @@ def review_results(state: RunState, body: RunInput) -> list[str]:
     return results
 
 
-async def review_answer(body: RunInput, state: RunState, answer: str, deadline: float) -> str:
+def phase(name: str, label: str, started: float | None = None, status: str = "done") -> dict:
+    step = {"kind": "phase", "tool": name, "label": label, "status": status}
+    if started is not None:
+        step["durationMs"] = max(1, round((time.monotonic() - started) * 1000))
+    return step
+
+
+async def review_steps(body: RunInput, state: RunState, answer: str, deadline: float):
+    started = time.monotonic()
     previous = [im for m in body.history for im in m.images] if state.get("follow_image") else []
     images = unique_images([*previous, *body.images, *state.get("tool_images", [])])
     if state.get("image_gap") or state.get("calendar_gaps"):
-        return answer + "\n\n未完成审查，资料不全，无法核实全部结论。"
+        yield phase("review", "资料不全，未完成审查", started, "blocked")
+        yield answer + "\n\n未完成审查，资料不全，无法核实全部结论。"
+        return
     evidence = {
         "task": body.message,
         "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references],
@@ -1219,8 +1230,17 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
             raise ValueError("Invalid review response")
         return reply["content"].strip()
 
+    sources = [f"{len(items)} {unit}" for items, unit in (
+        (body.references, "份引用"), (evidence["results"], "项查询结果"), (images, "张图片")) if items]
+    yield phase("evidence", "已整理 " + "、".join(sources) if sources else "已整理问题与回答", started)
+    # Keep short, self-contained answers within one review window, including any repair.
+    if not sources and not state.get("study_plan") and len(answer) <= 200 and re.search(r"(?:限|不超过)\s*\d{1,2}\s*字", body.message):
+        deadline = min(deadline, started + 45)
     problems = []
     for attempt in range(2):
+        name = "recheck" if attempt else "review"
+        started = time.monotonic()
+        yield phase(name, "正在复查修正结果" if attempt else "正在核对回答", status="running")
         checks = check_answer(body.message, answer)
         if plan := state.get("study_plan"):
             checks.extend(check_study_plan(plan, answer))
@@ -1237,20 +1257,33 @@ async def review_answer(body: RunInput, state: RunState, answer: str, deadline: 
             if not problems:
                 if "pending_study_note" in state:
                     state["verified_note_body"] = study_sections(answer)["复习笔记"].strip()
-                return answer
+                yield phase(name, "复查通过" if attempt else "审查通过", started)
+                yield answer
+                return
             if report.verdict == "证据不足" or attempt:
                 status = "证据不足" if report.verdict == "证据不足" else "复查仍有问题"
-                return answer + f"\n\n{status}，以下内容尚未核实或修正：\n- " + "\n- ".join(problems)
+                yield phase(name, status, started, "blocked")
+                yield answer + f"\n\n{status}，以下内容尚未核实或修正：\n- " + "\n- ".join(problems)
+                return
+            yield phase(name, f"发现 {len(problems)} 项待核对问题", started, "warning")
+            name = "repair"
+            started = time.monotonic()
             if deadline - time.monotonic() < 10:
                 raise TimeoutError
+            yield phase(name, "正在修正回答", status="running")
             answer = await ask(_prompt_sections["ANSWER_REPAIR"] + MATH_FORMAT_INSTRUCTION,
                                state["thinking_effort"], answer=answer, checks=checks, issues=problems)
+            yield phase(name, "已修订回答，等待复查", started)
         except ContextLimit:
-            return answer + "\n\n未完成审查，审查窗口无法同时容纳必要资料和完整回答，请缩小范围。"
-        except (TimeoutError, HTTPException, ValueError):
+            yield phase(name, "上下文超限，未完成审查", started, "blocked")
+            yield answer + "\n\n未完成审查，审查窗口无法同时容纳必要资料和完整回答，请缩小范围。"
+            return
+        except (TimeoutError, HTTPException, ValueError) as exc:
+            yield phase(name, "时间不足，未完成审查" if isinstance(exc, TimeoutError) else "未完成审查", started, "blocked")
             warning = "\n\n未完成审查，请核实以上内容。"
-            pending = checks or problems
-            return answer + warning + ("\n待核实：\n- " + "\n- ".join(pending) if pending else "")
+            pending = checks if attempt else checks or problems
+            yield answer + warning + ("\n待核实：\n- " + "\n- ".join(pending) if pending else "")
+            return
 
 
 def should_delegate_output(model: OutputModel | None, content: str) -> bool:
@@ -1632,9 +1665,20 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
             if key in result and result[key]["action"] not in {"export", "start_timer", "pause_timer", "resume_timer", "end_timer"}:
                 proposal[key] = result[key]
         if proposal and proposal.get("notePlan", {}).get("action") != "list":
+            started = time.monotonic()
             if problem := await review_write(state, proposal):
-                return {"result": {"message": "本次操作未提交。" + problem}}
+                return {"result": {"message": "本次操作未提交。" + problem,
+                                   "processSteps": [phase("write", "写入审查未通过，未提交", started, "blocked")]}}
+            result["processSteps"] = [phase("write", "写入参数审查通过", started)]
     return update
+
+
+def outside_study_plan(state: RunState, calls: list[dict]) -> bool:
+    return "study_tools" in state and any(
+        c.get("function", {}).get("name") not in state["study_tools"]
+        or (c["function"]["name"] == "create_note" and (len(calls) != 1 or "pending_study_note" in state))
+        for c in calls
+    )
 
 
 async def validated_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int) -> dict:
@@ -1642,11 +1686,7 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
         call["function"]["name"] not in state["compact_tools"] for call in calls
     ):
         raise ContextLimit("当前窗口仅提供本轮所需的只读工具，未执行该操作。请缩小任务范围。")
-    if "study_tools" in state and any(
-        c.get("function", {}).get("name") not in state["study_tools"]
-        or (c["function"]["name"] == "create_note" and (len(calls) != 1 or "pending_study_note" in state))
-        for c in calls
-    ):
+    if outside_study_plan(state, calls):
         return {"steps": steps, "messages": [
             *state["messages"], {"role": "assistant", "content": message.get("content"), "tool_calls": calls},
             *[{"role": "tool", "tool_call_id": c["id"], "content": "本轮未执行该操作。请直接给出正文。"} for c in calls],
@@ -1700,7 +1740,10 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
             queued = {"status": "尚未创建", "next": "读取本轮查询结果后，单独调用 plan_learning_creation 预览完整批次"}
             responses.append(tool_result(state, message, call, queued)[-1])
             continue
+        started = time.monotonic()
         result = await _apply_tool_call({**state, **update}, message, call, steps)
+        if "tool_times" in state:
+            state["tool_times"][call["id"]] = max(1, round((time.monotonic() - started) * 1000))
         responses.append(result.pop("messages")[-1])
         update.update(result)
     update["messages"] = [
@@ -2351,9 +2394,15 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     }
     if scoped:
         run_state.update(context_settings(body, messages))
+    started = time.monotonic()
     plan = study_plan(body.message) if scoped else []
+    progress = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
+    started = time.monotonic()
     if blocked := await prepare_study_plan(run_state, body, plan):
-        return {"message": blocked, **update_summary}
+        return {"message": blocked, "processSteps": [*progress, phase("lookup", "错题资料不足", started, "blocked")], **update_summary}
+    if plan and plan[0]["source"] == "last30":
+        progress.append(phase("lookup", "已读取近 30 天错题", started))
+    started = time.monotonic()
     state = await agent.ainvoke(run_state)
     result = dict(state["result"])
     if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
@@ -2373,8 +2422,15 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
         result["message"] = await delegate_output(body.output_model, output_key, result["message"])
     if (request.url.path == f"/v{PROTOCOL_VERSION}/run" and state.get("text_answer")
             and (plan or needs_review(body)) and not has_action(state)):
-        result["message"] = await review_answer(body, state, result["message"], deadline)
+        progress.append(phase("draft", "已生成待审回答", started))
+        async for step in review_steps(body, state, result["message"], deadline):
+            if isinstance(step, str):
+                result["message"] = step
+            elif step["status"] != "running":
+                progress.append(step)
         attach_study_note(state, result)
+    if progress:
+        result["processSteps"] = progress + result.get("processSteps", [])
     result["message"] += context_notice(state)
     return {**result, **update_summary}
 
@@ -2804,10 +2860,14 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {"message": text, "openNoteId": recent["id"]})
                     return
 
+            started = time.monotonic()
             plan = study_plan(body.message) if is_v7 else []
+            process_steps_log = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
             review = is_v7 and (bool(plan) or needs_review(body))
             if review:
                 yield sse_event("status", {"text": "正在准备回答，交付前将核对内容"})
+            if plan:
+                yield sse_event("process", process_steps_log[0])
             prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
             if body.need_title:
                 prompt += TITLE_PROMPT_SUFFIX
@@ -2842,7 +2902,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             reasoning_parts: list[str] = []
             reasoning_ms = 0
             tool_steps_log: list[dict] = []
-            process_steps_log: list[dict] = []
             lookup = plan and plan[0]["source"] == "last30"
             if lookup:
                 label = "正在查询近 30 天错题"
@@ -2853,7 +2912,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 step = {"tool": "review_practice_mistakes", "label": label,
                         "durationMs": max(1, int((time.monotonic() - started) * 1000))}
                 tool_steps_log.append(step)
-                process_steps_log.append({"kind": "tool", **step})
+                process_steps_log.append({"kind": "tool", **step, "status": "blocked" if blocked else "done",
+                                          "label": "错题资料不足" if blocked else "已读取近 30 天错题"})
+                yield sse_event("process", process_steps_log[-1])
             if blocked:
                 yield sse_event("delta", {"content": blocked})
                 yield sse_event("done", {"message": blocked, "toolSteps": tool_steps_log,
@@ -2862,6 +2923,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
 
             while True:
                 steps = state["steps"] + 1
+                generation_start = time.monotonic()
                 title_parser = TitleTagStreamParser(body.need_title)
                 step_reasoning_parts: list[str] = []
                 step_reasoning_t0: float | None = None
@@ -2901,6 +2963,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if kind == "status":
                         yield sse_event("status", {"text": payload})
                     elif kind == "reasoning":
+                        if review:
+                            continue
                         if step_reasoning_t0 is None:
                             step_reasoning_t0 = time.monotonic()
                         reasoning_parts.append(payload)
@@ -2959,8 +3023,18 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                             yield sse_event("status", {"text": "输出模型正在整理回答"})
                             content = await delegate_output(body.output_model, output_key, content)
                         if not has_action(state):
-                            yield sse_event("status", {"text": "正在核对回答"})
-                            content = await review_answer(body, state, content, deadline)
+                            process_steps_log.append(phase("draft", "已生成待审回答", generation_start))
+                            yield sse_event("process", process_steps_log[-1])
+                            async for step in review_steps(body, state, content, deadline):
+                                if isinstance(step, str):
+                                    content = step
+                                else:
+                                    if step["status"] != "running":
+                                        process_steps_log.append(step)
+                                    yield sse_event("process", step)
+                        else:
+                            process_steps_log.append(phase("review", "本轮已执行操作，跳过文本复核", status="skipped"))
+                            yield sse_event("process", process_steps_log[-1])
                     elif not planner_streamed:
                         if should_delegate_output(body.output_model, content):
                             yield sse_event("status", {"text": "输出模型正在整理回答"})
@@ -3012,22 +3086,54 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {**result, **update_summary})
                     return
 
-                step_labels: list[tuple[str, str]] = []
+                if is_v7 and outside_study_plan(state, calls):
+                    state.update(await _apply_tool_calls(state, message, calls, steps))
+                    process_steps_log.append(phase("scope", "已跳过计划外操作", status="skipped"))
+                    yield sse_event("process", process_steps_log[-1])
+                    continue
+                step_labels: list[tuple[str, str, str]] = []
                 for call in calls:
                     tool_name = call.get("function", {}).get("name", "")
                     status_text = TOOL_STATUS_TEXT.get(tool_name)
                     if status_text:
-                        step_labels.append((tool_name, status_text))
+                        step_labels.append((call["id"], tool_name, status_text))
                         yield sse_event("status", {"text": status_text, "tool": tool_name})
 
                 tool_t0 = time.monotonic()
+                state["tool_times"] = {}
                 update = await _apply_tool_calls(state, message, calls, steps)
-                tool_dur_ms = max(100, int((time.monotonic() - tool_t0) * 1000))
+                write_steps = update.get("result", {}).get("processSteps", [])
+                tool_dur_ms = max(1, round((time.monotonic() - tool_t0) * 1000) - sum(s["durationMs"] for s in write_steps))
                 if is_v7 and step_labels:
-                    per_ms = max(100, tool_dur_ms // len(step_labels))
-                    for tool_name, status_text in step_labels:
-                        tool_steps_log.append({"tool": tool_name, "label": status_text, "durationMs": per_ms})
-                        process_steps_log.append({"kind": "tool", "tool": tool_name, "label": status_text, "durationMs": per_ms})
+                    outputs = {m["tool_call_id"]: m["content"] for m in update.get("messages", [])[-len(calls):]
+                               if m["role"] == "tool"}
+                    for index, (call_id, tool_name, status_text) in enumerate(step_labels):
+                        per_ms = state["tool_times"].get(call_id)
+                        if not state["tool_times"] and index == 0:
+                            per_ms = tool_dur_ms
+                        tool_steps_log.append({"tool": tool_name, "label": status_text})
+                        label = status_text.removeprefix("正在")
+                        status = "done"
+                        output = json.loads(outputs[call_id]) if call_id in outputs else None
+                        direct = tool_name in {"mutate_mindmap", "mutate_focus", "draw_fortune"}
+                        if isinstance(output, dict) and "error" in output:
+                            label, status = label + "未完成", "blocked"
+                        elif isinstance(output, dict) and (output.get("status") == "尚未创建" or output == QUEUED_TIMER):
+                            label, status = label + "（尚未执行）", "skipped"
+                        elif direct and "result" in update and set(update["result"]) == {"message"}:
+                            label, status = "未核实写入结果", "blocked"
+                        elif direct and update.get("write_receipts"):
+                            label = "已核对写入回执"
+                        elif write_steps and write_steps[-1]["status"] == "blocked":
+                            status = "blocked"
+                        entry = {"kind": "tool", "tool": tool_name, "status": status, "label": label}
+                        if per_ms is not None:
+                            entry["durationMs"] = per_ms
+                            tool_steps_log[-1]["durationMs"] = per_ms
+                        process_steps_log.append(entry)
+                        if status != "done":
+                            yield sse_event("process", entry)
+                process_steps_log.extend(write_steps)
                 if "result" in update:
                     res_payload = {**update["result"], **update_summary}
                     if body.need_title and not res_payload.get("title"):

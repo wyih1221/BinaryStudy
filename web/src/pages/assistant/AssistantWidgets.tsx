@@ -13,11 +13,11 @@ export interface ToolStep {
 
 export interface ProcessEntry {
   id: string
-  kind: 'reasoning' | 'tool'
+  kind: 'reasoning' | 'tool' | 'phase'
   content?: string
   tool?: string
   label?: string
-  status?: 'running' | 'done'
+  status?: 'running' | 'done' | 'warning' | 'blocked' | 'skipped'
   startedAt?: number
   durationMs?: number
 }
@@ -93,12 +93,14 @@ export function ThinkingProcess({
   onToggle: () => void
 }) {
   let runningTool: ProcessEntry | undefined
+  let outcome: ProcessEntry | undefined
   let firstReasoningStart: number | undefined
   let reasoningInProgress = false
   let toolCount = 0
   let entriesMs = 0
   for (const entry of entries) {
-    if (entry.kind === 'tool') {
+    if (entry.kind === 'phase' || entry.status === 'blocked') outcome = entry
+    if (entry.kind !== 'reasoning') {
       toolCount += 1
       if (entry.status === 'running') runningTool = entry
     } else if (entry.startedAt != null) {
@@ -134,7 +136,8 @@ export function ThinkingProcess({
       : streaming
         ? stripEllipsis(waitingStatus || '正在生成回复')
         : totalMs > 0
-          ? `用时 ${formatElapsed(totalMs)}`
+          ? `${outcome ? outcome.label + ' · ' : ''}用时 ${totalMs < 100 ? '<0.1 秒' : formatElapsed(totalMs)}`
+          : outcome?.label ? outcome.label
           : hasTools
             ? `已执行 ${toolCount} 步`
             : '已思考'
@@ -172,10 +175,14 @@ export function ThinkingProcess({
               <div key={entry.id} className={styles.processReasoning}>{entry.content}</div>
             ) : (
               <div key={entry.id} className={styles.toolStepItem} data-status={entry.status ?? 'done'}>
-                <span className={styles.toolStepDot} aria-hidden="true" />
+                <span className={styles.toolStepDot} aria-hidden="true" style={{
+                  background: entry.status === 'blocked' ? 'var(--state-error)'
+                    : entry.status === 'warning' ? 'var(--state-warning)'
+                    : entry.status === 'skipped' ? 'var(--ink-faint)' : undefined,
+                }} />
                 <span className={styles.toolStepLabel}>{stripEllipsis(entry.label ?? '')}</span>
                 {entry.durationMs != null && (
-                  <span className={styles.toolStepTime}>{formatElapsed(entry.durationMs)}</span>
+                  <span className={styles.toolStepTime}>{entry.durationMs < 100 ? '<0.1 秒' : formatElapsed(entry.durationMs)}</span>
                 )}
               </div>
             ),

@@ -106,6 +106,30 @@ class PracticeGradingTest(unittest.TestCase):
         self.assertEqual((502, 2), (response.status_code, count))
 
 
+class ReviewProgressTest(unittest.IsolatedAsyncioTestCase):
+    async def test_short_review_shares_budget_and_does_not_repeat_obsolete_issues(self):
+        import time
+        from main import RunInput, review_steps
+
+        body = RunInput(message="逐步计算，限60字", activity={}, **TEST_MODEL)
+        state = dict(messages=[], api_key="test", thinking_effort="low")
+        budgets = []
+
+        async def timed(request, timeout):
+            budgets.append(timeout)
+            return await request
+
+        rejected = {"content": '{"verdict":"需修正","issues":[{"location":"首稿","basis":"首稿错误","fix":"修正"}]}'}
+        with patch("main.complete", side_effect=[rejected, {"content": "修订稿"}, TimeoutError()]), \
+                patch("main.asyncio.wait_for", side_effect=timed):
+            events = [event async for event in review_steps(body, state, "首稿", time.monotonic() + 165)]
+        self.assertEqual(3, len(budgets))
+        self.assertTrue(45 >= budgets[0] >= budgets[1] >= budgets[2])
+        self.assertEqual("blocked", events[-2]["status"])
+        self.assertNotIn("首稿", str(events))
+        self.assertIn("修订稿", events[-1])
+
+
 class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
     def test_v7_review_gates_both_endpoints(self):
         client = TestClient(app, headers={"Authorization": "Bearer local-test"})
@@ -1733,6 +1757,12 @@ class StreamTest(unittest.TestCase):
                 else:
                     result = response.json()
                 self.assertEqual(fixed, result["message"])
+                phases = [step for step in result["processSteps"] if step["kind"] == "phase"]
+                if path.endswith("stream") and attempt_write:
+                    self.assertIn("skipped", [step["status"] for step in phases])
+                self.assertEqual(["plan", "draft", "evidence", "review", "repair", "recheck"],
+                                 [step["tool"] for step in phases if step["tool"] not in {"lookup", "scope"}])
+                self.assertEqual("复查通过", phases[-1]["label"])
                 self.assertEqual(3, len(reviews))
                 self.assertEqual(task, reviews[0]["task"])
                 self.assertEqual(source, json.loads(reviews[0]["results"][0]))
@@ -1858,9 +1888,17 @@ class StreamTest(unittest.TestCase):
                         self.assertEqual("event: status", events[0][0])
                         self.assertEqual("event: done", events[-1][0])
                         answer = events[-1][1]["message"]
+                        steps = events[-1][1]["processSteps"]
+                        live = [p for k, p in events if k == "event: process"]
+                        self.assertEqual(steps, [p for p in live if p["status"] != "running"])
+                        self.assertEqual("review", next(p["tool"] for p in live if p["status"] == "running"))
+                        self.assertNotIn("1+1=3", json.dumps(live))
                         self.assertEqual([answer], [p["content"] for k, p in events if k == "event: delta"])
                     else:
                         answer = response.json()["message"]
+                        steps = response.json()["processSteps"]
+                    self.assertEqual("done" if expected == fixed else "blocked", steps[-1]["status"])
+                    self.assertTrue(all(step["durationMs"] > 0 for step in steps))
                     self.assertIn(expected, answer)
                     if expected == fixed:
                         self.assertEqual(fixed, answer)

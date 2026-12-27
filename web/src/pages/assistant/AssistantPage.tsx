@@ -421,6 +421,7 @@ export function AssistantPage() {
     retryOptions?: SendOptions
   } | null>(null)
   const [failedTurn, setFailedTurn] = useState<{
+    conversationId: string | null
     userText: string
     error: string
     options?: SendOptions
@@ -522,7 +523,7 @@ export function AssistantPage() {
   useEffect(() => {
     autoScrollRef.current = true
     setStoppedTurn(null)
-    setFailedTurn(null)
+    setFailedTurn(turn => turn?.conversationId === currentId ? turn : null)
     setMentionState({ open: false, query: '', triggerStart: null })
     setAttachMenuOpen(false)
     setModelMenuOpen(false)
@@ -642,7 +643,11 @@ export function AssistantPage() {
     if (!abortRef.current) return
     const partialReply = streamReplyRef.current
     const partialSteps = finalizeToolSteps(streamToolStepsRef.current)
-    const partialEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
+    const partialEntries = finalizeProcessEntries(streamProcessEntriesRef.current.map(entry =>
+      entry.status === 'running'
+        ? { ...entry, status: 'blocked', label: `${entry.label}（已停止）`,
+            durationMs: entry.startedAt == null ? undefined : performance.now() - entry.startedAt }
+        : entry))
     const userText = streamUserTextRef.current
     const retryOptions = streamSendOptionsRef.current
     if (partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
@@ -839,6 +844,17 @@ export function AssistantPage() {
             ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
             : draftPayload },
         {
+          onProcess(step) {
+            const now = performance.now()
+            const previous = streamProcessEntriesRef.current
+            const last = previous.at(-1)
+            const replaces = last?.status === 'running' && last.kind === step.kind && last.tool === step.tool
+            const entries = replaces ? previous.slice(0, -1) : finalizeProcessEntries(previous, now)
+            const next = [...entries, { ...step, id: replaces ? last.id : `phase-${entries.length}`, startedAt: now }]
+            streamProcessEntriesRef.current = next
+            setStreamProcessEntries(next)
+            setStreamStatus(step.status === 'running' ? step.label : '正在准备回复')
+          },
           onStatus(text, tool) {
             setStreamStatus(text)
             const now = performance.now()
@@ -1026,7 +1042,7 @@ export function AssistantPage() {
                 }
                 const applyServerUpdate = (updated: Transcript['messages'][number]) => {
                   queryClient.setQueryData<Transcript>(key, (previous) =>
-                    previous ? { ...previous, messages: previous.messages.map((item) => (item.id === updated.id ? updated : item)) } : previous,
+                    previous ? { ...previous, messages: previous.messages.map((item) => (item.id === updated.id ? { ...updated, processSteps: item.processSteps } : item)) } : previous,
                   )
                 }
                 if (pendingSchedule && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
@@ -1079,7 +1095,7 @@ export function AssistantPage() {
       await automaticWork
 
       if (streamError) {
-        setFailedTurn({ userText: raw, error: streamError, options: retryOptions })
+        setFailedTurn({ conversationId: id, userText: raw, error: streamError, options: retryOptions })
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
@@ -1100,7 +1116,7 @@ export function AssistantPage() {
         }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
-        setFailedTurn({ userText: raw, error: errMsg, options: retryOptions })
+        setFailedTurn({ conversationId: id, userText: raw, error: errMsg, options: retryOptions })
       }
     } finally {
       if (abortRef.current === controller) {
@@ -1171,7 +1187,7 @@ export function AssistantPage() {
         previous
           ? {
               ...previous,
-              messages: previous.messages.map((item) => (item.id === updated.id ? updated : item)),
+              messages: previous.messages.map((item) => (item.id === updated.id ? { ...updated, processSteps: item.processSteps } : item)),
             }
           : previous,
       )
@@ -1909,7 +1925,7 @@ export function AssistantPage() {
                               content: step.content,
                               tool: step.tool,
                               label: step.label,
-                              status: step.kind === 'tool' ? ('done' as const) : undefined,
+                              status: step.status ?? (step.kind === 'tool' ? ('done' as const) : undefined),
                               durationMs: step.durationMs,
                             }))
                           : messageProcessEntries[item.id] ?? [
@@ -1930,6 +1946,18 @@ export function AssistantPage() {
                                 durationMs: step.durationMs,
                               })),
                             ]
+                      if (item.processSteps?.some(step => step.kind === 'phase')) {
+                        const batch = item.scheduleChanges ?? item.renamePlan
+                        const status = batch?.status ?? item.noteEdit?.status
+                        const delivery = (label: string, state: ProcessEntry['status']) =>
+                          msgEntries.push({ id: 'delivery', kind: 'phase', label, status: state })
+                        if (item.createdNote) delivery('已保存学习笔记', 'done')
+                        else if (status === 'pending' || batch?.retry?.length) delivery('等待确认', 'warning')
+                        else if (status === 'cancelled') delivery('已取消操作', 'skipped')
+                        else if (batch?.items.some(row => row.status === 'failed' || row.status === 'deferred')) {
+                          delivery('部分操作未完成', 'blocked')
+                        } else if (status === 'applied') delivery('已处理确认请求', 'done')
+                      }
                       return (
                       <div key={item.id} className={styles.messageRow} data-role={item.role} data-turn-anchor={item.role === 'user' ? String(item.id) : undefined} data-latest={isLatest ? 'true' : undefined}>
                         {item.role === 'user' ? (

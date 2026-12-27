@@ -599,7 +599,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				continue
 			}
 			switch eventName {
-			case "status", "delta", "reasoning", "reasoning_end":
+			case "status", "process", "delta", "reasoning", "reasoning_end":
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {

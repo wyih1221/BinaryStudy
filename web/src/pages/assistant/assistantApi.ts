@@ -23,7 +23,8 @@ export interface PersistedToolStep {
 }
 
 export interface PersistedProcessStep {
-  kind: 'reasoning' | 'tool'
+  kind: 'reasoning' | 'tool' | 'phase'
+  status?: 'done' | 'warning' | 'blocked' | 'skipped'
   content?: string
   tool?: string
   label?: string
@@ -52,6 +53,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   noteId?: number
+  createdNote?: boolean
   noteTitle?: string
   noteEdit?: NoteEdit
   renamePlan?: TitleRenamePlan
@@ -120,6 +122,7 @@ export interface Transcript {
 }
 
 export interface StreamCallbacks {
+  onProcess?: (step: Omit<PersistedProcessStep, 'status'> & { label: string; status: PersistedProcessStep['status'] | 'running' }) => void
   onStatus?: (text: string, tool?: string) => void
   onReasoning?: (chunk: string) => void
   onReasoningEnd?: (durationMs: number) => void
@@ -443,6 +446,14 @@ export async function streamConversationMessage(
       }
       if (eventName === 'status' && typeof parsed.text === 'string') {
         callbacks.onStatus?.(parsed.text, typeof parsed.tool === 'string' ? parsed.tool : undefined)
+      } else if (eventName === 'process' && (parsed.kind === 'phase' || parsed.kind === 'tool') &&
+          typeof parsed.label === 'string' && typeof parsed.tool === 'string' &&
+          (parsed.status === 'running' || parsed.status === 'blocked' || parsed.status === 'done' ||
+           parsed.status === 'warning' || parsed.status === 'skipped')) {
+        callbacks.onProcess?.({
+          kind: parsed.kind, tool: parsed.tool, label: parsed.label, status: parsed.status,
+          durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : undefined,
+        })
       } else if (eventName === 'reasoning' && typeof parsed.content === 'string') {
         callbacks.onReasoning?.(parsed.content)
       } else if (eventName === 'reasoning_end' && typeof parsed.durationMs === 'number') {

@@ -534,6 +534,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 			return err
 		}
 		if message.NoteID != nil {
+			message.CreatedNote = true
 			auditAssistantPlan(assistantAuditFromContext(ctx), message, "stale_or_replayed")
 			c.JSON(http.StatusOK, response{Data: message})
 			return nil
@@ -565,6 +566,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 						return errors.New("invalid saved note result")
 					}
 					message.NoteID, message.NoteTitle = &id, &item.Note.Title
+					message.CreatedNote = true
 					message.Content = "已保存学习笔记。"
 					edit = nil
 				}

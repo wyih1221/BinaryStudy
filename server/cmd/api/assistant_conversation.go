@@ -37,6 +37,7 @@ type assistantToolStep struct {
 
 type assistantProcessStep struct {
 	Kind       string `json:"kind"`
+	Status     string `json:"status,omitempty"`
 	Content    string `json:"content,omitempty"`
 	Tool       string `json:"tool,omitempty"`
 	Label      string `json:"label,omitempty"`
@@ -72,6 +73,7 @@ type assistantMessage struct {
 	Role            string                    `json:"role"`
 	Content         string                    `json:"content"`
 	NoteID          *int64                    `json:"noteId,omitempty"`
+	CreatedNote     bool                      `json:"createdNote,omitempty"`
 	NoteTitle       *string                   `json:"noteTitle,omitempty"`
 	NoteEdit        json.RawMessage           `json:"noteEdit,omitempty"`
 	RenamePlan      *assistantRenamePlan      `json:"renamePlan,omitempty"`
@@ -146,7 +148,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		if err != nil {
 			return err
 		}
-		rows, err := db.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit,m.meta
+		rows, err := db.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit,m.meta,m.created_note
 			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
 			WHERE s.id=? AND s.owner_id=? ORDER BY m.id`, id, owner)
 		if err != nil {
@@ -158,7 +160,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 			var message assistantMessage
 			var editJSON []byte
 			var metaJSON []byte
-			if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.NoteID, &message.NoteTitle, &editJSON, &metaJSON); err != nil {
+			if err := rows.Scan(&message.ID, &message.Role, &message.Content, &message.NoteID, &message.NoteTitle, &editJSON, &metaJSON, &message.CreatedNote); err != nil {
 				return err
 			}
 			if len(metaJSON) != 0 {
@@ -643,8 +645,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			raw := string(encoded)
 			metaJSON = &raw
 		}
+		message.CreatedNote = i == 1 && reply.Note != nil && message.NoteID != nil
 		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit,meta)
-			VALUES (?,?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, i == 1 && reply.Note != nil && message.NoteID != nil, editJSON, metaJSON)
+			VALUES (?,?,?,?,?,?,?,?)`, conversation.ID, message.Role, message.Content, message.NoteID, message.NoteTitle, message.CreatedNote, editJSON, metaJSON)
 		if err != nil {
 			return nil, err
 		}

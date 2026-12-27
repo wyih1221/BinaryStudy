@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -62,6 +64,11 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 		prep := &assistantPreparedRun{owner: owner, autoExecute: auto, conversation: assistantConversation{ID: id},
 			message: "生成并保存复习笔记", activity: assistantActivity{Date: "2026-12-27"}}
 		reply := assistantReply{KeepStudyAnswer: true, Message: "七天计划正文", Note: &diaryInput{Title: "复习笔记", Body: "慢启动", Paper: "cream"}}
+		reply.ProcessSteps = []assistantProcessStep{
+			{Kind: "phase", Tool: "review", Label: "发现 1 项待核对问题", Status: "warning", DurationMs: 103},
+			{Kind: "phase", Tool: "repair", Label: "已修订回答，等待复查", Status: "done", DurationMs: 230},
+			{Kind: "phase", Tool: "recheck", Label: "复查通过", Status: "done", DurationMs: 120},
+		}
 		data, warning, err := validateAndSaveAssistantReply(t.Context(), db, prep, reply)
 		if err != nil || warning != "" {
 			t.Fatalf("save: %v %s", err, warning)
@@ -104,5 +111,13 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 			t.Fatalf("saved notes: %d %v", count, err)
 		}
 		checkStaleNote(t, db, owner)
+		var meta assistantMessageMeta
+		var raw []byte
+		if err := db.QueryRow("SELECT meta FROM assistant_message WHERE id=?", answer.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &meta); err != nil || !slices.Equal(meta.ProcessSteps, reply.ProcessSteps) {
+			t.Fatalf("process history: %+v %v", meta.ProcessSteps, err)
+		}
 	}
 }
