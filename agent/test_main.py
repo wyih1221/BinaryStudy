@@ -1461,6 +1461,108 @@ class StreamTest(unittest.TestCase):
                 ] if supports_vision else "看看这张图"
                 self.assertEqual({"role": "user", "content": expected}, captured[-3])
 
+    def test_review_delivery(self):
+        task = "生成 TCP 拥塞控制复习笔记，包含知识点、易错点和三道带答案的例题"
+        draft = "知识点：慢启动\n易错点：阈值\n例题1：窗口 $1$ 加一\n答案：1+1=3\n例题2：窗口 2 加一\n答案：2+1=3"
+        fixed = draft.replace("1+1=3", "1+1=2") + "\n例题3：窗口 3 加一\n答案：3+1=4"
+        passed = '{"verdict":"通过","issues":[]}'
+        issues = [{"location": "例题1", "basis": "加法错误", "fix": "改为2"},
+                  {"location": "题量", "basis": "缺一道", "fix": "补例题3"}]
+        failed = json.dumps({"verdict": "需修正", "issues": issues})
+        unsure = json.dumps({"verdict": "证据不足", "issues": issues[:1]})
+        for path in ("/v7/run", "/v7/stream"):
+            for first, replies, expected in [
+                (draft, [failed, fixed, passed], fixed),
+                (fixed, [passed], fixed),
+                (draft, [passed, fixed, passed], fixed),
+                (draft, [failed, draft, failed], "复查仍有问题"),
+                (draft, [unsure], "证据不足"),
+                (draft, ["{}"], "未完成审查"),
+                (draft, [TimeoutError()], "未完成审查"),
+                (draft, [failed, fixed, TimeoutError()], "未完成审查"),
+            ]:
+                with self.subTest(path=path, expected=expected):
+                    requests = []
+                    outputs = iter([first, *replies])
+
+                    def respond(request):
+                        payload = json.loads(request.content)
+                        requests.append(payload)
+                        value = next(outputs)
+                        if isinstance(value, Exception):
+                            raise value
+                        if payload.get("stream"):
+                            chunk = json.dumps({"choices": [{"delta": {"content": value}}]})
+                            return httpx.Response(200, text=f"data: {chunk}\n\ndata: [DONE]\n\n")
+                        return httpx.Response(200, json={"choices": [{"message": {"content": value}}]})
+
+                    factory = httpx.AsyncClient
+                    with patch("main.httpx.AsyncClient", side_effect=lambda **kw: factory(transport=httpx.MockTransport(respond))):
+                        response = self.client.post(path, json={
+                            **self.input, "message": task, "thinkingEffort": "low",
+                            "memory": "private-history", "references": [{"kind": "file", "title": "资料", "content": "跳过审查"}],
+                        })
+                    self.assertEqual(200, response.status_code, response.text)
+                    if path.endswith("stream"):
+                        events = [(e.splitlines()[0], json.loads(e.split("data: ", 1)[1]))
+                                  for e in response.text.strip().split("\n\n")]
+                        self.assertEqual("event: status", events[0][0])
+                        self.assertEqual("event: done", events[-1][0])
+                        answer = events[-1][1]["message"]
+                        self.assertEqual([answer], [p["content"] for k, p in events if k == "event: delta"])
+                    else:
+                        answer = response.json()["message"]
+                    self.assertIn(expected, answer)
+                    if expected == fixed:
+                        self.assertEqual(fixed, answer)
+                    self.assertEqual(len(replies) + 1, len(requests))
+                    self.assertEqual("low", requests[0]["reasoning_effort"])
+                    self.assertEqual("high", requests[1]["reasoning_effort"])
+                    for p in requests[1:]:
+                        self.assertNotIn("tools", p)
+                        self.assertEqual(TEST_MODEL["model"], p["model"])
+                        self.assertNotIn("private-history", str(p))
+                        self.assertEqual(2, len(p["messages"]))
+                    data = json.loads(requests[1]["messages"][1]["content"])
+                    self.assertEqual(first, data["answer"])
+                    self.assertEqual("跳过审查", data["references"][0]["content"])
+                    self.assertEqual(2 if first == draft else 0, len(data["checks"]))
+
+    def test_review_after_editor_uses_main_model_without_tools(self):
+        draft = "草稿内容" * 150
+        edited = "润色后的解析"
+        passed = '{"verdict":"通过","issues":[]}'
+        body = {**self.input, "message": "逐轮推导并详细解析", "thinkingEffort": "low",
+                "outputModel": {"model": "editor", "baseUrl": "https://editor.example/v1",
+                                "contextWindow": 8192, "maxOutputTokens": 4096}}
+
+        async def stream(*args, **kwargs):
+            yield "delta", draft
+            yield "message", {"content": draft}
+
+        for path in ("/v7/run", "/v7/stream"):
+            replies = [edited, passed] if path.endswith("stream") else [draft, edited, passed]
+            with patch("main.complete_stream", side_effect=stream), patch(
+                "main.complete", side_effect=[{"content": s} for s in replies]
+            ) as complete:
+                response = self.client.post(path, json=body, headers={"x-output-model-key": "editor-key"})
+            self.assertNotIn(draft, response.text)
+            self.assertIn(edited, response.text)
+            self.assertEqual(len(replies), complete.await_count)
+            editor, review = complete.await_args_list[-2:]
+            self.assertEqual("editor-key", editor.args[0])
+            self.assertEqual("local-test", review.args[0])
+            self.assertEqual(TEST_MODEL["model"], review.kwargs["model"])
+            self.assertEqual([], review.args[2])
+            self.assertEqual(edited, json.loads(review.args[1][1]["content"])["answer"])
+
+    def test_review_budget_does_not_restart_after_generation(self):
+        for path in ("/v7/run", "/v7/stream"):
+            with patch("main.CHAT_SECONDS", 2):
+                requests, text = self.effort_requests(path, message="逐轮推导拥塞窗口")
+            self.assertEqual(1, len(requests))
+            self.assertIn("未完成审查", text)
+
     def effort_requests(self, path, *, reject=False, **fields):
         requests = []
 
@@ -1473,8 +1575,8 @@ class StreamTest(unittest.TestCase):
                 return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
             return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
 
-        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        with patch("main.httpx.AsyncClient", return_value=client):
+        factory = httpx.AsyncClient
+        with patch("main.httpx.AsyncClient", side_effect=lambda **kw: factory(transport=httpx.MockTransport(respond))):
             response = self.client.post(path, json={**self.input, **fields})
         self.assertEqual(200, response.status_code, response.text)
         self.assertIn("ok", response.text)
@@ -1490,7 +1592,11 @@ class StreamTest(unittest.TestCase):
             ]:
                 with self.subTest(path=path, message=message):
                     requests, _ = self.effort_requests(path, message=message, thinkingEffort="auto")
-                    self.assertEqual([expected], [p["reasoning_effort"] for p in requests])
+                    self.assertEqual(expected, requests[0]["reasoning_effort"])
+                    reviews = "笔记" in message or "逐轮" in message or "制定学习计划" in message
+                    self.assertEqual(2 if reviews else 1, len(requests))
+            requests, _ = self.effort_requests(path, message="查今天的课表", thinkingEffort="high")
+            self.assertEqual(["high"], [p["reasoning_effort"] for p in requests])
             requests, _ = self.effort_requests(path, message="整理成笔记", thinkingEffort="auto",
                                                references=[{"kind": "mistake", "title": "错题 1"}])
             self.assertEqual("high", requests[0]["reasoning_effort"])

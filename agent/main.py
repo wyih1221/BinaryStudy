@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date as dt_date, timedelta
 import json
 import logging
@@ -820,6 +821,7 @@ class RunState(TypedDict, total=False):
     deep_thinking: bool
     has_images: bool
     result: dict
+    text_answer: bool
 
 
 def normalize_chat_completions_url(base_url: str) -> str:
@@ -949,6 +951,117 @@ async def complete(
         raise HTTPException(502, {"upstreamStatus": error.response.status_code}) from None
     except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(502, "Model returned no usable message") from None
+
+
+CHAT_SECONDS = 165  # Go allows 175 seconds, including transport and final delivery.
+
+
+def has_action(state: RunState) -> bool:
+    return any(state.get(flag) for flag in (
+        "pending_timer", "schedule_mutated", "mindmap_mutated", "fortune_mutated", "focus_mutated"))
+
+
+def needs_review(body: RunInput) -> bool:
+    text = re.sub(r"\s+", "", body.message)
+    if (re.fullmatch(r"(?:请|帮我|请帮我)?(?:查找|查一下|查询|查看|打开|搜索).*(?:例题|习题|综合题|笔记)[。？！]?", text)
+            and not re.search(r"并|然后|再|同时|生成|整理|分析|推导", text)):
+        return False
+    return bool(re.search(
+        r"例题|习题|推导|证明|逐轮|逐步|分步|多步|综合题|(?:详细|深入|复杂|完整)(?:解析|分析|讲解|解释)|"
+        r"计算.*(?:并|解释|分析|过程)|(?:分析|解释).*计算|"
+        r"(?:生成|写|整理|制作|总结|归纳|做|给我|来一份|创建).*笔记|笔记.*(?:整理|总结|改写)|"
+        r"(?:知识点|易错点|复习计划|解析).*(?:、|和|及|并|，).*(?:知识点|易错点|复习计划|解析|答案)|"
+        r"(?:分析|解释|列出|生成|整理|制定|总结|查|给出).*(?:并|再|然后|同时|、|以及|和).*"
+        r"(?:分析|解释|列出|生成|整理|制定|总结|安排|给出|计划|易错点|知识点)", text))
+
+
+class ReviewIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
+    location: str
+    basis: str
+    fix: str
+
+
+class ReviewReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdict: Literal["通过", "需修正", "证据不足"]
+    issues: list[ReviewIssue]
+
+
+def check_answer(task: str, answer: str) -> list[str]:
+    errors = []
+    count = re.search(r"([0-9]{1,3}|[一二两三四五六七八九十])\s*道(?:带答案的?|附答案的?)?例题", task)
+    if count:
+        value = count[1].replace("两", "二")
+        expected = int(value) if value.isdecimal() else "零一二三四五六七八九十".index(value)
+        labels = re.findall(r"(?m)^[ \t#>*-]*(?:\d+[.、][ \t]*)?(?:(?:例题|例|题目?)[ \t]*[0-9一二三四五六七八九十]+|第[0-9一二三四五六七八九十]+题)", answer)
+        if not labels:
+            labels = re.findall(r"(?m)^[ \t#>*-]*[0-9一二三四五六七八九十]+[.、)](?!\d)", answer.split("例题")[-1])
+        if labels and len(labels) != expected:
+            errors.append(f"要求 {expected} 道例题，识别到 {len(labels)} 个例题标题")
+    for line in answer.splitlines():
+        match = re.fullmatch(r"\s*(?:答案[：:]\s*)?(\d{1,9}(?:\s*\+\s*\d{1,9})+)\s*=\s*(\d{1,12})\s*[。.]?\s*", line)
+        if match and sum(map(int, match[1].split("+"))) != int(match[2]):
+            errors.append(f"加法等式不成立：{line.strip()}")
+    if re.search(r"仅返回JSON|只输出JSON|以JSON格式返回", task.replace(" ", ""), re.I):
+        try:
+            json.loads(answer)
+        except (ValueError, RecursionError):
+            errors.append("正文不是有效 JSON")
+    return errors
+
+
+async def review_answer(body: RunInput, state: RunState, answer: str, deadline: float) -> str:
+    evidence = {
+        "task": body.message,
+        "references": [ref.model_dump(exclude={"id"}) for ref in body.references],
+        "draft": body.draft,
+        "results": [m["content"] for m in state["messages"] if m["role"] == "tool"],
+    }
+
+    async def ask(prompt: str, effort: str | None, **data) -> str:
+        remaining = deadline - time.monotonic()
+        if remaining < 3:
+            raise TimeoutError
+        messages = [{"role": "system", "content": prompt},
+                    {"role": "user", "content": json.dumps({**evidence, **data}, ensure_ascii=False)}]
+        reply = await asyncio.wait_for(complete(
+            state["api_key"], messages, [], model=body.model, base_url=body.base_url,
+            supports_thinking=body.supports_thinking, thinking_effort=effort, deep_thinking=body.deep_thinking,
+            max_output_tokens=body.max_output_tokens,
+        ), timeout=remaining)
+        if (not isinstance(reply, dict) or reply.get("tool_calls")
+                or not isinstance(reply.get("content"), str) or not reply["content"].strip()):
+            raise ValueError("Invalid review response")
+        return reply["content"].strip()
+
+    if body.images:
+        return answer + "\n\n未完成审查，本轮包含图片，纯文本审查无法核实图片内容。"
+    problems = []
+    for attempt in range(2):
+        checks = check_answer(body.message, answer)
+        try:
+            effort = "high" if deadline - time.monotonic() >= 30 else "medium"
+            raw = await ask(_prompt_sections["ANSWER_REVIEW"], effort, answer=answer, checks=checks)
+            report = ReviewReport.model_validate_json(raw)
+            if report.verdict == "通过" and report.issues:
+                raise ValueError("Inconsistent review verdict")
+            if report.verdict != "通过" and not report.issues:
+                raise ValueError("Inconsistent review verdict")
+            problems = checks + [f"{i.location}：{i.basis}。{i.fix}" for i in report.issues]
+            if not problems:
+                return answer
+            if report.verdict == "证据不足" or attempt:
+                status = "证据不足" if report.verdict == "证据不足" else "复查仍有问题"
+                return answer + f"\n\n{status}，以下内容尚未核实或修正：\n- " + "\n- ".join(problems)
+            if deadline - time.monotonic() < 10:
+                raise TimeoutError
+            answer = await ask(_prompt_sections["ANSWER_REPAIR"] + MATH_FORMAT_INSTRUCTION,
+                               state["thinking_effort"], answer=answer, checks=checks, issues=problems)
+        except (TimeoutError, HTTPException, ValueError):
+            warning = "\n\n未完成审查，请核实以上内容。"
+            pending = checks or problems
+            return answer + warning + ("\n待核实：\n- " + "\n- ".join(pending) if pending else "")
 
 
 def should_delegate_output(model: OutputModel | None, content: str) -> bool:
@@ -1345,7 +1458,7 @@ async def act(state: RunState):
             result["fortuneMutated"] = True
         if state.get("focus_mutated"):
             result["focusMutated"] = True
-        return {"result": result}
+        return {"result": result, "text_answer": True}
     return await _apply_tool_calls(state, message, calls, steps)
 
 
@@ -1632,6 +1745,14 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
 @app.post("/v3/run", include_in_schema=False)
 @app.post(f"/v{PROTOCOL_VERSION}/run")
 async def run(body: RunInput, request: Request, authorization: Annotated[str, Header()]):
+    deadline = time.monotonic() + CHAT_SECONDS
+    try:
+        return await asyncio.wait_for(run_chat(body, request, authorization, deadline), CHAT_SECONDS + 2)
+    except TimeoutError:
+        raise HTTPException(504, "Chat deadline exceeded") from None
+
+
+async def run_chat(body: RunInput, request: Request, authorization: str, deadline: float):
     output_key = request.headers.get("x-output-model-key")
     if body.output_model and not output_key:
         raise HTTPException(401, "Missing output model credential")
@@ -1732,6 +1853,9 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
             and isinstance(result.get("message"), str)
             and should_delegate_output(body.output_model, result["message"])):
         result["message"] = await delegate_output(body.output_model, output_key, result["message"])
+    if (request.url.path == f"/v{PROTOCOL_VERSION}/run" and state.get("text_answer")
+            and needs_review(body) and not has_action(state)):
+        result["message"] = await review_answer(body, state, result["message"], deadline)
     result["message"] += calendar_notice(state)
     return {**result, **update_summary}
 
@@ -2121,6 +2245,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
 @app.post("/v4/stream", include_in_schema=False)
 @app.post(f"/v{PROTOCOL_VERSION}/stream")
 async def run_stream(body: RunInput, request: Request, authorization: Annotated[str, Header()]):
+    deadline = time.monotonic() + CHAT_SECONDS
     output_key = request.headers.get("x-output-model-key")
     if body.output_model and not output_key:
         raise HTTPException(401, "Missing output model credential")
@@ -2153,6 +2278,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("done", {"message": text, "openNoteId": recent["id"]})
                     return
 
+            review = is_v7 and needs_review(body)
+            if review:
+                yield sse_event("status", {"text": "正在准备回答，交付前将核对内容"})
             prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
             if body.need_title:
                 prompt += TITLE_PROMPT_SUFFIX
@@ -2196,13 +2324,10 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 can_delegate_turn = bool(
                     body.output_model
                     and output_key
-                    and not any(
-                        state.get(flag)
-                        for flag in ("pending_timer", "schedule_mutated", "mindmap_mutated", "fortune_mutated", "focus_mutated")
-                    )
+                    and not has_action(state)
                 )
                 planner_buffered: list[str] = []
-                planner_streamed = not can_delegate_turn
+                planner_streamed = not (review or can_delegate_turn)
                 message = None
                 async for kind, payload in complete_stream(
                     state["api_key"],
@@ -2237,6 +2362,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         step_reasoning_parts.append(payload)
                         yield sse_event("reasoning", {"content": payload})
                     elif kind == "delta":
+                        if review:
+                            continue
                         out = title_parser.feed(payload)
                         if out and suggestions_filter is not None:
                             out = suggestions_filter.feed(out)
@@ -2282,7 +2409,14 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     suggestions: list[str] = []
                     if is_v7:
                         suggestions, content = extract_suggestions_tag(content)
-                    if not planner_streamed:
+                    if review:
+                        if can_delegate_turn and should_delegate_output(body.output_model, content):
+                            yield sse_event("status", {"text": "输出模型正在整理回答"})
+                            content = await delegate_output(body.output_model, output_key, content)
+                        if not has_action(state):
+                            yield sse_event("status", {"text": "正在核对回答"})
+                            content = await review_answer(body, state, content, deadline)
+                    elif not planner_streamed:
                         if should_delegate_output(body.output_model, content):
                             yield sse_event("status", {"text": "输出模型正在整理回答"})
                             async for ev_kind, ev_val in delegate_output_stream(body.output_model, output_key, content):
@@ -2296,7 +2430,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         else:
                             yield sse_event("delta", {"content": content})
                     if notice := calendar_notice(state):
-                        yield sse_event("delta", {"content": notice})
+                        if not review:
+                            yield sse_event("delta", {"content": notice})
                         content += notice
                     result: dict = {"message": content}
                     if extracted_title:
@@ -2326,6 +2461,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         result["fortuneMutated"] = True
                     if state.get("focus_mutated"):
                         result["focusMutated"] = True
+                    if review:
+                        yield sse_event("delta", {"content": result["message"]})
                     yield sse_event("done", {**result, **update_summary})
                     return
 
@@ -2370,8 +2507,22 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             logger.error("Agent stream failed status=502 model=%r error=%s", body.model, type(exc).__name__)
             yield sse_event("error", {"status": 502, "detail": "Model stream failed"})
 
+    async def bounded_events():
+        events = event_generator()
+        try:
+            while True:
+                async with asyncio.timeout(deadline + 2 - time.monotonic()):
+                    event = await anext(events)
+                yield event
+        except StopAsyncIteration:
+            return
+        except TimeoutError:
+            yield sse_event("error", {"status": 504, "detail": "Chat deadline exceeded"})
+        finally:
+            await events.aclose()
+
     return StreamingResponse(
-        event_generator(),
+        bounded_events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
