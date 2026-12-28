@@ -80,6 +80,12 @@ class PracticeGradingTest(unittest.TestCase):
         response, count = self.grade(["2+1"], [wrong, issue, fixed, self.passed])
         self.assertEqual(4, count)
         self.assertEqual(10, response.json()["parts"][0]["score"])
+        for stage in range(3):
+            for broken in ("{", None):
+                replies = [wrong, issue, fixed, self.passed]
+                replies[stage] = {"content": broken or replies[stage]["content"], "truncated": True}
+                response, count = self.grade(["2+1"], replies)
+                self.assertEqual((502, stage + 1), (response.status_code, count))
 
     def test_blank_part_and_missing_review(self):
         candidate = {"content": json.dumps({"parts": [
@@ -187,7 +193,7 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                 reply = client.post("/v7/run", json=body).json()
                 self.assertEqual(last == passed, "notePlan" in reply)
                 self.assertEqual("plan_notes", model.await_args_list[1].kwargs["force"])
-                self.assertEqual(["high", "low"], [call.kwargs["thinking_effort"] for call in model.await_args_list[2:]])
+                self.assertEqual([None, None], [call.kwargs["thinking_effort"] for call in model.await_args_list[2:]])
         with patch("main.complete", side_effect=[{"content": ""}, delete]):
             self.assertNotIn("notePlan", client.post("/v7/run", json=body).json())
 
@@ -1080,7 +1086,7 @@ class StreamTest(unittest.TestCase):
             self.assertEqual([("fallback", "完整原稿")], asyncio.run(run()))
 
     def test_truncated_normal_answer_is_marked_on_both_routes(self):
-        reply = {"content": "未完", "truncated": True}
+        reply = {"content": "[[TITLE: 测试]]\n未完[[SUGGESTIONS: 追问", "truncated": True}
         async def stream(*args, **kwargs):
             yield "delta", reply["content"]
             yield "message", reply
@@ -1088,6 +1094,7 @@ class StreamTest(unittest.TestCase):
             result = self.client.post("/v7/run", json=self.input).json()
             events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
         self.assertIn("上限", result["message"])
+        self.assertNotIn("[[", result["message"])
         self.assertEqual(result["message"], events[-1][1]["message"])
         self.assertEqual(result["message"], "".join(e["content"] for k, e in events if k == "delta"))
 
@@ -1103,8 +1110,8 @@ class StreamTest(unittest.TestCase):
             if kwargs.get("model") == "output-model":
                 writer_calls.append((args, kwargs))
                 yield ("delta", "整理")
-                yield ("delta", "完成")
-                yield ("message", {"content": "整理完成"})
+                yield ("delta", draft[2:])
+                yield ("message", {"content": "整理" + draft[2:]})
                 return
             yield ("reasoning", "内部推理")
             yield ("delta", draft)
@@ -1122,8 +1129,8 @@ class StreamTest(unittest.TestCase):
         headers = {"X-Output-Model-Key": "output-test-key"}
         with patch("main.complete_stream", side_effect=fake_stream):
             events = parse_sse(self.client.post("/v7/stream", json=self.input, headers=headers).text)
-        self.assertEqual(events[-1][1]["message"], "整理完成")
-        self.assertEqual([item["content"] for kind, item in events if kind == "delta"], ["整理", "完成"])
+        self.assertEqual(events[-1][1]["message"], "整理" + draft[2:])
+        self.assertEqual([item["content"] for kind, item in events if kind == "delta"], ["整理", draft[2:]])
         self.assertEqual(len(writer_calls), 1)
         w_args, w_kwargs = writer_calls[0]
         self.assertEqual(w_args[0], "output-test-key")
@@ -1485,7 +1492,13 @@ class StreamTest(unittest.TestCase):
 
         with patch("main.complete_stream", side_effect=fake_stream), patch("main.gateway_data") as gateway:
             response = self.client.post("/v7/stream", json=self.input)
-        self.assertEqual("error", parse_sse(response.text)[-1][0])
+        event, data = parse_sse(response.text)[-1]
+        self.assertEqual("done", event)
+        self.assertIn("未执行", data["message"])
+        gateway.assert_not_called()
+        with patch("main.complete", return_value=batch), patch("main.gateway_data") as gateway:
+            sync = self.client.post("/v7/run", json=self.input)
+        self.assertEqual(data["message"], sync.json()["message"])
         gateway.assert_not_called()
 
     def test_practice_paper_422_logs_the_rejected_step_without_arguments(self):
@@ -1509,7 +1522,8 @@ class StreamTest(unittest.TestCase):
                     self.assertIn("参数不完整", payload["processSteps"][1]["label"])
                     self.assertNotIn("paperWrites", payload)
                 else:
-                    self.assertEqual(("error", 422), (event, payload["status"]))
+                    self.assertEqual("done", event)
+                    self.assertNotIn("paperWrites", payload)
                 self.assertIn(f"step=1 reason={reason}", logs.output[0])
                 self.assertIn("plan_practice_papers", logs.output[0])
                 self.assertNotIn("private-test-title", logs.output[0])
@@ -2173,7 +2187,7 @@ class StreamTest(unittest.TestCase):
             events = parse_sse(self.client.post("/v7/stream", json=payload).text)
         deltas = "".join(data["content"] for name, data in events if name == "delta")
         done = [data for name, data in events if name == "done"][-1]
-        self.assertEqual("我先查一下记录。今天完成了 3 道题。", deltas)
+        self.assertEqual("今天完成了 3 道题。", deltas)
         self.assertNotIn("[[TITLE", deltas)
         self.assertEqual("今日学习总结", done["title"])
         self.assertEqual("今天完成了 3 道题。", done["message"])
@@ -2196,15 +2210,11 @@ class StreamTest(unittest.TestCase):
             events = parse_sse(self.client.post("/v7/stream", json=payload).text)
         done = [data for name, data in events if name == "done"][-1]
         steps = done["processSteps"]
-        self.assertEqual(["reasoning", "tool", "reasoning"], [s["kind"] for s in steps])
-        phases = [name for name, _ in events if name in {"reasoning", "reasoning_end", "status", "delta"}]
-        self.assertEqual(["reasoning", "reasoning_end", "status", "reasoning", "reasoning_end", "delta"], phases)
-        reasoning_durations = [data["durationMs"] for name, data in events if name == "reasoning_end"]
-        self.assertEqual([steps[0]["durationMs"], steps[2]["durationMs"]], reasoning_durations)
-        self.assertEqual(sum(reasoning_durations), done["reasoningMs"])
-        self.assertEqual("先查询今天的学习记录。", steps[0]["content"])
-        self.assertEqual("today_activity", steps[1]["tool"])
-        self.assertEqual("再根据结果写总结。", steps[2]["content"])
+        self.assertEqual(["tool"], [s["kind"] for s in steps])
+        self.assertEqual("today_activity", steps[0]["tool"])
+        self.assertNotIn("先查询今天的学习记录。", str(events))
+        self.assertNotIn("再根据结果写总结。", str(events))
+        self.assertNotIn("reasoning", str(events))
 
     def test_file_reference_and_ten_image_limit(self):
         one_px_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
@@ -2273,7 +2283,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(200, res.status_code)
         self.assertEqual("deepseek-chat", captured.get("model"))
 
-    def test_deep_thinking_emits_reasoning_and_persists_in_done(self):
+    def test_deep_thinking_omits_raw_reasoning(self):
         captured: dict = {}
 
         async def step1(*_args, **kwargs):
@@ -2289,9 +2299,9 @@ class StreamTest(unittest.TestCase):
         self.assertTrue(captured.get("deep_thinking"))
         reasoning = "".join(data["content"] for name, data in events if name == "reasoning")
         done = [data for name, data in events if name == "done"][-1]
-        self.assertEqual("先分析栈和队列的定义。", reasoning)
-        self.assertEqual("先分析栈和队列的定义。", done["reasoning"])
-        self.assertGreaterEqual(done["reasoningMs"], 100)
+        self.assertEqual("", reasoning)
+        self.assertNotIn("reasoning", done)
+        self.assertNotIn("先分析栈和队列的定义。", str(events))
 
     def test_v7_tool_steps_and_suggestions_and_references(self):
         captured_messages: list = []
@@ -2407,7 +2417,7 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(2 if size == 1 else 1, len(requests))
                 for messages in requests:
                     self.assertNotIn("旧", str(messages))
-                    self.assertNotIn("私人记忆", str(messages))
+                    self.assertEqual(messages is requests[0], "私人记忆" in str(messages))
                     self.assertEqual(1, str(messages).count("本题公共材料"))
                 self.assertEqual(size > 1, "审查窗口" in response.text)
             with patch("main.complete") as model, patch("main.complete_stream") as stream:
@@ -2797,7 +2807,7 @@ class StreamTest(unittest.TestCase):
                         self.assertEqual(fixed, answer)
                     self.assertEqual(len(replies) + 1, len(requests))
                     self.assertEqual("low", requests[0]["reasoning_effort"])
-                    self.assertEqual("high", requests[1]["reasoning_effort"])
+                    self.assertTrue(all(p["reasoning_effort"] == "low" for p in requests))
                     for p in requests[1:]:
                         self.assertNotIn("tools", p)
                         self.assertEqual(TEST_MODEL["model"], p["model"])
@@ -2810,7 +2820,7 @@ class StreamTest(unittest.TestCase):
 
     def test_review_after_editor_uses_main_model_without_tools(self):
         draft = "草稿内容" * 150
-        edited = "润色后的解析"
+        edited = "润色后的解析" + draft[8:]
         passed = '{"verdict":"通过","issues":[]}'
         body = {**self.input, "message": "逐轮推导并详细解析", "thinkingEffort": "low",
                 "outputModel": {"model": "editor", "baseUrl": "https://editor.example/v1",

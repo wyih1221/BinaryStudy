@@ -17,7 +17,8 @@ const fields = { after_text: '插入位置（此文本后）', title: '标题', 
   tags: '替换标签', add_tags: '添加标签', remove_tags: '移除标签', paper: '纸色', width: '宽度（%）', ratio: '高宽比',
   shape: '形状', radius: '圆角', borderWidth: '边框宽度', borderColor: '边框颜色', crop: '裁剪范围（%）' }
 
-export function NotePlanDialog({ plan, owner, autoExecute, attach, close }: {
+export function NotePlanDialog({ plan, owner, autoExecute, attach, close, report }: {
+  report?: (status: 'success' | 'partial' | 'failed') => void
   plan: NotePlan; owner: number; autoExecute: boolean; attach: (draft: Draft) => void; close: () => void
 }) {
   const client = useQueryClient()
@@ -56,17 +57,20 @@ export function NotePlanDialog({ plan, owner, autoExecute, attach, close }: {
     if (!rows || confirming.current || owner !== previewOwner) return
     confirming.current = true
     setBusy(true)
+    let failures = 0
     for (const i of selection) {
       try {
         const href = await executePlan(rows[i], plan, pickedFiles, indices[i] ?? (plan.photo_index ?? 1) - 1, previewOwner)
         setResults(prev => ({ ...prev, [i]: { href } }))
       } catch (failure) {
+        failures++
         const reason = failure instanceof Error ? failure.message : '操作失败'
         setResults(prev => ({ ...prev, [i]: { error: reason } }))
       }
       setSelected(prev => prev.filter(id => id !== i))
     }
     void client.invalidateQueries({ queryKey: ['diary', owner] })
+    report?.(failures === 0 ? 'success' : failures === selection.length ? 'failed' : 'partial')
     confirming.current = false
     setBusy(false)
   }

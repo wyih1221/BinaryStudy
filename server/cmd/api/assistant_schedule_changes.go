@@ -77,7 +77,7 @@ func scheduleValueEqual(a, b json.RawMessage) bool {
 var explicitScheduleCourseRename = regexp.MustCompile(`^将课表「([^」]+)」里的课程「([^」]+)」改名为「([^」]+)」$`)
 
 func explicitScheduleChanges(message string) []assistantScheduleRequest {
-	parts := strings.Split(strings.TrimSuffix(message, "。"), "；")
+	parts := strings.FieldsFunc(strings.TrimRight(strings.TrimSpace(message), "。！!."), func(c rune) bool { return c == '；' || c == ';' })
 	var requests []assistantScheduleRequest
 	for _, part := range parts {
 		m := explicitScheduleCourseRename.FindStringSubmatch(strings.TrimSpace(part))
@@ -565,7 +565,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 					message.Content, edit, message.NoteID, message.NoteTitle, message.NoteID != nil, messageID); err != nil {
 					return err
 				}
-				if _, err = tx.ExecContext(ctx, "UPDATE assistant_conversation SET revision=revision+1,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=?", conversationID, owner); err != nil {
+				if err = assistantMessageChanged(ctx, tx, conversationID, owner, messageID); err != nil {
 					return err
 				}
 			}
@@ -624,6 +624,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		if len(plan.Retry) != 0 {
 			items = plan.Retry
 		}
+		var catalog paperCatalog
 		for _, item := range items {
 			if item.Status != "" && (plan.WriteKind != "" || plan.Creation && item.Status == "skipped") {
 				continue
@@ -632,7 +633,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			case item.NoteTarget != nil:
 				err = applyAssistantNoteWrite(ctx, tx, owner, plan.NoteWrite, &item)
 			case item.PaperTarget != nil:
-				err = applyAssistantPaperWrite(ctx, tx, owner, &item)
+				err = applyAssistantPaperWrite(ctx, tx, owner, &item, &catalog)
 			default:
 				current, err = applyScheduleItem(ctx, tx, owner, current, &item)
 			}

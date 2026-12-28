@@ -71,6 +71,7 @@ func paperPreviewMessage(plan *assistantScheduleChanges) string {
 
 func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, requests []assistantPaperRequest) (*assistantScheduleChanges, error) {
 	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers"}
+	var catalog paperCatalog
 	seen := make(map[string]bool)
 	for _, request := range requests {
 		item := assistantScheduleItem{Index: len(plan.Items), Label: "试卷 · " + request.Key}
@@ -78,7 +79,7 @@ func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, r
 			item.Status, item.Reason = "failed", "同一试卷在一张预览中只能操作一次"
 		} else {
 			seen[request.Key] = true
-			if err := prepareAssistantPaperWrite(ctx, tx, owner, request, &item); err != nil {
+			if err := prepareAssistantPaperWrite(ctx, tx, owner, request, &item, &catalog); err != nil {
 				var validation studyError
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
@@ -95,7 +96,7 @@ func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, r
 	return plan, nil
 }
 
-func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, request assistantPaperRequest, item *assistantScheduleItem) error {
+func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, request assistantPaperRequest, item *assistantScheduleItem, catalog *paperCatalog) error {
 	switch request.Operation {
 	case "create", "edit", "delete":
 	default:
@@ -122,11 +123,14 @@ func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, re
 			return invalidStudy("请提供新试卷名称和选题")
 		}
 		ids := slices.Clone(request.QuestionIDs)
-		if err := validateNewPracticePaper(ctx, tx, strings.TrimSpace(*request.Title), ids, request.RandomCount); err != nil {
+		if err := catalog.validateNew(ctx, tx, strings.TrimSpace(*request.Title), ids, request.RandomCount); err != nil {
 			return err
 		}
 		minutes, settings, err := practicePaperOptions(request.TimeLimitMinutes, request.Settings)
 		if err != nil {
+			return err
+		}
+		if err := validatePaperSections(settings, ids, request.RandomCount); err != nil {
 			return err
 		}
 		if request.RandomCount > 0 {
@@ -138,7 +142,7 @@ func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, re
 		}, QuestionIDs: ids}
 		item.Label = "新建试卷 · " + target.After.Paper.Title
 	case "edit":
-		paper, ids, err := resolvePracticePaperUpdate(ctx, tx, owner, request.Key, request.practicePaperUpdate)
+		paper, ids, err := catalog.resolveUpdate(ctx, tx, owner, request.Key, request.practicePaperUpdate)
 		if err != nil {
 			return err
 		}
@@ -216,7 +220,7 @@ func samePaperTimeLimit(a, b *int) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
-func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item *assistantScheduleItem) error {
+func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item *assistantScheduleItem, catalog *paperCatalog) error {
 	target := item.PaperTarget
 	switch target.Operation {
 	case "create", "edit", "delete":
@@ -258,6 +262,10 @@ func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item
 		item.Status = "succeeded"
 		return nil
 	}
+	if err := validatePaperSections(target.After.Paper.Settings, target.After.QuestionIDs, 0); err != nil {
+		item.Status, item.Reason = "failed", err.Error()
+		return nil
+	}
 	var key string
 	if target.Operation == "edit" {
 		if err := storePracticePaperUpdate(ctx, tx, owner, target.After.Paper, target.After.QuestionIDs); err != nil {
@@ -266,7 +274,7 @@ func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item
 		key = target.After.Paper.Key
 	} else {
 		p := target.After.Paper
-		if err := validateCatalogQuestionIDs(ctx, tx, target.After.QuestionIDs); err != nil {
+		if err := catalog.validate(ctx, tx, target.After.QuestionIDs); err != nil {
 			var validation studyError
 			if errors.As(err, &validation) {
 				item.Status, item.Reason = "failed", validation.message

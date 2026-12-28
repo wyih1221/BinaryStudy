@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"binarystudy/server/exambank"
 )
 
 type paperHistory struct {
 	Attempts int  `json:"attempts"`
 	Wrong    int  `json:"wrong"`
 	Ungraded int  `json:"ungraded"`
+	Favorite bool `json:"favorite"`
 	Saved    bool `json:"saved"`
 }
 
@@ -26,6 +29,10 @@ type assistantPaperProfile struct {
 	Recent       []string                    `json:"recent,omitempty"`
 	RecentPapers [][]string                  `json:"recentPapers,omitempty"`
 }
+
+const visibleObjectiveRecords = `FROM answer_record r LEFT JOIN practice_attempt a ON a.id=r.practice_round_id AND a.user_id=r.user_id
+		WHERE r.user_id=? AND (a.id IS NULL OR (a.result_deleted_at IS NULL AND
+			(a.submitted_at IS NOT NULL OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode')),'instant')<>'after_submit')))`
 
 // Count every visible practice attempt once, before joining questions to their topics.
 func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (*assistantPaperProfile, error) {
@@ -49,10 +56,7 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQu
 		return p.History[id]
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.question_id,COUNT(*),SUM(r.is_correct=0)
-		FROM answer_record r LEFT JOIN practice_attempt a ON a.id=r.practice_round_id AND a.user_id=r.user_id
-		WHERE r.user_id=? AND (a.id IS NULL OR (a.result_deleted_at IS NULL AND
-			(a.submitted_at IS NOT NULL OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode')),'instant')<>'after_submit')))
-		`+objective+` GROUP BY r.question_id`, args...)
+		`+visibleObjectiveRecords+objective+` GROUP BY r.question_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +100,13 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQu
 		return nil, err
 	}
 	if !bounded {
+		favorites, err := practiceFavorites(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range favorites {
+			history(id).Favorite = true
+		}
 		rows, err = tx.QueryContext(ctx, "SELECT question_id FROM wrong_book WHERE user_id=?", owner)
 		if err != nil {
 			return nil, err
@@ -150,17 +161,20 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQu
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT d.question_id,d.subject,t.topic FROM practice_question_detail d
+	rows, err = tx.QueryContext(ctx, `SELECT d.question_id,d.subject,d.question_type,t.topic FROM practice_question_detail d
 		LEFT JOIN practice_question_topic t ON t.question_id=d.question_id WHERE `+catalogScope+" ORDER BY d.question_id,t.topic")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, subject string
+		var id, subject, kind string
 		var topic sql.NullString
-		if err := rows.Scan(&id, &subject, &topic); err != nil {
+		if err := rows.Scan(&id, &subject, &kind, &topic); err != nil {
 			return nil, err
+		}
+		if kind == "综合题" && exambank.WrittenPartCount(id) == 0 {
+			continue
 		}
 		if p.Catalog[id] == nil {
 			p.Catalog[id] = &profileQuestion{subject, []string{}}

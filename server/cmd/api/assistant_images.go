@@ -5,14 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 )
 
 const (
 	maxAssistantImages        = 10
 	recentAssistantImageTurns = 3
-	maxRecentAssistantImages  = 4
+	maxRecentAssistantImages  = 10
 )
 
 type assistantImageSource struct {
@@ -58,7 +57,7 @@ func readAssistantMessageImages(ctx context.Context, db *sql.DB, owner, conversa
 	return saved, nil
 }
 
-func resolveAssistantImages(ctx context.Context, db *sql.DB, owner, conversationID, replaceID int64, inputs []assistantImageInput) ([]assistantImage, error) {
+func resolveAssistantImages(ctx context.Context, db *sql.DB, owner, conversationID, replaceID int64, inputs []assistantImageInput, destination assistantImageDestination) ([]assistantImage, error) {
 	if len(inputs) > maxAssistantImages {
 		return nil, assistantImageInputError("单轮最多添加 10 张图片")
 	}
@@ -75,6 +74,9 @@ func resolveAssistantImages(ctx context.Context, db *sql.DB, owner, conversation
 				stored, err := readAssistantMessageImages(ctx, db, owner, conversationID, source.MessageID)
 				if err != nil {
 					return nil, err
+				}
+				if stored.Destination == nil || *stored.Destination != destination {
+					return nil, assistantImageInputError("图片原模型与当前模型不同，请确认后重新上传")
 				}
 				saved = stored.Images
 				savedByMessage[source.MessageID] = saved
@@ -95,9 +97,9 @@ func resolveAssistantImages(ctx context.Context, db *sql.DB, owner, conversation
 }
 
 func attachRecentAssistantImages(history []assistantContextMessage, destination assistantImageDestination, readImages func(int64) (assistantMessageImages, error)) error {
-	seen := make(map[string]bool)
+	remaining := maxRecentAssistantImages
 	turns := 0
-	for i := len(history) - 1; i >= 0 && turns < recentAssistantImageTurns && len(seen) < maxRecentAssistantImages; i-- {
+	for i := len(history) - 1; i >= 0 && turns < recentAssistantImageTurns; i-- {
 		if history[i].Role != "user" {
 			continue
 		}
@@ -106,19 +108,13 @@ func attachRecentAssistantImages(history []assistantContextMessage, destination 
 		if err != nil {
 			return err
 		}
-		if saved.Destination == nil || *saved.Destination != destination {
+
+		history[i].ImageCount = len(saved.Images)
+		if saved.Destination == nil || *saved.Destination != destination || len(saved.Images) > remaining {
 			continue
 		}
-		images := saved.Images
-		for j := len(images) - 1; j >= 0 && len(seen) < maxRecentAssistantImages; j-- {
-			image := images[j]
-			if seen[image.DataURL] {
-				continue
-			}
-			history[i].Images = append(history[i].Images, image)
-			seen[image.DataURL] = true
-		}
-		slices.Reverse(history[i].Images)
+		history[i].Images = saved.Images
+		remaining -= len(saved.Images)
 	}
 	return nil
 }

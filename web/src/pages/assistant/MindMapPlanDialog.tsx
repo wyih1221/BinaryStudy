@@ -125,10 +125,12 @@ export function exportMindMapFile(detail: MindMapDetail, format?: MindMapPlan['f
 export function MindMapPlanDialog({
   plan,
   owner,
+  report,
   close,
 }: {
   plan: MindMapPlan
   owner: number
+  report?: (status: 'success' | 'failed' | 'download') => void
   close: () => void
 }) {
   const client = useQueryClient()
@@ -180,6 +182,7 @@ export function MindMapPlanDialog({
       if (plan.action === 'export') {
         exportMindMapFile(detail, plan.format)
         toast('已开始下载导图文件', 'ok')
+        report?.('download')
         close()
         return
       }
@@ -189,6 +192,7 @@ export function MindMapPlanDialog({
         void client.invalidateQueries({ queryKey: ['mind-maps', owner] })
         void client.invalidateQueries({ queryKey: ['mind-map', owner, detail.id] })
         toast('已删除思维导图', 'ok')
+        report?.('success')
         close()
         return
       }
@@ -197,8 +201,10 @@ export function MindMapPlanDialog({
       void client.invalidateQueries({ queryKey: ['mind-maps', owner] })
       void client.invalidateQueries({ queryKey: ['mind-map', owner, detail.id] })
       toast('已删除选中的导图节点', 'ok')
+      report?.('success')
       close()
     } catch (failure) {
+      report?.('failed')
       setError(failure instanceof Error ? failure.message : '操作失败')
     } finally {
       setBusy(false)

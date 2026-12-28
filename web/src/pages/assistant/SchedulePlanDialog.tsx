@@ -80,11 +80,13 @@ export function SchedulePlanDialog({
   plan,
   owner,
   autoExecute,
+  report,
   close,
 }: {
   plan: SchedulePlan
   owner: number
   autoExecute: boolean
+  report?: (status: 'success' | 'failed' | 'download') => void
   close: () => void
 }) {
   const client = useQueryClient()
@@ -139,8 +141,10 @@ export function SchedulePlanDialog({
       await scheduleApi.save({ revision: schedule.revision, document: check.data })
       void client.invalidateQueries({ queryKey: ['schedule', owner] })
       toast(successText, 'ok')
+      report?.('success')
       close()
     } catch (failure) {
+      report?.('failed')
       if (failure instanceof ApiError && failure.code === 40901) {
         setConflict(true)
         setError(failure.message)
@@ -176,8 +180,10 @@ export function SchedulePlanDialog({
       try {
         await exportScheduleFile(schedule, table, plan.format)
         toast('已开始下载课表文件', 'ok')
+        report?.('download')
         close()
       } catch (failure) {
+        report?.('failed')
         setError(failure instanceof Error ? failure.message : '导出失败')
       } finally {
         setBusy(false)

@@ -249,11 +249,14 @@ func createPracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 		return nil, err
 	}
 	input.Title = strings.TrimSpace(input.Title)
-	if err := validateNewPracticePaper(ctx, tx, input.Title, input.QuestionIDs, input.RandomCount); err != nil {
+	if err := new(paperCatalog).validateNew(ctx, tx, input.Title, input.QuestionIDs, input.RandomCount); err != nil {
 		return nil, err
 	}
 	minutes, settings, err := practicePaperOptions(input.TimeLimitMinutes, input.Settings)
 	if err != nil {
+		return nil, err
+	}
+	if err := validatePaperSections(settings, input.QuestionIDs, input.RandomCount); err != nil {
 		return nil, err
 	}
 	ids := input.QuestionIDs
@@ -268,14 +271,14 @@ func insertPracticePaper(ctx context.Context, tx *sql.Tx, userID int64, title st
 	return insertPracticePaperWithOptions(ctx, tx, userID, title, ids, nil, nil)
 }
 
-func validateNewPracticePaper(ctx context.Context, tx *sql.Tx, title string, ids []string, randomCount int) error {
+func (c *paperCatalog) validateNew(ctx context.Context, tx *sql.Tx, title string, ids []string, randomCount int) error {
 	if n := utf8.RuneCountInString(title); n == 0 || n > 100 {
 		return invalidStudy("请填写 1 至 100 字的试卷名称")
 	}
 	if len(ids) == 0 || randomCount < 0 || randomCount > len(ids) {
 		return invalidStudy("请检查组卷题量")
 	}
-	return validateCatalogQuestionIDs(ctx, tx, ids)
+	return c.validate(ctx, tx, ids)
 }
 
 func practicePaperOptions(timeInput, settingsInput json.RawMessage) (*int, *practicePaperSettings, error) {
@@ -321,20 +324,58 @@ func insertPracticePaperWithOptions(ctx context.Context, tx *sql.Tx, userID int6
 	}, err
 }
 
-func validateCatalogQuestionIDs(ctx context.Context, tx *sql.Tx, questionIDs []string) error {
+// A catalog belongs to one batch and transaction.
+type paperCatalog struct {
+	ids     []string
+	allowed map[string]bool
+}
+
+func (c *paperCatalog) load(ctx context.Context, tx *sql.Tx) error {
+	if c.allowed != nil {
+		return nil
+	}
 	catalog, _, err := practiceCatalogIDs(ctx, tx, 0, true)
 	if err != nil {
 		return err
 	}
-	allowed := make(map[string]bool, len(catalog))
+	c.ids = catalog
+	c.allowed = make(map[string]bool, len(catalog))
 	for _, id := range catalog {
-		allowed[id] = true
+		c.allowed[id] = true
 	}
+	return nil
+}
+
+func (c *paperCatalog) validate(ctx context.Context, tx *sql.Tx, questionIDs []string) error {
+	if err := c.load(ctx, tx); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(questionIDs))
 	for _, id := range questionIDs {
-		if !allowed[id] {
+		if !c.allowed[id] || seen[id] {
 			return invalidStudy("题目不存在或重复，请重新选题")
 		}
-		delete(allowed, id)
+		seen[id] = true
+	}
+	return nil
+}
+
+func validatePaperSections(settings *practicePaperSettings, ids []string, randomCount int) error {
+	if settings == nil || len(settings.Sections) == 0 {
+		return nil
+	}
+	if randomCount != 0 {
+		return invalidStudy("随机抽题不能同时指定固定分节")
+	}
+	for _, section := range settings.Sections {
+		n := len(section.QuestionIDs)
+		if n == 0 || n > len(ids) || !slices.Equal(ids[:n], section.QuestionIDs) {
+			return invalidStudy("每节至少一道题，分节题号须按试卷顺序完整覆盖题单，不能重复或添加题号")
+		}
+		ids = ids[n:]
+	}
+	if len(ids) > 0 {
+		return invalidStudy("分节遗漏了试卷中的题目")
 	}
 	return nil
 }
@@ -475,14 +516,14 @@ func updatePracticePaper(c *gin.Context, ctx context.Context, tx *sql.Tx, userID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM "+userTable+" WHERE id=? FOR UPDATE", userID).Scan(&active); err != nil {
 		return nil, err
 	}
-	paper, ids, err := resolvePracticePaperUpdate(ctx, tx, userID, key, input)
+	paper, ids, err := new(paperCatalog).resolveUpdate(ctx, tx, userID, key, input)
 	if err != nil {
 		return nil, err
 	}
 	return paper, storePracticePaperUpdate(ctx, tx, userID, paper, ids)
 }
 
-func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, key string, input practicePaperUpdate) (practicePaper, []string, error) {
+func (c *paperCatalog) resolveUpdate(ctx context.Context, tx *sql.Tx, userID int64, key string, input practicePaperUpdate) (practicePaper, []string, error) {
 	if input.Title == nil && input.QuestionIDs == nil && input.Count == nil && input.TimeLimitMinutes == nil && input.Settings == nil {
 		return practicePaper{}, nil, invalidStudy("请选择要修改的试卷设置")
 	}
@@ -497,7 +538,7 @@ func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, k
 		if len(input.QuestionIDs) == 0 {
 			return practicePaper{}, nil, invalidStudy("请至少保留 1 道题目")
 		}
-		if err := validateCatalogQuestionIDs(ctx, tx, input.QuestionIDs); err != nil {
+		if err := c.validate(ctx, tx, input.QuestionIDs); err != nil {
 			return practicePaper{}, nil, err
 		}
 	}
@@ -541,10 +582,10 @@ func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, k
 		ids = input.QuestionIDs
 	} else if count != nil && *count != len(ids) {
 		if *count > len(ids) {
-			catalog, _, err := practiceCatalogIDs(ctx, tx, 0, true)
-			if err != nil {
+			if err := c.load(ctx, tx); err != nil {
 				return practicePaper{}, nil, err
 			}
+			catalog := c.ids
 			if *count > len(catalog) {
 				return practicePaper{}, nil, invalidStudy(fmt.Sprintf("题目数量不能超过 %d 题", max(len(ids), len(catalog))))
 			}
@@ -568,6 +609,9 @@ func resolvePracticePaperUpdate(ctx context.Context, tx *sql.Tx, userID int64, k
 	}
 	if hasSettings {
 		paper.Settings = nextSettings
+	}
+	if err := validatePaperSections(paper.Settings, ids, 0); err != nil {
+		return practicePaper{}, nil, err
 	}
 	paper.Count, paper.Editable = len(ids), true
 	return paper, ids, nil

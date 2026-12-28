@@ -1,4 +1,3 @@
-import { useLayoutEffect, useState } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import styles from './AssistantPage.module.css'
 
@@ -13,8 +12,7 @@ export interface ToolStep {
 
 export interface ProcessEntry {
   id: string
-  kind: 'reasoning' | 'tool' | 'phase'
-  content?: string
+  kind: 'tool' | 'phase'
   tool?: string
   label?: string
   status?: 'running' | 'done' | 'warning' | 'blocked' | 'skipped'
@@ -94,46 +92,24 @@ export function ThinkingProcess({
 }) {
   let runningTool: ProcessEntry | undefined
   let outcome: ProcessEntry | undefined
-  let firstReasoningStart: number | undefined
-  let reasoningInProgress = false
   let toolCount = 0
   let entriesMs = 0
   for (const entry of entries) {
     if (entry.kind === 'phase' || entry.status === 'blocked') outcome = entry
-    if (entry.kind !== 'reasoning') {
-      toolCount += 1
-      if (entry.status === 'running') runningTool = entry
-    } else if (entry.startedAt != null) {
-      firstReasoningStart ??= entry.startedAt
-      reasoningInProgress ||= entry.durationMs == null
-    }
+    toolCount += 1
+    if (entry.status === 'running') runningTool = entry
     if (entry.durationMs && entry.durationMs > 0) {
       entriesMs += entry.durationMs
     }
   }
-  const reasoningStart = reasoningInProgress ? firstReasoningStart : undefined
-  const [timer, setTimer] = useState<{ start: number; seconds: number }>()
-  useLayoutEffect(() => {
-    if (reasoningStart == null) return
-    const start = reasoningStart
-    const tick = () => {
-      const seconds = Math.floor(Math.max(0, performance.now() - start) / 1000)
-      setTimer(previous => previous?.start === start && previous.seconds === seconds ? previous : { start, seconds })
-    }
-    tick()
-    const id = window.setInterval(tick, 100)
-    return () => window.clearInterval(id)
-  }, [reasoningStart])
   if (entries.length === 0) return null
 
   const hasTools = toolCount > 0
   const totalMs = entriesMs > 0 ? entriesMs : (fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : 0)
-  const isActive = Boolean(runningTool || reasoningStart != null || streaming)
+  const isActive = Boolean(runningTool || streaming)
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')
-    : reasoningStart != null
-      ? `正在思考 ${timer?.start === reasoningStart ? timer.seconds : 0} 秒`
-      : streaming
+    : streaming
         ? stripEllipsis(waitingStatus || '正在生成回复')
         : totalMs > 0
           ? `${outcome ? outcome.label + ' · ' : ''}用时 ${totalMs < 100 ? '<0.1 秒' : formatElapsed(totalMs)}`
@@ -170,10 +146,7 @@ export function ThinkingProcess({
 
       {expanded && (
         <div className={styles.processBody}>
-          {entries.map((entry) =>
-            entry.kind === 'reasoning' ? (
-              <div key={entry.id} className={styles.processReasoning}>{entry.content}</div>
-            ) : (
+          {entries.map((entry) => (
               <div key={entry.id} className={styles.toolStepItem} data-status={entry.status ?? 'done'}>
                 <span className={styles.toolStepDot} aria-hidden="true" style={{
                   background: entry.status === 'blocked' ? 'var(--state-error)'
@@ -185,8 +158,7 @@ export function ThinkingProcess({
                   <span className={styles.toolStepTime}>{entry.durationMs < 100 ? '<0.1 秒' : formatElapsed(entry.durationMs)}</span>
                 )}
               </div>
-            ),
-          )}
+          ))}
         </div>
       )}
     </div>

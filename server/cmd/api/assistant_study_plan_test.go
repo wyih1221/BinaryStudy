@@ -221,9 +221,8 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 
 func TestPublicAssistantProgress(t *testing.T) {
 	parts := []assistantProcessStep{{Kind: "reasoning", Content: "甲"}, {Kind: "tool"}, {Kind: "reasoning", Content: "乙"}}
-	if standaloneReasoning("甲乙", parts) != "" || standaloneReasoning("甲乙丙", parts) != "甲乙丙" ||
-		standaloneReasoning("旧记录", nil) != "旧记录" {
-		t.Fatal("incorrect transcript retention")
+	if got := publicProcessSteps(parts); len(got) != 1 || got[0].Kind != "tool" {
+		t.Fatal("raw reasoning exposed")
 	}
 	steps := []assistantProcessStep{
 		{Kind: "phase", Tool: "selection", Label: "替换近期用过的 14 题"},

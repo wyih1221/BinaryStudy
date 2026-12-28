@@ -26,6 +26,8 @@ import {
   createConversation,
   deleteConversation,
   getConversation,
+  reportClientResult,
+  type ClientStatus,
   listConversations,
   renameConversation,
   streamConversationMessage,
@@ -57,7 +59,7 @@ import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { ScheduleChangeCard } from './ScheduleChangeCard'
 import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
 import { UtilityPlanDialog, type UtilityPlan } from './UtilityPlanDialog'
-import { useFocusTimer } from '../focus/FocusTimerProvider'
+import { useFocusTimer, MAX_BREAK_MINUTES, MAX_FOCUS_MINUTES } from '../focus/FocusTimerProvider'
 import { MarkdownReply, NoteEditCard, NoteLinkCard, TitleRenameCard } from './NoteCards'
 import {
   AssistantAvatarHeader,
@@ -80,7 +82,7 @@ const INFLIGHT_KEY = 'bh.assistant.inflight'
 
 interface InflightTurn {
   convId: string
-  prevCount: number
+  turnId: string
   startedAt: number
 }
 
@@ -89,8 +91,8 @@ function readInflight(): InflightTurn | null {
     const raw = sessionStorage.getItem(INFLIGHT_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<InflightTurn>
-    if (typeof parsed.convId === 'string' && typeof parsed.prevCount === 'number' && typeof parsed.startedAt === 'number') {
-      return { convId: parsed.convId, prevCount: parsed.prevCount, startedAt: parsed.startedAt }
+    if (typeof parsed.convId === 'string' && typeof parsed.turnId === 'string' && typeof parsed.startedAt === 'number') {
+      return { convId: parsed.convId, turnId: parsed.turnId, startedAt: parsed.startedAt }
     }
     return null
   } catch {
@@ -226,19 +228,13 @@ function processStatusText(step: Pick<ProcessEntry, 'tool' | 'status'> & { label
   }
 }
 
-function finalizeProcessEntries(entries: ProcessEntry[], now = performance.now(), reasoningMs?: number): ProcessEntry[] {
+function finalizeProcessEntries(entries: ProcessEntry[], now = performance.now()): ProcessEntry[] {
   return entries.map((entry) => {
     if (entry.kind === 'tool' && entry.status === 'running') {
       return {
         ...entry,
         status: 'done' as const,
         durationMs: Math.max(100, now - (entry.startedAt ?? now)),
-      }
-    }
-    if (entry.kind === 'reasoning' && entry.durationMs == null && entry.startedAt != null) {
-      return {
-        ...entry,
-        durationMs: reasoningMs ?? Math.max(100, now - entry.startedAt),
       }
     }
     return entry
@@ -323,7 +319,9 @@ export function AssistantPage() {
     ?? availableModels.find((item) => item.id === modelsQuery.data?.activeModelId)
     ?? availableModels[0]
   const queryClient = useQueryClient()
-  const { startSession, pauseTimer, resumeTimer, endTimer } = useFocusTimer()
+  const { startSession, pauseTimer, resumeTimer, endTimer, timerActive, saving } = useFocusTimer()
+  const [report, setReport] = useState<(status: ClientStatus) => void>()
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
   const historyKey = ['assistant-conversations', owner]
   const transcriptKey = [...historyKey, currentId]
 
@@ -346,12 +344,13 @@ export function AssistantPage() {
   const transcript = useQuery({
     queryKey: transcriptKey,
     queryFn: () => getConversation(String(currentId)),
+    refetchOnWindowFocus: false,
     enabled: (USE_MOCK || owner != null) && currentId != null,
     retry: false,
     refetchInterval: (query) => {
       if (!inflightActive || !inflight) return false
       if (Date.now() - inflight.startedAt >= 180_000) return false
-      return (query.state.data?.messages.length ?? 0) <= inflight.prevCount ? 2000 : false
+      return query.state.data?.messages.some(m => m.turnId === inflight.turnId) ? false : 2000
     },
   })
 
@@ -362,11 +361,11 @@ export function AssistantPage() {
       writeInflight(null)
       return
     }
-    if (currentId === entry.convId && (transcript.data?.messages.length ?? 0) > entry.prevCount) {
+    if (currentId === entry.convId && transcript.data?.messages.some(m => m.turnId === entry.turnId)) {
       writeInflight(null)
-      void queryClient.invalidateQueries({ queryKey: historyKey })
+      void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
     }
-  }, [currentId, historyKey, queryClient, transcript.data?.messages.length])
+  }, [currentId, historyKey, queryClient, transcript.data?.messages])
 
   const [attached, setAttached] = useState<Draft>()
   const [plan, setPlan] = useState<{ data: NonNullable<Transcript['notePlan']>; autoExecute: boolean }>()
@@ -380,7 +379,7 @@ export function AssistantPage() {
     candidates: Draft[]
     selectedIds: string[]
     fromComposer: boolean
-    options?: { replaceFromMessageId?: number; restoreInputOnAbort?: boolean }
+    options: SendOptions
   } | null>(null)
   const draftKey = composerDraftKey(owner, currentId)
   const [message, setMessage] = useState(() => readComposerDraft(draftKey))
@@ -409,7 +408,6 @@ export function AssistantPage() {
   const [streamStatus, setStreamStatus] = useState('')
   const [streamReply, setStreamReply] = useState('')
   const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null)
-  const [streamReasoning, setStreamReasoning] = useState('')
   const [streamProcessExpanded, setStreamProcessExpanded] = useState(false)
   const [expandedProcessByMsg, setExpandedProcessByMsg] = useState<Record<number, boolean>>({})
   const [streamToolSteps, setStreamToolSteps] = useState<ToolStep[]>([])
@@ -529,6 +527,7 @@ export function AssistantPage() {
 
   useEffect(() => {
     setAttached(undefined)
+    setReport(undefined)
     setPlan(undefined)
     setSchedulePlan(undefined)
     setMindMapPlan(undefined)
@@ -595,7 +594,7 @@ export function AssistantPage() {
       list.scrollTop = list.scrollHeight
       setShowScrollBottom(false)
     }
-  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply, streamReasoning, streamToolSteps.length, stoppedTurn, failedTurn])
+  }, [currentId, hasMessages, messages?.at(-1)?.id, pendingUserText, streamReply, streamToolSteps.length, stoppedTurn, failedTurn])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -703,10 +702,16 @@ export function AssistantPage() {
     const rawImages = options?.images ?? (overrideText === undefined ? images : [])
     const activeImages = currentModelConfig.supportsVision ? rawImages : []
     if (rawImages.length > 0 && !currentModelConfig.supportsVision) {
-      toast(`${currentModelConfig.name} 不支持视觉识别，已按纯文本发送`, 'ok')
+      setError('当前模型不支持识图，请切换模型或移除图片后再发。')
+      return
     }
     const typedText = (overrideText ?? message).trim()
-    const hasFileRef = (overrideText === undefined ? references : []).some((r) => r.kind === 'file')
+    const activeReferences = options?.references ?? (overrideText === undefined ? references : [])
+    if (activeReferences.some(r => r.kind === 'file' && !r.content)) {
+      setError('历史记录只保存了文件名，请在输入框重新附加原文件后发送。')
+      return
+    }
+    const hasFileRef = activeReferences.some((r) => r.kind === 'file')
     const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : hasFileRef ? '请帮我解析这个文件的内容。' : '')
     if (!raw) return
     if (pending === 'send' && streamingConvId !== currentId) {
@@ -744,6 +749,7 @@ export function AssistantPage() {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
         } else {
           setLocalDraftNotice(null)
+          setReport(undefined)
           setPlan({ data: { scope: 'draft', action: 'list', ids: [], query: '' }, autoExecute })
         }
         return
@@ -767,6 +773,7 @@ export function AssistantPage() {
           }
         } else {
           setLocalDraftNotice(null)
+          setReport(undefined)
           setPlan({ data: { scope: 'draft', action: 'delete', ids: [], query: '', selectedDrafts: readDrafts() }, autoExecute })
         }
         return
@@ -778,7 +785,7 @@ export function AssistantPage() {
           candidates: decision.matches,
           selectedIds: [],
           fromComposer: overrideText === undefined,
-          options: { replaceFromMessageId: options?.replaceFromMessageId, restoreInputOnAbort: options?.restoreInputOnAbort },
+          options: { ...options, images: activeImages, references: activeReferences },
         })
         return
       }
@@ -789,7 +796,7 @@ export function AssistantPage() {
           candidates: decision.candidates,
           selectedIds: decision.candidates.map((item) => item.id),
           fromComposer: overrideText === undefined,
-          options: { replaceFromMessageId: options?.replaceFromMessageId, restoreInputOnAbort: options?.restoreInputOnAbort },
+          options: { ...options, images: activeImages, references: activeReferences },
         })
         return
       }
@@ -809,8 +816,7 @@ export function AssistantPage() {
     autoScrollRef.current = true
     restoreInputOnAbortRef.current = options?.restoreInputOnAbort ?? overrideText === undefined
     streamUserTextRef.current = raw
-    const activeReferences = options?.references ?? (overrideText === undefined ? references : [])
-    const retryOptions: SendOptions = { images: activeImages, references: activeReferences, readOnly: true }
+    const retryOptions: SendOptions = { images: activeImages, references: activeReferences, draftPayload, selectedDrafts, readOnly: true }
     streamSendOptionsRef.current = retryOptions
     streamReplyRef.current = ''
     streamToolStepsRef.current = []
@@ -825,7 +831,6 @@ export function AssistantPage() {
     setPendingImages(activeImages)
     setStreamStatus('正在连接助手')
     setStreamReply('')
-    setStreamReasoning('')
     setStreamProcessExpanded(false)
     setStreamStartedAt(Date.now())
     setStreamToolSteps([])
@@ -839,6 +844,7 @@ export function AssistantPage() {
     setEditingMessageId(null)
     setError('')
 
+    const turnId = crypto.randomUUID()
     let id = currentId
     try {
       if (id == null) {
@@ -846,13 +852,11 @@ export function AssistantPage() {
         setParams({ conversation: id }, { replace: true })
       }
       if (controller.signal.aborted) return
-      const turnId = crypto.randomUUID()
       turnRef.current = { id, turn: turnId }
       conversationModel.remember(id, activeWriter ? { orchestration: true } : { model: currentModelConfig.id })
       setStreamingConvId(id)
       const key = [...historyKey, id]
-      const prevCount = id === currentId ? (transcript.data?.messages.length ?? 0) : 0
-      writeInflight({ convId: id, prevCount, startedAt: Date.now() })
+      writeInflight({ convId: id, turnId, startedAt: Date.now() })
       let streamError = ''
       let automaticWork: Promise<void> | undefined
 
@@ -917,41 +921,9 @@ export function AssistantPage() {
               setStreamProcessEntries(finished)
             }
           },
-          onReasoning(chunk) {
-            const now = performance.now()
-            setStreamReasoning((prev) => prev + chunk)
-            const rawPrev = streamProcessEntriesRef.current
-            const lastRaw = rawPrev[rawPrev.length - 1]
-            let nextEntries: ProcessEntry[]
-            if (lastRaw && lastRaw.kind === 'reasoning' && lastRaw.durationMs == null) {
-              nextEntries = [
-                ...rawPrev.slice(0, -1),
-                { ...lastRaw, content: (lastRaw.content ?? '') + chunk },
-              ]
-            } else {
-              setStreamStatus('')
-              nextEntries = [
-                ...finalizeProcessEntries(rawPrev, now),
-                {
-                  id: `reasoning-${now}-${rawPrev.length}`,
-                  kind: 'reasoning',
-                  content: chunk,
-                  startedAt: now,
-                },
-              ]
-            }
-            streamProcessEntriesRef.current = nextEntries
-            setStreamProcessEntries(nextEntries)
-          },
-          onReasoningEnd(durationMs) {
-            const finished = finalizeProcessEntries(streamProcessEntriesRef.current, performance.now(), durationMs)
-            streamProcessEntriesRef.current = finished
-            setStreamProcessEntries(finished)
-          },
           onDelta(chunk) {
             const firstDelta = !streamReplyRef.current
-            const lastEntry = streamProcessEntriesRef.current.at(-1)
-            if (firstDelta || (lastEntry?.kind === 'reasoning' && lastEntry.durationMs == null)) {
+            if (firstDelta) {
               const now = performance.now()
               if (streamToolStepsRef.current.length > 0) {
                 const doneSteps = finalizeToolSteps(streamToolStepsRef.current, now)
@@ -991,6 +963,18 @@ export function AssistantPage() {
             const autoMap = automatic && automaticMindMapAction(turn.mindMapPlan)
             const autoUtility = automatic && automaticUtilityAction(turn.utilityPlan)
             const autoNote = automatic && automaticNoteAction(notePlan)
+            const record = async (status: ClientStatus) => {
+              if (!lastMsg || !id || useAuth.getState().user?.id !== owner) return
+              try {
+                const receipt = await reportClientResult(id, lastMsg.id, status)
+                queryClient.setQueryData<Transcript>(key, previous => previous && ({
+                  ...previous, messages: previous.messages.map(m => m.id === lastMsg.id ? { ...m, ...receipt } : m),
+                }))
+              } catch {
+                toast('本机回执未同步，请核对原设备，避免重复操作。', 'error')
+              }
+            }
+            setReport(lastMsg?.clientResult ? () => record : undefined)
             if (notePlan && !autoNote) {
               setPlan({ data: notePlan, autoExecute })
             }
@@ -1032,41 +1016,55 @@ export function AssistantPage() {
             if (turn.utilityPlan) {
               const up = turn.utilityPlan
               if (up.action === 'start_timer') {
-                startSession({ mode: up.mode, minutes: up.minutes, label: up.label })
+                const max = up.mode === 'break' ? MAX_BREAK_MINUTES : MAX_FOCUS_MINUTES
+                const invalid = up.minutes != null && (!Number.isInteger(up.minutes) || up.minutes < 1 || up.minutes > max)
+                automaticWork = record(invalid ? 'duration' : startSession(up) ? 'started' : 'busy')
               } else if (up.action === 'pause_timer') {
-                pauseTimer()
+                automaticWork = record(pauseTimer() ? 'paused' : 'inactive')
               } else if (up.action === 'resume_timer') {
-                resumeTimer()
+                automaticWork = record(resumeTimer() ? 'resumed' : 'running')
               } else if (!autoUtility) {
                 setUtilityPlan(up)
               }
             }
             if (attached && overrideText === undefined) setAttached(undefined)
             const fallbackCreatedAt = new Date().toISOString()
-            const stampedMessages = turn.messages.map((m) =>
-              m.createdAt ? m : { ...m, createdAt: fallbackCreatedAt },
-            )
+            const stampedMessages = turn.messages.map((m) => {
+              const stamped = m.createdAt ? m : { ...m, createdAt: fallbackCreatedAt }
+              return m.role === 'user' && activeReferences.some(ref => ref.kind === 'file')
+                ? { ...stamped, references: activeReferences }
+                : stamped
+            })
             queryClient.setQueryData<Transcript>(key, (previous) => {
-              if (!previous) return { ...turn, messages: stampedMessages }
+              if (!previous) return { conversation: turn.conversation, messages: stampedMessages }
               return {
+                hasMore: previous.hasMore,
                 conversation: turn.conversation,
-                messages: [...previous.messages.filter((item) => item.id < stampedMessages[0].id), ...stampedMessages],
+                messages: [...previous.messages.filter((item) => item.id < (options?.replaceFromMessageId ?? stampedMessages[0].id)), ...stampedMessages],
               }
             })
-            void queryClient.invalidateQueries({ queryKey: historyKey })
+            void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
             if (automatic && (autoSchedule || autoMap || autoUtility || autoNote) && !automaticWork) {
               setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
               automaticWork = (async () => {
                 const messages: string[] = []
+                let receipt: ClientStatus = 'failed'
+                const collect = (status: ClientStatus) => { receipt = status }
                 if (autoSchedule || autoMap || autoUtility) {
-                  const result = await runAutomaticActions(turn, owner, queryClient, controller.signal, { endTimer })
+                  const result = await runAutomaticActions(turn, owner, queryClient, controller.signal, {
+                    endTimer: async () => {
+                      if (!timerActive || saving) throw new Error('没有可结束的计时')
+                      await endTimer()
+                    },
+                  }, collect)
                   if (result) messages.push(result)
                 }
                 if (autoNote && notePlan) {
-                  messages.push(await runAutomaticNotePlan(notePlan, owner, queryClient, controller.signal))
+                  messages.push(await runAutomaticNotePlan(notePlan, owner, queryClient, controller.signal, collect))
                 }
                 if (messages.length && useAuth.getState().user?.id === owner) {
                   setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: messages.join(' ') }))
+                  await record(receipt)
                 }
               })()
             }
@@ -1088,14 +1086,14 @@ export function AssistantPage() {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
         if (restoreInputOnAbortRef.current) {
           setMessage((next) => next || raw)
+          setReferences((next) => next.length > 0 ? next : activeReferences)
           setImages((next) => next.length > 0 ? next : activeImages)
         }
       } else if (id != null) {
         const recovered = await recoverConversation(id)
         if (useAuth.getState().user?.id !== owner) return
         const last = recovered?.messages.at(-1)
-        if (last?.role === 'assistant' && recovered?.messages.at(-2)?.content === raw &&
-            !transcript.data?.messages.some(item => item.id === last.id)) {
+        if (last?.turnId === turnId) {
           writeInflight(null)
         } else {
           const reason = failure instanceof Error ? failure.message : '连接中断'
@@ -1117,18 +1115,22 @@ export function AssistantPage() {
       setPendingImages([])
       setStreamStatus('')
       setStreamReply('')
-      setStreamReasoning('')
       setStreamStartedAt(null)
       setStreamToolSteps([])
-    setStreamProcessEntries([])
+      setStreamProcessEntries([])
     }
   }
 
-  async function recoverConversation(id: string) {
+  async function recoverConversation(id: string, target?: number) {
     if (useAuth.getState().user?.id !== owner) return
-    const fresh = await getConversation(id).catch(() => undefined)
+    const fresh = await getConversation(id, target == null ? undefined : target + 1).catch(() => undefined)
     if (!fresh || useAuth.getState().user?.id !== owner) return
-    queryClient.setQueryData([...historyKey, id], fresh)
+    queryClient.setQueryData<Transcript>([...historyKey, id], previous => {
+      if (!previous || target == null) return fresh
+      const current = fresh.messages.find(m => m.id === target)
+      if (!current) return previous
+      return { ...previous, messages: previous.messages.map(m => m.id === target ? current : m) }
+    })
     void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
     for (const key of ['diary', 'mind-maps', 'mind-map', 'schedule', 'practice-paper-detail', 'focus', 'fortune']) {
       void queryClient.invalidateQueries({ queryKey: [key, owner] })
@@ -1138,7 +1140,7 @@ export function AssistantPage() {
   }
 
   async function checkAction(id: string, messageId: number, failure: unknown) {
-    const fresh = await recoverConversation(id)
+    const fresh = await recoverConversation(id, messageId)
     const item = fresh?.messages.find(message => message.id === messageId)
     const status = item?.noteEdit?.status ?? item?.renamePlan?.status ?? item?.scheduleChanges?.status
     if (status === 'applied' || status === 'cancelled' || (item?.noteId && !status)) return ''
@@ -1175,11 +1177,10 @@ export function AssistantPage() {
         previous
           ? {
               ...previous,
-              messages: previous.messages.map((item) => (item.id === updated.id ? { ...updated, processSteps: item.processSteps } : item)),
+              messages: previous.messages.map((item) => (item.id === updated.id ? { ...item, ...updated, processSteps: item.processSteps } : item)),
             }
           : previous,
       )
-      void queryClient.invalidateQueries({ queryKey: transcriptKey })
       const renameApplied = applied && updated.renamePlan?.status === 'applied' && !updated.renamePlan.retry
       if (updated.noteEdit?.status === 'applied' || renameApplied) {
         void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
@@ -1264,7 +1265,7 @@ export function AssistantPage() {
             abortActiveStream(true)
             setParams({}, { replace: true })
           }
-          void queryClient.invalidateQueries({ queryKey: historyKey })
+          void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
           toast('已删除对话', 'ok')
         } catch (failure) {
           toast(failure instanceof Error ? failure.message : '删除失败，请重试', 'error')
@@ -1281,10 +1282,30 @@ export function AssistantPage() {
         void send(item.content, {
           readOnly: true,
           restoreInputOnAbort: false,
+          references: item.references,
           images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
         })
         return
       }
+    }
+  }
+
+  async function loadEarlier() {
+    if (loadingEarlier || !currentId || !messages?.length) return
+    setLoadingEarlier(true)
+    const before = messages[0].id
+    try {
+      const page = await getConversation(currentId, before)
+      if (useAuth.getState().user?.id !== owner) return
+      autoScrollRef.current = false
+      queryClient.setQueryData<Transcript>(transcriptKey, previous =>
+        previous?.messages[0]?.id === before
+          ? { ...previous, hasMore: page.hasMore, messages: [...page.messages, ...previous.messages] }
+          : previous)
+    } catch (failure) {
+      toast(failure instanceof Error ? failure.message : '加载历史失败', 'error')
+    } finally {
+      setLoadingEarlier(false)
     }
   }
 
@@ -1481,7 +1502,7 @@ export function AssistantPage() {
             <span className="min-w-0 break-words">{localDraftNotice.text}</span>
             <div className="flex items-center gap-2 shrink-0">
               {localDraftNotice.count > 0 && (
-                <button type="button" className={styles.textAction} onClick={() => setPlan({ data: { scope: 'draft', action: 'list', ids: [], query: '' }, autoExecute })}>查看草稿</button>
+                <button type="button" className={styles.textAction} onClick={() => { setReport(undefined); setPlan({ data: { scope: 'draft', action: 'list', ids: [], query: '' }, autoExecute }) }}>查看草稿</button>
               )}
               <button type="button" className={styles.textAction} onClick={() => setLocalDraftNotice(null)}>关闭</button>
             </div>
@@ -1893,6 +1914,11 @@ export function AssistantPage() {
               >
                 <div className={styles.feedInner}>
                   <div className={styles.messageList}>
+                    {transcript.data?.hasMore && (
+                      <button type="button" className="bh-btn bh-btn-ghost" disabled={loadingEarlier || !!pending} onClick={() => void loadEarlier()}>
+                        {loadingEarlier ? '正在加载…' : '加载更早消息'}
+                      </button>
+                    )}
                     {messages?.map((item, idx) => {
                       const isLatest = idx === messages.length - 1 && !pendingUserText && !stoppedTurn && !failedTurn
                       const msgSteps: ToolStep[] | undefined =
@@ -1907,24 +1933,15 @@ export function AssistantPage() {
                         }))
                       const msgEntries: ProcessEntry[] =
                         item.processSteps && item.processSteps.length > 0
-                          ? item.processSteps.map((step, pIdx) => ({
+                          ? item.processSteps.filter(step => step.kind === 'tool' || step.kind === 'phase').map((step, pIdx) => ({
                               id: `persisted-proc-${item.id}-${pIdx}`,
                               kind: step.kind,
-                              content: step.content,
                               tool: step.tool,
                               label: step.label,
                               status: step.status ?? (step.kind === 'tool' ? ('done' as const) : undefined),
                               durationMs: step.durationMs,
                             }))
                           : messageProcessEntries[item.id] ?? [
-                              ...(item.reasoning
-                                ? [{
-                                    id: `legacy-reasoning-${item.id}`,
-                                    kind: 'reasoning' as const,
-                                    content: item.reasoning,
-                                    durationMs: item.reasoningMs,
-                                  }]
-                                : []),
                               ...(msgSteps ?? []).map((step) => ({
                                 id: step.id,
                                 kind: 'tool' as const,
@@ -1969,6 +1986,7 @@ export function AssistantPage() {
                                   onClick={() => void send(editingMessageText, {
                                     replaceFromMessageId: item.id,
                                     restoreInputOnAbort: false,
+                                    references: item.references,
                                     images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
                                   })}
                                 >
@@ -2006,6 +2024,7 @@ export function AssistantPage() {
                             {automaticResults[item.id]
                               ? <p role="status">{automaticResults[item.id]}</p>
                               : <MarkdownReply content={item.content} />}
+                            {item.clientResult && <p role="status">{item.clientResult}</p>}
                             {item.noteEdit && (
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
@@ -2295,10 +2314,10 @@ export function AssistantPage() {
         </div>
       </div>
 
-      {plan && owner != null && <NotePlanDialog plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
-      {schedulePlan && owner != null && <SchedulePlanDialog plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => setSchedulePlan(undefined)} />}
-      {mindMapPlan && owner != null && <MindMapPlanDialog plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
-      {utilityPlan && owner != null && <UtilityPlanDialog plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
+      {plan && owner != null && <NotePlanDialog report={report} plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
+      {schedulePlan && owner != null && <SchedulePlanDialog report={report} plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => setSchedulePlan(undefined)} />}
+      {mindMapPlan && owner != null && <MindMapPlanDialog report={report} plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
+      {utilityPlan && owner != null && <UtilityPlanDialog report={report} plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
       <Modal
         open={pendingDraftScope !== null}
         wide
@@ -2329,14 +2348,12 @@ export function AssistantPage() {
                     setError('草稿总量过大，请减少选择后重试')
                     return
                   }
-                  if (scope.fromComposer) setMessage('')
+                  if (scope.fromComposer) { setMessage(''); setReferences([]); setImages([]) }
                   void send(scope.text, {
                     ...scope.options,
                     restoreInputOnAbort: scope.fromComposer,
                     draftPayload: payload,
                     selectedDrafts: valid,
-                    references: scope.fromComposer ? references : undefined,
-                    images: scope.fromComposer ? images : undefined,
                     attachedDraft: valid.length === 1 ? valid[0] : undefined,
                   })
                 }}

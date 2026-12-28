@@ -23,9 +23,8 @@ export interface PersistedToolStep {
 }
 
 export interface PersistedProcessStep {
-  kind: 'reasoning' | 'tool' | 'phase'
+  kind: 'tool' | 'phase'
   status?: 'done' | 'warning' | 'blocked' | 'skipped'
-  content?: string
   tool?: string
   label?: string
   durationMs?: number
@@ -49,6 +48,8 @@ export interface ChatImageSource {
 }
 
 export interface ChatMessage {
+  turnId?: string
+  clientResult?: string
   id: number
   role: 'user' | 'assistant'
   content: string
@@ -58,7 +59,6 @@ export interface ChatMessage {
   noteEdit?: NoteEdit
   renamePlan?: TitleRenamePlan
   scheduleChanges?: ScheduleChangePlan
-  reasoning?: string
   reasoningMs?: number
   toolSteps?: PersistedToolStep[]
   processSteps?: PersistedProcessStep[]
@@ -109,6 +109,7 @@ interface ScheduleChangeItem {
 }
 
 export interface Transcript {
+  hasMore?: boolean
   notePlan?: import('./notePlan').NotePlan
   schedulePlan?: import('./SchedulePlanDialog').SchedulePlan
   scheduleMutated?: boolean
@@ -124,8 +125,6 @@ export interface Transcript {
 export interface StreamCallbacks {
   onProcess?: (step: Omit<PersistedProcessStep, 'status'> & { label: string; status: PersistedProcessStep['status'] | 'running' }) => void
   onStatus?: (text: string, tool?: string) => void
-  onReasoning?: (chunk: string) => void
-  onReasoningEnd?: (durationMs: number) => void
   onDelta?: (chunk: string) => void
   onDone: (turn: Transcript) => void
   onError: (message: string) => void
@@ -202,7 +201,7 @@ export async function createConversation(): Promise<Conversation> {
   return request<Conversation>('POST', conversationsPath)
 }
 
-export async function getConversation(id: string): Promise<Transcript> {
+export async function getConversation(id: string, before?: number): Promise<Transcript> {
   if (USE_MOCK) {
     const found = mockConversations.get(Number(id))
     if (!found) throw new ApiError(40431, '会话不存在')
@@ -211,7 +210,15 @@ export async function getConversation(id: string): Promise<Transcript> {
       messages: found.messages.map((m) => ({ ...m })),
     }
   }
-  return request<Transcript>('GET', `${conversationsPath}/${encodeURIComponent(id)}`)
+  const query = new URLSearchParams({ limit: '20' })
+  if (before != null) query.set('before', String(before))
+  return request<Transcript>('GET', `${conversationsPath}/${encodeURIComponent(id)}?${query}`)
+}
+
+export type ClientStatus = 'success' | 'partial' | 'failed' | 'download' | 'started' | 'paused' | 'resumed' | 'busy' | 'inactive' | 'running' | 'duration'
+
+export function reportClientResult(id: string, message: number, status: ClientStatus) {
+  return request<{ clientResult: string }>('POST', `${conversationsPath}/${encodeURIComponent(id)}/messages/${message}/client-result`, { status })
 }
 
 export async function renameConversation(id: number, title: string): Promise<Conversation> {
@@ -321,15 +328,6 @@ export async function streamConversationMessage(
         images.push(image)
       }
     }
-    const useDeepThinking = Boolean(payload.deepThinking) || payload.model === 'deepseek-reasoner'
-    let mockReasoning = ''
-    if (useDeepThinking) {
-      mockReasoning = '正在梳理问题结构、结合引用资料与学习记录推导解答步骤…'
-      for (const rChunk of mockReasoning.match(/.{1,8}/gs) ?? [mockReasoning]) {
-        await abortableWait(55, signal)
-        callbacks.onReasoning?.(rChunk)
-      }
-    }
     callbacks.onStatus?.('正在读取今日学习记录', 'today_activity')
     await abortableWait(360, signal)
     callbacks.onStatus?.('正在检索个人笔记', 'search_notes')
@@ -377,8 +375,7 @@ export async function streamConversationMessage(
       id: mockNextMsgId++,
       role: 'assistant',
       content: replyText,
-      reasoning: mockReasoning || undefined,
-      reasoningMs: mockReasoning ? 450 : undefined,
+      turnId: payload.turnId,
       toolSteps: [
         { tool: 'today_activity', label: '正在读取今日学习记录', durationMs: 360 },
         { tool: 'search_notes', label: '正在检索个人笔记', durationMs: 360 },
@@ -461,10 +458,6 @@ export async function streamConversationMessage(
           kind: parsed.kind, tool: parsed.tool, label: parsed.label, status: parsed.status,
           durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : undefined,
         })
-      } else if (eventName === 'reasoning' && typeof parsed.content === 'string') {
-        callbacks.onReasoning?.(parsed.content)
-      } else if (eventName === 'reasoning_end' && typeof parsed.durationMs === 'number') {
-        callbacks.onReasoningEnd?.(parsed.durationMs)
       } else if (eventName === 'delta' && typeof parsed.content === 'string') {
         callbacks.onDelta?.(parsed.content)
       } else if (eventName === 'error') {

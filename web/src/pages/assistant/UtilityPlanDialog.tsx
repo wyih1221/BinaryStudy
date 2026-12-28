@@ -30,14 +30,16 @@ const ACTION_TITLES: Record<UtilityPlan['action'], string> = {
 export function UtilityPlanDialog({
   plan,
   owner,
+  report,
   close,
 }: {
   plan: UtilityPlan
   owner: number
+  report?: (status: 'success' | 'failed' | 'download') => void
   close: () => void
 }) {
   const client = useQueryClient()
-  const { mode, label, left, timerActive, endTimer } = useFocusTimer()
+  const { mode, label, left, timerActive, saving, endTimer } = useFocusTimer()
   const [fortunes, setFortunes] = useState<FortuneDraw[]>([])
   const [sessions, setSessions] = useState<FocusSession[]>([])
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -71,6 +73,7 @@ export function UtilityPlanDialog({
           setSelectedIds(plan.id && matched.length ? [plan.id] : list.length === 1 ? [list[0].id] : [])
         }
       } catch (err) {
+        report?.('failed')
         if (active) setError(err instanceof Error ? err.message : '加载记录失败')
       } finally {
         if (active) setLoading(false)
@@ -89,7 +92,9 @@ export function UtilityPlanDialog({
     setError('')
     try {
       if (plan.action === 'end_timer') {
+        if (!timerActive || saving) throw new Error('没有可结束的计时')
         await endTimer()
+        report?.('success')
         close()
         return
       }
@@ -99,6 +104,7 @@ export function UtilityPlanDialog({
         }
         await client.invalidateQueries({ queryKey: ['fortune', owner] })
         toast(selectedIds.length > 1 ? `已删除 ${selectedIds.length} 条抽签记录` : '已删除抽签记录', 'ok')
+        report?.('success')
         close()
         return
       }
@@ -108,9 +114,11 @@ export function UtilityPlanDialog({
         }
         await client.invalidateQueries({ queryKey: ['focus', owner] })
         toast(selectedIds.length > 1 ? `已删除 ${selectedIds.length} 条专注记录` : '已删除专注记录', 'ok')
+        report?.('success')
         close()
       }
     } catch (err) {
+      report?.('failed')
       setError(err instanceof Error ? err.message : '操作失败，请稍后重试')
     } finally {
       setBusy(false)

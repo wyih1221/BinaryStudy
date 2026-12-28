@@ -83,15 +83,35 @@ func assistantFileRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	}))
 }
 
+func assistantMessageChanged(ctx context.Context, tx *sql.Tx, conversationID, owner, messageID int64) error {
+	_, err := tx.ExecContext(ctx, "UPDATE assistant_conversation SET revision=revision+1,updated_at=UTC_TIMESTAMP(3),context_summary=IF(summary_through>=?,'',context_summary),summary_through=IF(summary_through>=?,0,summary_through) WHERE id=? AND owner_id=?", messageID, messageID, conversationID, owner)
+	return err
+}
+
 var memoryIntent = regexp.MustCompile(`^(?:请)?(记住|我的目标是|我的考研目标是|我偏好|我喜欢|我希望以后|以后请|我正在准备|我的薄弱点是)[：:，, ]*(.+)$`)
 var privateMemory = regexp.MustCompile(`(?i)密码|密钥|令牌|api[ _-]?key|token|sk-|验证码|身份证|password|secret`)
+
+var temporaryMemory = regexp.MustCompile("这次|本次|这道题|仅限|只在|这回|本轮|今天|暂时|这一次")
+var answerStyle = regexp.MustCompile("详细|简短|精简|简洁|简略|扼要|详尽|展开讲|少说|长答案|短答案")
+
+func memoryCategory(entry string) string {
+	if answerStyle.MatchString(entry) {
+		return "详略"
+	}
+	for _, prefix := range []string{"我的目标是", "我的考研目标是", "我的薄弱点是", "我正在准备"} {
+		if strings.HasPrefix(entry, prefix) {
+			return prefix
+		}
+	}
+	return entry
+}
 
 const autoMarker = " <!-- auto -->"
 
 // Keep manually written text intact. Only evict entries in the managed list.
 func rememberMessage(memory, message string) string {
 	parts := memoryIntent.FindStringSubmatch(strings.TrimSpace(message))
-	if parts == nil || len(message) > 1024 || privateMemory.MatchString(message) || strings.ContainsAny(message, "？?\r\n") {
+	if parts == nil || temporaryMemory.MatchString(message) || len(message) > 1024 || privateMemory.MatchString(message) || strings.ContainsAny(message, "？?\r\n") {
 		return memory
 	}
 	entry := "- " + parts[1] + parts[2] + autoMarker
@@ -104,7 +124,7 @@ func rememberMessage(memory, message string) string {
 		if line == entry {
 			return memory
 		}
-		if strings.HasSuffix(line, autoMarker) && strings.HasPrefix(parts[1], "我的") && strings.HasPrefix(line, "- "+parts[1]) {
+		if strings.HasSuffix(line, autoMarker) && memoryCategory(strings.TrimSuffix(strings.TrimPrefix(line, "- "), autoMarker)) == memoryCategory(parts[1]+parts[2]) {
 			size -= len(line) + 1
 			continue
 		}

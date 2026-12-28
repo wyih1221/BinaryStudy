@@ -20,6 +20,10 @@ func TestMemoryRetention(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
+	brief := rememberMessage(rememberMessage(manual, "我偏好详细解析"), "我偏好简短回答")
+	if strings.Contains(brief, "详细") || !strings.Contains(brief, "简短") || rememberMessage(brief, "记住这次用详细解析") != brief || !strings.HasPrefix(brief, manual) {
+		t.Fatal(brief)
+	}
 	full := strings.Repeat("a", memoryBytes)
 	if rememberMessage(full, "我喜欢举例") != full {
 		t.Fatal("overwrote manual memory")

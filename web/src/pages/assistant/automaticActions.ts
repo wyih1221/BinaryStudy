@@ -4,7 +4,7 @@ import { fortuneApi } from '../../api/fortune'
 import { mindMapApi } from '../../api/mindmap'
 import { useAuth } from '../../stores/auth'
 import { scheduleApi, scheduleSchema } from '../schedule/schedule'
-import type { Transcript } from './assistantApi'
+import type { ClientStatus, Transcript } from './assistantApi'
 import { automaticMindMapNodeIds, exportMindMapFile, loadMindMapTarget, removeMindMapNodes } from './MindMapPlanDialog'
 import { exportScheduleFile, filterCourses, resolveTable } from './SchedulePlanDialog'
 import { executePlan, targets, type NotePlan } from './notePlan'
@@ -32,7 +32,7 @@ export function summarizeAutomaticResults(results: PromiseSettledResult<unknown>
   return reasons.length ? `${summary}${reasons.join('；')}` : summary
 }
 
-export async function runAutomaticNotePlan(plan: NotePlan, owner: number, client: QueryClient, signal?: AbortSignal) {
+export async function runAutomaticNotePlan(plan: NotePlan, owner: number, client: QueryClient, signal?: AbortSignal, report?: (status: ClientStatus) => void) {
   try {
     const requireOwner = () => {
       if (signal?.aborted || useAuth.getState().user?.id !== owner) throw new Error('会话已中止或登录状态已变化')
@@ -50,6 +50,7 @@ export async function runAutomaticNotePlan(plan: NotePlan, owner: number, client
         results.push({ status: 'rejected', reason })
       }
     }
+    report?.(results.every(r => r.status === 'fulfilled') ? 'success' : results.every(r => r.status === 'rejected') ? 'failed' : 'partial')
     return summarizeAutomaticResults(results)
   } catch (reason) {
     return summarizeAutomaticResults([{ status: 'rejected', reason }])
@@ -64,6 +65,7 @@ export async function runAutomaticActions(
   client: QueryClient,
   signal: AbortSignal,
   actions?: { endTimer?: () => Promise<void> },
+  report?: (status: ClientStatus) => void,
 ) {
   const requireOwner = () => {
     if (signal.aborted || useAuth.getState().user?.id !== owner) throw new Error('会话已中止或登录状态已变化')
@@ -160,6 +162,8 @@ export async function runAutomaticActions(
   }
 
   const settled = await Promise.allSettled(jobs)
+  const failed = settled.some(job => job.status === 'rejected' || job.value.some(result => result.status === 'rejected'))
+  report?.(failed ? 'failed' : map?.action === 'export' || schedulePlan?.action === 'export' ? 'download' : 'success')
   return settled.length ? summarizeAutomaticResults(settled.flatMap(result =>
     result.status === 'fulfilled' ? result.value : [result],
   )) : undefined

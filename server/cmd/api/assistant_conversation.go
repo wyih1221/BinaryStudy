@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ type assistantToolStep struct {
 type assistantProcessStep struct {
 	Kind       string `json:"kind"`
 	Status     string `json:"status,omitempty"`
-	Content    string `json:"content,omitempty"`
+	Content    string `json:"-"`
 	Tool       string `json:"tool,omitempty"`
 	Label      string `json:"label,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
@@ -46,6 +47,9 @@ type assistantProcessStep struct {
 
 // Keep internal review and repair events out of both live and saved conversations.
 func (step assistantProcessStep) visible() bool {
+	if step.Kind != "phase" && step.Kind != "tool" {
+		return false
+	}
 	if step.Kind != "phase" || step.Status == "blocked" || step.Status == "failed" ||
 		(step.Tool == "scope" && step.Status == "skipped") {
 		return true
@@ -67,24 +71,6 @@ func publicProcessSteps(steps []assistantProcessStep) []assistantProcessStep {
 	return result
 }
 
-// Ordered steps own the transcript. Keep a standalone copy only for older or incomplete streams.
-func standaloneReasoning(content string, steps []assistantProcessStep) string {
-	rest := content
-	for _, step := range steps {
-		if step.Kind == "reasoning" {
-			var matched bool
-			rest, matched = strings.CutPrefix(rest, step.Content)
-			if !matched {
-				return content
-			}
-		}
-	}
-	if rest == "" {
-		return ""
-	}
-	return content
-}
-
 type assistantReference struct {
 	ContextImages []assistantImage `json:"contextImages,omitempty"`
 	Kind          string           `json:"kind"`
@@ -99,8 +85,10 @@ type assistantImage struct {
 }
 
 type assistantMessageMeta struct {
+	TurnID       string `json:"turnId,omitempty"`
+	ClientResult string `json:"clientResult,omitempty"`
 	assistantMessageImages
-	Reasoning    string                 `json:"reasoning,omitempty"`
+
 	ReasoningMs  int64                  `json:"reasoningMs,omitempty"`
 	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
 	ProcessSteps []assistantProcessStep `json:"processSteps,omitempty"`
@@ -110,6 +98,8 @@ type assistantMessageMeta struct {
 }
 
 type assistantMessage struct {
+	TurnID          string                    `json:"turnId,omitempty"`
+	ClientResult    string                    `json:"clientResult,omitempty"`
 	ID              int64                     `json:"id"`
 	Role            string                    `json:"role"`
 	Content         string                    `json:"content"`
@@ -119,21 +109,22 @@ type assistantMessage struct {
 	NoteEdit        json.RawMessage           `json:"noteEdit,omitempty"`
 	RenamePlan      *assistantRenamePlan      `json:"renamePlan,omitempty"`
 	ScheduleChanges *assistantScheduleChanges `json:"scheduleChanges,omitempty"`
-	Reasoning       string                    `json:"reasoning,omitempty"`
-	ReasoningMs     int64                     `json:"reasoningMs,omitempty"`
-	ToolSteps       []assistantToolStep       `json:"toolSteps,omitempty"`
-	ProcessSteps    []assistantProcessStep    `json:"processSteps,omitempty"`
-	CreatedAt       string                    `json:"createdAt,omitempty"`
-	Suggestions     []string                  `json:"suggestions,omitempty"`
-	References      []assistantReference      `json:"references,omitempty"`
-	Images          []assistantImage          `json:"images,omitempty"`
+
+	ReasoningMs  int64                  `json:"reasoningMs,omitempty"`
+	ToolSteps    []assistantToolStep    `json:"toolSteps,omitempty"`
+	ProcessSteps []assistantProcessStep `json:"processSteps,omitempty"`
+	CreatedAt    string                 `json:"createdAt,omitempty"`
+	Suggestions  []string               `json:"suggestions,omitempty"`
+	References   []assistantReference   `json:"references,omitempty"`
+	Images       []assistantImage       `json:"images,omitempty"`
 }
 
 type assistantContextMessage struct {
-	ID      int64            `json:"-"`
-	Role    string           `json:"role"`
-	Content string           `json:"content"`
-	Images  []assistantImage `json:"images,omitempty"`
+	ImageCount int              `json:"imageCount,omitempty"`
+	ID         int64            `json:"-"`
+	Role       string           `json:"role"`
+	Content    string           `json:"content"`
+	Images     []assistantImage `json:"images,omitempty"`
 }
 
 func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
@@ -141,6 +132,35 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 	router.POST(path+"/:id/messages/:messageId/note-edit", auditAssistantConfirmation("note", accountEndpoint(db, secret, assistantNoteEditAction(db))))
 	router.POST(path+"/:id/messages/:messageId/title-rename", auditAssistantConfirmation("title_rename", accountEndpoint(db, secret, assistantRenameAction(db))))
 	router.POST(path+"/:id/messages/:messageId/schedule-changes", auditAssistantConfirmation("change_plan", accountEndpoint(db, secret, assistantScheduleChangeAction(db))))
+	router.POST(path+"/:id/messages/:messageId/client-result", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+		var input struct{ Status string }
+		if !bindAccountInput(c, &input) {
+			return nil
+		}
+		label := map[string]string{"success": "执行成功", "failed": "执行失败", "partial": "部分操作失败", "download": "已发起下载，请检查浏览器下载记录", "started": "已启动计时", "paused": "已暂停计时", "resumed": "已恢复计时", "busy": "未启动，已有计时或正在保存", "inactive": "未暂停，没有运行中的计时", "running": "未恢复，没有暂停中的计时", "duration": "未启动，时长超出范围"}[input.Status]
+		mid, err := strconv.ParseInt(c.Param("messageId"), 10, 64)
+		if err != nil || mid <= 0 || label == "" {
+			badAccountInput(c, "无效的本机回执")
+			return nil
+		}
+		result := "原设备回报：" + label + "。"
+		res, err := db.ExecContext(ctx, `UPDATE assistant_conversation s JOIN assistant_message m ON s.id=m.conversation_id
+ SET m.meta=JSON_SET(m.meta,'$.clientResult',?),s.context_summary=NULL,s.summary_through=0,s.revision=s.revision+1
+ WHERE s.id=? AND s.owner_id=? AND m.id=? AND m.role='assistant' AND JSON_UNQUOTE(JSON_EXTRACT(m.meta,'$.clientResult')) IN (?,?,?)`, result, assistantConversationID(c), owner, mid, pendingDeviceResult, "原设备回报：执行失败。", "原设备回报：部分操作失败。")
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			badAccountInput(c, "找不到对应的设备操作")
+			return nil
+		}
+		c.JSON(http.StatusOK, response{Data: gin.H{"clientResult": result}})
+		return nil
+	}))
 	router.GET(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
 		rows, err := db.QueryContext(ctx, "SELECT id,title,updated_at FROM assistant_conversation WHERE owner_id=? ORDER BY updated_at DESC,id DESC", owner)
 		if err != nil {
@@ -189,9 +209,26 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		if err != nil {
 			return err
 		}
-		rows, err := db.QueryContext(ctx, `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit,m.meta,m.created_note
-			FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
-			WHERE s.id=? AND s.owner_id=? ORDER BY m.id`, id, owner)
+
+		limit, e := strconv.Atoi(c.DefaultQuery("limit", "0"))
+		before, b := strconv.ParseInt(c.DefaultQuery("before", "0"), 10, 64)
+		if e != nil || b != nil || limit < 0 || limit > 100 || before < 0 {
+			badAccountInput(c, "无效的分页参数")
+			return nil
+		}
+		query := `SELECT m.id,m.role,m.content,m.note_id,m.note_title,m.note_edit,m.meta,m.created_note
+ FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id WHERE s.id=? AND s.owner_id=?`
+		args := []any{id, owner}
+		if before > 0 {
+			query += " AND m.id<?"
+			args = append(args, before)
+		}
+		query += " ORDER BY m.id DESC"
+		if limit > 0 {
+			query += " LIMIT ?"
+			args = append(args, limit+1)
+		}
+		rows, err := db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
@@ -209,7 +246,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				if err := json.Unmarshal(metaJSON, &meta); err != nil {
 					return err
 				}
-				message.Reasoning = standaloneReasoning(meta.Reasoning, meta.ProcessSteps)
+				message.TurnID, message.ClientResult = meta.TurnID, meta.ClientResult
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
 				message.ProcessSteps = publicProcessSteps(meta.ProcessSteps)
@@ -242,7 +279,13 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		c.JSON(http.StatusOK, response{Data: gin.H{"conversation": conversation, "messages": messages}})
+		hasMore := limit > 0 && len(messages) > limit
+		if hasMore {
+			messages[limit] = assistantMessage{}
+			messages = messages[:limit:limit]
+		}
+		slices.Reverse(messages)
+		c.JSON(http.StatusOK, response{Data: gin.H{"conversation": conversation, "messages": messages, "hasMore": hasMore}})
 		return nil
 	}))
 	router.PATCH(path+"/:id", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
@@ -399,7 +442,7 @@ func validateAssistantReplaceMessage(ctx context.Context, db *sql.DB, owner, con
 
 func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, afterID, beforeID int64) ([]assistantContextMessage, error) {
 	history := []assistantContextMessage{}
-	query := `SELECT m.id,m.role,m.content
+	query := `SELECT m.id,m.role,m.content,JSON_UNQUOTE(JSON_EXTRACT(m.meta,'$.clientResult')),JSON_LENGTH(m.meta,'$.images')
 		FROM assistant_message m JOIN assistant_conversation s ON s.id=m.conversation_id
 		WHERE s.id=? AND s.owner_id=? AND m.id>?`
 	args := []any{id, owner, afterID}
@@ -415,8 +458,16 @@ func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, afterID, b
 	defer rows.Close()
 	for rows.Next() {
 		var message assistantContextMessage
-		if err := rows.Scan(&message.ID, &message.Role, &message.Content); err != nil {
+		var device *string
+		var count *int
+		if err := rows.Scan(&message.ID, &message.Role, &message.Content, &device, &count); err != nil {
 			return nil, err
+		}
+		if device != nil {
+			message.Content += "\n" + *device
+		}
+		if count != nil {
+			message.ImageCount = *count
 		}
 		history = append(history, message)
 	}
@@ -445,6 +496,7 @@ func sanitizeConversationTitle(raw string) string {
 	return text
 }
 
+const pendingDeviceResult = "原设备尚未回报执行结果，刷新不会自动重试。"
 const pendingNoteStatus = "笔记已生成，保存待确认。"
 
 func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, error) {
@@ -502,6 +554,11 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if prep.files.Auto && replaceFromID == 0 {
 		memory := rememberMessage(prep.files.Memory, content)
 		if memory != prep.files.Memory {
+			if prep.files.Revision == 0 {
+				if _, err = tx.ExecContext(ctx, "INSERT INTO user_setting(user_id) VALUES(?) ON DUPLICATE KEY UPDATE user_id=user_id", owner); err != nil {
+					return nil, err
+				}
+			}
 			if _, err = tx.ExecContext(ctx, "UPDATE user_setting SET memory_md=?,memory_revision=memory_revision+1 WHERE user_id=? AND memory_revision=? AND auto_memory=1", memory, owner, prep.files.Revision); err != nil {
 				return nil, err
 			}
@@ -511,7 +568,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	answer := assistantMessage{
 		Role:         "assistant",
 		Content:      reply.Message,
-		Reasoning:    reply.Reasoning,
+		TurnID:       prep.turnID,
 		ReasoningMs:  reply.ReasoningMs,
 		ToolSteps:    reply.ToolSteps,
 		ProcessSteps: publicProcessSteps(reply.ProcessSteps),
@@ -675,6 +732,9 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 		}
 	}
+	if len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0 {
+		answer.ClientResult = pendingDeviceResult
+	}
 	messages := []assistantMessage{{Role: "user", Content: content, CreatedAt: nowISO, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {
 		message := &messages[i]
@@ -696,14 +756,15 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			editJSON = &raw
 		}
 		var metaJSON *string
-		if message.Reasoning != "" || len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || message.CreatedAt != "" || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
+		if len(message.ToolSteps) > 0 || len(message.ProcessSteps) > 0 || message.CreatedAt != "" || len(message.Suggestions) > 0 || len(message.References) > 0 || len(message.Images) > 0 {
 			imageMeta := assistantMessageImages{Images: message.Images}
 			if len(message.Images) > 0 && message.Role == "user" {
 				imageMeta.Destination = prep.imageDestination
 			}
 			encoded, err := json.Marshal(assistantMessageMeta{
 				assistantMessageImages: imageMeta,
-				Reasoning:              standaloneReasoning(message.Reasoning, message.ProcessSteps),
+				TurnID:                 message.TurnID,
+				ClientResult:           message.ClientResult,
 				ReasoningMs:            message.ReasoningMs,
 				ToolSteps:              message.ToolSteps,
 				ProcessSteps:           message.ProcessSteps,

@@ -37,7 +37,6 @@ type assistantReply struct {
 	UtilityPlan      json.RawMessage            `json:"utilityPlan,omitempty"`
 	FortuneMutated   bool                       `json:"fortuneMutated,omitempty"`
 	FocusMutated     bool                       `json:"focusMutated,omitempty"`
-	Reasoning        string                     `json:"reasoning,omitempty"`
 	ReasoningMs      int64                      `json:"reasoningMs,omitempty"`
 	ToolSteps        []assistantToolStep        `json:"toolSteps,omitempty"`
 	ProcessSteps     []assistantProcessStep     `json:"processSteps,omitempty"`
@@ -57,6 +56,7 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
+	turnID               string
 	saved                bool
 	files                assistantFiles
 	through              int64
@@ -123,7 +123,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	var references []assistantReference
 	var referenceSummary []assistantReference
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
-	if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
+	if len(c.GetHeader("X-Assistant-Turn")) > 128 || c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
 		badAccountInput(c, "提问、图片或草稿内容过长")
 		return nil, false
 	}
@@ -131,18 +131,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		badAccountInput(c, "重新生成不能覆盖历史")
 		return nil, false
 	}
-	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID, input.Images)
-	if err != nil {
-		var inputErr assistantImageInputError
-		if errors.As(err, &inputErr) {
-			badAccountInput(c, inputErr.Error())
-		} else {
-			accountFailure(c, err)
-		}
-		return nil, false
-	}
 	input.Message = strings.TrimSpace(input.Message)
-	if input.Message == "" && len(images) > 0 {
+	if input.Message == "" && len(input.Images) > 0 {
 		input.Message = "请帮我解析这张图片的内容。"
 	} else if input.Message == "" {
 		for _, ref := range input.References {
@@ -195,7 +185,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			return nil, false
 		}
 	}
-	if !input.ReadOnly && input.Draft == "" && input.ReplaceFromMessageID == 0 && len(images) == 0 && len(references) == 0 {
+	if !input.ReadOnly && input.Draft == "" && input.ReplaceFromMessageID == 0 && len(input.Images) == 0 && len(references) == 0 {
 		if rename := explicitAssistantRename(input.Message); rename != nil {
 			return &assistantPreparedRun{
 				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute,
@@ -240,8 +230,18 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
 	destination := assistantImageDestination{ConfigID: resolved.ID, BaseURL: resolved.BaseURL, ModelID: resolved.ModelID}
+	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID, input.Images, destination)
+	if err != nil {
+		var inputErr assistantImageInputError
+		if errors.As(err, &inputErr) {
+			badAccountInput(c, inputErr.Error())
+		} else {
+			accountFailure(c, err)
+		}
+		return nil, false
+	}
 	var imageDestination *assistantImageDestination
-	if resolved.SupportsVision && len(images) == 0 {
+	if resolved.SupportsVision && (len(images) == 0 || strings.ContainsAny(input.Message, "图张") || strings.Contains(input.Message, "异同") || strings.Contains(input.Message, "比较") || strings.Contains(input.Message, "对比")) {
 		err := attachRecentAssistantImages(history, destination, func(messageID int64) (assistantMessageImages, error) {
 			return readAssistantMessageImages(ctx, db, owner, conversation.ID, messageID)
 		})
@@ -257,12 +257,23 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		through = compact[len(compact)-1].ID
 	}
 	activityStarted := time.Now()
-	activity, err = readAssistantActivity(ctx, db, owner, activityStarted)
-	if err != nil {
-		accountFailure(c, err)
-		return nil, false
+	activity.Date = activityStarted.In(statsLocation).Format(time.DateOnly)
+	run := gin.H{"message": input.Message, "history": history, "activity": gin.H{"date": activity.Date}}
+	greeting := false
+	if len(images) == 0 && len(references) == 0 && input.Draft == "" {
+		switch strings.ToLower(strings.TrimRight(input.Message, "!！。")) {
+		case "你好", "您好", "嗨", "谢谢", "hi", "hello", "早上好", "晚安":
+			greeting = true
+		}
 	}
-	run := gin.H{"message": input.Message, "history": history, "activity": activity}
+	if !greeting {
+		activity, err = readAssistantActivity(ctx, db, owner, activityStarted)
+		if err != nil {
+			accountFailure(c, err)
+			return nil, false
+		}
+		run["activity"] = activity
+	}
 	var grant *assistantNoteGrant
 	revoke := func() {}
 	run["model"] = resolved.ModelID
@@ -307,9 +318,11 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		run["compact"] = compact
 	}
 	token, scope, revokeFn := noteTools.grant(owner, version, conversation.ID, input.DraftEntryIDs...)
-	activityAudit := assistantAuditEvent{Source: "turn_context", Resource: "activity", Operation: "today_activity",
-		ActorID: owner, ConversationID: conversation.ID, TraceID: scope.traceID}
-	activityAudit.finish(http.StatusOK, activityStarted)
+	if !greeting {
+		activityAudit := assistantAuditEvent{Source: "turn_context", Resource: "activity", Operation: "today_activity",
+			ActorID: owner, ConversationID: conversation.ID, TraceID: scope.traceID}
+		activityAudit.finish(http.StatusOK, activityStarted)
+	}
 	scope.turn, scope.readOnly = ctx, input.ReadOnly
 	grant = scope
 	revoke = revokeFn
@@ -536,6 +549,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.finish(db)
+		prep.turnID = c.GetHeader("X-Assistant-Turn")
 		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
 			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
@@ -640,6 +654,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			return
 		}
 		defer prep.finish(db)
+		prep.turnID = c.GetHeader("X-Assistant-Turn")
 		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
 			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
@@ -733,11 +748,12 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 					continue
 				}
 				if step.visible() {
-					writeSSE(eventName, eventData)
+					safe, _ := json.Marshal(step)
+					writeSSE(eventName, safe)
 				} else if step.Status == "running" && step.Tool == "write" {
 					writeSSE("status", []byte(`{"text":"正在检查试卷内容"}`))
 				}
-			case "status", "delta", "reasoning", "reasoning_end":
+			case "status", "delta":
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {
@@ -834,6 +850,16 @@ func mapAssistantErrorStatus(statusCode, upstreamStatus int, providerName string
 type assistantModelError struct {
 	UpstreamStatus int    `json:"upstreamStatus"`
 	Failure        string `json:"failure"`
+}
+
+// Legacy Agent validation errors have string details. Only expose their HTTP category.
+func (e *assistantModelError) UnmarshalJSON(raw []byte) error {
+	if len(raw) > 0 && raw[0] == '"' {
+		*e = assistantModelError{}
+		return nil
+	}
+	type detail assistantModelError
+	return json.Unmarshal(raw, (*detail)(e))
 }
 
 func (e assistantModelError) message(status int, provider string) string {

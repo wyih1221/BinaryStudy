@@ -39,8 +39,8 @@ func TestAttachRecentAssistantImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(read, []int64{7, 5, 3}) ||
-		!reflect.DeepEqual(history[6].Images, newest) || len(history[4].Images) != 0 ||
-		!reflect.DeepEqual(history[2].Images, older[1:]) {
+		!reflect.DeepEqual(history[6].Images, newest) || len(history[4].Images) != 1 ||
+		!reflect.DeepEqual(history[2].Images, older) {
 		t.Fatalf("unexpected recent image selection: %+v", history)
 	}
 }

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
 )
 
 type learningQuery struct {
@@ -124,6 +126,9 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 			}
 			return findCustomQuestion(ctx, tx, owner, id)
 		case "list":
+			if len(query.Years) > 0 || query.FavoritesOnly {
+				return nil, invalidStudy("我的题库不支持按年份或收藏筛选")
+			}
 			values := url.Values{"page": {strconv.Itoa(query.Page)}, "pageSize": {"10"}, "keyword": {query.Keyword}}
 			if query.Subject != "全部" {
 				values.Set("subject", query.Subject)
@@ -139,7 +144,12 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 			if query.Sort != "" {
 				values.Set("sort", query.Sort)
 			}
-			return searchCustomQuestions(ctx, tx, owner, values)
+			result, err := searchCustomQuestions(ctx, tx, owner, values)
+			if err != nil {
+				return nil, err
+			}
+			result.(gin.H)["filters"] = values
+			return result, nil
 		}
 	}
 	if query.Scope != "" && query.Scope != "official" {
@@ -152,6 +162,9 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 		}
 		return assistantQuestionDetail(tx.QueryRowContext(ctx, catalogSelect+" WHERE q.id=?", query.ID))
 	case "list":
+		if query.Sort != "" {
+			return nil, invalidStudy("官方题库按题库顺序展示，不支持按新旧排序")
+		}
 		favorites, err := practiceFavorites(ctx, tx, owner)
 		if err != nil {
 			return nil, err
@@ -354,7 +367,48 @@ func queryLearningCatalog(ctx context.Context, tx *sql.Tx, owner int64, query le
 			}
 		}
 	}
-	rows, err := tx.QueryContext(ctx, catalogSelect+" WHERE "+where)
+	args := []any{}
+	if query.FavoritesOnly {
+		where += " AND EXISTS (SELECT 1 FROM favorite f WHERE f.user_id=? AND f.question_id=d.question_id)"
+		args = append(args, owner)
+	}
+	if query.Subject != "" && query.Subject != "全部" {
+		where += " AND d.subject=?"
+		args = append(args, query.Subject)
+	}
+	if len(query.Years) > 0 {
+		where += " AND d.exam_year IN (?" + strings.Repeat(",?", len(query.Years)-1) + ")"
+		for _, year := range query.Years {
+			args = append(args, year)
+		}
+	}
+	for _, filter := range []struct {
+		clause string
+		values []string
+	}{
+		{"IF(d.question_type='综合题','综合题','选择题') IN (%s)", query.Types},
+		{"d.difficulty IN (%s)", query.Difficulties},
+		{"EXISTS (SELECT 1 FROM practice_question_topic t WHERE t.question_id=d.question_id AND t.topic IN (%s))", query.Topics},
+	} {
+		if len(filter.values) == 0 {
+			continue
+		}
+		where += " AND " + fmt.Sprintf(filter.clause, "?"+strings.Repeat(",?", len(filter.values)-1))
+		for _, value := range filter.values {
+			args = append(args, value)
+		}
+	}
+	// Keyword matching also searches file-backed explanations and option analyses.
+	paged := mode == "library" && strings.TrimSpace(query.Keyword) == ""
+	var total int
+	if paged {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM practice_question_detail d WHERE "+where, args...).Scan(&total); err != nil {
+			return nil, err
+		}
+		where += " ORDER BY d.sort_order,d.question_id LIMIT 10 OFFSET ?"
+		args = append(args, (query.Page-1)*10)
+	}
+	rows, err := tx.QueryContext(ctx, catalogSelect+" WHERE "+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -377,10 +431,9 @@ func queryLearningCatalog(ctx context.Context, tx *sql.Tx, owner int64, query le
 		if (mode == "records" && !answered) || (mode == "wrongbook" && !savedWrong) {
 			continue
 		}
-		code, routeID, kind := "", q.ID, "选择题"
+		code, routeID := "", q.ID
 		kindDigit := 0
 		if q.Type == "综合题" {
-			kind = "综合题"
 			kindDigit = 1
 		}
 		if q.Year != nil && q.Number != nil {
@@ -391,13 +444,6 @@ func queryLearningCatalog(ctx context.Context, tx *sql.Tx, owner int64, query le
 		var topics []string
 		if err := json.Unmarshal(q.Topics, &topics); err != nil {
 			return nil, err
-		}
-		if (query.FavoritesOnly && !favorites[q.ID]) || (query.Subject != "" && query.Subject != "全部" && query.Subject != q.Subject) ||
-			(len(query.Years) > 0 && (q.Year == nil || !slices.Contains(query.Years, *q.Year))) ||
-			(len(query.Types) > 0 && !slices.Contains(query.Types, kind)) ||
-			(len(query.Difficulties) > 0 && !slices.Contains(query.Difficulties, q.Level)) ||
-			(len(query.Topics) > 0 && !slices.ContainsFunc(topics, func(topic string) bool { return slices.Contains(query.Topics, topic) })) {
-			continue
 		}
 		if keyword != "" && (!isCode || code != keyword) {
 			matches, err := learningQuestionMatches(q, topics, keyword)
@@ -442,7 +488,14 @@ func queryLearningCatalog(ctx context.Context, tx *sql.Tx, owner int64, query le
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return learningPage(items, query.Page, 10), nil
+	var result map[string]any
+	if paged {
+		result = map[string]any{"items": items, "page": query.Page, "total": total, "hasMore": query.Page*10 < total}
+	} else {
+		result = learningPage(items, query.Page, 10)
+	}
+	result["filters"] = map[string]any{"keyword": keyword, "subject": query.Subject, "years": query.Years, "types": query.Types, "difficulties": query.Difficulties, "topics": query.Topics, "favorites_only": query.FavoritesOnly}
+	return result, nil
 }
 
 func learningQuestionMatches(q catalogQuestion, topics []string, keyword string) (bool, error) {

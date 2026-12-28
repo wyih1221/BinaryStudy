@@ -236,6 +236,11 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 				return err
 			}
 		}
+		if changed {
+			if err = assistantMessageChanged(ctx, tx, assistantConversationID(c), owner, messageID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}

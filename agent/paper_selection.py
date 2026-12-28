@@ -43,19 +43,107 @@ def paper_issue_label(problem):
     return "；".join(dict.fromkeys(reasons))
 
 
-def apply_time_limit(papers, task, summary):
+def paper_inquiry(task):
+    if not re.search(r"试卷|组卷|套卷|套题|复练", task):
+        return False
+    if re.search(r"只想看|只看(?:看|方案|示例)|仅咨询|(?:先别|暂不|不要|不用|无需|不需要|不想)(?:生成|创建|组卷|出卷)", task):
+        return True
+    for part in re.split(r"[，。；,;？?]|并且|然后|并(?=创建|生成|新建|保存)", task):
+        if not re.search(r"试卷|组卷|套卷|套题|复练", part) or re.search(r"如何|怎么|假设|是否可以|可以吗|解释|介绍", part):
+            continue
+        if re.search(r"能不能|能否", part) and not re.search(r"帮我|给我|直接保存", task):
+            continue
+        if re.search(r"定制|生成|组卷|出卷|出.{0,6}试卷|创建|新建|制作|安排|编辑|删除|修改|设计", part):
+            return False
+    return bool(re.search(r"能不能|能否|可以吗|如何|怎么|是否可以|假设|解释|介绍|[?？]", task))
+
+
+def independent_write(task):
+    for part in re.split(r"[，。；,;？?]|并且|然后|并(?=创建|生成|新建|保存)", task):
+        if not re.search(r"不要|无需|不用|先别|暂不|如何|怎么|是否|可以吗|能否|假设|只看", part):
+            if re.search(r"(?:创建|新建|写入|加入|存为|保存|编辑|修改|删除).{0,12}(?:笔记|导图|课表|日程|课程)", part):
+                return part
+
+
+def paper_consultation(task):
+    return paper_inquiry(task) and not independent_write(task)
+
+
+def personal_papers(task):
+    return bool(not paper_inquiry(task) and re.search(r"试卷|组卷|套卷|套题", task)
+                and re.search(r"错题|收藏|收录|做错|答错|答题历史|做题记录|作答记录|薄弱", task)
+                and re.search(r"定制|(?<![列找筛导])出\s*(?:卷|[一二两三四五六七八九十0-9几]|试卷)|生成|组卷|创建|新建|设计|制作|安排", task)
+                and not re.search(r"(?:不要|无需|不用|不需要|不想|不)(?:生成|创建|组卷|试卷|出卷)|编辑|删除|修改|导出", task))
+
+
+def paper_sources(task):
+    labels = {"wrong": "实际答错", "saved": "错题本收录", "favorite": "题库收藏"}
+    sources = []
+    if re.search(r"答错|做错", task) or (re.search(r"错题(?!本)", task) and not re.search(r"答题历史|做题记录", task)):
+        sources.append("wrong")
+    if re.search(r"错题本|收录", task):
+        sources.append("saved")
+    if "收藏" in task:
+        sources.append("favorite")
+    if not sources:
+        sources = ["wrong", "saved"]
+    intersection = bool(re.search(r"交集|既.+又|(?:同时|且)[^，。；]{0,8}(?:收藏|收录|答错|做错|错题)", task))
+    return sources, intersection, ("与" if intersection else "或").join(labels[s] for s in sources)
+
+
+def originals_only(task):
+    return bool(re.search(r"(?:只用|仅用|只选|仅选|全用|全部用|只出|只要|仅限)[^，。；]{0,12}(?:原题|做错|答错|错题|收藏|收录)|只练原题|原题二刷", task))
+
+
+def section_issue(paper):
+    sections = (paper.get("settings") or {}).get("sections")
+    if sections is None or sections == []:
+        return None
+    if paper.get("randomCount"):
+        return "随机抽题不能同时指定固定分节。"
+    if not isinstance(sections, list) or any(not isinstance(s, dict) or not isinstance(s.get("questionIds"), list)
+                                              or not s["questionIds"] for s in sections):
+        return "每个分节都需要题号列表。"
+    ids = [q for section in sections for q in section["questionIds"]]
+    if (any(not isinstance(q, str) or not q.strip() for q in ids) or len(ids) != len(set(ids))
+            or (paper.get("questionIds") is not None and ids != paper["questionIds"])):
+        return "分节须按题单顺序恰好覆盖全部题目一次。"
+
+
+def paper_comparison(profile, papers):
+    recent = [set(ids) for ids in profile["prior"]]
+    targets = {(profile["catalog"][q]["subject"], t) for q in profile["originals"]
+               for t in profile["catalog"][q]["topics"]}
+    covered = set()
+    overlaps = []
+    for paper in papers:
+        ids = set(paper["questionIds"])
+        covered.update((profile["catalog"][q]["subject"], t) for q in ids for t in profile["matches"].get(q, {}))
+        overlaps.append({"与近期单卷最多重合题数": max((len(ids & old) for old in recent), default=0),
+                         "近期整卷同题": ids in recent, "原题数": len(ids & profile["originals"])})
+    return {"逐卷": overlaps, "目标知识点数": len(targets), "已覆盖": len(covered), "未覆盖示例": sorted(targets - covered)[:10]}
+
+
+def timing_request(task):
     duration = r"[\d一二两三四五六七八九十百半]+\s*(?:分钟|小时|min\b)"
-    timing = re.sub(r"(?:最近|近|过去|之前|前)\s*" + duration, "", task, flags=re.I)
-    timed = re.search(r"限时|计时|时限|时长|用时|沿用上次|沿用之前|按上次时间|" + duration, timing, re.I)
-    previous = "上次试卷限时（分钟）"
-    if (previous in summary and re.search(r"(?:沿用|按|和).{0,6}上次.{0,5}(?:时长|时间|计时|限时)|限时和上次一样", task)
-            and not re.search(duration + r"|不限时|不计时", timing)):
-        for paper in papers:
-            if summary[previous] is None:
-                paper.pop("timeLimitMinutes", None)
-            else:
-                paper["timeLimitMinutes"] = summary[previous]
+    timing = re.sub(r"(?:最近|近|过去|之前|前|上次限时)\s*" + duration, "", task, flags=re.I)
+    if re.search(r"(?:第\s*[\d一二两三四五六七八九十]+\s*[套卷份]|首卷|次卷|分别|各自)"
+                 r"[^，。；,;]*(?:限时|计时|时长|时限|" + duration + ")", timing):
+        return "individual"
+    requests = list(re.finditer(
+        r"(?P<clear>不限时|不计时|不设(?:置)?时限|不限制时间|(?:无需|不需要|不要|不用|取消)(?:限时|计时))"
+        r"|(?P<reuse>(?:沿用|按|和).{0,6}?上次.{0,5}?(?:时长|时间|计时|限时)|限时和上次一样)"
+        r"|(?P<explicit>限时|计时|时限|时长|用时|" + duration + ")", timing, re.I))
+    return requests[-1].lastgroup if requests else "clear"
+
+
+def apply_time_limit(papers, task, summary):
+    request = timing_request(task)
+    if request not in ("clear", "reuse"):
         return
-    if not timed or re.search(r"不限时|不计时|不设(?:置)?时限|不限制时间|(?:无需|不需要|不要|不用|取消)(?:限时|计时)", task):
-        for paper in papers:
+    minutes = summary["上次试卷限时（分钟）"] if request == "reuse" else None
+    for paper in papers:
+        if minutes is not None:
+            paper["timeLimitMinutes"] = minutes
+        else:
             paper.pop("timeLimitMinutes", None)

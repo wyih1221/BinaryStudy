@@ -51,7 +51,7 @@ var explicitTitlePrefix = regexp.MustCompile(`^(?:「([^「」]+)」|“([^“�
 
 func explicitAssistantRename(message string) *assistantRenameInput {
 	// Only intercept explicit account-wide prefix commands. Contextual requests use the model tool.
-	command := explicitTitleRename.FindStringSubmatch(message)
+	command := explicitTitleRename.FindStringSubmatch(strings.TrimRight(strings.TrimSpace(message), "。！!."))
 	if command == nil {
 		return nil
 	}
@@ -343,7 +343,7 @@ func assistantRenameAction(db *sql.DB) accountAction {
 			if _, err := tx.ExecContext(ctx, "UPDATE assistant_message SET content=?,note_edit=? WHERE id=?", message.Content, string(encoded), messageID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE assistant_conversation SET revision=revision+1,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=?", conversationID, owner); err != nil {
+			if err = assistantMessageChanged(ctx, tx, conversationID, owner, messageID); err != nil {
 				return err
 			}
 		}

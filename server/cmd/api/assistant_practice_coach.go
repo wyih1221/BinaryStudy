@@ -170,8 +170,7 @@ func diagnoseCoachTarget(ctx context.Context, tx *sql.Tx, owner int64) (*coachTa
 	rows, err := tx.QueryContext(ctx, `
 		SELECT d.subject,t.topic,r.question_id,r.is_correct
 		FROM answer_record r
-		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=?
-			AND created_at>=? AND created_at<=? GROUP BY question_id) recent ON recent.id=r.id
+		JOIN (SELECT MAX(r.id) AS id `+visibleObjectiveRecords+` AND r.created_at>=? AND r.created_at<=? GROUP BY r.question_id) recent ON recent.id=r.id
 		JOIN practice_question_detail d ON d.question_id=r.question_id
 		JOIN practice_question_topic t ON t.question_id=d.question_id
 		WHERE d.question_type<>'综合题' AND `+catalogScope+`
