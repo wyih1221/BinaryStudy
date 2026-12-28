@@ -63,6 +63,9 @@ func paperPreviewMessage(plan *assistantScheduleChanges) string {
 		}
 		total += len(target.After.QuestionIDs)
 	}
+	if len(plan.Items) == 1 && plan.Items[0].PaperTarget.Coach {
+		return fmt.Sprintf("按近 30 个自然日的作答，选取最近一次仍答错的题目最多的知识点，已准备 %d 道原题（最多 6 道）。确认后即可保存。", total)
+	}
 	return fmt.Sprintf("已为你准备了 %d 套练习，共 %d 题。确认后即可保存。", len(plan.Items), total)
 }
 

@@ -47,6 +47,15 @@ func TestAssistantStudyPeriod(t *testing.T) {
 	if total != 6 || len(items) != 5 || items[0].ID != "exam-2009-01" {
 		t.Fatalf("wrong period or owner: total %d, samples %d", total, len(items))
 	}
+	next, err := handleAssistantPracticeMistakes(t.Context(), db, &assistantNoteGrant{owner: owner},
+		io.NopCloser(strings.NewReader(`{"period":"range","from_date":"2026-11-28","to_date":"2026-12-27","page":2,"limit":5}`)), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := next.(map[string]any)
+	if data["hasMore"] != true || page["total"] != 6 || page["hasMore"] != false || len(page["items"].([]assistantPracticeMistake)) != 1 {
+		t.Fatal("invalid distinct pagination")
+	}
 	if _, err := db.Exec("INSERT INTO wrong_book(user_id,question_id,chosen,created_at) VALUES (?,'exam-2009-10','A',UTC_TIMESTAMP(3))", owner); err != nil {
 		t.Fatal(err)
 	}
@@ -249,5 +258,65 @@ func TestPaperStudyAnswerSurvivesDecision(t *testing.T) {
 		if err != nil || !changed || !strings.HasPrefix(message.Content, "七天复习内容\n\n") {
 			t.Fatalf("%s: %s %v", action, message.Content, err)
 		}
+	}
+}
+
+func TestMistakeDateBounds(t *testing.T) {
+	now := time.Date(2026, 3, 1, 10, 30, 0, 0, statsLocation)
+	for _, tc := range []struct {
+		q           mistakeQuery
+		first, last string
+	}{
+		{mistakeQuery{Period: "range", From: "2026-02-23", To: "2026-02-28"}, "2026-02-23", "2026-02-28"},
+		{mistakeQuery{Period: "last30"}, "2026-01-31", "2026-03-01"},
+		{mistakeQuery{Period: "today"}, "2026-03-01", "2026-03-01"},
+	} {
+		start, end, err := tc.q.bounds(now)
+		if err != nil || start.Hour() != 0 || start.Format(time.DateOnly) != tc.first || end.Format(time.DateOnly) != tc.last || end.After(now) {
+			t.Fatal(start, end, err)
+		}
+	}
+	if _, _, err := (mistakeQuery{Period: "range", From: "2026-03-01", To: "2026-02-01"}).bounds(now); err == nil {
+		t.Fatal("reversed dates")
+	}
+}
+
+func TestStudyScheduleBatch(t *testing.T) {
+	base := schedulePayload{Revision: 1, Document: scheduleDocument{Tables: []courseTable{}}}
+	apply := func(req assistantScheduleRequest) {
+		t.Helper()
+		item, next, err := prepareScheduleItem(base, req, 0, "2026-09-07")
+		if err != nil || item.Status == "failed" {
+			t.Fatal(err, item.Reason)
+		}
+		base = next
+	}
+	for _, name := range []string{"旧一", "旧二", "秋季"} {
+		apply(assistantScheduleRequest{Operation: "create_table", TableName: name})
+	}
+	for i, name := range []string{"数据结构", "计组", "操作系统", "计算机网络", "数据结构实验", "网络实验"} {
+		m := courseMeeting{Day: i + 1, Start: 1, End: 2, Weeks: []int{1, 2}, Room: "A"}
+		if i >= 4 {
+			m.Day = 5
+			m.Weeks = nil
+			for w := i - 1; w <= 16; w += 2 {
+				m.Weeks = append(m.Weeks, w)
+			}
+		}
+		apply(assistantScheduleRequest{Operation: "add_course", TableName: "秋季", CourseName: name, Meetings: []courseMeeting{m}})
+	}
+	tables := base.Document.Tables
+	if len(tables[0].Courses)+len(tables[1].Courses) != 0 || len(tables[2].Courses) != 6 {
+		t.Fatal("wrong table")
+	}
+	for i := 4; i <= 5; i++ {
+		weeks := tables[2].Courses[i].Meetings[0].Weeks
+		if len(weeks) != 7 || weeks[0] != i-1 {
+			t.Fatal(weeks)
+		}
+	}
+	tables[0].Name = "秋季"
+	if _, err := resolveScheduleTableIndex(base.Document, "", "秋季"); err == nil {
+		t.Fatal("ambiguous name")
 	}
 }

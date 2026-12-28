@@ -250,9 +250,28 @@ def tool(name, description, properties, required=None):
 
 
 READ = tool("today_activity", "读取当前用户今天的做题和专注统计", {})
-REVIEW_MISTAKES = tool("review_practice_mistakes", "读取当前用户最近答错的实际练习题，含错选、正确选项和解析", {
-    "period": {"type": "string", "enum": ["recent", "today", "last30"]},
-})
+class MistakeQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    period: Literal["recent", "today", "last30", "range"]
+    from_date: str | None = None
+    to_date: str | None = None
+    page: int = Field(default=1, ge=1, le=100000)
+    limit: int = Field(default=5, ge=1, le=20)
+
+    def arguments(self):
+        if self.period == "range":
+            if not self.from_date or not self.to_date or dt_date.fromisoformat(self.from_date) > dt_date.fromisoformat(self.to_date):
+                raise ValueError("Invalid mistake dates")
+        elif self.from_date is not None or self.to_date is not None:
+            raise ValueError("Unexpected mistake dates")
+        return self.model_dump(exclude_defaults=True)
+
+
+REVIEW_MISTAKES = tool("review_practice_mistakes", "按最近答错时间分页读取不同题目。range 必填 from_date 和 to_date（YYYY-MM-DD，含首尾），page 从 1 开始，limit 默认 5。", {
+    "period": {"type": "string", "enum": ["recent", "today", "last30", "range"]},
+    "from_date": {"type": "string"}, "to_date": {"type": "string"},
+    "page": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+}, required=["period"])
 CREATE = tool("create_note", "根据用户明确指令保存学习笔记", {
     "title": {"type": "string"},
     "body": {"type": "string", "description": "中文 Markdown 笔记正文"},
@@ -885,21 +904,12 @@ def resolve_thinking_effort(body: RunInput) -> str | None:
     return "medium"
 
 
-def compute_max_tokens(
-    max_output_tokens: int,
-    has_tools: bool,
-    long_output: bool,
-    supports_thinking: bool,
-    effort: str | None,
-) -> int:
-    limit = max(512, min(131072, int(max_output_tokens or 8192)))
-    if has_tools and not long_output:
-        return min(limit, 1800)
-    if supports_thinking and effort == "low":
-        return min(limit, max(1024, int(limit * 0.5)))
-    if supports_thinking and effort == "medium":
-        return min(limit, max(2048, int(limit * 0.75)))
-    return limit
+def compute_max_tokens(max_output_tokens: int, messages: list[dict]) -> int:
+    # The caller reserves the context budget before inference. Only explicit short replies need less.
+    text = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else None
+    if isinstance(text, str) and re.fullmatch(r"(?:你好|谢谢|在吗|再见)[！!？?。]*", text.strip()):
+        return min(max_output_tokens, 512)
+    return max_output_tokens
 
 
 def apply_thinking_params(
@@ -1007,12 +1017,10 @@ async def complete(
         raise HTTPException(422, "Missing model configuration")
     active_model = model.strip()
     target_url = normalize_chat_completions_url(base_url)
-    long_output = any(t["function"]["name"] in {"read_note", "plan_practice_papers", "plan_learning_creation"}
-                      for t in tools)
     payload = {
         "model": active_model,
         "messages": messages,
-        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), long_output, supports_thinking, thinking_effort),
+        "max_tokens": compute_max_tokens(max_output_tokens, messages),
     }
     optional_param = apply_thinking_params(
         payload,
@@ -1059,21 +1067,36 @@ def has_action(state: RunState) -> bool:
 def study_plan(message: str) -> list[dict]:
     text = re.sub(r"\s+", "", message)
     text = re.sub(r"(?:不要|无需|不用|不必|禁止|别再|不想)[^，。；、,;]*?(?=只|但|，|。|；|、|,|;|$)", "", text)
-    analysis = re.search(r"(?:近|过去)(?:30|三十)天[^，。；、,;]{0,12}错题|错题.{0,6}(?:近|过去)(?:30|三十)天", text)
-    week = re.search(r"(?<![0-9十])(?:七天|7天|一周)(?:的)?(?:学习|复习|备考)?(?:计划|安排)|计划.{0,6}(?<![0-9十])(?:七天|7天|一周)", text)
+    analysis = re.search(rf"(?:近|过去)({QUANTITY})天[^，。；、,;]{{0,12}}错题|错题.{{0,6}}(?:近|过去)({QUANTITY})天", text)
+    length = re.search(rf"({QUANTITY})(?:天|日|周)(?:的)?(?:学习|复习|备考)?(?:计划|安排)|(?:计划|考前还剩|倒计时).{0,5}?({QUANTITY})(?:天|日|周)", text)
+    days = None
+    if length:
+        number = length[1] or length[2]
+        days = requested_number(number + "天", "天")
+        if days and "周" in length[0]:
+            days *= 7
+    if not days and re.search(r"考前.*(?:计划|安排)", text):
+        remaining = re.search(rf"(?:还剩|剩余|还有|倒计时)({QUANTITY})天", text)
+        if remaining:
+            days = requested_number(remaining[1] + "天", "天")
     notes = re.search(r"(?:生成|整理|写|制作|归纳|总结|创建|保存).*笔记", text)
-    if not (week or (analysis and notes)) or not re.search(r"分析|复盘|制定|生成|整理|写|做|给|规划|安排|设计|列出|拟定|制订", text):
+    if not (days or (analysis and notes)) or not re.search(r"分析|复盘|制定|生成|整理|写|做|给|规划|安排|设计|列出|拟定|制订", text):
         return []
     plan = []
     if analysis:
-        plan.append({"name": "错题分析", "source": "last30", "requires": [],
-                     "criterion": "按各科去重错题数分析，最多五道样本仅作举例，不推断全期错误率"})
+        span = requested_number((analysis[1] or analysis[2]) + "天", "天")
+        if not span:
+            return []
+        plan.append({"name": "错题分析", "source": "last30" if span == 30 else "range",
+                     "span": span, "requires": [],
+                     "criterion": "按各科去重错题数分析，已读明细仅作举例，不推断全期错误率"})
     if notes:
         plan.append({"name": "复习笔记", "source": "正文", "requires": [p["name"] for p in plan],
                      "criterion": "给出具体知识点和复习内容"})
-    if week:
-        plan.append({"name": "七天计划", "source": "正文", "requires": [p["name"] for p in plan],
-                     "criterion": "第1天至第7天各用一行开头并写明任务，每天恰好一次"})
+    if days:
+        plan.append({"name": "七天计划" if days == 7 else f"{days}天计划", "days": days,
+                     "source": "正文", "requires": [p["name"] for p in plan],
+                     "criterion": f"覆盖 {days} 天并写明每天的任务，表格、日期、分时段或列表均可"})
     return plan
 
 
@@ -1095,23 +1118,34 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
     state["study_tools"] = allowed
     for item in plan:
         item["status"] = "待生成"
-    if plan[0]["source"] == "last30":
+    if plan[0]["source"] in ("last30", "range"):
+        span = plan[0]["span"]
+        args = {"period": plan[0]["source"]}
+        if args["period"] == "range":
+            if not body.activity.get("date"):
+                return "缺少当前日期，无法确定错题范围。"
+            today = dt_date.fromisoformat(body.activity["date"])
+            args.update(from_date=(today - timedelta(days=span - 1)).isoformat(), to_date=today.isoformat())
         call = {"id": "study_mistakes", "type": "function", "function": {
-            "name": "review_practice_mistakes", "arguments": '{"period":"last30"}'}}
+            "name": "review_practice_mistakes", "arguments": json.dumps(args)}}
         try:
-            data = await gateway_data(state["note_access"], "/practice-mistakes", {"period": "last30"})
+            data = await gateway_data(state["note_access"], "/practice-mistakes", args)
         except HTTPException as exc:
             if exc.status_code != 502:
                 raise
             data = {"error": "错题服务暂不可用"}
         state["steps"] += 1
         if "error" in data or not data["items"]:
-            reason = data["error"] if "error" in data else "近 30 天没有可用的错题记录"
-            for item in plan:
-                item["status"] = "受阻"
+            reason = data["error"] if "error" in data else f"近 {span} 天没有可用的错题记录"
+            if "error" not in data and any("days" in p for p in plan) and "paper_profile" not in state:
+                state["study_tools"] = set()
+                state["messages"][0]["content"] += "\n" + reason + "。明确告知缺少错题依据，不推测薄弱点，仍给出通用计划与通用复习建议。"
+                state["study_plan"] = [p for p in plan if "days" in p]
+                return None
             return f"{reason}，错题分析缺少依据，无法判断薄弱章节。" + "".join(
                 f"\n\n{p['name']}：缺少错题分析，未生成针对性内容。" for p in plan[1:])
-        state["mistakes_by_period"] = {"last30": data}
+        key = "last30" if span == 30 else json.dumps(args, sort_keys=True)
+        state["mistakes_by_period"] = {key: data}
         state["messages"] = tool_result(state, {}, call, data)
         plan[0]["status"] = "已读取资料，待分析"
     if "paper_profile" in state:
@@ -1127,28 +1161,50 @@ def study_sections(answer: str) -> dict[str, str]:
     sections = {}
     for i, header in enumerate(headers):
         name = (header[1] or header[2]).strip(" *：:")
+        if re.fullmatch(r"(?:错题|错误|薄弱点)(?:分析|复盘|总结)", name):
+            name = "错题分析"
+        elif re.fullmatch(r"(?:复习|学习|知识点|错题)笔记", name):
+            name = "复习笔记"
         end = headers[i + 1].start() if i + 1 < len(headers) else len(answer)
         sections[name] = "" if name in sections else answer[header.end():end]
     return sections
 
 
-def check_study_plan(plan: list[dict], answer: str) -> list[str]:
+def check_study_plan(plan: list[dict], answer: str, *, semantic_review=False, saving=False) -> list[str]:
     errors = []
     contents = study_sections(answer)
     for item in plan:
         name = item["name"]
-        item["status"] = "已覆盖"
-        if name not in contents or not contents[name].strip():
-            item["status"] = "缺少正文"
-        elif name == "七天计划":
-            normalized = contents[name].translate(str.maketrans("一二三四五六七八九", "123456789"))
-            normalized = re.sub(r"(?i)\bday[ \t]*(\d+)\b", r"第\1天", normalized)
-            days = re.findall(r"(?m)^[ \t#>*-]*第[ \t]*(\d+)[ \t]*天[ \t*：:、-]*[^\s*：:、-]", normalized)
-            missing = [f"第{i}天" for i in range(1, 8) if str(i) not in days]
-            if missing:
-                item["status"] = "缺少" + "、".join(missing)
-            elif len(days) != 7:
-                item["status"] = "日期重复或超出七天"
+        if "days" in item:
+            # Validate recognizable schedules locally. Other layouts are checked by the reviewer.
+            length = item["days"]
+            days = set()
+            for line in answer.splitlines():
+                row = line.strip(" |*#->\t")
+                match = re.match(rf"(?:第({QUANTITY})天|(?i:day)\s*(\d+)|(?:星期|周)([一二三四五六日天]))[ |*：:、.\t-]*(.+)", row)
+                if not match or not match[4].strip(" |*：:、.\t-"):
+                    continue
+                if match[3]:
+                    day = "一二三四五六日天".index(match[3]) + 1
+                    day = min(day, 7)
+                else:
+                    day = requested_number((match[1] or match[2]) + "天", "天")
+                if day:
+                    days.add(day)
+            item["status"] = "已覆盖" if answer.strip() else "缺少正文"
+            if not days and not semantic_review and not re.search(r"\d{1,2}(?:月|[-/])\d{1,2}", answer):
+                item["status"] = "缺少每日任务"
+            if days and length <= 366:
+                missing = [f"第{i}天" for i in range(1, length + 1) if i not in days]
+                if missing:
+                    item["status"] = "缺少" + "、".join(missing)
+                elif max(days) > length:
+                    item["status"] = "超出要求天数"
+        elif semantic_review and name not in contents and not (saving and name == "复习笔记"):
+            item["status"] = "按内容核对"
+            continue
+        else:
+            item["status"] = "已覆盖" if contents.get(name, "").strip() else "缺少正文"
         if item["status"] != "已覆盖":
             errors.append(f"{name}：{item['status']}")
     return errors
@@ -1246,26 +1302,26 @@ def review_results(state: RunState, body: RunInput) -> list[str]:
             continue
         name = calls[message["tool_call_id"]]
         content = message["content"]
-        # Referenced notes are already included from the server-authorized snapshot.
-        if name not in {"query_questions", "review_practice_mistakes", "query_calendar", "query_schedule",
-                        "query_learning_stats", "query_practice", "query_mindmap", "today_activity", "query_focus"}:
-            continue
-        if name == "query_questions" and "items" in json.loads(content) and not re.search(r"题库|列表|列出|筛选|组卷|试卷|套卷", body.message):
-            continue
-        if name == "query_mindmap" and "导图" not in body.message:
-            continue
-        if name in {"query_focus", "today_activity", "query_learning_stats"} and not re.search(
-                r"今天|今日|专注|记录|统计|学习情况|薄弱|进度|学习计划|错题", body.message):
-            continue
-        if name in {"query_practice", "review_practice_mistakes"} and not re.search(
-                r"练习|做题|作答|试卷|错题|答错|错的题|复盘|记录", body.message):
-            continue
-        if name in {"query_calendar", "query_schedule"} and not re.search(r"日历|课表|课程|日程|安排|空闲", body.message):
-            continue
-        if name == "query_calendar":
+        follow_up = re.search(r"刚才|前面|上面|查到的|上述", body.message) or len(calls) == 1 and "总结" in body.message
+        if name in {"read_note", "recent_note"}:
+            if not (follow_up or "笔记" in body.message or "摘录" in body.message):
+                continue
+            note = json.loads(content)
+            content = json.dumps({k: note[k] for k in ("title", "body", "error") if k in note}, ensure_ascii=False)
+        elif name == "query_calendar":
             calendar = json.loads(content)
-            calendar.pop("notes", None)
+            if "笔记" not in body.message:
+                calendar.pop("notes", None)
+            elif "notes" in calendar:
+                calendar["notes"] = [{k: n[k] for k in ("date", "title") if k in n}
+                                     for n in calendar["notes"] if isinstance(n, dict)]
             content = json.dumps(calendar, ensure_ascii=False)
+        elif name == "query_questions":
+            if "items" in json.loads(content) and not (follow_up or re.search(r"题|列表|列出|筛选|卷", body.message)):
+                continue
+        elif name not in {"review_practice_mistakes", "query_schedule", "query_learning_stats",
+                           "query_practice", "query_mindmap", "today_activity", "query_focus"}:
+            continue
         if content not in results:
             results.append(content)
     return results
@@ -1331,7 +1387,7 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
         yield phase(name, "正在复查修正结果" if attempt else "正在核对回答", status="running")
         checks = check_answer(body.message, answer)
         if plan := state.get("study_plan"):
-            checks.extend(check_study_plan(plan, answer))
+            checks.extend(check_study_plan(plan, answer, semantic_review=True, saving="pending_study_note" in state))
             evidence["plan"] = plan
         try:
             effort = "high" if deadline - time.monotonic() >= 30 else "medium"
@@ -1484,13 +1540,11 @@ async def complete_stream(
         raise HTTPException(422, "Missing model configuration")
     active_model = model.strip()
     target_url = normalize_chat_completions_url(base_url)
-    long_output = any(t["function"]["name"] in {"read_note", "plan_practice_papers", "plan_learning_creation"}
-                      for t in tools)
     payload = {
         "model": active_model,
         "messages": messages,
         "stream": True,
-        "max_tokens": compute_max_tokens(max_output_tokens, bool(tools), long_output, supports_thinking, thinking_effort),
+        "max_tokens": compute_max_tokens(max_output_tokens, messages),
     }
     optional_param = apply_thinking_params(
         payload,
@@ -1745,18 +1799,27 @@ async def load_paper_profile(state: RunState) -> str | None:
             if not group or not group[4]:
                 continue
             matches.setdefault(qid, {})[topic] = len(group[4])
-            if qid not in group[4] and len(group[5]) < 8:
+            if qid not in originals:
                 group[5].append(qid)
     ordered = sorted(topics.items(), key=lambda item: -len(item[1][4]))
     # Retain every topic count, limit candidate examples to leave room for the draft and review.
-    sample_groups = max(1, state["context_window"] // 1024)
+    size = re.search(rf"({QUANTITY})\s*(?:道)?题", task)
+    requested = requested_number(size[1] + "题", "题") if size else None
+    sample_size = max(8, min(requested or 8, state["context_window"] // 512))
+    sample_groups = max(1, state["context_window"] // (128 * sample_size))
+    ordered.sort(key=lambda pair: not any(value and value in task for value in pair[0]))
     summary = {"作答次数": attempts, "错题本题数": sum(r["saved"] for r in history.values()),
                "无法关联的题数": len(history.keys() - catalog.keys()),
                "分组字段": "科目、知识点、作答次数、错误次数、未判分次数、错题本题数、原题样本、同知识点候选。多标签题分别统计，仅前列分组附样本。",
-               "分组": [[*key, *g[:4], g[4][:8] if i < sample_groups else [], g[5] if i < sample_groups else []]
+               "分组": [[*key, *g[:4], g[4][:sample_size] if i < sample_groups else [], g[5][:sample_size] if i < sample_groups else []]
                       for i, (key, g) in enumerate(ordered)]}
     if not matches:
         return "没有符合本次范围的错题记录，无法判断薄弱点。请指定想练习的知识点。"
+    if re.search(r"沿用|按上次|和上次一样", task):
+        if not prior and re.search(r"时长|限时|时间", task):
+            return "没有可沿用的历史试卷，请指定时长或选择不限时。"
+        if prior:
+            summary["上次试卷限时（分钟）"] = data.get("lastLimit")
     summary["原题口径"] = {"wrong": "实际答错", "saved": "错题本收录", None: "答错或收录，按题去重"}[source]
     state["paper_profile"] = {"catalog": catalog, "summary": summary, "history": history,
                               "matches": matches, "originals": originals}
@@ -1820,8 +1883,8 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
         return "待写内容与依据超出审查窗口，请缩小范围。"
     deadline = state.get("deadline", time.monotonic() + CHAT_SECONDS)
     effort = "high"
-    if "paper_profile" in state and not body.deep_thinking:
-        effort = body.thinking_effort if body.thinking_effort in ("medium", "high") else "low"
+    if "paper_profile" in state and body.thinking_effort is not None:
+        effort = resolve_thinking_effort(body)
     review_id = uuid.uuid4().hex[:12]
     for attempt in (1, 2):
         started = time.monotonic()
@@ -1963,7 +2026,7 @@ async def add_paper_study_answer(state: RunState, result: dict, papers: list[dic
 
 
 async def missing_paper_profile(state: RunState, plan: list[dict], issue: str) -> str:
-    if [item["name"] for item in plan] != ["七天计划"]:
+    if len(plan) != 1 or "days" not in plan[0]:
         return issue
     state["study_plan"] = plan
     state["study_tools"] = set()
@@ -1999,6 +2062,20 @@ def requested_number(task: str, unit: str) -> int | None:
                 digit = "零一二三四五六七八九".index(c)
         numbers.append(total + digit)
     return numbers[-1] if numbers else None
+
+
+def paper_quantity_conflict(task: str) -> str | None:
+    if not re.search(r"试卷|组卷|套卷|套题", task) or paper_consultation(task):
+        return None
+    count = requested_number(task, r"(?:套|份)")
+    each = re.search(rf"每(?:套|份|卷)(?:试卷)?\s*({QUANTITY})\s*(?:道)?题", task)
+    total = re.search(rf"(?:共|总计|合计)\s*({QUANTITY})\s*(?:道)?题", task)
+    if count and each and total:
+        size = requested_number(each[1] + "题", "题")
+        combined = requested_number(total[1] + "题", "题")
+        if size and combined and count * size != combined:
+            return f"{count} 套每套 {size} 题合计 {count * size} 题，与总计 {combined} 题不一致。以哪个要求为准？"
+    return None
 
 
 def paper_checks(state: RunState, papers: list[dict]) -> str | None:
@@ -2109,8 +2186,7 @@ def missing_step(state: RunState, message: dict, steps: int) -> dict:
     content = message["content"].strip() if isinstance(message.get("content"), str) else ""
     if content.endswith(("？", "?")) and len(content) <= 160 and not re.search(
             r"exam-|https?://|[\r\n{}<>]|已(?:保存|成功|创建|完成|提交|生成)|密码|密钥|令牌", content, re.I):
-        if (not message.get("truncated") and re.search(r"哪(?:一|个|篇|门|份|天|些)|具体时间|同名|二选一|冲突", content)
-                and not re.search(r"题量|几题|多少题|难度|时限", content)):
+        if not message.get("truncated") and re.search(r"哪(?:一|个|篇|门|份|天|些)|具体时间|同名|二选一|冲突|矛盾|不一致|以.{0,10}为准", content):
             return stop_write(content, [])
     if message.get("truncated"):
         reason = "模型输出达到长度上限"
@@ -2207,6 +2283,12 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
                     return replan(state, steps, "查询题库的参数无效")
                 if query.scope != "official":
                     return stop_write("组卷仅可补查官方题库。", [])
+                if not recovery and any(
+                    old["function"]["name"] == "query_questions"
+                    and json.loads(old["function"]["arguments"]) == json.loads(fn["arguments"])
+                    for entry in state["messages"][state["current_start"]:] for old in entry.get("tool_calls", [])
+                ):
+                    return replan(state, steps, "相同题库查询已执行，请使用已有结果或调整筛选条件")
     try:
         update = await validated_tool_calls(state, message, calls, steps)
     except HTTPException as exc:
@@ -2276,7 +2358,7 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
             return request_repair(state, message, calls, steps, proposal, issue, started)
         if papers and "paper_profile" in state:
             previous = json.loads(recovery["seen"][-1])["paperWrites"] if recovery else []
-            apply_time_limit(papers, state["write_input"].message)
+            apply_time_limit(papers, state["write_input"].message, state["paper_profile"]["summary"])
             if previous and (changes := paper_changes(previous, papers)):
                 progress(phase("repair", changes))
         if recovery and recovery["log"][-1]["tool"] != "research":
@@ -2430,7 +2512,7 @@ def context_notice(state: RunState) -> str:
 
 
 def compact_tool_turns(messages: list[dict]) -> list[dict]:
-    # Keep a batch and all its replies together. A detail supersedes a search list.
+    # A detail does not supersede other candidates in the list.
     groups = []
     for message in messages:
         if message["role"] == "tool":
@@ -2439,7 +2521,6 @@ def compact_tool_turns(messages: list[dict]) -> list[dict]:
             groups.append([message])
     kept = []
     seen = set()
-    detail = False
     for group in reversed(groups):
         calls = group[0].get("tool_calls", [])
         if len(calls) == 1 and len(group) == 2:
@@ -2448,11 +2529,6 @@ def compact_tool_turns(messages: list[dict]) -> list[dict]:
             if key in seen and fn["name"] in READ_ONLY_BATCH_TOOLS:
                 continue
             seen.add(key)
-            if fn["name"] == "query_questions":
-                result = json.loads(group[1]["content"])
-                if detail and "items" in result:
-                    continue
-                detail = detail or "stem" in result
         kept.append(group)
     return [message for group in reversed(kept) for message in group]
 
@@ -2579,7 +2655,7 @@ def render_coach_practice(snapshot: dict, action: str) -> dict:
         return {"message": snapshot["error"]}
     if action == "create" and snapshot.get("target"):
         target = snapshot["target"]
-        return {"message": "已准备错题复练预览。", "paperWrites": [{
+        return {"message": "按近 30 个自然日最近一次仍答错的题，选取错题数最多的知识点，最多复练 6 题。", "paperWrites": [{
             "operation": "create", "title": "学习教练 · 错题复练",
             "questionIds": target["questions"], "coach": True,
         }]}
@@ -2720,7 +2796,7 @@ def select_history(body: RunInput) -> bool:
         except ValueError:
             raise ContextLimit("图片数据不完整，无法核实题图，请重新上传。") from None
     follow_up = re.search(r"上一|上面|之前|刚才|继续|接着|前面|上个|对比|再解释|刚刚", body.message)
-    new_question = (any(ref.kind == "mistake" for ref in body.references) or body.images
+    new_question = (any(ref.kind == "mistake" for ref in body.references)
                     or re.search(r"换一?题|下一题|新题|题干[：:]|exam-\d{4}-\d+|\d{4}年.*第?\d+题", body.message))
     if new_question and not follow_up:
         body.history = []
@@ -2759,6 +2835,9 @@ def context_settings(body: RunInput, messages: list[dict]) -> dict:
             ("query_practice", "错题本|做题记录"), ("review_practice_mistakes", "错题|答错"),
             ("query_learning_stats", "统计|学习记录|薄弱"), ("today_activity", "今天.*学习"),
             ("search_notes", "笔记"), ("read_note", "笔记"), ("query_mindmap", "导图"),
+            ("query_focus", "专注|番茄"), ("query_class", "班级|成员|入班"),
+            ("query_fortune", "抽签|签文"), ("recent_note", "那篇|刚才.*笔记"),
+            ("query_notes", "笔记列表|最近删除|笔记数量"),
         ) if re.search(pattern, body.message)}
         if scoped or body.references or body.images or re.search(r"解释|解析|概括|推导|计算|证明|你好|谢谢|什么是", body.message):
             settings["compact_tools"] = scoped
@@ -3062,6 +3141,8 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     plan = study_plan(body.message) if scoped else []
     progress = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
     started = time.monotonic()
+    if scoped and (question := paper_quantity_conflict(body.message)):
+        return {"message": question, **update_summary}
     if scoped and personal_papers(body.message):
         issue = await load_paper_profile(run_state)
         progress.append(profile_step(issue, started))
@@ -3070,8 +3151,8 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
                     "processSteps": progress, **update_summary}
     if blocked := await prepare_study_plan(run_state, body, plan):
         return {"message": blocked, "processSteps": [*progress, phase("lookup", "错题资料不足", started, "blocked")], **update_summary}
-    if plan and plan[0]["source"] == "last30":
-        progress.append(phase("lookup", "已读取近 30 天错题", started))
+    if plan and "span" in plan[0]:
+        progress.append(phase("lookup", f"已查询近 {plan[0]['span']} 天错题", started))
     started = time.monotonic()
     state = await agent.ainvoke(run_state)
     result = dict(state["result"])
@@ -3189,9 +3270,17 @@ def combined_learning_creation(calls: list[dict]) -> LearningCreationArgs | None
     return plan if all(course.operation == "add_course" for course in plan.courses) else None
 
 
+def can_create_note(state: RunState) -> bool:
+    if state["has_activity"] or state.get("mistakes_by_period"):
+        return True
+    body = state.get("write_input")
+    return bool(body and re.search(r"保存|创建|新建|存为|记下", body.message)
+                and "笔记" in body.message and not re.search(r"今天|今日|错题|学习记录|统计|专注记录", body.message))
+
+
 def _build_tools_and_force(state: RunState):
     tools = [] if state["has_activity"] else [READ]
-    if state["has_activity"] or state.get("mistakes_by_period"):
+    if can_create_note(state):
         tools.append(CREATE)
     force = None
     access = state.get("note_access")
@@ -3289,10 +3378,8 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 raise ValueError("Missing title prefix or targets")
             return {"result": {"message": "已准备批量改名。", "rename": rename.model_dump()}}
         if access and name == "review_practice_mistakes":
-            arguments = json.loads(call["function"]["arguments"])
-            if not isinstance(arguments, dict) or arguments.keys() != {"period"} or arguments["period"] not in ("recent", "today", "last30"):
-                raise ValueError("Invalid practice mistakes period")
-            period = arguments["period"]
+            arguments = MistakeQuery.model_validate_json(call["function"]["arguments"]).arguments()
+            period = arguments["period"] if len(arguments) == 1 else json.dumps(arguments, sort_keys=True)
             by_period = state.get("mistakes_by_period", {})
             if period not in by_period:
                 data = await gateway_data(access, "/practice-mistakes", arguments)
@@ -3481,7 +3568,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 "has_activity": True,
                 "messages": tool_result(state, message, call, state["activity"]),
             }
-        if name == "create_note" and (state["has_activity"] or state.get("mistakes_by_period")):
+        if name == "create_note" and can_create_note(state):
             note = Note.model_validate_json(call["function"]["arguments"])
             return {"result": {"message": "笔记已生成。", "note": note.model_dump()}}
         if name == "open_saved_note":
@@ -3558,7 +3645,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
             if body.need_title:
                 prompt += TITLE_PROMPT_SUFFIX
-            if is_v7:
+            if is_v7 and not re.search(r"仅返回|只输出|只要答案|纯\s*JSON|JSON格式", body.message, re.I):
                 prompt += SUGGESTIONS_PROMPT_SUFFIX
             if body.compact:
                 yield sse_event("status", {"text": "正在整理较早的对话"})
@@ -3586,6 +3673,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             if is_v7:
                 state.update(context_settings(body, messages))
                 state["deadline"] = deadline
+                if question := paper_quantity_conflict(body.message):
+                    yield sse_event("done", {**update_summary, "message": question})
+                    return
                 if personal_papers(body.message):
                     yield sse_event("status", {"text": "正在汇总答题历史与错题本"})
                     started = time.monotonic()
@@ -3600,9 +3690,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             reasoning_parts: list[str] = []
             reasoning_ms = 0
             tool_steps_log: list[dict] = []
-            lookup = plan and plan[0]["source"] == "last30"
+            lookup = plan and "span" in plan[0]
             if lookup:
-                label = "正在查询近 30 天错题"
+                label = f"正在查询近 {plan[0]['span']} 天错题"
                 yield sse_event("status", {"text": label, "tool": "review_practice_mistakes"})
                 started = time.monotonic()
             blocked = await prepare_study_plan(state, body, plan)
@@ -3611,7 +3701,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         "durationMs": max(1, int((time.monotonic() - started) * 1000))}
                 tool_steps_log.append(step)
                 process_steps_log.append({"kind": "tool", **step, "status": "blocked" if blocked else "done",
-                                          "label": "错题资料不足" if blocked else "已读取近 30 天错题"})
+                                          "label": "错题资料不足" if blocked else f"已查询近 {plan[0]['span']} 天错题"})
                 yield sse_event("process", process_steps_log[-1])
             if blocked:
                 yield sse_event("delta", {"content": blocked})

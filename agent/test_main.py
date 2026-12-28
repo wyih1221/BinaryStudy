@@ -568,6 +568,26 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertIn("没有可用", result["message"])
             self.assertIn("第7天", result["message"])
 
+    def test_profile_matches_requested_size_and_reuses_known_limit(self):
+        import main
+        self.task = "按错题定制一套试卷，每套15题，沿用上次时长"
+        self.profile.update(recentPapers=[["q0"]], lastLimit=35)
+        ids = [f"q{i}" for i in range(16)]
+        for q in ids:
+            self.profile["catalog"][q] = {"subject": "数据结构", "topics": ["链表"]}
+        body = main.RunInput.model_validate({**TEST_MODEL, "message": self.task, "activity": {},
+                                             "thinkingEffort": "auto"})
+        state = {"messages": [{"content": main.NOTE_SYSTEM_PROMPT}], "note_access": object(),
+                 "context_window": 128000, "write_input": body, "thinking_effort": main.resolve_thinking_effort(body)}
+        with patch("main.gateway_data", return_value=self.profile):
+            self.assertIsNone(asyncio.run(main.load_paper_profile(state)))
+        self.assertEqual("high", state["thinking_effort"])
+        self.assertEqual(15, len(state["paper_profile"]["summary"]["分组"][0][7]))
+        proposal = {"operation": "create", "title": "链表变式", "questionIds": ids[:15]}
+        result = self.run_case("run", [tool_call("plan_practice_papers", operations=[proposal])], ["通过"])
+        self.assertEqual(35, result["paperWrites"][0]["timeLimitMinutes"])
+        self.assertEqual(proposal["title"], result["paperWrites"][0]["title"])
+
     def test_profile_candidates_do_not_block_further_queries(self):
         query = tool_call("query_questions", operation="detail", scope="official", id=self.variants[0])
         for endpoint in ("stream", "run"):
@@ -2434,7 +2454,7 @@ class StreamTest(unittest.TestCase):
 
     def test_missing_study_evidence_blocks_personal_claims(self):
         for path in ("/v7/run", "/v7/stream"):
-            for data, reason in [({"items": []}, "没有可用"), ({"error": "无权读取"}, "无权读取")]:
+            for data, reason in [({"error": "无权读取"}, "无权读取")]:
                 with patch("main.gateway_data", return_value=data), patch("main.complete") as model, \
                         patch("main.complete_stream") as stream:
                     response = self.client.post(path, json={
@@ -2445,17 +2465,88 @@ class StreamTest(unittest.TestCase):
                 model.assert_not_called()
                 stream.assert_not_called()
 
+    def test_study_calendar_and_empty_period(self):
+        import main
+        for days in (3, 14, 17):
+            plan = main.study_plan(f"制定{days}天计划")
+            rows = [f"| 第{i}天 | 复习链表 |" for i in range(1, days + 1)]
+            self.assertFalse(main.check_study_plan(plan, "\n".join(rows)))
+            self.assertTrue(main.check_study_plan(plan, "\n".join(rows[:-1])))
+        week = main.study_plan("给我一周复习计划")
+        table = "## 一周复习计划\n" + "\n".join(f"| 周{i} | 练习 |" for i in "一二三四五六日")
+        self.assertFalse(main.check_study_plan(week, table))
+        body = main.RunInput.model_validate({**self.input, "message": "分析近7天错题并制定3天复习计划"})
+        state = {"steps": 0, "messages": [{"content": ""}], "note_access": body.note_access}
+        with patch("main.gateway_data", return_value={"items": []}) as gateway:
+            self.assertIsNone(asyncio.run(main.prepare_study_plan(state, body, main.study_plan(body.message))))
+            self.assertEqual({"period": "range", "from_date": "2026-12-09", "to_date": "2026-12-15"},
+                             gateway.await_args.args[2])
+        self.assertEqual(3, state["study_plan"][0]["days"])
+        self.assertIn("通用", state["messages"][0]["content"])
+
+    def test_mistake_pages_have_independent_cache_keys(self):
+        import main
+        args = {"period": "range", "from_date": "2026-11-29", "to_date": "2026-12-02", "limit": 10}
+        for bad in ({"page": 0}, {"limit": 21}, {"from_date": "2026-12-31"}, {"period": "today"}):
+            with self.assertRaises(ValueError):
+                main.MistakeQuery.model_validate({**args, **bad}).arguments()
+        state = {"note_access": object(), "messages": []}
+        with patch("main.gateway_data", side_effect=[{"items": [1]}, {"items": [2]}]) as gateway:
+            for page in (1, 2, 1):
+                msg = tool_call("review_practice_mistakes", **args, page=page)
+                result = asyncio.run(main._apply_tool_call(state, msg, msg["tool_calls"][0], 1))
+                state.update(result)
+                self.assertEqual([page], json.loads(result["messages"][-1]["content"])["items"])
+            self.assertEqual(2, gateway.await_count)
+
+    def test_conflict_stops_before_writes(self):
+        body = {**self.input, "message": "按错题生成3套试卷，每套10题，总计20题"}
+        with patch("main.gateway_data", side_effect=AssertionError):
+            for path in ("/v7/run", "/v7/stream"):
+                reply = self.client.post(path, json=body)
+                self.assertIn("以哪个要求为准", reply.text)
+                self.assertNotIn("paperWrites", reply.text)
+
+    def test_context_keeps_candidates_and_image_instructions(self):
+        import main
+        messages = []
+        for data in ({"items": ["A", "B"]}, {"stem": "A"}):
+            messages.extend([{"role": "assistant", **tool_call("query_questions")},
+                             {"role": "tool", "content": json.dumps(data)}])
+        self.assertEqual(messages, main.compact_tool_turns(messages))
+        body = main.RunInput.model_validate({**self.input, "message": "给这张图加标题",
+            "images": [{"dataUrl": "data:image/png;base64,YQ=="}],
+            "history": [{"role": "user", "content": "后面每张图使用双语标题"}]})
+        self.assertFalse(main.select_history(body))
+        self.assertIn("双语", body.history[0].content)
+        for word, expected in (("专注", "query_focus"), ("班级", "query_class"), ("日历", "query_calendar")):
+            body.message = "解释一下我的" + word
+            self.assertIn(expected, main.context_settings(body, [{}])["compact_tools"])
+
+    def test_original_note_can_skip_activity_and_review_uses_relevant_note(self):
+        import main
+        body = main.RunInput.model_validate({**self.input, "message": "把下面原文保存为笔记"})
+        state = {"has_activity": False, "write_input": body}
+        self.assertTrue(main.can_create_note(state))
+        body.message = "把今日学习情况保存为笔记"
+        self.assertFalse(main.can_create_note(state))
+        body.message = "总结刚才查到的内容"
+        state["messages"] = [{"role": "assistant", **tool_call("read_note")},
+                             {"role": "tool", "tool_call_id": "read_note",
+                              "content": json.dumps({"body": "栈", "private": "secret"})}]
+        self.assertEqual({"body": "栈"}, json.loads(main.review_results(state, body)[0]))
+
     def test_week_plan_checks_sections_and_each_day(self):
         from main import check_study_plan, study_plan
 
         plan = study_plan("不要分析近30天错题，只制定七天计划")
         self.assertEqual(["七天计划"], [p["name"] for p in plan])
         self.assertEqual([], study_plan("查看本周计划"))
-        self.assertEqual([], study_plan("制定17天计划"))
+        self.assertEqual(17, study_plan("制定17天计划")[0]["days"])
         complete = "## 七天计划\n" + "\n".join(f"第{i}天：复习" for i in "一二三四五六七")
         self.assertEqual([], check_study_plan(plan, complete))
         self.assertEqual(["七天计划：缺少第7天"], check_study_plan(plan, complete.removesuffix("复习")))
-        self.assertTrue(check_study_plan(plan, complete + "\n第1天：重复"))
+        self.assertEqual([], check_study_plan(plan, complete + "\n第1天：晚间复盘"))
         multi = study_plan("分析过去三十天的错题，整理笔记并制定一周复习计划")
         self.assertEqual(["错题分析：缺少正文", "复习笔记：缺少正文"], check_study_plan(multi, complete))
 
@@ -2684,11 +2775,8 @@ class StreamTest(unittest.TestCase):
             "https://api.example.com/v1/chat/completions",
             normalize_chat_completions_url("https://api.example.com/v1/chat/completions"),
         )
-        self.assertEqual(2048, compute_max_tokens(4096, False, False, True, "low"))
-        self.assertEqual(3072, compute_max_tokens(4096, False, False, True, "medium"))
-        self.assertEqual(4096, compute_max_tokens(4096, False, False, True, "high"))
-        self.assertEqual(4096, compute_max_tokens(4096, False, False, False, "low"))
-        self.assertEqual(1800, compute_max_tokens(4096, True, False, True, "high"))
+        self.assertEqual(4096, compute_max_tokens(4096, [{"role": "user", "content": "详细推导"}]))
+        self.assertEqual(512, compute_max_tokens(4096, [{"role": "user", "content": "你好"}]))
 
         custom_payload: dict = {}
         opt = apply_thinking_params(

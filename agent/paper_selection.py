@@ -43,10 +43,19 @@ def paper_issue_label(problem):
     return "；".join(dict.fromkeys(reasons))
 
 
-def apply_time_limit(papers, task):
+def apply_time_limit(papers, task, summary):
     duration = r"[\d一二两三四五六七八九十百半]+\s*(?:分钟|小时|min\b)"
     timing = re.sub(r"(?:最近|近|过去|之前|前)\s*" + duration, "", task, flags=re.I)
-    timed = re.search(r"限时|计时|时限|时长|用时|" + duration, timing, re.I)
+    timed = re.search(r"限时|计时|时限|时长|用时|沿用上次|沿用之前|按上次时间|" + duration, timing, re.I)
+    previous = "上次试卷限时（分钟）"
+    if (previous in summary and re.search(r"(?:沿用|按|和).{0,6}上次.{0,5}(?:时长|时间|计时|限时)|限时和上次一样", task)
+            and not re.search(duration + r"|不限时|不计时", timing)):
+        for paper in papers:
+            if summary[previous] is None:
+                paper.pop("timeLimitMinutes", None)
+            else:
+                paper["timeLimitMinutes"] = summary[previous]
+        return
     if not timed or re.search(r"不限时|不计时|不设(?:置)?时限|不限制时间|(?:无需|不需要|不要|不用|取消)(?:限时|计时)", task):
         for paper in papers:
             paper.pop("timeLimitMinutes", None)

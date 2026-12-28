@@ -19,6 +19,7 @@ type profileQuestion struct {
 }
 
 type assistantPaperProfile struct {
+	LastLimit    *int                        `json:"lastLimit,omitempty"`
 	History      map[string]*paperHistory    `json:"history"`
 	Catalog      map[string]*profileQuestion `json:"catalog"`
 	Recent       []string                    `json:"recent,omitempty"`
@@ -107,8 +108,8 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 	for _, event := range events {
 		history(event.questionID).Saved = true
 	}
-	// Keep paper boundaries for rotation and retain the ten-paper exclusion window.
-	rows, err = tx.QueryContext(ctx, "SELECT question_ids FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 50", owner)
+	// The newest paper also supplies the duration when a user asks to reuse it.
+	rows, err = tx.QueryContext(ctx, "SELECT question_ids,time_limit_minutes FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 50", owner)
 	if err != nil {
 		return nil, err
 	}
@@ -116,11 +117,15 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 	for rows.Next() {
 		var raw []byte
 		var ids []string
-		if err := rows.Scan(&raw); err != nil {
+		var duration *int
+		if err := rows.Scan(&raw, &duration); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(raw, &ids); err != nil {
 			return nil, err
+		}
+		if len(p.RecentPapers) == 0 {
+			p.LastLimit = duration
 		}
 		if len(p.RecentPapers) < 10 {
 			p.Recent = append(p.Recent, ids...)

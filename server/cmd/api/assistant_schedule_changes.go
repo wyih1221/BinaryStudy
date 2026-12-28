@@ -396,6 +396,10 @@ func previewScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, reques
 			if err != nil {
 				return nil, err
 			}
+			// Never bind following course additions to an old active table after a failed creation.
+			if target.Operation == "create_table" && item.Status == "failed" {
+				return nil, diaryInputError("建表失败，未准备后续课程：" + item.Reason)
+			}
 			plan.Items = append(plan.Items, item)
 			base = next
 		}

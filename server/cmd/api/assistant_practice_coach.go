@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"time"
 )
 
 type coachTarget struct {
@@ -161,16 +162,17 @@ func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnaps
 }
 
 func diagnoseCoachTarget(ctx context.Context, tx *sql.Tx, owner int64) (*coachTarget, error) {
-	// Each question contributes its latest answer so a successful retry clears its earlier miss.
+	// Use the same 30 local calendar days as mistake review.
+	now := time.Now()
 	rows, err := tx.QueryContext(ctx, `
 		SELECT d.subject,t.topic,r.question_id,r.is_correct
 		FROM answer_record r
 		JOIN (SELECT MAX(id) AS id FROM answer_record WHERE user_id=?
-			AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 30 DAY GROUP BY question_id) recent ON recent.id=r.id
+			AND created_at>=? AND created_at<=? GROUP BY question_id) recent ON recent.id=r.id
 		JOIN practice_question_detail d ON d.question_id=r.question_id
 		JOIN practice_question_topic t ON t.question_id=d.question_id
 		WHERE d.question_type<>'综合题' AND `+catalogScope+`
-		ORDER BY r.id DESC,t.topic`, owner)
+		ORDER BY r.id DESC,t.topic`, owner, studyDay(now).AddDate(0, 0, -29).UTC(), now.UTC())
 	if err != nil {
 		return nil, err
 	}
