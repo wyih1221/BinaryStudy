@@ -757,11 +757,14 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: assistantErrorMessage(res, providerName)})
 			return
 		}
-		var reply assistantReply
+		var reply struct {
+			Message       string `json:"message"`
+			ToolsVerified bool   `json:"toolsVerified"`
+		}
 		if err := json.NewDecoder(io.LimitReader(res.Body, 64*1024)).Decode(&reply); err != nil || strings.TrimSpace(reply.Message) == "" {
 			c.JSON(http.StatusBadGateway, response{Code: 50202, Message: "模型返回了无效结果"})
 			return
 		}
-		c.JSON(http.StatusOK, response{Data: gin.H{"message": reply.Message}})
+		c.JSON(http.StatusOK, response{Data: reply})
 	})
 }

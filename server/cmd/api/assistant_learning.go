@@ -19,27 +19,28 @@ import (
 )
 
 type learningQuery struct {
-	From          string   `json:"from_date"`
-	To            string   `json:"to_date"`
-	Operation     string   `json:"operation"`
-	Scope         string   `json:"scope"`
-	ID            string   `json:"id"`
-	Keyword       string   `json:"keyword"`
-	Subject       string   `json:"subject"`
-	Topics        []string `json:"topics"`
-	Years         []int    `json:"years"`
-	Difficulties  []string `json:"difficulties"`
-	Types         []string `json:"types"`
-	FavoritesOnly bool     `json:"favorites_only"`
-	Sort          string   `json:"sort"`
-	Page          int      `json:"page"`
-	Day           string   `json:"day"`
-	Tag           string   `json:"tag"`
-	Year          *int     `json:"year"`
-	Days          *int     `json:"days"`
-	Limit         *int     `json:"limit"`
-	Metric        string   `json:"metric"`
-	ClassID       *int64   `json:"class_id"`
+	IncludeAttributes bool     `json:"include_attributes"`
+	From              string   `json:"from_date"`
+	To                string   `json:"to_date"`
+	Operation         string   `json:"operation"`
+	Scope             string   `json:"scope"`
+	ID                string   `json:"id"`
+	Keyword           string   `json:"keyword"`
+	Subject           string   `json:"subject"`
+	Topics            []string `json:"topics"`
+	Years             []int    `json:"years"`
+	Difficulties      []string `json:"difficulties"`
+	Types             []string `json:"types"`
+	FavoritesOnly     bool     `json:"favorites_only"`
+	Sort              string   `json:"sort"`
+	Page              int      `json:"page"`
+	Day               string   `json:"day"`
+	Tag               string   `json:"tag"`
+	Year              *int     `json:"year"`
+	Days              *int     `json:"days"`
+	Limit             *int     `json:"limit"`
+	Metric            string   `json:"metric"`
+	ClassID           *int64   `json:"class_id"`
 }
 
 func queryAssistantLearning(ctx context.Context, db *sql.DB, grant *assistantNoteGrant, dataset string, body io.ReadCloser) (any, error) {

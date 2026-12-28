@@ -18,6 +18,8 @@ type paperHistory struct {
 }
 
 type profileQuestion struct {
+	Type    string   `json:"type,omitempty"`
+	Level   string   `json:"level,omitempty"`
 	Subject string   `json:"subject"`
 	Topics  []string `json:"topics"`
 }
@@ -161,23 +163,27 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQu
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT d.question_id,d.subject,d.question_type,t.topic FROM practice_question_detail d
+	rows, err = tx.QueryContext(ctx, `SELECT d.question_id,d.subject,d.question_type,d.difficulty,t.topic FROM practice_question_detail d
 		LEFT JOIN practice_question_topic t ON t.question_id=d.question_id WHERE `+catalogScope+" ORDER BY d.question_id,t.topic")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, subject, kind string
+		var id, subject, kind, level string
 		var topic sql.NullString
-		if err := rows.Scan(&id, &subject, &kind, &topic); err != nil {
+		if err := rows.Scan(&id, &subject, &kind, &level, &topic); err != nil {
 			return nil, err
 		}
 		if kind == "综合题" && exambank.WrittenPartCount(id) == 0 {
 			continue
 		}
 		if p.Catalog[id] == nil {
-			p.Catalog[id] = &profileQuestion{subject, []string{}}
+			p.Catalog[id] = &profileQuestion{Subject: subject, Topics: []string{}}
+			if query.IncludeAttributes {
+				p.Catalog[id].Type = kind
+				p.Catalog[id].Level = level
+			}
 		}
 		if topic.Valid {
 			p.Catalog[id].Topics = append(p.Catalog[id].Topics, topic.String)

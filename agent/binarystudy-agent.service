@@ -5,6 +5,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=/www/wwwroot/agent
+ExecStartPre=/www/wwwroot/agent/.venv/bin/python -c "import main; main.verify_environment()"
 ExecStart=/www/wwwroot/agent/.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=3

@@ -10,7 +10,7 @@ try {
     }
     if ($running.status -eq 'ok') {
         if (-not (Test-Path -LiteralPath $python)) { throw 'Missing Agent environment. Stop the running Agent and run this script again.' }
-        $expected = & $python -c "import main; print(main.BUILD_ID)"
+        $expected = & $python -c "import main; main.verify_environment(); print(main.BUILD_ID)"
         if ($LASTEXITCODE -ne 0) { throw 'Could not check local Agent build.' }
         if ($running.protocolVersion -ne 7 -or $running.buildId -ne $expected) {
             throw "Agent build mismatch (running $($running.buildId), local $expected). Stop the Agent with Ctrl+C and run this script again."
@@ -24,6 +24,10 @@ try {
     }
     & $python -m pip install -r requirements.txt
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Agent dependencies.' }
+    & $python -m pip check
+    if ($LASTEXITCODE -ne 0) { throw 'Agent dependency check failed.' }
+    & $python -c "import main; main.verify_environment()"
+    if ($LASTEXITCODE -ne 0) { throw 'Agent environment differs from requirements.txt.' }
     & $python -m uvicorn main:app --host 127.0.0.1 --port 8000
     if ($LASTEXITCODE -ne 0) { throw 'The Agent service could not start.' }
 } finally {

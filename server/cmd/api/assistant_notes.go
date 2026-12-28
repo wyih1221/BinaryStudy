@@ -43,8 +43,6 @@ func (g *assistantNoteGrant) receiptSummary() string {
 	var names []string
 	g.operations.Range(func(_, path any) bool {
 		switch path {
-		case "/practice-coach":
-			names = append(names, "复练结果")
 		case "/focus":
 			names = append(names, "专注记录")
 		case "/fortune":
@@ -133,7 +131,7 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 				return
 			}
 			writeID := r.Header.Get("X-Assistant-Write")
-			if writeID != "" && (r.URL.Path == "/mindmaps" || r.URL.Path == "/focus" || r.URL.Path == "/fortune" || r.URL.Path == "/practice-coach") {
+			if writeID != "" && (r.URL.Path == "/mindmaps" || r.URL.Path == "/focus" || r.URL.Path == "/fortune") {
 				if grant.readOnly {
 					status = http.StatusForbidden
 					w.WriteHeader(status)

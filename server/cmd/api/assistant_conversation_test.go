@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+func TestAssistantScheduleMutationNeedsPreview(t *testing.T) {
+	for _, action := range []string{"delete_course", "delete_table", "edit_periods"} {
+		reply := assistantReply{SchedulePlan: []byte(fmt.Sprintf(`{"action":%q}`, action))}
+		if _, msg, err := validateAndSaveAssistantReply(t.Context(), nil, &assistantPreparedRun{}, reply); err != nil || !strings.Contains(msg, "服务端预览") {
+			t.Fatal(action, msg, err)
+		}
+	}
+}
+
 func TestAssistantServiceFailure(t *testing.T) {
 	for err, want := range map[error]string{
 		fmt.Errorf("private: %w", context.DeadlineExceeded): "超时",
@@ -26,7 +35,7 @@ func TestAssistantFailureReasons(t *testing.T) {
 	for cause, want := range map[string]string{
 		"connect_timeout": "连接模型服务超时", "headers_timeout": "响应头超时",
 		"read_timeout": "读取模型响应超时", "disconnected": "响应头前",
-		"interrupted": "中断", "invalid_response": "格式",
+		"invalid_probe": "基础对话", "interrupted": "中断", "invalid_response": "格式",
 	} {
 		res := &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader(
 			`{"detail":{"failure":"` + cause + `","private":"hidden"}}`))}

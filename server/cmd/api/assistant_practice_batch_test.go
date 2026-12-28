@@ -188,6 +188,16 @@ func TestAssistantMixedMistakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if q := profile.(*assistantPaperProfile).Catalog["exam-2009-01"]; q.Type != "" || q.Level != "" {
+		t.Fatal("unexpected attributes")
+	}
+	detailed, err := queryAssistantLearning(t.Context(), db, grant, "practice", io.NopCloser(strings.NewReader(`{"operation":"paper_profile","include_attributes":true}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := detailed.(*assistantPaperProfile).Catalog["exam-2009-01"]; q.Type != "单选题" || q.Level != "中等" {
+		t.Fatal(q)
+	}
 	h := profile.(*assistantPaperProfile).History
 	if len(h) != 6 || *h["exam-2009-01"] != (paperHistory{Favorite: true}) || *h["exam-2009-02"] != (paperHistory{Saved: true}) || *h["exam-2009-03"] != (paperHistory{Attempts: 2, Wrong: 1}) || *h["exam-2009-04"] != (paperHistory{Attempts: 1, Wrong: 1, Saved: true, Favorite: true}) || h["exam-2025-41"].Wrong != 1 || h["exam-2025-42"].Ungraded != 1 {
 		t.Fatal(h)

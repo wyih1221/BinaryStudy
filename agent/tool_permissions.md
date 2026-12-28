@@ -1,5 +1,19 @@
 # Agent 工具权限验收矩阵
 
+协议 v7。以下动作表与模型可见的工具定义一起验收。服务端写入均受当前账号、确认和自动执行策略约束。
+
+| 名称 | 范围 | 动作 | 执行端 |
+| --- | --- | --- | --- |
+| plan_notes | active | list,create,edit,delete | 服务端预览，列表及图片操作交客户端 |
+| plan_notes | deleted | list,restore,purge | 服务端预览，列表交客户端 |
+| plan_notes | draft | list,create,edit,delete,publish | 客户端 |
+| plan_schedule | 文件 | export,import | 客户端 |
+| plan_schedule_changes | 课表 | create_table,rename_table,switch_active,set_primary,update_term,add_days_off,remove_days_off,add_course,update_course,delete_course,delete_table,edit_periods | 服务端预览 |
+| /practice-coach | 复练 | inspect | 服务端只读 |
+
+旧 plan_schedule 的 delete_course、delete_table、edit_periods 只兼容解码，转换为服务端课表预览。复练网关拒绝旧 create，建卷统一走 paperWrites 预览。连接探测 test_connection 不属于业务工具。
+
+
 | 工具 | 允许与边界 | 回归证据 |
 | --- | --- | --- |
 | `today_activity` | Go 按当前会话提供本人统计。未登录或会话失效时既无法发起对话，也无法调用业务网关 | Go `TestAssistantToolAuthorization`；Python `test_tool_then_stream_emits_status_delta_and_done` |

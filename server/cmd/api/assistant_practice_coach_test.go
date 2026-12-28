@@ -61,11 +61,36 @@ func TestPracticeCoachLifecycle(t *testing.T) {
 	if target := baseline.Target; target == nil || target.Topic != "入栈出栈序列" || target.Missed != 2 {
 		t.Fatalf("wrong diagnosis: %+v", target)
 	}
-	paper := coach(owner, "create").Latest
+	for _, readOnly := range []bool{false, true} {
+		if _, err := handleAssistantPracticeCoach(ctx, db, &assistantNoteGrant{owner: owner, readOnly: readOnly}, io.NopCloser(strings.NewReader(`{"operation":"create"}`))); err == nil {
+			t.Fatal("legacy coach write permitted")
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	req := assistantPaperRequest{Operation: "create", Coach: true, practicePaperUpdate: practicePaperUpdate{Title: new("错题复练"), QuestionIDs: baseline.Target.Questions}}
+	plan, err := previewAssistantPaperWrites(ctx, tx, owner, []assistantPaperRequest{req})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM practice_paper WHERE user_id=?", owner).Scan(&count); err != nil || count != 0 {
+		t.Fatal("preview wrote a paper", count, err)
+	}
+	if _, err = advanceScheduleChanges(ctx, tx, owner, "confirm", &assistantMessage{ScheduleChanges: plan}); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	paper := coach(owner, "inspect").Latest
 	if paper == nil || len(paper.Questions) != 2 {
 		t.Fatalf("missing practice paper: %+v", paper)
 	}
-	if retry := coach(owner, "create").Latest; retry == nil || retry.PaperKey != paper.PaperKey {
+	if retry := coach(owner, "inspect").Latest; retry == nil || retry.PaperKey != paper.PaperKey {
 		t.Fatalf("retry created a different paper: %+v", retry)
 	}
 	if private := coach(other, "inspect"); private.Latest != nil || private.Target != nil {

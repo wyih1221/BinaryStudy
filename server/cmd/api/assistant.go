@@ -396,6 +396,12 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	if planCount > 1 || (planCount > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0)) {
 		return nil, "笔记、课表、导图或专注抽签操作冲突", nil
 	}
+	if len(reply.SchedulePlan) > 0 {
+		var file struct{ Action string }
+		if json.Unmarshal(reply.SchedulePlan, &file) != nil || (file.Action != "import" && file.Action != "export") {
+			return nil, "课表修改需要服务端预览，请重新生成。", nil
+		}
+	}
 	noteWrite, err := parseAssistantNoteWrite(reply.Plan)
 	if err != nil {
 		return nil, "助手返回了无效的笔记操作", nil
@@ -883,6 +889,8 @@ func (e assistantModelError) message(status int, provider string) string {
 		return "收到响应头前模型连接已断开"
 	case "interrupted":
 		return "模型响应中断，未收到完整结果"
+	case "invalid_probe":
+		return "已连接模型服务，但基础对话未按要求回复 OK，未验证工具调用"
 	case "invalid_response":
 		return "模型返回的数据格式无效"
 	}

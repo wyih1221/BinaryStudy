@@ -160,10 +160,12 @@ export async function deleteAIModel(id: string): Promise<AIModelListResponse> {
   return request<AIModelListResponse>('DELETE', `/api/me/ai-models/${encodeURIComponent(id)}`)
 }
 
-export async function testAIModel(input: TestAIModelInput): Promise<{ message: string }> {
+type ModelTestResult = { message: string; toolsVerified: boolean }
+
+export async function testAIModel(input: TestAIModelInput): Promise<ModelTestResult> {
   if (USE_MOCK) {
     const label = input.name?.trim() || input.modelId?.trim() || '模型'
-    return { message: `${label} 连接测试通过（演示环境）` }
+    return { message: `${label} 连接测试通过（演示环境）`, toolsVerified: true }
   }
-  return request<{ message: string }>('POST', '/api/ai/test-model', input)
+  return request<ModelTestResult>('POST', '/api/ai/test-model', input)
 }

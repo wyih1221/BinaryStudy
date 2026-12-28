@@ -1,5 +1,5 @@
 import { DropdownSelect } from '../../components/DropdownSelect'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createAIModel,
@@ -81,6 +81,10 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
   const [modelDialogOpen, setModelDialogOpen] = useState(false)
   const [draft, setDraft] = useState<ModelDraft>(emptyDraft)
   const [draftTestFeedback, setDraftTestFeedback] = useState<TestFeedback>(null)
+  const feedbackRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (draftTestFeedback) feedbackRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [draftTestFeedback])
 
   const [deleteTarget, setDeleteTarget] = useState<AIModelConfig | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -175,7 +179,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
         modelId: draft.modelId.trim(),
         apiKey: draft.apiKey.trim() || undefined,
       })
-      setDraftTestFeedback({ ok: true, message: result.message })
+      setDraftTestFeedback({ ok: result.toolsVerified, message: result.message })
     } catch (error) {
       setDraftTestFeedback({ ok: false, message: error instanceof Error ? error.message : '连接测试失败' })
     } finally {
@@ -222,7 +226,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
     setTestingId(model.id)
     try {
       const result = await testAIModel({ id: model.id, name: model.name })
-      toast(result.message, 'ok')
+      toast(result.message, result.toolsVerified ? 'ok' : 'error')
     } catch (error) {
       toast(error instanceof Error ? error.message : '连接测试失败', 'error')
     } finally {
@@ -486,6 +490,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
           {draftTestFeedback && (
             <p
               className={`${styles.feedback} ${draftTestFeedback.ok ? styles.feedbackOk : styles.feedbackErr}`}
+              ref={feedbackRef}
               role="status"
             >
               {draftTestFeedback.message}

@@ -2860,7 +2860,7 @@ class StreamTest(unittest.TestCase):
             payload = json.loads(request.content)
             requests.append(payload)
             if reject and len(requests) == 1:
-                return httpx.Response(400)
+                return httpx.Response(400, json={'error': {'code': 'unsupported_parameter', 'param': 'reasoning_effort'}})
             if payload.get("stream"):
                 return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
             return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})

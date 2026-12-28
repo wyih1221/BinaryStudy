@@ -9,6 +9,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import sys
 import time
 import uuid
 from typing import Annotated, Literal, TypedDict
@@ -64,7 +65,19 @@ def build_id(dependencies):
     return digest.hexdigest()[:16]
 
 
-DEPENDENCIES = {name: version(name) for name in ("fastapi", "httpx", "langgraph", "lunar-python", "uvicorn", "pydantic")}
+_requirements = Path(__file__).with_name("requirements.txt")
+LOCKED = dict(line.split("==") for line in _requirements.read_text(encoding="utf-8").splitlines()
+              if line and not line.startswith("#"))
+DEPENDENCIES = {name: version(name) for name in LOCKED}
+DEPENDENCIES["python"] = sys.version.split()[0]
+
+
+def verify_environment():
+    mismatches = [name for name, expected in LOCKED.items() if DEPENDENCIES[name] != expected]
+    if mismatches:
+        raise RuntimeError("Agent dependency mismatch: " + ", ".join(mismatches))
+
+
 BUILD_ID = build_id(DEPENDENCIES)
 _prompt_sections = load_prompt_sections(_prompt_file.read_text(encoding="utf-8"))
 
@@ -367,6 +380,13 @@ class PersonalNoteEdit(NoteEdit):
     paper: str | None = Field(default=None, pattern=r"^(cream|blue|rose|mint|#[0-9a-fA-F]{6})$")
 
 
+NOTE_ACTIONS = {
+    "active": {"list", "create", "edit", "delete"},
+    "draft": {"list", "create", "edit", "delete", "publish"},
+    "deleted": {"list", "restore", "purge"},
+}
+
+
 class NotePlan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     scope: Literal["active", "draft", "deleted"]
@@ -397,7 +417,7 @@ class NotePlan(BaseModel):
 
 
 _plan_schema = NotePlan.model_json_schema()
-PLAN = tool("plan_notes", "在客户端准备笔记、草稿、回收站或图片操作，支持批量选择。只传本次需要的字段。",
+PLAN = tool("plan_notes", "正式笔记与回收站的写操作由服务端生成预览，草稿、列表与附件操作由客户端处理。支持批量选择。只传本次需要的字段。",
             _plan_schema["properties"], required=["scope", "action"])
 
 
@@ -455,15 +475,20 @@ class ScheduleChangesArgs(BaseModel):
     changes: list[MutateScheduleArgs] = Field(min_length=1, max_length=30)
 
 
-class SchedulePlan(BaseModel):
+class ScheduleFilePlan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["delete_course", "delete_table", "edit_periods", "export", "import"]
+    action: Literal["export", "import"]
     table_id: str | None = None
     table_name: str | None = Field(default=None, max_length=60)
+    format: Literal["ics", "xlsx", "md", "json"] | None = None
+
+
+class SchedulePlan(ScheduleFilePlan):
+    # Decode older replies, but route every mutation to a server preview.
+    action: Literal["delete_course", "delete_table", "edit_periods", "export", "import"]
     course_ids: list[str] | None = None
     query: str | None = Field(default=None, max_length=100)
     periods: list[PeriodInput] | None = Field(default=None, min_length=1, max_length=20)
-    format: Literal["ics", "xlsx", "md", "json"] | None = None
 
 
 class QueryCalendarArgs(BaseModel):
@@ -492,7 +517,7 @@ PLAN_SCHEDULE_CHANGES = {
 PLAN_SCHEDULE = tool(
     "plan_schedule",
     "在客户端导出(export)或选择文件导入(import)课表。",
-    SchedulePlan.model_json_schema()["properties"],
+    ScheduleFilePlan.model_json_schema()["properties"],
     required=["action"],
 )
 QUERY_CALENDAR = tool(
@@ -566,7 +591,7 @@ class QueryLearningStatsArgs(BaseModel):
 
 LEARNING_QUERIES = {
     "query_questions": ("/questions", QueryQuestionsArgs,
-                        "按网页筛选查询官方或个人题库，或按 id 查题干、选项、答案和解析；官方详情也接受七位题号。官方列表支持年份和收藏，不支持 sort。个人列表不支持年份或收藏，题型、难度和知识点各限一项。官方 types 用选择题或综合题，个人题库单选筛选用 choice、judge 或 comprehensive，难度用字符串 1–5。", ["operation", "scope"]),
+                        "按网页筛选查询官方或个人题库，或按 id 查题干、选项、答案和解析；官方详情也接受七位题号。官方列表支持年份和收藏，不支持 sort。个人列表不支持年份或收藏，题型、难度和知识点各限一项。官方 types 用选择题或综合题，difficulties 使用题库难度标签（如简单、中等、较难）。个人题库单选筛选用 choice、judge 或 comprehensive，难度用字符串 1–5。", ["operation", "scope"]),
     "query_practice": ("/practice", QueryPracticeArgs,
                        "查本人的做题记录(records)、错题本(wrongbook)、单题历次(history)，或查看试卷(papers、paper)和本人轮次(attempt)。详情填写对应真实 id、试卷 key 或轮次 id。", ["operation"]),
     "query_notes": ("/note-list", QueryNotesArgs,
@@ -882,9 +907,33 @@ def apply_thinking_params(
     is_deepseek = "deepseek" in target_url.lower()
     if is_deepseek:
         payload["thinking"] = {"type": "disabled" if effort == "low" else "enabled"}
-        return None
+        return "thinking"
     payload["reasoning_effort"] = effort
     return "reasoning_effort"
+
+
+async def unsupported_parameter(response, name: str) -> bool:
+    await response.aread()
+    try:
+        data = response.json()
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    error = data.get("error", data)
+    if isinstance(error, str):
+        error = {"message": error}
+    if not isinstance(error, dict) or error.get("param") not in (None, name):
+        return False
+    message = str(error.get("message", "")).lower()
+    if error.get("code") in ("invalid_value", "unsupported_value"):
+        return False
+    if error.get("param") == name and error.get("code") in ("unsupported_parameter", "unknown_parameter"):
+        return True
+    parameter = rf"(?<![\w.]){re.escape(name)}(?![\w.])"
+    reason = r"(?:unsupported|not supported|does not support|unknown|unrecognized|不支持|未识别)"
+    return bool(re.search(rf"{reason}[\s:'\"\x60]*(?:(?:parameter|field|argument|参数)\W*)?{parameter}"
+                          rf"|{parameter}\W*(?:is\s+)?{reason}", message))
 
 
 @asynccontextmanager
@@ -910,7 +959,8 @@ async def model_response(client, url, payload, api_key, optional_param, *, revie
         try:
             response = await client.send(request, stream=True)
             received = time.monotonic()
-            if response.status_code == 400 and optional_param and optional_param in payload:
+            if (response.status_code == 400 and optional_param and optional_param in payload
+                    and await unsupported_parameter(response, optional_param)):
                 logger.warning("Model id=%s attempt=%d http=400 retrying without %s", request_id, attempt, optional_param)
                 payload.pop(optional_param)
                 continue
@@ -1640,7 +1690,6 @@ async def complete_stream(
 
 async def gateway_data(access: NoteAccess, path: str, payload: dict):
     writing = (path == "/mindmaps" and payload.get("operation") not in {"list", "detail", "search_nodes"}
-               or path == "/practice-coach" and payload.get("operation") == "create"
                or path == "/fortune" and payload.get("action") == "draw"
                or path == "/focus" and payload.get("action") == "create")
     headers = {"Authorization": f"Bearer {access.token}"}
@@ -1755,6 +1804,13 @@ async def load_paper_profile(state: RunState) -> str | None:
     body = state["write_input"]
     task = body.message
     query = {"operation": "paper_profile"}
+    attributes = []
+    if re.search(r"题型|选择题|全选择|只[要出做]选择|单选|多选|综合题|大题|主观题|客观题", task):
+        attributes.append("type")
+    if re.search(r"难度|较难|偏难|困难|难题|难一点|简单|容易|基础题|适中|中等|偏易|较易|高阶|入门", task):
+        attributes.append("level")
+    if attributes:
+        query["include_attributes"] = True
     recent = re.search(rf"(?:近|过去)\s*({QUANTITY})\s*天", task)
     dates = re.findall(r"\d{4}-\d{2}-\d{2}", task)
     if recent or dates or re.search(r"今天|昨天|上周|本周", task):
@@ -1787,6 +1843,8 @@ async def load_paper_profile(state: RunState) -> str | None:
     if "error" in data:
         return data["error"]
     history, catalog = data["history"], data["catalog"]
+    catalog = {qid: {k: q[k] for k in ("subject", "topics", *attributes) if k in q}
+               for qid, q in catalog.items()}
     recent = set(data.get("recent", []))
     prior = data.get("recentPapers", [])
     # Oldest first. A later appearance of a question replaces its earlier position.
@@ -1846,8 +1904,10 @@ async def load_paper_profile(state: RunState) -> str | None:
     if "from_date" in query:
         summary["作答范围"] = [query["from_date"], query["to_date"]]
         del summary["错题本题数"]
+    visible = {qid for row in summary["分组"] for group in row[-2:] for qid in group}
+    if attributes:
+        summary["样本属性"] = {qid: {k: catalog[qid].get(k) for k in attributes} for qid in sorted(visible)}
     if recent or last_used:
-        visible = {qid for row in summary["分组"] for group in row[-2:] for qid in group}
         summary["样本中近期已出卷题号"] = sorted(visible & (recent | last_used.keys()))
     summary["原题口径"] = label
     summary["可用原题数"] = len(originals)
@@ -1863,9 +1923,8 @@ async def load_paper_profile(state: RunState) -> str | None:
                               "matches": matches, "originals": originals, "prior": prior}
     prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, chat_prompt("PAPER_DRAFT"))
     prompt = prompt.replace(TITLE_PROMPT_SUFFIX, "")
-    state["messages"][0] = {**state["messages"][0], "content": prompt +
-        "\n以下为本账号本次查询范围内的练习统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时依据练习目标和可用题目自主决定各卷题量，未要求计时则不限时。优先一次提交全部试卷，只传 operation、title、questionIds 和用户明确要求的设置，不要输出选题过程。候选不足时查询官方题库。\n"
-        + json.dumps(summary, ensure_ascii=False, separators=(",", ":"))}
+    state["messages"][0] = {**state["messages"][0], "content": prompt + "\n"
+                            + json.dumps(summary, ensure_ascii=False, separators=(",", ":"))}
     return None
 
 
@@ -1896,7 +1955,7 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
     if "paperWrites" in proposal and "paper_profile" in state:
         profile = state["paper_profile"]
         # The reviewer needs the counts and actual choices, not the unused candidate lists.
-        summary = profile["summary"]
+        summary = {k: v for k, v in profile["summary"].items() if k not in {"样本属性", "样本中近期已出卷题号"}}
         payload["paperComparison"] = paper_comparison(profile, proposal["paperWrites"])
         payload["profile"] = {**summary, "分组字段": "科目、知识点、作答次数、错误次数、未判分次数、错题本题数",
                               "分组": [g[:6] for g in summary["分组"]]}
@@ -3270,6 +3329,23 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
         raise HTTPException(504, "Chat deadline exceeded") from None
 
 
+def valid_probe_call(reply: dict) -> bool:
+    calls = reply.get("tool_calls")
+    if reply.get("truncated") or not isinstance(calls, list) or len(calls) != 1:
+        return False
+    call = calls[0]
+    if (not isinstance(call, dict) or call.get("type") != "function"
+            or not isinstance(call.get("id"), str) or not call["id"].strip()):
+        return False
+    fn = call.get("function")
+    if not isinstance(fn, dict) or fn.get("name") != "test_connection" or not isinstance(fn.get("arguments"), str):
+        return False
+    try:
+        return json.loads(fn["arguments"]) == {}
+    except ValueError:
+        return False
+
+
 async def run_chat(body: RunInput, request: Request, authorization: str, deadline: float):
     output_key = request.headers.get("x-output-model-key")
     if body.output_model and not output_key:
@@ -3279,37 +3355,24 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
         raise HTTPException(401, "Missing model credential")
     if body.test:
         label = (body.provider_name or body.model or "自定义模型").strip()
+        options = dict(model=body.model, base_url=body.base_url, supports_thinking=False)
+        reply = await complete(api_key, [{"role": "user", "content": CONNECTION_TEXT_PROBE_PROMPT}],
+                               [], max_output_tokens=64, **options)
+        content = reply.get("content")
+        if (reply.get("truncated") or reply.get("tool_calls")
+                or not isinstance(content, str) or content.strip() != "OK"):
+            raise HTTPException(502, {"failure": "invalid_probe"})
         try:
-            reply = await complete(
-                api_key,
-                [{"role": "user", "content": CONNECTION_TOOL_PROBE_PROMPT}],
-                [PROBE],
-                force="test_connection",
-                model=body.model,
-                base_url=body.base_url,
-                supports_thinking=False,
-                max_output_tokens=256,
-            )
-            calls = reply.get("tool_calls") or []
-            if len(calls) == 1 and calls[0].get("function", {}).get("name") == "test_connection":
-                return {"message": f"{label} 连接与工具调用测试通过"}
+            reply = await complete(api_key, [{"role": "user", "content": CONNECTION_TOOL_PROBE_PROMPT}],
+                                   [PROBE], force="test_connection", max_output_tokens=256, **options)
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
-            upstream = detail.get("upstreamStatus")
-            if upstream not in (400, 422):
+            if detail.get("upstreamStatus") not in (400, 422):
                 raise
-        reply = await complete(
-            api_key,
-            [{"role": "user", "content": CONNECTION_TEXT_PROBE_PROMPT}],
-            [],
-            model=body.model,
-            base_url=body.base_url,
-            supports_thinking=False,
-            max_output_tokens=64,
-        )
-        if not isinstance(reply.get("content"), str) or not reply["content"].strip():
-            raise HTTPException(502, "Model returned no usable message")
-        return {"message": f"{label} 连接测试通过（基础对话可用，暂不支持工具调用）"}
+        else:
+            if valid_probe_call(reply):
+                return {"message": f"{label} 连接、基础对话与工具调用测试通过", "toolsVerified": True}
+        return {"message": f"{label} 已连接，基础对话可用，工具调用未通过验证", "toolsVerified": False}
     access = body.note_access if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") else None
     if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") and access is None:
         raise HTTPException(422, "Missing note access")
@@ -3571,10 +3634,7 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 snapshot = draft_snapshot(body) if body else None
                 if not snapshot or not snapshot.get("items") or snapshot.get("mode") not in ("single", "selected"):
                     return {"result": {"message": "请先指定要删除的草稿。"}}
-            allowed = {"active": {"list", "create", "edit", "delete"},
-                       "draft": {"list", "create", "edit", "delete", "publish"},
-                       "deleted": {"list", "restore", "purge"}}
-            if plan.action not in allowed[plan.scope] or (plan.photo and plan.action not in ("edit", "create")):
+            if plan.action not in NOTE_ACTIONS[plan.scope] or (plan.photo and plan.action not in ("edit", "create")):
                 raise ValueError("Invalid note action")
             if plan.scope != "draft" and plan.action not in ("create", "list") and not (plan.ids or plan.query.strip() or plan.match_date):
                 return {"result": {"message": "请先选定要操作的笔记，未执行更改。"}}

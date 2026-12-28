@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"time"
 )
 
@@ -40,22 +39,16 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(nil, body, 1024))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || (input.Operation != "inspect" && input.Operation != "create") {
+	if err := decoder.Decode(&input); err != nil || input.Operation != "inspect" || decoder.Decode(new(any)) != io.EOF {
 		return nil, diaryInputError("复练操作无效")
 	}
-	auditAssistantOperation(ctx, input.Operation, "inspect", "create")
+	auditAssistantOperation(ctx, input.Operation, "inspect")
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	query := "SELECT 1 FROM " + userTable + " WHERE id=? AND session_version=? AND deleted_at IS NULL"
-	if input.Operation == "create" {
-		if grant.readOnly {
-			return nil, diaryInputError("重新生成不能创建复练")
-		}
-		query += " FOR UPDATE"
-	}
 	var authorized int
 	if err = tx.QueryRowContext(ctx, query, grant.owner, grant.version).Scan(&authorized); err != nil {
 		return nil, err
@@ -64,43 +57,10 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	if err != nil {
 		return nil, err
 	}
-	if input.Operation == "inspect" || snapshot.Target == nil {
-		if event := assistantAuditFromContext(ctx); event != nil {
-			if snapshot.Latest != nil {
-				event.targetKey("paper", snapshot.Latest.PaperKey, "")
-			}
-			if input.Operation == "create" {
-				event.Result = "no_change"
-			}
-		}
-		return snapshot, nil
+	if event := assistantAuditFromContext(ctx); event != nil && snapshot.Latest != nil {
+		event.targetKey("paper", snapshot.Latest.PaperKey, "")
 	}
-
-	target := snapshot.Target
-	paper, err := insertPracticePaper(ctx, tx, grant.owner, "学习教练 · 错题复练", target.Questions)
-	if err != nil {
-		return nil, err
-	}
-	if err := saveCoachBaseline(ctx, tx, paper.Key, target); err != nil {
-		return nil, err
-	}
-	saved, err := readAssistantPaperState(ctx, tx, grant.owner, paper.Key)
-	if err != nil {
-		return nil, err
-	}
-	if saved.Paper.Title != paper.Title || !slices.Equal(saved.QuestionIDs, target.Questions) {
-		return nil, errors.New("复练试卷回读不一致")
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	if event := assistantAuditFromContext(ctx); event != nil {
-		event.targetKey("paper", paper.Key, "applied")
-	}
-	return coachSnapshot{
-		Latest:   &coachPractice{coachTarget: *target, PaperKey: paper.Key},
-		Previous: snapshot.Latest,
-	}, nil
+	return snapshot, nil
 }
 
 func saveCoachBaseline(ctx context.Context, tx *sql.Tx, key string, target *coachTarget) error {
