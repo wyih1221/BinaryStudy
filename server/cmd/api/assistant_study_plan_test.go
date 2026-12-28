@@ -220,12 +220,20 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 }
 
 func TestPublicAssistantProgress(t *testing.T) {
+	parts := []assistantProcessStep{{Kind: "reasoning", Content: "甲"}, {Kind: "tool"}, {Kind: "reasoning", Content: "乙"}}
+	if standaloneReasoning("甲乙", parts) != "" || standaloneReasoning("甲乙丙", parts) != "甲乙丙" ||
+		standaloneReasoning("旧记录", nil) != "旧记录" {
+		t.Fatal("incorrect transcript retention")
+	}
 	steps := []assistantProcessStep{
 		{Kind: "phase", Tool: "selection", Label: "替换近期用过的 14 题"},
 		{Kind: "phase", Tool: "write", Status: "warning"},
 		{Kind: "phase", Tool: "repair", Status: "done"},
 		{Kind: "tool", Tool: "query_schedule"},
 		{Kind: "phase", Tool: "write", Status: "blocked"},
+		{Kind: "phase", Tool: "scope", Status: "skipped"},
+		{Kind: "tool", Status: "skipped"},
+		{Kind: "phase", Tool: "write", Status: "failed"},
 	}
 	if got := publicProcessSteps(steps); !slices.Equal(got, steps[3:]) {
 		t.Fatal(got)

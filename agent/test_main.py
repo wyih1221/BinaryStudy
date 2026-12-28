@@ -137,7 +137,10 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                 "noteAccess": {"port": 12345, "token": "b" * 64}}
         call = tool_call("plan_notes", scope="active", action="create", title="栈", body="后进先出")
 
+        streamed_tools = []
+
         async def stream(*args, **kwargs):
+            streamed_tools.append(args[2])
             yield "message", call
 
         for verdict in ("通过", "证据不足"):
@@ -149,6 +152,9 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("done", event, streamed)
                 for result in (reply, streamed):
                     self.assertEqual(verdict == "通过", "notePlan" in result, result)
+                self.assertEqual(model.await_args_list[0].args[2], streamed_tools.pop())
+                self.assertEqual(reply.get("notePlan"), streamed.get("notePlan"))
+                self.assertEqual(reply["message"], streamed["message"])
                 self.assertEqual(3, model.await_count)
                 for request in model.await_args_list[1:]:
                     self.assertEqual([], request.args[2])
@@ -297,12 +303,60 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
 
 
 class AssistantPermissionInventoryTest(unittest.TestCase):
+    def test_prompt_sections_and_shared_rules(self):
+        import main
+        source = main._prompt_file.read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "agents.md:3: .*SHARED_REPLY"):
+            main.load_prompt_sections("## SHARED_REPLY\nx\n## SHARED_REPLY\ny")
+        with self.assertRaisesRegex(ValueError, "missing sections .*SHARED_REPLY"):
+            main.load_prompt_sections(source[source.index("## SYSTEM_PROMPT"):])
+        for prompt, rule in ((main.SYSTEM_PROMPT, "today_activity"), (main.NOTE_SYSTEM_PROMPT, "plan_notes"),
+                             (main.chat_prompt("DIRECT_CONTEXT"), "不得执行写入"),
+                             (main.chat_prompt("PAPER_DRAFT"), "plan_practice_papers")):
+            self.assertEqual(prompt.count("不复述内部审查"), 1)
+            self.assertIn(rule, prompt)
+
+    def test_build_snapshot(self):
+        import main
+        self.assertEqual(main.health()["buildId"], main.build_id(main.DEPENDENCIES))
+        self.assertNotEqual(main.BUILD_ID, main.build_id({**main.DEPENDENCIES, "httpx": "changed"}))
+        with patch.object(Path, "read_bytes", return_value=b"changed"):
+            self.assertNotEqual(main.health()["buildId"], main.build_id(main.DEPENDENCIES))
+
+    def test_prompt_examples(self):
+        import main
+        examples = re.findall(r'([a-z_]+)\(([a-z_]+)="?([^")]+)"?\)', main._prompt_file.read_text(encoding="utf-8"))
+        self.assertEqual({name for name, _, _ in examples}, {"create_table", "add_course", "plan_utility"})
+        for name, key, value in examples:
+            with self.subTest(example=name):
+                if name == "plan_utility":
+                    self.assertIn(key, main.UtilityPlan.model_fields)
+                    main.UtilityPlan.model_validate({key: value})
+                else:
+                    main.ScheduleChangesArgs(changes=[{"operation": name, key: value}])
+        with self.assertRaises(ValueError):
+            main.ScheduleChangesArgs(changes=[{"operation": "mutate_schedule"}])
+
     def test_registered_tools_are_in_permissions_acceptance_matrix(self):
+        import main
         access = NoteAccess(port=12345, token="a" * 64)
         registered = set()
         for has_activity in (False, True):
             tools, _ = _build_tools_and_force({"note_access": access, "has_activity": has_activity, "saved_note_ids": {1}})
             registered.update(tool["function"]["name"] for tool in tools)
+            for item in tools:
+                schema = item["function"]["parameters"]
+                self.assertTrue(set(schema.get("required", [])) <= schema["properties"].keys(), item)
+        def check_names(source):
+            for number, line in enumerate(source.splitlines(), 1):
+                for name in re.findall(r"[a-z]+_[a-z_]+", line):
+                    if name not in {"before_id", "body_replace", "course_id", "from_date", "photo_index", "start_timer",
+                                    "table_id", "table_name", "to_date", "create_table", "add_course"}:
+                        self.assertIn(name, registered | {main.PROBE["function"]["name"]}, f"agents.md:{number}: {name}")
+
+        check_names(main._prompt_file.read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(AssertionError, "agents.md:2: query_missing"):
+            check_names("\n调用 query_missing")
         matrix = Path(__file__).with_name("tool_permissions.md")
         documented = {name for row in matrix.read_text(encoding="utf-8").splitlines() if row.startswith("| `")
                       for name in re.findall(r"`([a-z][a-z0-9_]*)`", row.split("|", 2)[1])}

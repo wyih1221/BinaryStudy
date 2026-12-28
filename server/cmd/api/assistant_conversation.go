@@ -46,7 +46,8 @@ type assistantProcessStep struct {
 
 // Keep internal review and repair events out of both live and saved conversations.
 func (step assistantProcessStep) visible() bool {
-	if step.Kind != "phase" || step.Status == "blocked" {
+	if step.Kind != "phase" || step.Status == "blocked" || step.Status == "failed" ||
+		(step.Tool == "scope" && step.Status == "skipped") {
 		return true
 	}
 	switch step.Tool {
@@ -64,6 +65,24 @@ func publicProcessSteps(steps []assistantProcessStep) []assistantProcessStep {
 		}
 	}
 	return result
+}
+
+// Ordered steps own the transcript. Keep a standalone copy only for older or incomplete streams.
+func standaloneReasoning(content string, steps []assistantProcessStep) string {
+	rest := content
+	for _, step := range steps {
+		if step.Kind == "reasoning" {
+			var matched bool
+			rest, matched = strings.CutPrefix(rest, step.Content)
+			if !matched {
+				return content
+			}
+		}
+	}
+	if rest == "" {
+		return ""
+	}
+	return content
 }
 
 type assistantReference struct {
@@ -190,7 +209,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				if err := json.Unmarshal(metaJSON, &meta); err != nil {
 					return err
 				}
-				message.Reasoning = meta.Reasoning
+				message.Reasoning = standaloneReasoning(meta.Reasoning, meta.ProcessSteps)
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
 				message.ProcessSteps = publicProcessSteps(meta.ProcessSteps)
@@ -658,7 +677,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 			encoded, err := json.Marshal(assistantMessageMeta{
 				assistantMessageImages: imageMeta,
-				Reasoning:              message.Reasoning,
+				Reasoning:              standaloneReasoning(message.Reasoning, message.ProcessSteps),
 				ReasoningMs:            message.ReasoningMs,
 				ToolSteps:              message.ToolSteps,
 				ProcessSteps:           message.ProcessSteps,

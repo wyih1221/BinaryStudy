@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
+    $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
     $running = $null
     try {
         $running = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/health' -TimeoutSec 2
@@ -8,13 +9,15 @@ try {
         # No healthy Agent answered. Continue with normal startup.
     }
     if ($running.status -eq 'ok') {
-        if ($running.protocolVersion -ne 7) {
-            throw 'An older BinaryStudy Agent is running on port 8000. Stop it in its PowerShell window (Ctrl+C), then run this script again.'
+        if (-not (Test-Path -LiteralPath $python)) { throw 'Missing Agent environment. Stop the running Agent and run this script again.' }
+        $expected = & $python -c "import main; print(main.BUILD_ID)"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check local Agent build.' }
+        if ($running.protocolVersion -ne 7 -or $running.buildId -ne $expected) {
+            throw "Agent build mismatch (running $($running.buildId), local $expected). Stop the Agent with Ctrl+C and run this script again."
         }
         Write-Host 'BinaryStudy Agent is already running at http://127.0.0.1:8000'
         return
     }
-    $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $python)) {
         py -3.11 -m venv .venv
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Agent virtual environment.' }

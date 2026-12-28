@@ -3,6 +3,8 @@ import base64
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import date as dt_date, timedelta
+import hashlib
+from importlib.metadata import version
 import json
 import logging
 from pathlib import Path
@@ -25,16 +27,44 @@ app = FastAPI()
 logger = logging.getLogger(__name__)
 PROTOCOL_VERSION = 7
 _prompt_file = Path(__file__).resolve().parent / "prompts" / "agents.md"
-_prompt_sections = {
-    name: text.strip("\n")
-    for name, text in re.findall(
-        r"^## ([A-Z_]+)[ \t]*\n(.*?)(?=^## |\Z)",
-        _prompt_file.read_text(encoding="utf-8"),
-        flags=re.MULTILINE | re.DOTALL,
-    )
-}
-if any(not text.strip() for text in _prompt_sections.values()):
-    raise ValueError(f"Empty prompt section in {_prompt_file}")
+REQUIRED_SECTIONS = frozenset("""
+SHARED_REPLY SYSTEM_PROMPT NOTE_SYSTEM_PROMPT DIRECT_CONTEXT
+MATH_FORMAT_INSTRUCTION TITLE_PROMPT_SUFFIX SUGGESTIONS_PROMPT_SUFFIX TITLE_FALLBACK_PROMPT
+PRACTICE_GRADING_PROMPT PAPER_DRAFT WRITE_REVIEW GRADE_REVIEW
+GRADE_REPAIR STUDY_PLAN ANSWER_REVIEW ANSWER_REPAIR
+OUTPUT_EDITOR_PROMPT CONVERSATION_SUMMARY_PROMPT PREFERENCES_PROMPT_SUFFIX DRAFT_PROMPT_SUFFIX
+REFERENCES_PROMPT_SUFFIX NO_VISION_PROMPT_SUFFIX CONNECTION_TOOL_PROBE_PROMPT CONNECTION_TEXT_PROBE_PROMPT
+""".split())
+
+
+def load_prompt_sections(source):
+    sections = {}
+    headings = list(re.finditer(r"^##[ \t]+(.*)$", source, re.M))
+    for i, match in enumerate(headings):
+        name = match[1].strip()
+        location = f"agents.md:{source.count(chr(10), 0, match.start()) + 1}"
+        if name in sections or name not in REQUIRED_SECTIONS:
+            raise ValueError(f"{location}: duplicate or unknown section {name}")
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(source)
+        sections[name] = source[match.end():end].strip()
+        if not sections[name]:
+            raise ValueError(f"{location}: empty section {name}")
+    if missing := REQUIRED_SECTIONS.difference(sections):
+        raise ValueError(f"agents.md: missing sections {sorted(missing)}")
+    return sections
+
+
+def build_id(dependencies):
+    digest = hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode())
+    for path in (Path(__file__), _prompt_file, Path(__file__).with_name("paper_selection.py"),
+                 Path(__file__).with_name("requirements.txt")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+DEPENDENCIES = {name: version(name) for name in ("fastapi", "httpx", "langgraph", "lunar-python", "uvicorn", "pydantic")}
+BUILD_ID = build_id(DEPENDENCIES)
+_prompt_sections = load_prompt_sections(_prompt_file.read_text(encoding="utf-8"))
 
 MATH_FORMAT_INSTRUCTION = "\n" + _prompt_sections["MATH_FORMAT_INSTRUCTION"]
 TITLE_PROMPT_SUFFIX = "\n\n" + _prompt_sections["TITLE_PROMPT_SUFFIX"]
@@ -49,8 +79,14 @@ REFERENCES_PROMPT_SUFFIX = "\n" + _prompt_sections["REFERENCES_PROMPT_SUFFIX"]
 NO_VISION_PROMPT_SUFFIX = "\n" + _prompt_sections["NO_VISION_PROMPT_SUFFIX"]
 CONNECTION_TOOL_PROBE_PROMPT = _prompt_sections["CONNECTION_TOOL_PROBE_PROMPT"]
 CONNECTION_TEXT_PROBE_PROMPT = _prompt_sections["CONNECTION_TEXT_PROBE_PROMPT"]
-SYSTEM_PROMPT = _prompt_sections["SYSTEM_PROMPT"] + MATH_FORMAT_INSTRUCTION
-NOTE_SYSTEM_PROMPT = _prompt_sections["NOTE_SYSTEM_PROMPT"] + MATH_FORMAT_INSTRUCTION
+
+
+def chat_prompt(section):
+    return _prompt_sections[section] + "\n" + _prompt_sections["SHARED_REPLY"] + MATH_FORMAT_INSTRUCTION
+
+
+SYSTEM_PROMPT = chat_prompt("SYSTEM_PROMPT")
+NOTE_SYSTEM_PROMPT = chat_prompt("NOTE_SYSTEM_PROMPT")
 
 _TITLE_TAG_RE = re.compile(r"^\s*\[\[TITLE\s*[:：]\s*([^\n\]]{1,80})\]\][ \t]*(?:\r?\n)*", re.IGNORECASE)
 
@@ -1823,7 +1859,7 @@ async def load_paper_profile(state: RunState) -> str | None:
     summary["原题口径"] = {"wrong": "实际答错", "saved": "错题本收录", None: "答错或收录，按题去重"}[source]
     state["paper_profile"] = {"catalog": catalog, "summary": summary, "history": history,
                               "matches": matches, "originals": originals}
-    prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, _prompt_sections["PAPER_DRAFT"])
+    prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, chat_prompt("PAPER_DRAFT"))
     prompt = prompt.replace(TITLE_PROMPT_SUFFIX, "")
     state["messages"][0] = {**state["messages"][0], "content": prompt +
         "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时依据练习目标和可用题目自主决定各卷题量，未要求计时则不限时。优先一次提交全部试卷，只传 operation、title、questionIds 和用户明确要求的设置，不要输出选题过程。候选不足时查询官方题库。\n"
@@ -2558,7 +2594,7 @@ def round_inputs(state: RunState):
         state["compact_active"] = True
         tools = [t for t in tools if t["function"]["name"] in state["compact_tools"]]
         tool_cost = estimated_tokens(tools)
-        compact = messages[0]["content"].replace(NOTE_SYSTEM_PROMPT, _prompt_sections["DIRECT_CONTEXT"] + MATH_FORMAT_INSTRUCTION)
+        compact = messages[0]["content"].replace(NOTE_SYSTEM_PROMPT, chat_prompt("DIRECT_CONTEXT"))
         messages = [dict(messages[0], content=compact), *messages[1:]]
         required = estimated_tokens(messages[0]) + estimated_tokens(current)
     if required + tool_cost > budget:
@@ -2611,24 +2647,28 @@ async def act(state: RunState):
         if not isinstance(content, str) or not content.strip():
             log_tool_error(state, steps, "empty_model_response", [])
             raise HTTPException(422, "Empty model response")
-        result = {"message": content}
-        if "open_note_id" in state:
-            result["openNoteId"] = state["open_note_id"]
-        elif timer := state.get("pending_timer"):
-            result["utilityPlan"] = timer
-        elif access and len(state["saved_note_ids"]) == 1:
-            # Keep the note reference available to recent_note on follow-up turns.
-            result["openNoteId"], = state["saved_note_ids"]
-        if state.get("schedule_mutated"):
-            result["scheduleMutated"] = True
-        if state.get("mindmap_mutated"):
-            result["mindMapMutated"] = True
-        if state.get("fortune_mutated"):
-            result["fortuneMutated"] = True
-        if state.get("focus_mutated"):
-            result["focusMutated"] = True
-        return {"result": result, "text_answer": True}
+        return {"result": text_result(state, content), "text_answer": True}
     return await _apply_tool_calls(state, message, calls, steps)
+
+
+def text_result(state, content):
+    result = {"message": content}
+    if "open_note_id" in state:
+        result["openNoteId"] = state["open_note_id"]
+    elif timer := state.get("pending_timer"):
+        result["utilityPlan"] = timer
+    elif state.get("note_access") and len(state["saved_note_ids"]) == 1:
+        # Keep the note reference available to recent_note on follow-up turns.
+        result["openNoteId"], = state["saved_note_ids"]
+    if state.get("schedule_mutated"):
+        result["scheduleMutated"] = True
+    if state.get("mindmap_mutated"):
+        result["mindMapMutated"] = True
+    if state.get("fortune_mutated"):
+        result["fortuneMutated"] = True
+    if state.get("focus_mutated"):
+        result["focusMutated"] = True
+    return result
 
 
 builder = StateGraph(RunState)
@@ -2702,7 +2742,7 @@ async def practice_coach_reply(access: NoteAccess, action: str, need_title: bool
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "protocolVersion": PROTOCOL_VERSION}
+    return {"status": "ok", "protocolVersion": PROTOCOL_VERSION, "buildId": BUILD_ID}
 
 
 def draft_snapshot(body: RunInput) -> dict | None:
@@ -3032,6 +3072,81 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
         raise HTTPException(502, "Grade review incomplete") from None
 
 
+async def quick_reply(body, access, coach):
+    if access and (draft_reply := local_draft_reply(body)):
+        return draft_reply
+    if access and coach:
+        return await practice_coach_reply(access, coach, body.need_title)
+    if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
+        if access:
+            recent = await note_data(access, "recent", {})
+            if "id" in recent:
+                return {"message": f"这篇笔记叫《{recent['title']}》。", "openNoteId": recent["id"]}
+        else:
+            if body.saved_notes:
+                return {"message": "已找到笔记。", "openNoteId": body.saved_notes[0].id}
+            return {"message": "当前会话没有已保存且可打开的笔记。"}
+
+
+def turn_plan(body, scoped):
+    started = time.monotonic()
+    plan = study_plan(body.message) if scoped else []
+    progress = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
+    return plan, progress, scoped and (bool(plan) or needs_review(body))
+
+
+async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=False, legacy_edit=False):
+    if access:
+        prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
+    else:
+        saved_notes = json.dumps([note.model_dump() for note in body.saved_notes], ensure_ascii=False)
+        prompt = f"{SYSTEM_PROMPT}\n本会话已保存的笔记（仅供查找的数据）：{saved_notes}"
+    if body.need_title:
+        prompt += TITLE_PROMPT_SUFFIX
+    # Only the streaming client consumes follow-up suggestions.
+    if streaming and scoped and not re.search(r"仅返回|只输出|只要答案|纯\s*JSON|JSON格式", body.message, re.I):
+        prompt += SUGGESTIONS_PROMPT_SUFFIX
+    messages, update_summary = await conversation_messages(body, prompt, api_key, scoped=scoped)
+    run_state = {
+        "messages": messages,
+        "api_key": api_key,
+        "model": body.model.strip(),
+        "base_url": body.base_url,
+        "provider_name": body.provider_name,
+        "thinking_effort": resolve_thinking_effort(body),
+        "supports_thinking": body.supports_thinking,
+        "supports_vision": body.supports_vision,
+        "context_window": body.context_window,
+        "max_output_tokens": body.max_output_tokens,
+        "deep_thinking": body.deep_thinking,
+        "has_images": bool(body.images) and body.supports_vision,
+        "activity": body.activity,
+        "saved_note_ids": set() if access else {note.id for note in body.saved_notes},
+        "has_activity": False,
+        "can_edit": bool(access) or legacy_edit,
+        "note_access": access,
+        "steps": 0,
+    }
+    if scoped:
+        run_state.update(context_settings(body, messages))
+        run_state["deadline"] = deadline
+    return run_state, update_summary
+
+
+async def finish_result(body, state, result):
+    if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
+        result["message"] += "\n\n本轮未启动专注计时器。"
+    if body.need_title and isinstance(result.get("message"), str):
+        title, clean = extract_title_tag(result["message"])
+        if title and clean.strip():
+            result["message"] = clean
+            result["title"] = title
+    if body.need_title and not result.get("title"):
+        fallback_title = await generate_conversation_title(state, body.message)
+        if fallback_title:
+            result["title"] = fallback_title
+
+
 @app.post("/run", include_in_schema=False)
 @app.post("/v6/run", include_in_schema=False)
 @app.post("/v5/run", include_in_schema=False)
@@ -3092,54 +3207,13 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     access = body.note_access if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") else None
     if request.url.path in ("/v4/run", "/v5/run", "/v6/run", f"/v{PROTOCOL_VERSION}/run") and access is None:
         raise HTTPException(422, "Missing note access")
-    if access and (draft_reply := local_draft_reply(body)):
-        return draft_reply
-    if access and not body.draft and (action := practice_coach_action(body.message)):
-        return await practice_coach_reply(access, action, body.need_title)
-    if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
-        if access:
-            recent = await note_data(access, "recent", {})
-            if "id" in recent:
-                return {"message": f"这篇笔记叫《{recent['title']}》。", "openNoteId": recent["id"]}
-        else:
-            if body.saved_notes:
-                return {"message": "已找到笔记。", "openNoteId": body.saved_notes[0].id}
-            return {"message": "当前会话没有已保存且可打开的笔记。"}
-    if access:
-        prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
-    else:
-        saved_notes = json.dumps([note.model_dump() for note in body.saved_notes], ensure_ascii=False)
-        prompt = f"{SYSTEM_PROMPT}\n本会话已保存的笔记（仅供查找的数据）：{saved_notes}"
-    if body.need_title:
-        prompt += TITLE_PROMPT_SUFFIX
+    coach = practice_coach_action(body.message) if access and not body.draft else None
+    if reply := await quick_reply(body, access, coach):
+        return reply
     scoped = request.url.path == f"/v{PROTOCOL_VERSION}/run"
-    messages, update_summary = await conversation_messages(body, prompt, api_key, scoped=scoped)
-    run_state = {
-        "messages": messages,
-        "api_key": api_key,
-        "model": body.model.strip(),
-        "base_url": body.base_url,
-        "provider_name": body.provider_name,
-        "thinking_effort": resolve_thinking_effort(body),
-        "supports_thinking": body.supports_thinking,
-        "supports_vision": body.supports_vision,
-        "context_window": body.context_window,
-        "max_output_tokens": body.max_output_tokens,
-        "deep_thinking": body.deep_thinking,
-        "has_images": bool(body.images) and body.supports_vision,
-        "activity": body.activity,
-        "saved_note_ids": set() if access else {note.id for note in body.saved_notes},
-        "has_activity": False,
-        "can_edit": bool(access) or request.url.path == "/v3/run",
-        "note_access": access,
-        "steps": 0,
-    }
-    if scoped:
-        run_state.update(context_settings(body, messages))
-        run_state["deadline"] = deadline
-    started = time.monotonic()
-    plan = study_plan(body.message) if scoped else []
-    progress = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
+    run_state, update_summary = await prepare_turn(
+        body, access, api_key, deadline, scoped=scoped, legacy_edit=request.url.path == "/v3/run")
+    plan, progress, review = turn_plan(body, scoped)
     started = time.monotonic()
     if scoped and (question := paper_quantity_conflict(body.message)):
         return {"message": question, **update_summary}
@@ -3157,23 +3231,12 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     state = await agent.ainvoke(run_state)
     result = dict(state["result"])
     progress.extend(state.get("replans", []))
-    if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
-        result["message"] += "\n\n本轮未启动专注计时器。"
-    if body.need_title and isinstance(result.get("message"), str):
-        title, clean = extract_title_tag(result["message"])
-        if title and clean.strip():
-            result["message"] = clean
-            result["title"] = title
-    if body.need_title and not result.get("title"):
-        fallback_title = await generate_conversation_title(run_state, body.message)
-        if fallback_title:
-            result["title"] = fallback_title
+    await finish_result(body, state, result)
     if (body.output_model and output_key and set(result) <= {"message", "title", "suggestions"}
             and isinstance(result.get("message"), str)
             and should_delegate_output(body.output_model, result["message"])):
         result["message"] = await delegate_output(body.output_model, output_key, result["message"])
-    if (request.url.path == f"/v{PROTOCOL_VERSION}/run" and state.get("text_answer")
-            and (plan or needs_review(body)) and not has_action(state)):
+    if review and state.get("text_answer") and not has_action(state):
         progress.append(phase("draft", "已生成待审回答", started))
         async for step in review_steps(body, state, result["message"], deadline):
             if isinstance(step, str):
@@ -3616,63 +3679,23 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
 
     async def event_generator():
         try:
-            if draft_reply := local_draft_reply(body):
-                yield sse_event("delta", {"content": draft_reply["message"]})
-                yield sse_event("done", draft_reply)
-                return
-            if not body.draft and (action := practice_coach_action(body.message)):
+            coach = practice_coach_action(body.message) if not body.draft else None
+            if coach:
                 yield sse_event("status", {"text": "正在核对作答和复练记录"})
-                reply = await practice_coach_reply(access, action, body.need_title)
+            if reply := await quick_reply(body, access, coach):
                 yield sse_event("delta", {"content": reply["message"]})
                 yield sse_event("done", reply)
                 return
-            if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
-                recent = await note_data(access, "recent", {})
-                if "id" in recent:
-                    text = f"这篇笔记叫《{recent['title']}》。"
-                    yield sse_event("delta", {"content": text})
-                    yield sse_event("done", {"message": text, "openNoteId": recent["id"]})
-                    return
 
-            started = time.monotonic()
-            plan = study_plan(body.message) if is_v7 else []
-            process_steps_log = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
-            review = is_v7 and (bool(plan) or needs_review(body))
+            plan, process_steps_log, review = turn_plan(body, is_v7)
             if review:
                 yield sse_event("status", {"text": "正在整理回答"})
             if plan:
                 yield sse_event("process", process_steps_log[0])
-            prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
-            if body.need_title:
-                prompt += TITLE_PROMPT_SUFFIX
-            if is_v7 and not re.search(r"仅返回|只输出|只要答案|纯\s*JSON|JSON格式", body.message, re.I):
-                prompt += SUGGESTIONS_PROMPT_SUFFIX
             if body.compact:
                 yield sse_event("status", {"text": "正在整理较早的对话"})
-            messages, update_summary = await conversation_messages(body, prompt, api_key, scoped=is_v7)
-            state: RunState = {
-                "messages": messages,
-                "api_key": api_key,
-                "model": body.model.strip(),
-                "base_url": body.base_url,
-                "provider_name": body.provider_name,
-                "thinking_effort": resolve_thinking_effort(body),
-                "supports_thinking": body.supports_thinking,
-                "supports_vision": body.supports_vision,
-                "context_window": body.context_window,
-                "max_output_tokens": body.max_output_tokens,
-                "deep_thinking": body.deep_thinking,
-                "has_images": bool(body.images) and body.supports_vision,
-                "activity": body.activity,
-                "saved_note_ids": set(),
-                "has_activity": False,
-                "can_edit": True,
-                "note_access": access,
-                "steps": 0,
-            }
+            state, update_summary = await prepare_turn(body, access, api_key, deadline, scoped=is_v7, streaming=True)
             if is_v7:
-                state.update(context_settings(body, messages))
-                state["deadline"] = deadline
                 if question := paper_quantity_conflict(body.message):
                     yield sse_event("done", {**update_summary, "message": question})
                     return
@@ -3829,13 +3852,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if not isinstance(content, str) or not content.strip():
                         log_tool_error(state, steps, "empty_model_response", [])
                         raise HTTPException(422, "Empty model response")
-                    extracted_title = None
-                    if body.need_title:
-                        extracted_title, clean = extract_title_tag(content)
-                        if extracted_title and clean.strip():
-                            content = clean
-                        else:
-                            extracted_title = await generate_conversation_title(state, body.message)
+                    answer = text_result(state, content)
+                    await finish_result(body, state, answer)
+                    content = answer["message"]
                     suggestions: list[str] = []
                     if is_v7:
                         suggestions, content = extract_suggestions_tag(content)
@@ -3873,9 +3892,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         if not review:
                             yield sse_event("delta", {"content": notice})
                         content += notice
-                    result: dict = {"message": content}
-                    if extracted_title:
-                        result["title"] = extracted_title
+                    result = {**answer, "message": content}
                     if reasoning_parts:
                         result["reasoning"] = "".join(reasoning_parts)
                         result["reasoningMs"] = reasoning_ms
@@ -3885,22 +3902,6 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         result["processSteps"] = process_steps_log
                     if suggestions:
                         result["suggestions"] = suggestions
-                    if "open_note_id" in state:
-                        result["openNoteId"] = state["open_note_id"]
-                        if state.get("pending_timer"):
-                            result["message"] += "\n\n本轮未启动专注计时器。"
-                    elif timer := state.get("pending_timer"):
-                        result["utilityPlan"] = timer
-                    elif len(state["saved_note_ids"]) == 1:
-                        result["openNoteId"], = state["saved_note_ids"]
-                    if state.get("schedule_mutated"):
-                        result["scheduleMutated"] = True
-                    if state.get("mindmap_mutated"):
-                        result["mindMapMutated"] = True
-                    if state.get("fortune_mutated"):
-                        result["fortuneMutated"] = True
-                    if state.get("focus_mutated"):
-                        result["focusMutated"] = True
                     if review:
                         attach_study_note(state, result)
                         yield sse_event("delta", {"content": result["message"]})
@@ -3978,12 +3979,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     yield sse_event("process", write_steps[-1])
                 if "result" in update:
                     res_payload = {**update["result"], **update_summary}
-                    if body.need_title and not res_payload.get("title"):
-                        fallback_title = await generate_conversation_title(state, body.message)
-                        if fallback_title:
-                            res_payload["title"] = fallback_title
-                    if state.get("pending_timer"):
-                        res_payload["message"] += "\n\n本轮未启动专注计时器。"
+                    await finish_result(body, state, res_payload)
                     if reasoning_parts:
                         res_payload["reasoning"] = "".join(reasoning_parts)
                         res_payload["reasoningMs"] = reasoning_ms
