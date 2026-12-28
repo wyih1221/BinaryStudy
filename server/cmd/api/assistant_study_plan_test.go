@@ -235,3 +235,19 @@ func TestPublicAssistantProgress(t *testing.T) {
 		t.Fatal("counted failed paper")
 	}
 }
+
+func TestPaperStudyAnswerSurvivesDecision(t *testing.T) {
+	if !paperPreviewOnly("帮我按错题生成试卷，只预览") || !paperPreviewOnly("不用保存") || paperPreviewOnly("生成试卷") {
+		t.Fatal("explicit preview must override automatic execution")
+	}
+	for _, action := range []string{"cancel", "confirm"} {
+		message := assistantMessage{ScheduleChanges: &assistantScheduleChanges{
+			Status: "pending", WriteKind: "papers", StudyAnswer: "七天复习内容",
+			Items: []assistantScheduleItem{{Status: "failed"}},
+		}}
+		changed, err := advanceScheduleChanges(t.Context(), nil, 1, action, &message)
+		if err != nil || !changed || !strings.HasPrefix(message.Content, "七天复习内容\n\n") {
+			t.Fatalf("%s: %s %v", action, message.Content, err)
+		}
+	}
+}

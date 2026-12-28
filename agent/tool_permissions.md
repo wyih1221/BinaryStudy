@@ -12,3 +12,4 @@
 | `query_mindmap`、`mutate_mindmap`、`plan_mindmap` | 登录可读官方图，可改自己的个人图；跨账号读改删拒绝。官方图可作为复制来源，正文和节点修改限个人图。删除与导出计划经客户端读取当前目标，再调用业务 API | Go `TestAssistantToolAuthorization`、`TestAssistantMindMapLosslessMutationsAndOutline`；Python `test_mindmap_query_creation_preview_and_plan` |
 | `query_fortune`、`draw_fortune`、`query_focus`、`mutate_focus`、`plan_utility` | 抽签和专注读写归本人，跨账号列表不漏记录，跨账号删除拒绝。会话过期时不报告写入成功；计时器控制留在当前浏览器 | Go `TestAssistantToolAuthorization` 和专注、抽签工具测试；Python `test_fortune_and_focus_tools_and_utility_plan`、`test_expired_login_does_not_report_fortune_or_focus_writes` |
 | `query_class` | 成员可看班级和名单，组织者、助教可看待审核申请。非成员拒绝；角色下降后，下一次使用之前获得的工具授权也按新角色判断 | Go `TestAssistantToolAuthorization` 四角色矩阵；Python `test_class_tool_uses_the_authenticated_gateway_in_both_v7_modes` |
+| 学习教练复练 | 复评与准备复练仅查询本人记录。新建使用与普通组卷相同的预览和自动执行设置。确认时重新检查待练题目，建卷和写入复评基线在同一事务中完成。已有未交卷的复练时复用原卷。 | Python 复练预览及复评用例，Go TestPracticeCoachLifecycle（需隔离 MySQL） |

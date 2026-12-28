@@ -47,15 +47,16 @@ type assistantScheduleItem struct {
 }
 
 type assistantScheduleChanges struct {
-	Kind       string                   `json:"kind"`
-	Status     string                   `json:"status"`
-	Revision   int                      `json:"revision"`
-	Items      []assistantScheduleItem  `json:"items"`
-	Retry      []assistantScheduleItem  `json:"retry,omitempty"`
-	Creation   bool                     `json:"creation,omitempty"`
-	SingleNote bool                     `json:"singleNote,omitempty"`
-	WriteKind  string                   `json:"writeKind,omitempty"`
-	NoteWrite  *assistantNoteWriteInput `json:"noteWrite,omitempty"`
+	Kind        string                   `json:"kind"`
+	Status      string                   `json:"status"`
+	Revision    int                      `json:"revision"`
+	Items       []assistantScheduleItem  `json:"items"`
+	Retry       []assistantScheduleItem  `json:"retry,omitempty"`
+	Creation    bool                     `json:"creation,omitempty"`
+	SingleNote  bool                     `json:"singleNote,omitempty"`
+	WriteKind   string                   `json:"writeKind,omitempty"`
+	StudyAnswer string                   `json:"studyAnswer,omitempty"`
+	NoteWrite   *assistantNoteWriteInput `json:"noteWrite,omitempty"`
 }
 
 const scheduleChangesKind = "schedule"
@@ -608,6 +609,9 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			plan.Retry = nil
 		} else {
 			plan.Status, message.Content = "cancelled", "已取消"+plan.operationLabel()+"。"
+			if plan.StudyAnswer != "" {
+				message.Content = plan.StudyAnswer + "\n\n" + message.Content
+			}
 			if plan.Creation {
 				message.Content = "已取消批量创建。"
 			}
@@ -658,6 +662,9 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			}
 		}
 		message.Content = fmt.Sprintf("%s已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", plan.operationLabel(), success, failure, skipped)
+		if plan.StudyAnswer != "" {
+			message.Content = plan.StudyAnswer + "\n\n" + message.Content
+		}
 		if plan.Creation {
 			message.Content = fmt.Sprintf("创建结果已逐项回读。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
 			if noteMessage := deferredLearningNoteMessage(plan); noteMessage != "" {

@@ -528,6 +528,10 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 		answer.Content = paperPreviewMessage(answer.ScheduleChanges)
+		if reply.KeepStudyAnswer {
+			answer.ScheduleChanges.StudyAnswer = reply.Message
+			answer.Content = reply.Message + "\n\n" + answer.Content
+		}
 	} else if creation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
 		if err != nil {
@@ -588,7 +592,8 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if reply.KeepStudyAnswer && reply.Note != nil {
 		answer.Content = reply.Message + "\n\n" + answer.Content
 	}
-	if prep.autoExecute && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
+	previewOnly := len(reply.PaperWrites) > 0 && paperPreviewOnly(prep.message)
+	if prep.autoExecute && !previewOnly && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
 		changed, err := advanceScheduleChanges(ctx, tx, owner, "confirm", &answer)
 		if err != nil {
 			return nil, err

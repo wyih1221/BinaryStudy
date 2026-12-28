@@ -16,6 +16,7 @@ type assistantPaperRequest struct {
 	Operation   string `json:"operation"`
 	Key         string `json:"key,omitempty"`
 	RandomCount int    `json:"randomCount,omitempty"`
+	Coach       bool   `json:"coach,omitempty"`
 }
 
 type assistantPaperState struct {
@@ -28,6 +29,7 @@ type assistantPaperWriteTarget struct {
 	Operation string               `json:"operation"`
 	Before    *assistantPaperState `json:"before,omitempty"`
 	After     *assistantPaperState `json:"after,omitempty"`
+	Coach     bool                 `json:"coach,omitempty"`
 }
 
 func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key string) (assistantPaperState, error) {
@@ -41,6 +43,15 @@ func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key s
 	state := assistantPaperState{Paper: paper, QuestionIDs: ids}
 	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM practice_attempt WHERE user_id=? AND paper_key=?", owner, key).Scan(&state.Attempts)
 	return state, err
+}
+
+func paperPreviewOnly(message string) bool {
+	for _, phrase := range []string{"预览", "不用保存", "不保存", "不要保存", "先别保存", "无需保存", "暂不保存", "只看方案"} {
+		if strings.Contains(message, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func paperPreviewMessage(plan *assistantScheduleChanges) string {
@@ -87,7 +98,10 @@ func prepareAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, re
 	default:
 		return invalidStudy("该试卷操作不可用")
 	}
-	target := &assistantPaperWriteTarget{Operation: request.Operation}
+	if request.Coach && (request.Operation != "create" || request.RandomCount != 0) {
+		return invalidStudy("复练只能使用指定原题新建试卷")
+	}
+	target := &assistantPaperWriteTarget{Operation: request.Operation, Coach: request.Coach}
 	if request.Operation != "create" && request.RandomCount != 0 {
 		return invalidStudy("抽题数量只用于新建试卷")
 	}
@@ -257,11 +271,28 @@ func applyAssistantPaperWrite(ctx context.Context, tx *sql.Tx, owner int64, item
 			}
 			return err
 		}
+		var coach *coachTarget
+		if target.Coach {
+			snapshot, err := readCoachSnapshot(ctx, tx, owner)
+			if err != nil {
+				return err
+			}
+			coach = snapshot.Target
+			if coach == nil || !slices.Equal(coach.Questions, target.After.QuestionIDs) {
+				item.Status, item.Reason = "failed", "复练记录已更新，请重新生成。"
+				return nil
+			}
+		}
 		saved, err := insertPracticePaperWithOptions(ctx, tx, owner, p.Title, target.After.QuestionIDs, p.TimeLimitMinutes, p.Settings)
 		if err != nil {
 			return err
 		}
 		key = saved.Key
+		if coach != nil {
+			if err := saveCoachBaseline(ctx, tx, key, coach); err != nil {
+				return err
+			}
+		}
 	}
 	saved, err := readAssistantPaperState(ctx, tx, owner, key)
 	if err != nil {

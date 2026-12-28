@@ -510,6 +510,8 @@ class PaperRecoveryTest(unittest.TestCase):
                 if messages[-1]["role"] == "tool" and messages[-2]["tool_calls"][0]["function"]["name"] == "plan_practice_papers":
                     self.repair_drafts.append(json.loads(messages[-2]["tool_calls"][0]["function"]["arguments"])["operations"])
                 return actions.pop(0)
+            if "仅输出清单正文" in messages[0]["content"]:
+                return {"content": "## 七天计划\n" + "\n".join(f"第{i}天 复习栈" for i in range(1, 8))}
             self.reviews.append(json.loads(messages[-1]["content"]))
             verdict = verdicts.pop(0)
             if isinstance(verdict, Exception):
@@ -549,13 +551,30 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertNotIn("exam-2021-01", result["message"])
             return result
 
-    def test_enough_profile_candidates_do_not_require_reading_question_images(self):
+    def test_week_and_paper_have_separate_deliverables(self):
+        self.task = "根据错题生成一套试卷并给我一周复习计划"
+        for endpoint in ("stream", "run"):
+            result = self.run_case(endpoint, [self.papers(1, 1)], ["通过"])
+            self.assertTrue(result["keepStudyAnswer"])
+            self.assertIn("第7天", result["message"])
+            self.assertEqual(1, len(result["paperWrites"]))
+
+    def test_week_survives_missing_paper_profile(self):
+        self.task = "根据错题生成一套试卷并给我一周复习计划"
+        self.profile["history"] = {}
+        for endpoint in ("stream", "run"):
+            result = self.run_case(endpoint, [], [])
+            self.assertNotIn("paperWrites", result)
+            self.assertIn("没有可用", result["message"])
+            self.assertIn("第7天", result["message"])
+
+    def test_profile_candidates_do_not_block_further_queries(self):
         query = tool_call("query_questions", operation="detail", scope="official", id=self.variants[0])
         for endpoint in ("stream", "run"):
             self.task = "综合全部错题定制一套试卷"
-            result = self.run_case(endpoint, [query, self.papers(1, 1)], ["通过"], image_detail=True)
-            self.assertEqual(1, self.lookup_count)
-            self.assertEqual(["plan_practice_papers"], self.offered[0])
+            result = self.run_case(endpoint, [query, self.papers(1, 1)], ["通过"])
+            self.assertEqual(2, self.lookup_count)
+            self.assertIn("query_questions", self.offered[0])
             self.assertIn("paperWrites", result)
             self.task += "，根据题目图示选题"
             result = self.run_case(endpoint, [query, self.papers(1, 1)], [], image_detail=True)
@@ -689,15 +708,18 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertEqual(title, result["paperWrites"][0]["title"])
             self.assertIn("第1卷调整标题", str(result["processSteps"]))
 
-    def test_short_practice_does_not_turn_into_long_mistitled_papers(self):
-        self.task = "根据错题定制一套试卷"
-        proposal = {"operation": "create", "title": "链表、堆与排序专项", "questionIds": self.variants}
-        call = tool_call("plan_practice_papers", operations=[proposal])
-        paper = self.run_case("run", [call], ["通过"])["paperWrites"][0]
-        self.assertNotIn("排序", paper["title"])
-        self.assertEqual(5, len(paper["questionIds"]))
-        self.task += "，每套6题"
-        self.assertEqual(6, len(self.run_case("run", [call], ["通过"])["paperWrites"][0]["questionIds"]))
+    def test_preserve_model_lengths_and_titles(self):
+        ids = [f"q{i}" for i in range(20)]
+        for q in ids:
+            self.profile["catalog"][q] = {"subject": "数据结构", "topics": ["链表"]}
+        for n in (3, 5, 12, 20):
+            proposal = {"operation": "create", "title": "链表入门", "questionIds": ids[:n]}
+            call = tool_call("plan_practice_papers", operations=[proposal])
+            for suffix in ("", f"，每套{n}题"):
+                self.task = "根据错题定制一套试卷" + suffix
+                result = self.run_case("run", [call], ["通过"])
+                self.assertEqual([proposal], result["paperWrites"])
+                self.assertEqual([proposal], self.reviews[0]["proposal"]["paperWrites"])
 
     def test_only_requested_time_limits_reach_review_and_confirmation(self):
         def timed(qid):
@@ -713,7 +735,7 @@ class PaperRecoveryTest(unittest.TestCase):
                     self.assertEqual(minutes, review["proposal"]["paperWrites"][0].get("timeLimitMinutes"))
                 self.assertEqual(self.reviews[-1]["proposal"]["paperWrites"], result["paperWrites"])
 
-    def test_repeated_batches_keep_unique_slots_and_cover_weak_topics(self):
+    def test_repeated_batches_preserve_requested_slots(self):
         ids = [f"q{n:03d}" for n in range(80)]
         self.profile["catalog"] = {qid: {"subject": "数据结构", "topics": ["栈"]} for qid in ids}
         self.profile["catalog"][ids[-1]]["topics"] = ["队列", "缓冲区"]
@@ -730,8 +752,7 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertEqual(self.reviews[0]["proposal"]["paperWrites"], papers)
             selected = {q for p in papers for q in p["questionIds"]}
             self.assertEqual(25, len(selected))
-            if not batches:
-                self.assertIn(ids[-1], selected)
+            self.assertEqual(set(ids[:25]), selected)
             batches.extend(p["questionIds"] for p in papers)
 
     def test_recent_partial_overlap_is_allowed(self):
@@ -744,14 +765,19 @@ class PaperRecoveryTest(unittest.TestCase):
         result = self.run_case("stream", [call], ["通过"])
         self.assertEqual(ids, result["paperWrites"][0]["questionIds"])
 
-    def test_revisit_prefers_recent_wrong_original(self):
-        self.task = "帮我复习错题，定制一套试卷"
-        self.profile["recent"] = ["exam-2021-01"]
-        self.profile["recentPapers"] = [self.profile["recent"]]
-        result = self.run_case("stream", [self.papers(1, 1)], ["通过"])
+    def test_wrong_and_saved_originals_are_distinct(self):
+        saved = self.variants[0]
+        self.profile["history"][saved] = {"wrong": 0, "attempts": 1, "saved": True, "ungraded": 0}
+        self.task = "根据错题定制一套试卷，只用做错的原题"
+        valid = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "回顾", "questionIds": ["exam-2021-01"]}])
+        result = self.run_case("stream", [self.papers(1, 1), valid], ["通过"])
         self.assertEqual(["exam-2021-01"], result["paperWrites"][0]["questionIds"])
+        self.task = "根据错题本生成一套试卷，只用收录的原题"
+        result = self.run_case("run", [self.papers(1, 1)], ["通过"])
+        self.assertEqual([saved], result["paperWrites"][0]["questionIds"])
 
-    def test_reordered_old_paper_changes_even_when_every_candidate_has_been_used(self):
+    def test_reordered_old_paper_is_not_rewritten(self):
         self.task = "根据答题历史定制一套试卷"
         self.profile["catalog"].pop("exam-2021-01")
         self.profile["history"][self.variants[0]] = self.profile["history"].pop("exam-2021-01")
@@ -762,8 +788,7 @@ class PaperRecoveryTest(unittest.TestCase):
         result = self.run_case("run", [call], ["通过"])
         actual = result["paperWrites"][0]["questionIds"]
         self.assertEqual(3, len(set(actual)))
-        self.assertNotEqual(set(self.variants[:3]), set(actual))
-        self.assertIn("最近十套卷", str(result["processSteps"]))
+        self.assertEqual(self.variants[:3][::-1], actual)
 
     def test_subject_not_lost_when_all_its_proposed_questions_are_stale(self):
         self.task = "综合全部答题历史定制两套试卷"
@@ -776,7 +801,6 @@ class PaperRecoveryTest(unittest.TestCase):
             {"operation": "create", "title": "练习", "questionIds": [q]} for q in ("os", self.variants[0])])
         result = self.run_case("stream", [call], ["通过"])
         self.assertIn("os", [p["questionIds"][0] for p in result["paperWrites"]])
-        self.assertIn("1 套与历史试卷题组相同", str(result["processSteps"]))
 
     def test_ungraded_or_correct_only_data_cannot_establish_weakness(self):
         for ungraded in (0, 1):
@@ -796,15 +820,11 @@ class PaperRecoveryTest(unittest.TestCase):
             {"operation": "create", "title": "堆与排序", "questionIds": [qid]}
             for qid in ["right", "other", "untagged", self.variants[0], self.variants[0]]])
         for endpoint in ("run", "stream"):
-            result = self.run_case(endpoint, [call], ["通过"])
-            papers = result["paperWrites"]
-            self.assertEqual(papers, self.reviews[0]["proposal"]["paperWrites"])
-            selected = {p["questionIds"][0] for p in papers}
-            self.assertEqual(5, len(selected))
-            self.assertIn(self.variants[0], selected)
-            self.assertIn("exam-2021-01", selected)
-            self.assertTrue(all("链表" in p["title"] and "堆" not in p["title"] for p in papers))
-            self.assertIn("跨卷", str(result["processSteps"]))
+            result = self.run_case(endpoint, [call, self.papers(1)], ["需修正", "通过"])
+            self.assertIn("other", self.reviews[0]["selected"])
+            self.assertEqual([self.variants[0]], self.reviews[0]["duplicateQuestionIds"])
+            self.assertEqual(self.reviews[1]["proposal"]["paperWrites"], result["paperWrites"])
+            self.assertNotIn("other", self.reviews[1]["selected"])
 
     def test_deliberately_requested_originals_are_not_replaced(self):
         self.task = "综合答题历史与错题记录，定制一套试卷，只用做错的原题，命名为回顾"
@@ -821,20 +841,21 @@ class PaperRecoveryTest(unittest.TestCase):
         self.profile["catalog"]["other"] = {"subject": "数据结构", "topics": ["堆"]}
         operations = [{"operation": "create", "title": "练习", "questionIds": ids} for ids in [
             self.variants[:2], [self.variants[2], "other"]]]
-        result = self.run_case("stream", [tool_call("plan_practice_papers", operations=operations)], ["通过"])
-        self.assertNotIn("other", self.reviews[0]["selected"])
-        self.assertEqual(1, len(self.reviews[0]["duplicateQuestionIds"]))
-        self.assertIn("跨卷复用 1 题", str(result["processSteps"]))
+        fixed = [operations[0], {**operations[1], "questionIds": [self.variants[2], self.variants[0]]}]
+        result = self.run_case("stream", [tool_call("plan_practice_papers", operations=op)
+                                         for op in (operations, fixed)], ["需修正", "通过"])
+        self.assertNotIn("other", self.reviews[1]["selected"])
+        self.assertEqual(1, len(self.reviews[1]["duplicateQuestionIds"]))
+        self.assertEqual(fixed, result["paperWrites"])
 
-    def test_all_history_balances_missing_subjects_without_overriding_focus(self):
+    def test_all_history_provides_missing_subjects_without_overriding_focus(self):
         self.profile["history"]["missed"] = {"attempts": 1, "wrong": 1, "saved": False, "ungraded": 0}
         for key in ("missed", "fresh"):
             self.profile["catalog"][key] = {"subject": "操作系统", "topics": ["进程状态"]}
         result = self.run_case("stream", [self.papers(1)], ["通过"])
         ids = [q for paper in result["paperWrites"] for q in paper["questionIds"]]
-        self.assertIn("missed", ids)
-        self.assertNotIn("fresh", ids)
-        self.assertIn("操作系统", str(result["processSteps"]))
+        self.assertNotIn("missed", ids)
+        self.assertIn("操作系统", str(self.reviews[0]["profile"]))
         self.task = "综合全部错题记录定制5套数据结构试卷"
         result = self.run_case("stream", [self.papers(1)], ["通过"])
         self.assertNotIn("操作系统", str(result["paperWrites"]))
@@ -936,6 +957,65 @@ class StreamTest(unittest.TestCase):
             "activity": {"date": "2026-12-15"},
             "noteAccess": {"port": 12345, "token": "a" * 64},
         }
+
+    def test_consultations_offer_only_reads(self):
+        import main
+        for text in ("根据错题生成试卷可以吗？", "不用保存，只想看看根据错题生成试卷会是什么样"):
+            body = main.RunInput.model_validate({**self.input, "message": text})
+            self.assertFalse(main.personal_papers(text))
+            state = dict(write_input=body, has_activity=False, saved_note_ids=set(), note_access=body.note_access)
+            tools, _ = main._build_tools_and_force(state)
+            self.assertTrue(tools)
+            self.assertTrue(all(t["function"]["name"] in main.READ_ONLY_BATCH_TOOLS for t in tools))
+            self.assertIsNone(main.required_step({**state, "paper_profile": {}}))
+
+    def test_counts_follow_current_request(self):
+        import main
+        self.assertEqual(1, main.requested_number("参考之前的三套试卷，按错题再生成一套试卷", r"(?:套|份)"))
+        self.assertIn("12 道", main.check_answer("出十二道例题", "例题1\n例题2")[0])
+        self.assertIsNone(main.requested_number("生成三至五套", "套"))
+        for text, count in (("每套十二道题", 12), ("每套二十题", 20), ("共二十一题", 21)):
+            body = main.RunInput.model_validate({**self.input, "message": text})
+            paper = {"operation": "create", "title": "练习", "questionIds": ["a"]}
+            self.assertIn(str(count), main.paper_checks({"write_input": body}, [paper]))
+
+    def test_study_note_excludes_appendix_and_rejects_duplicates(self):
+        from main import study_sections
+        section = "## 复习笔记\n甲\n### 细节\n乙\n"
+        self.assertEqual("甲\n### 细节\n乙", study_sections(section + "## 附录\n丙")["复习笔记"].strip())
+        self.assertFalse(study_sections(section * 2)["复习笔记"])
+
+    def test_reference_images_merge_before_deduplication(self):
+        from main import RunInput, select_history
+        refs = [dict(kind="file", title="题图", contextImages=[
+            dict(name=name, dataUrl="data:image/png;base64," + data)])
+            for name, data in (("A", "YQ=="), ("B", "Yg=="), ("A", "YQ=="))]
+        body = RunInput.model_validate({**self.input, "references": refs})
+        select_history(body)
+        self.assertEqual(["A", "B"], [im.name for im in body.images])
+
+    def test_output_editor_never_appends_fallback_to_partial_text(self):
+        import main
+        async def editor(*args, **kwargs):
+            yield "delta", "前半"
+            raise HTTPException(502)
+        async def run():
+            model = main.OutputModel(model="m", baseUrl="http://localhost", contextWindow=8192, maxOutputTokens=1024)
+            return [e async for e in main.delegate_output_stream(model, "test", "完整原稿")]
+        with patch("main.complete_stream", editor):
+            self.assertEqual([("fallback", "完整原稿")], asyncio.run(run()))
+
+    def test_truncated_normal_answer_is_marked_on_both_routes(self):
+        reply = {"content": "未完", "truncated": True}
+        async def stream(*args, **kwargs):
+            yield "delta", reply["content"]
+            yield "message", reply
+        with patch("main.complete", AsyncMock(return_value=reply)), patch("main.complete_stream", stream):
+            result = self.client.post("/v7/run", json=self.input).json()
+            events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+        self.assertIn("上限", result["message"])
+        self.assertEqual(result["message"], events[-1][1]["message"])
+        self.assertEqual(result["message"], "".join(e["content"] for k, e in events if k == "delta"))
 
     def test_orchestration_only_sends_the_draft_to_the_output_model(self):
         draft = "这是一段用于核对编排模式的说明。" * 40
@@ -1040,10 +1120,14 @@ class StreamTest(unittest.TestCase):
                 self.assertIn("栈", reply["message"])
                 self.assertIn("先进后出", reply["message"])
                 self.assertNotIn("notePlan", reply)
-            for text in ("帮我清空草稿箱", "把草稿全部清除", "清除"):
+            for text in ("帮我清空草稿箱", "把草稿全部清除"):
                 self.input["message"] = text
                 reply = parse_sse(self.client.post("/v6/stream", json=self.input).text)[-1][1]
                 self.assertEqual(reply["notePlan"], {"action": "delete", "scope": "draft", "query": "", "ids": []})
+            for text in ("清除", "删除草稿？", "清空草稿箱？", "删除草稿"):
+                self.input["message"] = text
+                self.assertNotIn("notePlan", self.client.post("/v7/run", json=self.input).json())
+            self.input["message"] = "清空草稿箱"
             self.input["draft"] = json.dumps({"source": "local-drafts", "count": 0, "items": []})
             reply = self.client.post("/v6/run", json=self.input).json()
             self.assertIn("空的", reply["message"])
@@ -1397,22 +1481,19 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("done", event)
         self.assertEqual(note["body"], result["note"]["body"])
 
-    def test_coach_stream_waits_for_created_paper(self):
+    def test_coach_create_uses_paper_preview(self):
         self.input["message"] = "根据最近错题生成复练"
         evidence = {"subject": "操作系统", "topic": "内存管理", "attempted": 3, "missed": 2,
                     "questions": ["exam-2018-27", "exam-2021-28"]}
-        saved = {**evidence, "paperKey": "mine-42", "reviewed": False}
-        with patch("main.gateway_data", side_effect=[
-            {"latest": None, "target": evidence},
-            {"latest": saved, "target": None},
-        ]) as gateway:
-            response = self.client.post("/v7/stream", json=self.input)
-        self.assertEqual([{"operation": "inspect"}, {"operation": "create"}],
-                         [call.args[-1] for call in gateway.await_args_list])
-        event, result = parse_sse(response.text)[-1]
-        self.assertEqual("done", event)
-        self.assertIn("/practice/papers/mine-42", result["message"])
-        self.assertIn("做过 3 道", result["message"])
+        for endpoint, prefix in (("stream", ""), ("run", "请")):
+            self.input["message"] = prefix + "根据最近错题生成复练"
+            with patch("main.gateway_data", return_value={"latest": None, "target": evidence}) as gateway:
+                response = self.client.post("/v7/" + endpoint, json=self.input)
+            gateway.assert_awaited_once()
+            self.assertEqual({"operation": "inspect"}, gateway.await_args.args[-1])
+            result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
+            self.assertTrue(result["paperWrites"][0]["coach"])
+            self.assertEqual(evidence["questions"], result["paperWrites"][0]["questionIds"])
 
     def test_coach_review_uses_real_score_and_next_topic_without_creating(self):
         self.input["message"] = "复评复练结果"
@@ -1432,10 +1513,7 @@ class StreamTest(unittest.TestCase):
             response = self.client.post("/v7/stream", json=self.input)
         gateway.assert_awaited_once()
         self.assertIn("暂未找到", parse_sse(response.text)[-1][1]["message"])
-        with patch("main.gateway_data", side_effect=[
-            {"latest": None, "target": {"missed": 1}},
-            HTTPException(502, "工具暂时不可用"),
-        ]):
+        with patch("main.gateway_data", side_effect=HTTPException(502, "工具暂时不可用")):
             response = self.client.post("/v7/stream", json=self.input)
         self.assertEqual("error", parse_sse(response.text)[-1][0])
 

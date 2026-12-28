@@ -77,17 +77,7 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	if err != nil {
 		return nil, err
 	}
-	paperID, ok := personalPracticePaperID(paper.Key)
-	if !ok {
-		return nil, fmt.Errorf("invalid coach paper key %q", paper.Key)
-	}
-	baseline, err := json.Marshal(target.Questions)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO assistant_practice_coach
-		(paper_id,subject,topic,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
-		paperID, target.Subject, target.Topic, baseline, target.Missed, target.Attempted); err != nil {
+	if err := saveCoachBaseline(ctx, tx, paper.Key, target); err != nil {
 		return nil, err
 	}
 	saved, err := readAssistantPaperState(ctx, tx, grant.owner, paper.Key)
@@ -107,6 +97,21 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 		Latest:   &coachPractice{coachTarget: *target, PaperKey: paper.Key},
 		Previous: snapshot.Latest,
 	}, nil
+}
+
+func saveCoachBaseline(ctx context.Context, tx *sql.Tx, key string, target *coachTarget) error {
+	paperID, ok := personalPracticePaperID(key)
+	if !ok {
+		return fmt.Errorf("invalid coach paper key %q", key)
+	}
+	baseline, err := json.Marshal(target.Questions)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO assistant_practice_coach
+		(paper_id,subject,topic,baseline_question_ids,missed_count,attempted_count) VALUES (?,?,?,?,?,?)`,
+		paperID, target.Subject, target.Topic, baseline, target.Missed, target.Attempted)
+	return err
 }
 
 func readCoachSnapshot(ctx context.Context, tx *sql.Tx, owner int64) (coachSnapshot, error) {
