@@ -536,13 +536,18 @@ class PaperRecoveryTest(unittest.TestCase):
             self.lookup_count = gateway.call_count
             self.assertEqual(200, response.status_code)
             self.assertEqual({"operation": "paper_profile"}, gateway.call_args_list[0].args[2])
-            self.assertNotIn("exam-2021-01", response.text)
             if endpoint == "stream":
                 self.events = parse_sse(response.text)
                 event, result = self.events[-1]
                 self.assertEqual("done", event, result)
-                return result
-            return response.json()
+                for kind, step in self.events:
+                    if kind == "process":
+                        self.assertNotIn("exam-2021-01", str(step))
+            else:
+                result = response.json()
+            self.assertNotIn("exam-2021-01", str(result.get("processSteps")))
+            self.assertNotIn("exam-2021-01", result["message"])
+            return result
 
     def test_enough_profile_candidates_do_not_require_reading_question_images(self):
         query = tool_call("query_questions", operation="detail", scope="official", id=self.variants[0])
@@ -639,7 +644,7 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertEqual(2, len(self.reviews))
             selected = result["paperWrites"][0]["questionIds"]
             self.assertNotIn(self.variants[0], selected)
-            self.assertNotIn(self.variants[1], selected)
+            self.assertIn(self.variants[1], selected)
             self.assertEqual(selected, self.reviews[1]["proposal"]["paperWrites"][0]["questionIds"])
             self.assertIn("换题", str(result["processSteps"]))
 
@@ -708,14 +713,13 @@ class PaperRecoveryTest(unittest.TestCase):
                     self.assertEqual(minutes, review["proposal"]["paperWrites"][0].get("timeLimitMinutes"))
                 self.assertEqual(self.reviews[-1]["proposal"]["paperWrites"], result["paperWrites"])
 
-    def test_rotate_weak_questions_across_ten_batches(self):
-        ids = [f"q{n:03d}" for n in range(229)]
+    def test_repeated_batches_keep_unique_slots_and_cover_weak_topics(self):
+        ids = [f"q{n:03d}" for n in range(80)]
         self.profile["catalog"] = {qid: {"subject": "数据结构", "topics": ["栈"]} for qid in ids}
         self.profile["catalog"][ids[-1]]["topics"] = ["队列", "缓冲区"]
         self.profile["history"] = {qid: {"wrong": 1, "attempts": 1, "saved": True, "ungraded": 0}
                                    for qid in (ids[0], ids[-1])}
         batches = []
-        groups = set()
         for _ in range(10):
             self.profile["recentPapers"] = list(reversed(batches))
             self.profile["recent"] = [q for p in batches[-10:] for q in p]
@@ -726,14 +730,26 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertEqual(self.reviews[0]["proposal"]["paperWrites"], papers)
             selected = {q for p in papers for q in p["questionIds"]}
             self.assertEqual(25, len(selected))
-            self.assertTrue(selected.isdisjoint(self.profile["recent"]))
-            for paper in papers:
-                group = frozenset(paper["questionIds"])
-                self.assertNotIn(group, groups)
-                groups.add(group)
-                batches.append(paper["questionIds"])
-        self.assertEqual(set(ids), set().union(*groups))
-        self.assertIn(ids[-1], {q for p in batches[:10] for q in p})
+            if not batches:
+                self.assertIn(ids[-1], selected)
+            batches.extend(p["questionIds"] for p in papers)
+
+    def test_recent_partial_overlap_is_allowed(self):
+        self.task = "根据我的错题定制一套试卷"
+        self.profile["recentPapers"] = [self.variants[:2]]
+        self.profile["recent"] = self.variants[:2]
+        ids = self.variants[1:4]
+        call = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "链表", "questionIds": ids}])
+        result = self.run_case("stream", [call], ["通过"])
+        self.assertEqual(ids, result["paperWrites"][0]["questionIds"])
+
+    def test_revisit_prefers_recent_wrong_original(self):
+        self.task = "帮我复习错题，定制一套试卷"
+        self.profile["recent"] = ["exam-2021-01"]
+        self.profile["recentPapers"] = [self.profile["recent"]]
+        result = self.run_case("stream", [self.papers(1, 1)], ["通过"])
+        self.assertEqual(["exam-2021-01"], result["paperWrites"][0]["questionIds"])
 
     def test_reordered_old_paper_changes_even_when_every_candidate_has_been_used(self):
         self.task = "根据答题历史定制一套试卷"
@@ -759,7 +775,7 @@ class PaperRecoveryTest(unittest.TestCase):
         call = tool_call("plan_practice_papers", operations=[
             {"operation": "create", "title": "练习", "questionIds": [q]} for q in ("os", self.variants[0])])
         result = self.run_case("stream", [call], ["通过"])
-        self.assertEqual(["variant", self.variants[0]], [p["questionIds"][0] for p in result["paperWrites"]])
+        self.assertIn("os", [p["questionIds"][0] for p in result["paperWrites"]])
         self.assertIn("1 套与历史试卷题组相同", str(result["processSteps"]))
 
     def test_ungraded_or_correct_only_data_cannot_establish_weakness(self):
@@ -783,7 +799,10 @@ class PaperRecoveryTest(unittest.TestCase):
             result = self.run_case(endpoint, [call], ["通过"])
             papers = result["paperWrites"]
             self.assertEqual(papers, self.reviews[0]["proposal"]["paperWrites"])
-            self.assertEqual(set(self.variants[1:]), {p["questionIds"][0] for p in papers})
+            selected = {p["questionIds"][0] for p in papers}
+            self.assertEqual(5, len(selected))
+            self.assertIn(self.variants[0], selected)
+            self.assertIn("exam-2021-01", selected)
             self.assertTrue(all("链表" in p["title"] and "堆" not in p["title"] for p in papers))
             self.assertIn("跨卷", str(result["processSteps"]))
 
@@ -813,8 +832,8 @@ class PaperRecoveryTest(unittest.TestCase):
             self.profile["catalog"][key] = {"subject": "操作系统", "topics": ["进程状态"]}
         result = self.run_case("stream", [self.papers(1)], ["通过"])
         ids = [q for paper in result["paperWrites"] for q in paper["questionIds"]]
-        self.assertIn("fresh", ids)
-        self.assertNotIn("missed", ids)
+        self.assertIn("missed", ids)
+        self.assertNotIn("fresh", ids)
         self.assertIn("操作系统", str(result["processSteps"]))
         self.task = "综合全部错题记录定制5套数据结构试卷"
         result = self.run_case("stream", [self.papers(1)], ["通过"])

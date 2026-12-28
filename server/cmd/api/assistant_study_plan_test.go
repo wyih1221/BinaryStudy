@@ -204,8 +204,34 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 		if err := db.QueryRow("SELECT meta FROM assistant_message WHERE id=?", answer.ID).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(raw, &meta); err != nil || !slices.Equal(meta.ProcessSteps, reply.ProcessSteps) {
+		if err := json.Unmarshal(raw, &meta); err != nil || len(meta.ProcessSteps) != 0 {
 			t.Fatalf("process history: %+v %v", meta.ProcessSteps, err)
 		}
+	}
+}
+
+func TestPublicAssistantProgress(t *testing.T) {
+	steps := []assistantProcessStep{
+		{Kind: "phase", Tool: "selection", Label: "替换近期用过的 14 题"},
+		{Kind: "phase", Tool: "write", Status: "warning"},
+		{Kind: "phase", Tool: "repair", Status: "done"},
+		{Kind: "tool", Tool: "query_schedule"},
+		{Kind: "phase", Tool: "write", Status: "blocked"},
+	}
+	if got := publicProcessSteps(steps); !slices.Equal(got, steps[3:]) {
+		t.Fatal(got)
+	}
+	plan := &assistantScheduleChanges{}
+	for i := 0; i < 5; i++ {
+		plan.Items = append(plan.Items, assistantScheduleItem{PaperTarget: &assistantPaperWriteTarget{
+			Operation: "create", After: &assistantPaperState{QuestionIDs: make([]string, 5)},
+		}})
+	}
+	if got := paperPreviewMessage(plan); got != "已为你准备了 5 套练习，共 25 题。确认后即可保存。" {
+		t.Fatal(got)
+	}
+	plan.Items[0].Status = "failed"
+	if strings.Contains(paperPreviewMessage(plan), "25") {
+		t.Fatal("counted failed paper")
 	}
 }

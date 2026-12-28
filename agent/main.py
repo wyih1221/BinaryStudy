@@ -3455,7 +3455,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             process_steps_log = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
             review = is_v7 and (bool(plan) or needs_review(body))
             if review:
-                yield sse_event("status", {"text": "正在准备回答，交付前将核对内容"})
+                yield sse_event("status", {"text": "正在整理回答"})
             if plan:
                 yield sse_event("process", process_steps_log[0])
             prompt = f"{NOTE_SYSTEM_PROMPT}\n当前日期：{body.activity.get('date', '')}"
@@ -3526,13 +3526,13 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 recovery = state.get("recovery")
                 required = required_step(state)
                 if state.get("redirect"):
-                    yield sse_event("status", {"text": "正在重新规划并补齐操作"})
+                    yield sse_event("status", {"text": "正在准备操作"})
                 elif recovery:
-                    yield sse_event("status", {"text": "正在补查资料" if recovery["reads"] else "正在修正方案"})
+                    yield sse_event("status", {"text": "正在补查资料" if recovery["reads"] else "正在整理内容"})
                 generation_start = time.monotonic()
                 drafting = "paper_profile" in state and required == "plan_practice_papers"
                 if drafting:
-                    label = "正在修正组卷方案" if recovery else "正在按薄弱知识点选题"
+                    label = "正在筛选相关题目"
                     yield sse_event("process", phase("paper_draft", label, status="running"))
                 title_parser = TitleTagStreamParser(body.need_title)
                 step_reasoning_parts: list[str] = []
@@ -3646,7 +3646,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         suggestions, content = extract_suggestions_tag(content)
                     if review:
                         if can_delegate_turn and should_delegate_output(body.output_model, content):
-                            yield sse_event("status", {"text": "输出模型正在整理回答"})
+                            yield sse_event("status", {"text": "正在整理回答"})
                             content = await delegate_output(body.output_model, output_key, content)
                         if not has_action(state):
                             process_steps_log.append(phase("draft", "已生成待审回答", generation_start))
@@ -3663,7 +3663,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                             yield sse_event("process", process_steps_log[-1])
                     elif not planner_streamed:
                         if should_delegate_output(body.output_model, content):
-                            yield sse_event("status", {"text": "输出模型正在整理回答"})
+                            yield sse_event("status", {"text": "正在整理回答"})
                             async for ev_kind, ev_val in delegate_output_stream(body.output_model, output_key, content):
                                 if ev_kind == "delta":
                                     yield sse_event("delta", {"content": ev_val})
@@ -3735,7 +3735,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     if not preview_complete:
                         preview_complete = True
                         call_id, name, label = step_labels[0]
-                        entry = {"kind": "tool", "tool": name, "status": "done", "label": "已核对组卷参数",
+                        entry = {"kind": "tool", "tool": name, "status": "done", "label": "已整理试卷内容",
                                  "durationMs": state["tool_times"][call_id]}
                         tool_steps_log.append({"tool": name, "label": label, "durationMs": entry["durationMs"]})
                         process_steps_log.append(entry)

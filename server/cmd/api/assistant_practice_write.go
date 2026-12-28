@@ -43,6 +43,18 @@ func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key s
 	return state, err
 }
 
+func paperPreviewMessage(plan *assistantScheduleChanges) string {
+	total := 0
+	for _, item := range plan.Items {
+		target := item.PaperTarget
+		if item.Status == "failed" || target == nil || target.Operation != "create" || target.After == nil {
+			return "请核对试卷改动和各项状态，确认后才会执行。"
+		}
+		total += len(target.After.QuestionIDs)
+	}
+	return fmt.Sprintf("已为你准备了 %d 套练习，共 %d 题。确认后即可保存。", len(plan.Items), total)
+}
+
 func previewAssistantPaperWrites(ctx context.Context, tx *sql.Tx, owner int64, requests []assistantPaperRequest) (*assistantScheduleChanges, error) {
 	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending", WriteKind: "papers"}
 	seen := make(map[string]bool)

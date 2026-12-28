@@ -44,6 +44,28 @@ type assistantProcessStep struct {
 	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
+// Keep internal review and repair events out of both live and saved conversations.
+func (step assistantProcessStep) visible() bool {
+	if step.Kind != "phase" || step.Status == "blocked" {
+		return true
+	}
+	switch step.Tool {
+	case "draft", "evidence", "review", "repair", "recheck", "write", "selection", "replan", "scope", "research":
+		return false
+	}
+	return step.Status != "warning"
+}
+
+func publicProcessSteps(steps []assistantProcessStep) []assistantProcessStep {
+	var result []assistantProcessStep
+	for _, step := range steps {
+		if step.visible() {
+			result = append(result, step)
+		}
+	}
+	return result
+}
+
 type assistantReference struct {
 	ContextImages []assistantImage `json:"contextImages,omitempty"`
 	Kind          string           `json:"kind"`
@@ -171,7 +193,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 				message.Reasoning = meta.Reasoning
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
-				message.ProcessSteps = meta.ProcessSteps
+				message.ProcessSteps = publicProcessSteps(meta.ProcessSteps)
 				message.CreatedAt = meta.CreatedAt
 				message.Suggestions = meta.Suggestions
 				message.References = meta.References
@@ -473,7 +495,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		Reasoning:    reply.Reasoning,
 		ReasoningMs:  reply.ReasoningMs,
 		ToolSteps:    reply.ToolSteps,
-		ProcessSteps: reply.ProcessSteps,
+		ProcessSteps: publicProcessSteps(reply.ProcessSteps),
 		CreatedAt:    nowISO,
 		Suggestions:  reply.Suggestions,
 	}
@@ -505,7 +527,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		if err != nil {
 			return nil, err
 		}
-		answer.Content = "请核对试卷、题目和设置，确认后才会执行。"
+		answer.Content = paperPreviewMessage(answer.ScheduleChanges)
 	} else if creation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
 		if err != nil {

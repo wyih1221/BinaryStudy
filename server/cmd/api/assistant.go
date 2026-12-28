@@ -598,7 +598,17 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				continue
 			}
 			switch eventName {
-			case "status", "process", "delta", "reasoning", "reasoning_end":
+			case "process":
+				var step assistantProcessStep
+				if json.Unmarshal(eventData, &step) != nil {
+					continue
+				}
+				if step.visible() {
+					writeSSE(eventName, eventData)
+				} else if step.Status == "running" && step.Tool == "write" {
+					writeSSE("status", []byte(`{"text":"正在检查试卷内容"}`))
+				}
+			case "status", "delta", "reasoning", "reasoning_end":
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {

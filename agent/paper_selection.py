@@ -73,28 +73,22 @@ def refine_papers(profile, papers, task, *, previous=()):
                 shortened.append(str(i))
                 paper["questionIds"] = paper["questionIds"][:5]
     proposed = Counter(q for p in papers for q in p["questionIds"])
-    # Avoid undoing a correction when the proposed replacement itself is too recent.
     removed = {q for p in previous if p.get("questionIds") for q in p["questionIds"]} - proposed.keys()
+    revisit = bool(re.search(r"(?:复习|重做|回顾|巩固|复练)(?:我的|这些|历史|之前的)?错题|错题(?:复习|重做|回顾|巩固|复练)", task))
+    originals = {q for q, row in history.items() if row["wrong"] or row["saved"]} & matches.keys()
 
-    # Keep all equally fresh candidates eligible. Widen to the oldest used papers
-    # only when there are too few unseen questions for the whole batch.
-    def recency(q):
-        return q in recent, last_used.get(q, 0)
+    def priority(q):
+        row = history.get(q)
+        graded = row["attempts"] - row["ungraded"] if row else 0
+        error_rate = row["wrong"] / graded if graded else 0
+        return (revisit and q not in originals, -max(matches[q].values()), -error_rate,
+                q in recent, last_used.get(q, 0), q in history)
 
-    ages = sorted(map(recency, matches))
-    cutoff = ages[min(proposed.total(), len(ages)) - 1]
-    preferred = {q for q in matches if recency(q) <= cutoff}
     topics = {q: {(catalog[q]["subject"], t) for t in matches[q]} for q in matches}
     missing = set()
     neglected = set()
     if len(papers) > 1 and re.search(r"全部|综合|全面", task):
-        missing = {catalog[q]["subject"] for q in matches if q not in recent}
-        # A stale proposal can be replaced. Reserve a candidate for each otherwise
-        # absent subject, even if its oldest available variant is slightly newer.
-        for subject in missing - {catalog[q]["subject"] for q in preferred}:
-            available = (q for q in matches if catalog[q]["subject"] == subject)
-            preferred.add(min(available, key=lambda q: (recency(q), q in history, q)))
-        missing.difference_update(catalog[q]["subject"] for q in proposed if q in preferred)
+        missing = {catalog[q]["subject"] for q in matches} - {catalog[q]["subject"] for q in proposed if q in matches}
         neglected = set().union(*topics.values())
         for q in last_used.keys() | recent | proposed.keys():
             if q in topics:
@@ -116,11 +110,11 @@ def refine_papers(profile, papers, task, *, previous=()):
                 reason = "缺少弱项依据"
             elif qid in used:
                 reason = "跨卷重复"
-            elif last and frozenset(ids) in prior_sets:
+            elif revisit and qid not in originals and originals - used - set(ids):
+                reason = "未优先复习错题"
+            elif last and not revisit and len(ids) > 1 and frozenset(ids) in prior_sets:
                 reason = "整卷重复"
-            elif qid not in preferred:
-                reason = "近期用过"
-            elif (missing or neglected) and redundant:
+            elif (missing or neglected) and redundant and not (revisit and qid in originals):
                 reason = "考点重复"
             else:
                 reason = None
@@ -128,15 +122,16 @@ def refine_papers(profile, papers, task, *, previous=()):
                 def rank(candidate):
                     subject = catalog[candidate]["subject"]
                     duplicate = last and frozenset([*ids[:j], candidate]) in prior_sets
-                    return (candidate in recent, subject not in missing, duplicate, candidate in removed,
-                            candidate not in preferred, not (topics[candidate] & neglected),
-                            last_used.get(candidate, 0), candidate in proposed, subject != catalog[qid]["subject"],
-                            not (topics[candidate] & topics.get(qid, set())), candidate in history,
-                            min(coverage[key] for key in topics[candidate]), -max(matches[candidate].values()), candidate)
+                    return (candidate in removed, subject not in missing,
+                            not (topics[candidate] & neglected), subject != catalog[qid]["subject"],
+                            not (topics[candidate] & topics.get(qid, set())), duplicate and not revisit, priority(candidate),
+                            candidate in proposed, min(coverage[key] for key in topics[candidate]), candidate)
 
                 candidates = matches.keys() - used - set(ids[j + 1:])
                 if not candidates and qid not in matches:
                     candidates = matches.keys() - set(ids)
+                if reason == "未优先复习错题":
+                    candidates &= originals - set(ids)
                 if candidates:
                     ids[j] = min(candidates, key=rank)
                     if ids[j] != qid:
