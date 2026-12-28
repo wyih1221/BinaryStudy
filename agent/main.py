@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import date as dt_date, timedelta
 import json
@@ -1690,6 +1691,9 @@ async def load_paper_profile(state: RunState) -> str | None:
         return data["error"]
     history, catalog = data["history"], data["catalog"]
     recent = set(data.get("recent", []))
+    prior = data.get("recentPapers", [])
+    # Oldest first. A later appearance of a question replaces its earlier position.
+    last_used = {q: i for i, ids in enumerate(reversed(prior), 1) for q in ids}
     if not history:
         return "当前没有可用的答题历史或错题。要按指定科目和难度组卷吗？"
     topics = {}
@@ -1707,7 +1711,7 @@ async def load_paper_profile(state: RunState) -> str | None:
     if not topics:
         return "已有记录无法关联当前题库。请指定希望练习的知识点。"
     matches = {}
-    for qid in sorted(catalog, key=lambda k: (k in recent, k in history, k)):
+    for qid in sorted(catalog, key=lambda k: (k in recent, last_used.get(k, 0), k in history, k)):
         q = catalog[qid]
         for topic in q["topics"]:
             group = topics.get((q["subject"], topic))
@@ -1733,13 +1737,14 @@ async def load_paper_profile(state: RunState) -> str | None:
     # When the profile already contains enough examples, no illustrated question details are required.
     profile_only = by_topic and count is not None and len(samples) >= count * 5 and not re.search(r"每[套卷份]|题量|道题", body.message)
     state["paper_profile"] = {"catalog": catalog, "summary": summary, "history": history,
+                              "last_used": last_used, "prior_sets": {frozenset(ids) for ids in prior},
                               "recent": recent, "matches": matches, "by_topic": by_topic, "profile_only": profile_only}
     if body.thinking_effort == "auto":
         state["thinking_effort"] = "low"
     prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, _prompt_sections["PAPER_DRAFT"])
     prompt = prompt.replace(TITLE_PROMPT_SUFFIX, "")
     state["messages"][0] = {**state["messages"][0], "content": prompt +
-        "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时按每套约 5 道短练习设计，优先直接一次提交全部试卷，只传 operation、title、questionIds，不要输出选题过程。候选不足时查询官方题库。\n"
+        "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时按每套约 5 道短练习设计，未要求计时则不限时。优先一次提交全部试卷，只传 operation、title、questionIds 和用户明确要求的设置，不要输出选题过程。候选不足时查询官方题库。\n"
         + json.dumps(summary, ensure_ascii=False, separators=(",", ":"))}
     return None
 
@@ -1781,9 +1786,12 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
         summary = profile["summary"]
         payload["profile"] = {**summary, "分组字段": "科目、知识点、作答次数、错误次数、未判分次数、错题本题数",
                               "分组": [g[:6] for g in summary["分组"]]}
+        counts = Counter(q for paper in proposal["paperWrites"] for q in paper["questionIds"])
+        payload["duplicateQuestionIds"] = [q for q, count in counts.items() if count > 1]
         payload["selected"] = {
-            qid: {**profile["catalog"][qid], "history": profile["history"].get(qid)}
-            for paper in proposal["paperWrites"] for qid in paper["questionIds"]
+            q: {**profile["catalog"][q], "history": profile["history"].get(q),
+                "weakTopics": list(profile["matches"].get(q, {}))}
+            for q in counts
         }
     content = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     messages = [{"role": "system", "content": _prompt_sections["WRITE_REVIEW"]},
@@ -2167,16 +2175,15 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
         if papers and (issue := paper_checks(state, papers)):
             return request_repair(state, message, calls, steps, proposal, issue, started)
         if papers and "paper_profile" in state:
+            previous = json.loads(recovery["seen"][-1])["paperWrites"] if recovery else []
             adjustments = refine_papers(state["paper_profile"], papers, state["write_input"].message,
-                                        repairing=bool(recovery))
+                                        previous=previous)
             fixed = [frozenset(p["questionIds"]) for p in papers
                      if p.get("randomCount") is None or p["randomCount"] == len(p["questionIds"])]
             if len(set(fixed)) != len(fixed):
                 return request_repair(state, message, calls, steps, proposal, "多套试卷选题完全相同，请区分训练重点。", started)
-            if recovery:
-                previous = json.loads(recovery["seen"][-1])["paperWrites"]
-                if changes := paper_changes(previous, papers):
-                    progress(phase("repair", changes))
+            if previous and (changes := paper_changes(previous, papers)):
+                progress(phase("repair", changes))
             if adjustments:
                 progress(phase("selection", adjustments))
         if recovery and recovery["log"][-1]["tool"] != "research":

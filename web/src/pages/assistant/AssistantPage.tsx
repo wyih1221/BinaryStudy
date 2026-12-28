@@ -206,6 +206,22 @@ function finalizeToolSteps(steps: ToolStep[], now = performance.now()): ToolStep
   )
 }
 
+function processStatusText(step: Pick<ProcessEntry, 'tool' | 'status'> & { label: string }) {
+  if (step.status === 'running' || step.status === 'blocked') return step.label
+  if (step.status === 'warning') return step.label.split(' · ', 1)[0]
+  switch (step.tool) {
+    case 'profile':
+    case 'paper_draft':
+    case 'plan_practice_papers':
+    case 'write':
+    case 'research':
+      return step.label
+    case 'selection': return '已核对选题'
+    case 'repair': return '已调整方案，等待复查'
+    default: return '正在准备回复'
+  }
+}
+
 function finalizeProcessEntries(entries: ProcessEntry[], now = performance.now(), reasoningMs?: number): ProcessEntry[] {
   return entries.map((entry) => {
     if (entry.kind === 'tool' && entry.status === 'running') {
@@ -853,7 +869,7 @@ export function AssistantPage() {
             const next = [...entries, { ...step, id: replaces ? last.id : `phase-${entries.length}`, startedAt: now }]
             streamProcessEntriesRef.current = next
             setStreamProcessEntries(next)
-            setStreamStatus(step.status === 'running' ? step.label : '正在准备回复')
+            setStreamStatus(processStatusText(step))
           },
           onStatus(text, tool) {
             setStreamStatus(text)

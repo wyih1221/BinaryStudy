@@ -19,9 +19,10 @@ type profileQuestion struct {
 }
 
 type assistantPaperProfile struct {
-	History map[string]*paperHistory    `json:"history"`
-	Catalog map[string]*profileQuestion `json:"catalog"`
-	Recent  []string                    `json:"recent,omitempty"`
+	History      map[string]*paperHistory    `json:"history"`
+	Catalog      map[string]*profileQuestion `json:"catalog"`
+	Recent       []string                    `json:"recent,omitempty"`
+	RecentPapers [][]string                  `json:"recentPapers,omitempty"`
 }
 
 // Count every visible practice attempt once, before joining questions to their topics.
@@ -106,8 +107,8 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 	for _, event := range events {
 		history(event.questionID).Saved = true
 	}
-	// Prefer new questions without counting a saved paper as an attempt.
-	rows, err = tx.QueryContext(ctx, "SELECT question_ids FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 10", owner)
+	// Keep paper boundaries for rotation and retain the ten-paper exclusion window.
+	rows, err = tx.QueryContext(ctx, "SELECT question_ids FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 50", owner)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +122,10 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 		if err := json.Unmarshal(raw, &ids); err != nil {
 			return nil, err
 		}
-		p.Recent = append(p.Recent, ids...)
+		if len(p.RecentPapers) < 10 {
+			p.Recent = append(p.Recent, ids...)
+		}
+		p.RecentPapers = append(p.RecentPapers, ids)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -108,6 +108,35 @@ func TestPersonalPaperCatalog(t *testing.T) {
 	}
 }
 
+func TestPersonalPaperRotationHistory(t *testing.T) {
+	db := isolatedDB(t)
+	owner, other := fixtureUser(t, db), fixtureUser(t, db)
+	for i := 0; i < 52; i++ {
+		user := owner
+		if i == 51 {
+			user = other
+		}
+		if _, err := db.Exec("INSERT INTO practice_paper(user_id,title,question_ids) VALUES (?, 'rotation', JSON_ARRAY(?,?))",
+			user, "q"+strconv.Itoa(i), "shared"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := queryAssistantLearning(t.Context(), db, &assistantNoteGrant{owner: owner},
+		"practice", io.NopCloser(strings.NewReader(`{"operation":"paper_profile"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := result.(*assistantPaperProfile)
+	if len(p.History) != 0 || len(p.Recent) != 20 || slices.Contains(p.Recent, "q40") || len(p.RecentPapers) != 50 {
+		t.Fatal("expected separate last-ten and last-fifty paper windows, without adding attempts")
+	}
+	for i, ids := range p.RecentPapers {
+		if !slices.Equal(ids, []string{"q" + strconv.Itoa(50-i), "shared"}) {
+			t.Fatalf("wrong owner, order or paper boundary at %d: %v", i, ids)
+		}
+	}
+}
+
 func TestAssistantNoteDeliveryStatus(t *testing.T) {
 	db := isolatedDB(t)
 	for _, auto := range []bool{false, true} {

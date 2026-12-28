@@ -630,6 +630,26 @@ class PaperRecoveryTest(unittest.TestCase):
             self.run_case(endpoint, [first, self.papers(2)], ["需修正", "通过"])
             self.assertEqual(self.reviews[0]["proposal"]["paperWrites"], self.repair_drafts[0])
 
+    def test_rotation_does_not_restore_a_removed_question_during_repair(self):
+        self.task = "根据我的错题定制一套试卷"
+        self.profile["recent"] = [self.variants[1]]
+        self.profile["recentPapers"] = [[self.variants[1], self.variants[3]]]
+        for endpoint in ("run", "stream"):
+            result = self.run_case(endpoint, [self.papers(1, 1), self.papers(2, 1)], ["需修正", "通过"])
+            self.assertEqual(2, len(self.reviews))
+            selected = result["paperWrites"][0]["questionIds"]
+            self.assertNotIn(self.variants[0], selected)
+            self.assertNotIn(self.variants[1], selected)
+            self.assertEqual(selected, self.reviews[1]["proposal"]["paperWrites"][0]["questionIds"])
+            self.assertIn("换题", str(result["processSteps"]))
+
+    def test_paper_review_distinguishes_repeated_topics_from_duplicate_ids(self):
+        self.run_case("stream", [self.papers(1)], ["通过"])
+        review = self.reviews[0]
+        self.assertEqual([], review["duplicateQuestionIds"])
+        for item in review["selected"].values():
+            self.assertEqual(["链表"], item["weakTopics"])
+
     def test_repair_reason_uses_the_finding_before_its_suggested_fix(self):
         issue = {"location": "第3卷第2题", "basis": "跨卷重复", "fix": "换题并同步更新标题"}
         verdict = {"content": json.dumps({"verdict": "需修正", "issues": [issue]})}
@@ -674,6 +694,74 @@ class PaperRecoveryTest(unittest.TestCase):
         self.task += "，每套6题"
         self.assertEqual(6, len(self.run_case("run", [call], ["通过"])["paperWrites"][0]["questionIds"]))
 
+    def test_only_requested_time_limits_reach_review_and_confirmation(self):
+        def timed(qid):
+            return tool_call("plan_practice_papers", operations=[
+                {"operation": "create", "title": "链表训练", "questionIds": [qid], "timeLimitMinutes": 30}])
+
+        for suffix, minutes in [("", None), ("，不限时", None), ("，只练链表", None), ("，只看最近30分钟的记录", None),
+                                ("，限时30分钟", 30), ("，每卷半小时", 30)]:
+            with self.subTest(suffix=suffix):
+                self.task = "根据我的错题定制一套试卷" + suffix
+                result = self.run_case("stream", [timed(q) for q in self.variants[:2]], ["需修正", "通过"])
+                for review in self.reviews:
+                    self.assertEqual(minutes, review["proposal"]["paperWrites"][0].get("timeLimitMinutes"))
+                self.assertEqual(self.reviews[-1]["proposal"]["paperWrites"], result["paperWrites"])
+
+    def test_rotate_weak_questions_across_ten_batches(self):
+        ids = [f"q{n:03d}" for n in range(229)]
+        self.profile["catalog"] = {qid: {"subject": "数据结构", "topics": ["栈"]} for qid in ids}
+        self.profile["catalog"][ids[-1]]["topics"] = ["队列", "缓冲区"]
+        self.profile["history"] = {qid: {"wrong": 1, "attempts": 1, "saved": True, "ungraded": 0}
+                                   for qid in (ids[0], ids[-1])}
+        batches = []
+        groups = set()
+        for _ in range(10):
+            self.profile["recentPapers"] = list(reversed(batches))
+            self.profile["recent"] = [q for p in batches[-10:] for q in p]
+            call = tool_call("plan_practice_papers", operations=[
+                {"operation": "create", "title": "栈", "questionIds": ids[i:i+5]} for i in range(0, 25, 5)])
+            result = self.run_case("stream", [call], ["通过"])
+            papers = result["paperWrites"]
+            self.assertEqual(self.reviews[0]["proposal"]["paperWrites"], papers)
+            selected = {q for p in papers for q in p["questionIds"]}
+            self.assertEqual(25, len(selected))
+            self.assertTrue(selected.isdisjoint(self.profile["recent"]))
+            for paper in papers:
+                group = frozenset(paper["questionIds"])
+                self.assertNotIn(group, groups)
+                groups.add(group)
+                batches.append(paper["questionIds"])
+        self.assertEqual(set(ids), set().union(*groups))
+        self.assertIn(ids[-1], {q for p in batches[:10] for q in p})
+
+    def test_reordered_old_paper_changes_even_when_every_candidate_has_been_used(self):
+        self.task = "根据答题历史定制一套试卷"
+        self.profile["catalog"].pop("exam-2021-01")
+        self.profile["history"][self.variants[0]] = self.profile["history"].pop("exam-2021-01")
+        self.profile["recentPapers"] = [[q] for q in self.variants[3:]] + [self.variants[:3]]
+        self.profile["recent"] = self.variants
+        call = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "链表", "questionIds": self.variants[:3][::-1]}])
+        result = self.run_case("run", [call], ["通过"])
+        actual = result["paperWrites"][0]["questionIds"]
+        self.assertEqual(3, len(set(actual)))
+        self.assertNotEqual(set(self.variants[:3]), set(actual))
+        self.assertIn("最近十套卷", str(result["processSteps"]))
+
+    def test_subject_not_lost_when_all_its_proposed_questions_are_stale(self):
+        self.task = "综合全部答题历史定制两套试卷"
+        self.profile["history"]["os"] = {"wrong": 1, "saved": False, "attempts": 1, "ungraded": 0}
+        for q in ("os", "variant"):
+            self.profile["catalog"][q] = {"subject": "操作系统", "topics": ["调度"]}
+        self.profile["recent"] = ["os"]
+        self.profile["recentPapers"] = [["os"]] * 10 + [["variant"]]
+        call = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "练习", "questionIds": [q]} for q in ("os", self.variants[0])])
+        result = self.run_case("stream", [call], ["通过"])
+        self.assertEqual(["variant", self.variants[0]], [p["questionIds"][0] for p in result["paperWrites"]])
+        self.assertIn("1 套与历史试卷题组相同", str(result["processSteps"]))
+
     def test_ungraded_or_correct_only_data_cannot_establish_weakness(self):
         for ungraded in (0, 1):
             self.profile["history"]["exam-2021-01"].update(wrong=0, saved=False, ungraded=ungraded)
@@ -716,6 +804,7 @@ class PaperRecoveryTest(unittest.TestCase):
             self.variants[:2], [self.variants[2], "other"]]]
         result = self.run_case("stream", [tool_call("plan_practice_papers", operations=operations)], ["通过"])
         self.assertNotIn("other", self.reviews[0]["selected"])
+        self.assertEqual(1, len(self.reviews[0]["duplicateQuestionIds"]))
         self.assertIn("跨卷复用 1 题", str(result["processSteps"]))
 
     def test_all_history_balances_missing_subjects_without_overriding_focus(self):
