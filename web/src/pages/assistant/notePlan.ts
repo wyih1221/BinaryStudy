@@ -100,7 +100,7 @@ function matchDraftsByTitle(text: string, drafts: Draft[]): { matches: Draft[]; 
     if (seen.size > 0) {
       const matches = [...seen]
       const uniqueTitles = new Set(matches.map((d) => d.title.trim().toLowerCase()))
-      return { matches, duplicateTitle: matches.length > 1 && uniqueTitles.size === 1 }
+      return { matches, duplicateTitle: uniqueTitles.size < matches.length }
     }
   }
 
@@ -122,16 +122,21 @@ function matchDraftsByTitle(text: string, drafts: Draft[]): { matches: Draft[]; 
     return !titles.some((other) => other !== cur && other.includes(cur))
   })
   const uniqueTitles = new Set(filtered.map((d) => d.title.trim().toLowerCase()))
-  return { matches: filtered, duplicateTitle: filtered.length > 1 && uniqueTitles.size === 1 }
+  return { matches: filtered, duplicateTitle: uniqueTitles.size < filtered.length }
 }
 
 const ORDINAL_CN: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
+
+export function declineDraftContext(text: string) {
+  return /(?:不要|别|不用|禁止|无需|不许|不想|不允许).{0,10}(?:发给|发送|上传|读取|查看|分享|传给|提交|提供给|访问)|草稿(?:箱)?.{0,5}(?:功能|怎么用|怎么同步|如何同步|使用方法)/.test(text)
+}
 
 export function planDraftContext(
   text: string,
   previous: string | undefined,
   drafts = readDrafts(),
 ): DraftContextPlan {
+  if (declineDraftContext(text)) return { kind: 'none' }
   const followUp = Boolean(
     previous?.includes('草稿')
     && /^(?:请|帮我|把|那|再|直接)*(?:清空|清除|删除|删掉|全删|全部删|第.{1,3}篇|它们|这篇|那篇)(?:它们|这些|全部|所有|掉|吧|了|的内容|写了什么|是什么|[？?。！!])*$/.test(text),
@@ -182,7 +187,7 @@ export function planDraftContext(
   }
 
   if (drafts.length === 0) return { kind: 'local-count', count: 0 }
-  if (drafts.length === 1) {
+  if (drafts.length === 1 && /这篇|那篇|总结|分析|修改|编辑|发布|写了什么|正文/.test(normalized)) {
     return {
       kind: 'send',
       mode: 'single',
@@ -215,7 +220,12 @@ export async function targets(plan: NotePlan): Promise<Target[]> {
     return [{ ownerId: useAuth.getState().user?.id, id: crypto.randomUUID(), at: null, title: '', body: '', date: format(new Date(), 'yyyy-MM-dd'),
       paper: 'cream', photos: [], mood: '', tags: [], savedAt: Date.now() }]
   }
-  if (plan.attached) return [plan.attached]
+  if (plan.attached) {
+    if (plan.body !== undefined && plan.attached.body.length > 24000) throw new Error('草稿仅发送了节选，不能替换全文')
+    return [plan.attached]
+  }
+  if (plan.scope === 'draft' && !plan.selectedDrafts && plan.action !== 'list') throw new Error('请重新选择草稿范围')
+  if (plan.scope === 'draft' && plan.selectedDrafts && plan.body !== undefined && plan.selectedDrafts.some(item => item.body.length > 24000)) throw new Error('草稿仅发送了节选，不能替换全文')
   const list = plan.scope === 'draft' ? (plan.selectedDrafts ?? readDrafts()) : plan.ids.length
     ? await Promise.all([...new Set(plan.ids)].map(id => diaryApi.detail(id)))
     : (await diaryApi.list(plan.scope)).items

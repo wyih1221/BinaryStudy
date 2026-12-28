@@ -29,6 +29,7 @@ import {
   listConversations,
   renameConversation,
   streamConversationMessage,
+  stopAssistantTurn,
   updateNoteEdit,
   updateTitleRename,
   updateScheduleChanges,
@@ -42,7 +43,7 @@ import {
 } from './assistantApi'
 import { readDrafts, type Draft } from '../diary/diaryStore'
 import { practicePapersKey } from '../../api/practicePapers'
-import { planDraftContext, serializeDraftSelection } from './notePlan'
+import { declineDraftContext, planDraftContext, serializeDraftSelection } from './notePlan'
 import {
   automaticMindMapAction,
   automaticNoteAction,
@@ -135,6 +136,9 @@ type SendOptions = {
   replaceFromMessageId?: number
   restoreInputOnAbort?: boolean
   draftPayload?: string
+  readOnly?: boolean
+  selectedDrafts?: Draft[]
+  references?: ChatReference[]
   attachedDraft?: Draft
   images?: ComposerImage[]
 }
@@ -468,6 +472,7 @@ export function AssistantPage() {
   const streamUserTextRef = useRef('')
   const streamSendOptionsRef = useRef<SendOptions | undefined>(undefined)
   const copyTimerRef = useRef<number>()
+  const turnRef = useRef<{ id: string; turn: string }>()
   const abortRef = useRef<AbortController | null>(null)
   const restoreInputOnAbortRef = useRef(false)
 
@@ -674,9 +679,13 @@ export function AssistantPage() {
         processEntries: partialEntries,
         retryOptions,
       })
-      toast('已停止生成', 'ok')
-    } else {
-      toast('已取消提问', 'ok')
+    }
+    const active = turnRef.current
+    if (active) {
+      void stopAssistantTurn(active.id, active.turn).then(async ({ stopping }) => {
+        toast(stopping ? '已请求停止，请核对已完成的操作' : '请查看会话中的最终结果')
+        await recoverConversation(active.id)
+      }).catch(() => setError('无法确认停止状态，请核对会话和相关记录。'))
     }
     abortRef.current.abort()
     abortRef.current = null
@@ -706,16 +715,16 @@ export function AssistantPage() {
     }
     if (pending) return
 
-    const draft = options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
+    const draft = declineDraftContext(raw) ? undefined : options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
     if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
       setError('草稿已变化，请重新选择')
       return
     }
 
-    let draftPayload = options?.draftPayload
+    let draftPayload = draft ? serializeDraftSelection([draft], readDrafts().length) : options?.draftPayload
     let singleMatchedDraft = draft
-    let selectedDrafts: Draft[] | undefined
-    if (!draft && draftPayload === undefined) {
+    const selectedDrafts = options?.selectedDrafts
+    if (!options?.readOnly && !draft && draftPayload === undefined) {
       const decision = planDraftContext(raw, messages?.at(-2)?.content)
       if (decision.kind === 'local-count') {
         if (overrideText === undefined) setMessage('')
@@ -742,23 +751,23 @@ export function AssistantPage() {
       if (decision.kind === 'local-clear') {
         if (overrideText === undefined) setMessage('')
         setError('')
+        if (!decision.resolved) {
+          setLocalDraftNotice({ text: '请指定要删除的草稿。若要删除全部草稿，请说「清空草稿箱」。', count: decision.count })
+          return
+        }
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
         } else if (autoExecute && owner != null) {
-          if (!decision.resolved) {
-            setLocalDraftNotice({ text: '请指定要删除的草稿。若要删除全部草稿，请说「清空草稿箱」。', count: decision.count })
-            return
-          }
           setPending('edit')
           try {
-            const text = await runAutomaticNotePlan({ scope: 'draft', action: 'delete', ids: [], query: '' }, owner, queryClient)
+            const text = await runAutomaticNotePlan({ scope: 'draft', action: 'delete', ids: [], query: '', selectedDrafts: readDrafts() }, owner, queryClient)
             if (useAuth.getState().user?.id === owner) setLocalDraftNotice({ text, count: readDrafts().length })
           } finally {
             setPending(undefined)
           }
         } else {
           setLocalDraftNotice(null)
-          setPlan({ data: { scope: 'draft', action: 'delete', ids: [], query: '' }, autoExecute })
+          setPlan({ data: { scope: 'draft', action: 'delete', ids: [], query: '', selectedDrafts: readDrafts() }, autoExecute })
         }
         return
       }
@@ -773,10 +782,7 @@ export function AssistantPage() {
         })
         return
       }
-      if (decision.kind === 'confirm-scope' && autoExecute && decision.resolved) {
-        selectedDrafts = decision.candidates
-        draftPayload = serializeDraftSelection(decision.candidates, readDrafts().length)
-      } else if (decision.kind === 'confirm-scope') {
+      if (decision.kind === 'confirm-scope') {
         setPendingDraftScope({
           mode: 'confirm-scope',
           text: raw,
@@ -793,18 +799,22 @@ export function AssistantPage() {
       }
     }
 
+    if (selectedDrafts && (!draftPayload || JSON.parse(draftPayload).items.length !== selectedDrafts.length)) {
+      setError('草稿总量过大，请减少选择后重试')
+      return
+    }
     setLocalDraftNotice(null)
     setStoppedTurn(null)
     setFailedTurn(null)
     autoScrollRef.current = true
     restoreInputOnAbortRef.current = options?.restoreInputOnAbort ?? overrideText === undefined
     streamUserTextRef.current = raw
-    const retryOptions: SendOptions = { ...options, images: activeImages }
+    const activeReferences = options?.references ?? (overrideText === undefined ? references : [])
+    const retryOptions: SendOptions = { images: activeImages, references: activeReferences, readOnly: true }
     streamSendOptionsRef.current = retryOptions
     streamReplyRef.current = ''
     streamToolStepsRef.current = []
     streamProcessEntriesRef.current = []
-    const activeReferences = overrideText === undefined ? references : []
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -835,6 +845,9 @@ export function AssistantPage() {
         id = String((await ensureNewConversation()).id)
         setParams({ conversation: id }, { replace: true })
       }
+      if (controller.signal.aborted) return
+      const turnId = crypto.randomUUID()
+      turnRef.current = { id, turn: turnId }
       conversationModel.remember(id, activeWriter ? { orchestration: true } : { model: currentModelConfig.id })
       setStreamingConvId(id)
       const key = [...historyKey, id]
@@ -845,20 +858,18 @@ export function AssistantPage() {
 
       await streamConversationMessage(
         id,
-        { message: raw, replaceFromMessageId: options?.replaceFromMessageId,
+        { message: raw, turnId, readOnly: options?.readOnly, replaceFromMessageId: options?.replaceFromMessageId,
           model: currentModelConfig.id,
           outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && (thinkingEffort === 'medium' || thinkingEffort === 'high'),
-          autoExecute,
+          autoExecute: !options?.readOnly && autoExecute,
           draftEntryIds: [...new Set(readDrafts().flatMap(item => item.at === null ? [] : [item.at]))],
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0
             ? activeImages.map(({ source, name, dataUrl }) => source ? { source } : { name, dataUrl })
             : undefined,
-          draft: draft
-            ? JSON.stringify({ title: draft.title, body: draft.body, date: draft.date, time: draft.time, tags: draft.tags, mood: draft.mood })
-            : draftPayload },
+          draft: draftPayload },
         {
           onProcess(step) {
             const now = performance.now()
@@ -962,7 +973,7 @@ export function AssistantPage() {
             const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
             const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
-            const automatic = autoExecute && owner != null && lastMsg?.role === 'assistant'
+            const automatic = !options?.readOnly && autoExecute && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
@@ -980,8 +991,6 @@ export function AssistantPage() {
             const autoMap = automatic && automaticMindMapAction(turn.mindMapPlan)
             const autoUtility = automatic && automaticUtilityAction(turn.utilityPlan)
             const autoNote = automatic && automaticNoteAction(notePlan)
-            const pendingSchedule = automatic && lastMsg?.scheduleChanges?.status === 'pending' ? lastMsg.scheduleChanges : undefined
-            const pendingNoteEdit = automatic && lastMsg?.noteEdit?.status === 'pending'
             if (notePlan && !autoNote) {
               setPlan({ data: notePlan, autoExecute })
             }
@@ -1045,7 +1054,7 @@ export function AssistantPage() {
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey })
-            if (automatic && (autoSchedule || autoMap || autoUtility || autoNote || pendingSchedule || pendingNoteEdit) && !automaticWork) {
+            if (automatic && (autoSchedule || autoMap || autoUtility || autoNote) && !automaticWork) {
               setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: '正在自动执行…' }))
               automaticWork = (async () => {
                 const messages: string[] = []
@@ -1055,45 +1064,6 @@ export function AssistantPage() {
                 }
                 if (autoNote && notePlan) {
                   messages.push(await runAutomaticNotePlan(notePlan, owner, queryClient, controller.signal))
-                }
-                const applyServerUpdate = (updated: Transcript['messages'][number]) => {
-                  queryClient.setQueryData<Transcript>(key, (previous) =>
-                    previous ? { ...previous, messages: previous.messages.map((item) => (item.id === updated.id ? { ...updated, processSteps: item.processSteps } : item)) } : previous,
-                  )
-                }
-                if (pendingSchedule && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
-                  try {
-                    const updated = await updateScheduleChanges(String(turn.conversation.id), lastMsg.id, 'confirm', pendingSchedule.revision)
-                    applyServerUpdate(updated)
-                    const writeKind = updated.scheduleChanges?.writeKind
-                    if (writeKind === 'papers') {
-                      void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
-                      void queryClient.invalidateQueries({ queryKey: ['practice-paper-detail', owner] })
-                    } else if (writeKind === 'notes') {
-                      void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
-                    } else {
-                      void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
-                    }
-                    if (updated.scheduleChanges?.creation) {
-                      void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
-                      void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
-                    }
-                    messages.push(updated.content || '已自动执行课表/批量操作。')
-                  } catch (failure) {
-                    const notice = await checkAction(String(turn.conversation.id), lastMsg.id, failure)
-                    messages.push(notice || '已从会话记录恢复操作结果。')
-                  }
-                }
-                if (pendingNoteEdit && useAuth.getState().user?.id === owner && !controller.signal.aborted) {
-                  try {
-                    const updated = await updateNoteEdit(String(turn.conversation.id), lastMsg.id, 'confirm')
-                    applyServerUpdate(updated)
-                    void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
-                    messages.push(updated.content || '已自动更新笔记。')
-                  } catch (failure) {
-                    const notice = await checkAction(String(turn.conversation.id), lastMsg.id, failure)
-                    messages.push(notice || '已从会话记录恢复操作结果。')
-                  }
                 }
                 if (messages.length && useAuth.getState().user?.id === owner) {
                   setAutomaticResults(prev => ({ ...prev, [lastMsg.id]: messages.join(' ') }))
@@ -1111,6 +1081,7 @@ export function AssistantPage() {
       await automaticWork
 
       if (streamError) {
+        await recoverConversation(id)
         setFailedTurn({ conversationId: id, userText: raw, error: streamError, options: retryOptions })
       }
     } catch (failure) {
@@ -1135,6 +1106,7 @@ export function AssistantPage() {
         setFailedTurn({ conversationId: id, userText: raw, error: errMsg, options: retryOptions })
       }
     } finally {
+      turnRef.current = undefined
       if (abortRef.current === controller) {
         abortRef.current = null
       }
@@ -1158,7 +1130,7 @@ export function AssistantPage() {
     if (!fresh || useAuth.getState().user?.id !== owner) return
     queryClient.setQueryData([...historyKey, id], fresh)
     void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
-    for (const key of ['diary', 'mind-maps', 'mind-map', 'schedule', 'practice-paper-detail']) {
+    for (const key of ['diary', 'mind-maps', 'mind-map', 'schedule', 'practice-paper-detail', 'focus', 'fortune']) {
       void queryClient.invalidateQueries({ queryKey: [key, owner] })
     }
     void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
@@ -1307,7 +1279,7 @@ export function AssistantPage() {
       const item = messages[i]
       if (item.role === 'user') {
         void send(item.content, {
-          replaceFromMessageId: item.id,
+          readOnly: true,
           restoreInputOnAbort: false,
           images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
         })
@@ -2113,7 +2085,7 @@ export function AssistantPage() {
                                 type="button"
                                 className={styles.iconActionBtn}
                                 aria-label="重新生成"
-                                title="重新生成"
+                                title="重新回答并保留原记录，不重复执行操作"
                                 disabled={!!pending}
                                 onClick={() => handleRegenerate(idx)}
                               >
@@ -2353,11 +2325,18 @@ export function AssistantPage() {
                     return
                   }
                   const payload = serializeDraftSelection(valid, currentList.length)
+                  if (JSON.parse(payload).items.length !== valid.length) {
+                    setError('草稿总量过大，请减少选择后重试')
+                    return
+                  }
                   if (scope.fromComposer) setMessage('')
                   void send(scope.text, {
                     ...scope.options,
                     restoreInputOnAbort: scope.fromComposer,
                     draftPayload: payload,
+                    selectedDrafts: valid,
+                    references: scope.fromComposer ? references : undefined,
+                    images: scope.fromComposer ? images : undefined,
                     attachedDraft: valid.length === 1 ? valid[0] : undefined,
                   })
                 }}

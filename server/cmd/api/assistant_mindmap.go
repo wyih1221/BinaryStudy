@@ -482,6 +482,9 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 	if err := decoder.Decode(&req); err != nil {
 		return nil, mindMapInputError("导图请求格式无效")
 	}
+	if grant.readOnly && req.Operation != "list" && req.Operation != "detail" && req.Operation != "search_nodes" {
+		return nil, mindMapForbiddenError("重新生成不能修改导图")
+	}
 	auditAssistantOperation(ctx, req.Operation, "list", "detail", "search_nodes", "create", "update_meta", "add_nodes", "update_node", "move_node", "duplicate_node", "set_canvas")
 	if event := assistantAuditFromContext(ctx); event != nil {
 		event.targetID("mindmap", req.ID, "")

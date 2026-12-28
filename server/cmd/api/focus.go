@@ -330,6 +330,10 @@ func focusCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if err := c.ShouldBindJSON(&input); err != nil {
 		return nil, focusInputError("请检查提交内容")
 	}
+	return saveFocusSession(c, ctx, db, owner, input)
+}
+
+func saveFocusSession(c *gin.Context, ctx context.Context, db *sql.DB, owner int64, input focusInput) (any, error) {
 	nowUTC := time.Now().UTC()
 	label, plannedMinutes, actualSeconds, status, startedAt, err := validateFocusInput(input, nowUTC)
 	if err != nil {
@@ -384,6 +388,9 @@ func focusCreate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	}
 	if session.Label != label || session.PlannedMinutes != plannedMinutes || session.ActualSeconds != actualSeconds ||
 		session.Status != status || (input.FinishedAt != "" && !session.FinishedAt.Equal(finishedAt.Truncate(time.Millisecond))) {
+		if c == nil {
+			return nil, focusInputError("同一开始时间已有不同的专注记录")
+		}
 		c.JSON(http.StatusConflict, response{Code: 40905, Message: "同一开始时间已有不同的专注记录", Data: gin.H{"session": session}})
 		return nil, nil
 	}

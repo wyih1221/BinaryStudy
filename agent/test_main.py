@@ -350,7 +350,7 @@ class AssistantPermissionInventoryTest(unittest.TestCase):
         def check_names(source):
             for number, line in enumerate(source.splitlines(), 1):
                 for name in re.findall(r"[a-z]+_[a-z_]+", line):
-                    if name not in {"before_id", "body_replace", "course_id", "from_date", "photo_index", "start_timer",
+                    if name not in {"started_at", "finished_at", "before_id", "body_replace", "course_id", "from_date", "photo_index", "start_timer",
                                     "table_id", "table_name", "to_date", "create_table", "add_course"}:
                         self.assertIn(name, registered | {main.PROBE["function"]["name"]}, f"agents.md:{number}: {name}")
 
@@ -1150,6 +1150,74 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(messages[2:-1], self.input["history"])
         self.assertEqual(messages[-1]["content"], self.input["message"])
 
+    def test_incomplete_summary_and_fast_path_preserve_cursor(self):
+        import main
+        self.input.update(summary="旧摘要", compact=[{"role": "user", "content": "早期对话"}])
+        body = main.RunInput.model_validate(self.input)
+        with patch("main.complete", return_value={"content": "半截", "truncated": True}):
+            with self.assertRaises(main.ContextLimit):
+                asyncio.run(main.conversation_messages(body, "test", "key", scoped=True))
+        with patch("main.practice_coach_reply", return_value={"message": "已复评"}):
+            self.assertTrue(asyncio.run(main.quick_reply(body, True, True))["summarySkipped"])
+        with patch("main.local_draft_reply", return_value={"message": "草稿"}):
+            self.assertTrue(asyncio.run(main.quick_reply(body, True, False))["summarySkipped"])
+
+    def test_replay_and_ordinary_paper_plan(self):
+        import main
+        body = main.RunInput.model_validate({**self.input, "message": "创建一套试卷并制定七天复习计划"})
+        state = {"write_input": body, "messages": [{"content": ""}], "note_access": body.note_access}
+        asyncio.run(main.prepare_study_plan(state, body, main.study_plan(body.message)))
+        self.assertIn("plan_practice_papers", state["study_tools"])
+        self.assertEqual("plan_practice_papers", main.required_step(state))
+        body.read_only = True
+        self.assertIsNone(main.required_step(state))
+        self.assertIsNone(asyncio.run(main.quick_reply(body, True, True)))
+
+    def test_bounded_personal_profile_and_pending_courses(self):
+        import main
+        body = main.RunInput.model_validate({**self.input, "activity": {"date": "2026-12-15"}, "message": "近7天错题原题组卷"})
+        state = {"write_input": body, "note_access": body.note_access}
+        with patch("main.gateway_data", return_value={"history": {}, "catalog": {}}) as gateway:
+            asyncio.run(main.load_paper_profile(state))
+        self.assertEqual({"operation": "paper_profile", "from_date": "2026-12-09", "to_date": "2026-12-15"}, gateway.await_args.args[2])
+        state.update(study_tools={"plan_schedule_changes", "create_note"}, study_verified=True,
+                     pending_courses=[{"operation": "add_course"}], pending_study_note={"title": "标题"}, verified_note_body="正文")
+        result = {"message": "计划"}
+        main.attach_study_note(state, result)
+        self.assertEqual("正文", result["learningCreation"]["notes"][0]["body"])
+        self.assertEqual(state["pending_courses"], result["learningCreation"]["courses"])
+
+    def test_summary_rejects_any_partial_chunk(self):
+        import main
+        body = main.RunInput.model_validate({**self.input, "contextWindow": 4096, "summary": "旧摘要",
+            "compact": [{"role": "user", "content": f"约束{i}"} for i in range(3)]})
+        for at in range(4):
+            rounds = [{"content": f"摘要{i}", "truncated": i == at} for i in range(3)]
+            with patch("main.estimated_tokens", side_effect=lambda s: 2000 if str(s).startswith("约束") else 10), \
+                    patch("main.complete", side_effect=rounds) as model:
+                if at < 3:
+                    with self.assertRaises(main.ContextLimit):
+                        asyncio.run(main.conversation_messages(body, "test", "key"))
+                    self.assertEqual(at + 1, model.await_count)
+                else:
+                    _, update = asyncio.run(main.conversation_messages(body, "test", "key"))
+                    self.assertEqual({"summary": "摘要2"}, update)
+            self.assertEqual("旧摘要", body.summary)
+            self.assertEqual(3, len(body.compact))
+
+    def test_compact_quick_paths_do_not_advance_history(self):
+        snapshot = {"latest": None, "target": {"subject": "网络", "topic": "TCP", "attempted": 3, "missed": 1, "questions": ["exam-2009-01"]}}
+        for path in ("/v7/run", "/v7/stream"):
+            for text in ("根据最近错题生成复练", "复评复练结果", "我有几篇草稿"):
+                data = {**self.input, "message": text, "compact": [{"role": "user", "content": "旧约束"}]}
+                if "草稿" in text:
+                    data["draft"] = json.dumps({"source": "local-drafts", "mode": "count", "count": 3, "items": []})
+                with patch("main.gateway_data", return_value=snapshot):
+                    response = self.client.post(path, json=data)
+                result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+                self.assertTrue(result["summarySkipped"])
+                self.assertNotIn("summary", result)
+
     def test_stream_rolls_summary_forward(self):
         self.input.update(summary="旧摘要", compact=[{"role": "user", "content": "早期对话"}])
 
@@ -1741,7 +1809,7 @@ class StreamTest(unittest.TestCase):
 
     def test_schedule_plan_validation_and_actions(self):
         for args in [
-            {"action": "delete_course", "query": "编译原理"},
+            {"action": "delete_course", "course_ids": ["course-1"]},
             {"action": "delete_table", "table_name": "大三上"},
             {"action": "edit_periods", "periods": [{"start": "08:00", "end": "08:45"}]},
             {"action": "export", "format": "ics"},
@@ -2479,6 +2547,50 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(["错题分析", "复习笔记"], reviews[0]["plan"][2]["requires"])
                 self.assertEqual(["七天计划：缺少第7天"], reviews[1]["checks"])
                 self.assertEqual(["已覆盖"] * 3, [p["status"] for p in reviews[2]["plan"]])
+
+    def test_study_courses_and_note_continue_in_both_orders(self):
+        task = "分析近30天错题、生成并保存复习笔记、制定七天计划并加入课表"
+        body = "## 错题分析\n对比选项。\n## 复习笔记\n慢启动按轮次计算。\n## 七天计划\n"
+        body += "\n".join(f"第{i}天：练习第{i}组题" for i in range(1, 8))
+        note = tool_call("create_note", title="网络", body="草稿", paper="cream")
+        course = tool_call("plan_schedule_changes", changes=[{"operation": "add_course", "course_name": "网络",
+                           "meetings": [{"day": 1, "start": 1, "end": 1, "weeks": [1], "room": "线上"}]}])
+        for path in ("/v7/run", "/v7/stream"):
+            for order, error in [([note, course], None), ([course, note], None), ([course, note], "时段不明确")]:
+                responses = iter([*order, {"content": body}, {"content": '{"verdict":"通过","issues":[]}'}])
+
+                async def stream(*args, **kwargs):
+                    yield "message", next(responses)
+
+                with patch("main.gateway_data", return_value={"items": [{"id": "q1", "chosen": "A", "answer": "B"}]}), \
+                        patch("main.review_write", return_value=error), \
+                        patch("main.complete", side_effect=lambda *a, **kw: next(responses)), \
+                        patch("main.complete_stream", side_effect=stream):
+                    response = self.client.post(path, json={**self.input, "message": task})
+                result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+                self.assertIn("第7天", result["message"])
+                if error:
+                    self.assertIn("课程未提交", result["message"])
+                    self.assertIn("note", result)
+                else:
+                    self.assertEqual("网络", result["learningCreation"]["courses"][0]["course_name"])
+                    self.assertEqual("慢启动按轮次计算。", result["learningCreation"]["notes"][0]["body"])
+
+    def test_ordinary_paper_and_week_are_both_returned(self):
+        task = "创建一套操作系统试卷并制定七天复习计划"
+        paper = tool_call("plan_practice_papers", operations=[{"operation": "create", "title": "操作系统", "questionIds": ["exam-2009-01"]}])
+        body = "## 七天计划\n" + "\n".join(f"第{i}天：练习第{i}组题" for i in range(1, 8))
+        for path in ("/v7/run", "/v7/stream"):
+            async def stream(*args, **kwargs):
+                yield "message", paper
+
+            with patch("main.complete", side_effect=[{"content": body}] if path.endswith("stream") else [paper, {"content": body}]), \
+                    patch("main.complete_stream", side_effect=stream), patch("main.review_write", return_value=None):
+                response = self.client.post(path, json={**self.input, "message": task})
+            result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+            self.assertIn("第7天", result["message"])
+            self.assertTrue(result["paperWrites"])
+            self.assertTrue(result["keepStudyAnswer"])
 
     def test_study_note_does_not_end_the_plan_early(self):
         task = "分析近30天错题、生成并保存复习笔记、制定七天计划"

@@ -17,6 +17,8 @@ import (
 )
 
 type learningQuery struct {
+	From          string   `json:"from_date"`
+	To            string   `json:"to_date"`
 	Operation     string   `json:"operation"`
 	Scope         string   `json:"scope"`
 	ID            string   `json:"id"`
@@ -163,7 +165,7 @@ func queryLearningQuestions(ctx context.Context, tx *sql.Tx, owner int64, query 
 func queryLearningPractice(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (any, error) {
 	switch query.Operation {
 	case "paper_profile":
-		return paperProfile(ctx, tx, owner)
+		return paperProfile(ctx, tx, owner, query)
 	case "records", "wrongbook":
 		snapshot, err := readPractice(ctx, tx, owner)
 		if err != nil {

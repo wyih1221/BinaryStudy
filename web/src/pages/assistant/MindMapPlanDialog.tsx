@@ -73,11 +73,12 @@ export async function loadMindMapTarget(plan: MindMapPlan) {
 }
 
 export async function removeMindMapNodes(detail: MindMapDetail, ids: string[]) {
+  if (detail.isOfficial || !detail.updatedAt) throw new Error('无法确认导图版本或编辑权限，请重新打开导图')
   const parsed = JSON.parse(detail.data) as MindDoc
   const nextDoc: MindDoc = { ...parsed, nodeData: pruneNodes(parsed.nodeData, new Set(ids)) }
   await mindMapApi.update(detail.id, {
     title: detail.title, subject: detail.subject, chapter: detail.chapter, tags: detail.tags,
-    data: JSON.stringify(nextDoc),
+    data: JSON.stringify(nextDoc), expectedUpdatedAt: detail.updatedAt,
   })
 }
 
@@ -153,7 +154,7 @@ export function MindMapPlanDialog({
         const q = plan.query?.trim().toLowerCase()
         const filtered = all.filter((n) => (
           (idSet.size > 0 && idSet.has(n.id))
-          || (Boolean(q) && (n.topic.toLowerCase().includes(q!) || n.path.toLowerCase().includes(q!)))
+          || (!idSet.size && Boolean(q) && (n.topic.toLowerCase().includes(q!) || n.path.toLowerCase().includes(q!)))
           || (!idSet.size && !q)
         ))
         setNodes(filtered)

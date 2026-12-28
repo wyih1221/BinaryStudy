@@ -14,22 +14,23 @@ import (
 )
 
 type assistantNoteWriteInput struct {
-	Scope      string   `json:"scope"`
-	Action     string   `json:"action"`
-	IDs        []int64  `json:"ids,omitempty"`
-	Query      string   `json:"query,omitempty"`
-	MatchDate  string   `json:"match_date,omitempty"`
-	Title      *string  `json:"title,omitempty"`
-	Body       *string  `json:"body,omitempty"`
-	Append     string   `json:"append,omitempty"`
-	Date       *string  `json:"date,omitempty"`
-	Time       *string  `json:"time,omitempty"`
-	Mood       *string  `json:"mood,omitempty"`
-	Paper      *string  `json:"paper,omitempty"`
-	Tags       []string `json:"tags"`
-	AddTags    []string `json:"add_tags,omitempty"`
-	RemoveTags []string `json:"remove_tags,omitempty"`
-	Photo      string   `json:"photo,omitempty"`
+	readVersions map[int64]time.Time
+	Scope        string   `json:"scope"`
+	Action       string   `json:"action"`
+	IDs          []int64  `json:"ids,omitempty"`
+	Query        string   `json:"query,omitempty"`
+	MatchDate    string   `json:"match_date,omitempty"`
+	Title        *string  `json:"title,omitempty"`
+	Body         *string  `json:"body,omitempty"`
+	Append       string   `json:"append,omitempty"`
+	Date         *string  `json:"date,omitempty"`
+	Time         *string  `json:"time,omitempty"`
+	Mood         *string  `json:"mood,omitempty"`
+	Paper        *string  `json:"paper,omitempty"`
+	Tags         []string `json:"tags"`
+	AddTags      []string `json:"add_tags,omitempty"`
+	RemoveTags   []string `json:"remove_tags,omitempty"`
+	Photo        string   `json:"photo,omitempty"`
 }
 
 type assistantNoteWriteTarget struct {
@@ -45,7 +46,19 @@ func assistantNoteFingerprint(note diaryEntry) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
+func dropsNotePhoto(before, after string) bool {
+	for _, token := range diaryTokenPattern.FindAllString(before, -1) {
+		if !strings.Contains(after, token) {
+			return true
+		}
+	}
+	return false
+}
+
 func (request assistantNoteWriteInput) proposed(note diaryEntry) (diaryInput, error) {
+	if request.Body != nil && dropsNotePhoto(note.Body, *request.Body) {
+		return diaryInput{}, diaryInputError("改写缺少原有图片引用，请保留图片或单独修改图片")
+	}
 	input := diaryInput{Title: note.Title, Body: note.Body, Date: note.Date, EntryTime: note.EntryTime,
 		Paper: note.Paper, PaperColor: note.PaperColor, Mood: note.Mood, Tags: note.Tags, Photos: note.Photos}
 	for _, field := range []struct{ from, to *string }{
@@ -100,6 +113,9 @@ func previewAssistantNoteWrite(ctx context.Context, tx *sql.Tx, owner int64, req
 				return strings.Contains(strings.ToLower(value), keyword)
 			})) {
 			return nil
+		}
+		if request.readVersions != nil && !note.UpdatedAt.Equal(request.readVersions[note.ID]) {
+			return diaryInputError("笔记已变化，请重新读取后修改")
 		}
 		snapshot, err := assistantNoteFingerprint(note)
 		if err != nil {
@@ -229,13 +245,22 @@ func parseAssistantNoteWrite(raw json.RawMessage) (*assistantNoteWriteInput, err
 	if err := json.Unmarshal(raw, &request); err != nil {
 		return nil, err
 	}
-	if request.Scope == "draft" || request.Photo != "" || request.Action == "list" {
+	if request.Scope == "draft" || request.Action == "list" {
 		return nil, nil
 	}
 	if request.Scope != "active" && request.Scope != "deleted" ||
 		request.Scope == "active" && !slices.Contains([]string{"create", "edit", "delete"}, request.Action) ||
 		request.Scope == "deleted" && !slices.Contains([]string{"restore", "purge"}, request.Action) {
 		return nil, diaryInputError("笔记操作无效")
+	}
+	if request.Action != "create" && len(uniquePositiveIDs(request.IDs)) == 0 && strings.TrimSpace(request.Query) == "" && request.MatchDate == "" {
+		return nil, diaryInputError("请先选定要操作的笔记，不能省略目标")
+	}
+	if request.Photo != "" {
+		if request.Action != "create" && (request.Action != "edit" || len(uniquePositiveIDs(request.IDs)) == 0 || request.Body != nil || request.Tags != nil) {
+			return nil, diaryInputError("请按 ID 单独选择照片操作目标")
+		}
+		return nil, nil
 	}
 	if request.MatchDate != "" {
 		if _, err := time.Parse(time.DateOnly, request.MatchDate); err != nil {

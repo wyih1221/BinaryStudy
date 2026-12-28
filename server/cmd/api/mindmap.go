@@ -40,12 +40,13 @@ type mindMapDetail struct {
 }
 
 type mindMapInput struct {
-	Title    string   `json:"title"`
-	Subject  string   `json:"subject"`
-	Chapter  string   `json:"chapter"`
-	Tags     []string `json:"tags"`
-	Data     string   `json:"data"`
-	SourceID int64    `json:"sourceId"`
+	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt"`
+	Title             string     `json:"title"`
+	Subject           string     `json:"subject"`
+	Chapter           string     `json:"chapter"`
+	Tags              []string   `json:"tags"`
+	Data              string     `json:"data"`
+	SourceID          int64      `json:"sourceId"`
 }
 
 type mindMapInputError string
@@ -418,11 +419,22 @@ func mindMapUpdate(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.ExecContext(ctx,
-		"UPDATE mind_map SET title=?,subject=?,chapter=?,tags=?,data=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND owner_id=? AND is_official=0",
-		title, subject, chapter, tagsJSON, data, id, owner,
-	); err != nil {
+	query := "UPDATE mind_map SET title=?,subject=?,chapter=?,tags=?,data=?,updated_at=GREATEST(UTC_TIMESTAMP(3),TIMESTAMPADD(MICROSECOND,1000,updated_at)) WHERE id=? AND owner_id=? AND is_official=0"
+	args := []any{title, subject, chapter, tagsJSON, data, id, owner}
+	if input.ExpectedUpdatedAt != nil {
+		query += " AND updated_at=?"
+		args = append(args, input.ExpectedUpdatedAt.UTC())
+	}
+	res, err := db.ExecContext(ctx, query, args...)
+	if err != nil {
 		return nil, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n != 1 {
+		return nil, mindMapInputError("导图已变化，请刷新后重新选择节点")
 	}
 
 	item, err := readMindMapDetail(ctx, db, owner, id)

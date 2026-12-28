@@ -19,7 +19,17 @@ type assistantNoteTools struct {
 	grants sync.Map
 }
 
+type noteCoverage struct {
+	next           int
+	complete, tags bool
+}
+
 type assistantNoteGrant struct {
+	gate                         sync.RWMutex
+	closed, readOnly             bool
+	turn                         context.Context
+	operations                   sync.Map
+	coverage                     sync.Map
 	owner, version, conversation int64
 	draftEntryIDs                []int64
 	traceID                      string
@@ -27,6 +37,27 @@ type assistantNoteGrant struct {
 	writeReceipts                sync.Map
 	mapReads                     sync.Map
 	calendarNoteIDs              sync.Map // Ordered IDs per date range for this conversation turn.
+}
+
+func (g *assistantNoteGrant) receiptSummary() string {
+	var names []string
+	g.operations.Range(func(_, path any) bool {
+		switch path {
+		case "/practice-coach":
+			names = append(names, "复练结果")
+		case "/focus":
+			names = append(names, "专注记录")
+		case "/fortune":
+			names = append(names, "抽签记录")
+		case "/mindmaps":
+			names = append(names, "导图改动")
+		}
+		return true
+	})
+	if len(names) == 0 {
+		return ""
+	}
+	return "已保存：" + strings.Join(names, "、") + "。"
 }
 
 type assistantNoteQuery struct {
@@ -69,6 +100,22 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), assistantAuditContextKey{}, event), 5*time.Second)
 			defer cancel()
 			grant := value.(*assistantNoteGrant)
+			grant.gate.RLock()
+			defer grant.gate.RUnlock()
+			if grant.closed {
+				status = http.StatusGone
+				w.WriteHeader(status)
+				return
+			}
+			if grant.turn != nil {
+				stop := context.AfterFunc(grant.turn, cancel)
+				defer stop()
+				if grant.turn.Err() != nil {
+					status = http.StatusGone
+					w.WriteHeader(status)
+					return
+				}
+			}
 			event.ActorID, event.ConversationID, event.TraceID = grant.owner, grant.conversation, grant.traceID
 			if err := checkAccountSession(ctx, db, grant.owner, grant.version); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
@@ -87,6 +134,11 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			}
 			writeID := r.Header.Get("X-Assistant-Write")
 			if writeID != "" && (r.URL.Path == "/mindmaps" || r.URL.Path == "/focus" || r.URL.Path == "/fortune" || r.URL.Path == "/practice-coach") {
+				if grant.readOnly {
+					status = http.StatusForbidden
+					w.WriteHeader(status)
+					return
+				}
 				if _, loaded := grant.writeReceipts.LoadOrStore(writeID, nil); loaded {
 					status = http.StatusConflict
 					w.WriteHeader(status)
@@ -117,6 +169,9 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			case err == nil:
 				if writeID != "" {
 					grant.writeReceipts.Store(writeID, data)
+					if event.Result != "no_change" {
+						grant.operations.Store(writeID, r.URL.Path)
+					}
 				}
 				status = http.StatusOK
 				w.Header().Set("Content-Type", "application/json")
@@ -304,7 +359,19 @@ func (grant *assistantNoteGrant) read(ctx context.Context, db *sql.DB, query ass
 		event.targetID("note", id, "")
 	}
 	if query.Scope != "deleted" {
-		grant.reads.LoadOrStore(id, utcWall(updated))
+		first, _ := grant.reads.LoadOrStore(id, utcWall(updated))
+		if first.(time.Time).Equal(utcWall(updated)) {
+			var progress noteCoverage
+			if prev, ok := grant.coverage.Load(id); ok {
+				progress = prev.(noteCoverage)
+			}
+			progress.tags = progress.tags || fields["tags"]
+			if fields["body"] && query.Offset == progress.next && !progress.complete {
+				progress.complete = len([]rune(body)) <= chunkSize
+				progress.next += chunkSize
+			}
+			grant.coverage.Store(id, progress)
+		}
 	}
 	result := map[string]any{"id": id, "title": title, "date": date.Format(time.DateOnly), "time": entryTime}
 	if fields["body"] {

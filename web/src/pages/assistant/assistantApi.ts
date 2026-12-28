@@ -85,7 +85,7 @@ interface TitleRenameItem {
 }
 
 export type TitleRenameAction = 'confirm' | 'cancel' | 'retry'
-export type ScheduleChangeAction = TitleRenameAction | 'reduce-note-tags'
+export type ScheduleChangeAction = TitleRenameAction | 'reduce-note-tags' | `skip:${number}`
 
 export interface ScheduleChangePlan {
   status: 'pending' | 'applied' | 'cancelled'
@@ -276,6 +276,10 @@ export function updateScheduleChanges(conversationId: string, messageId: number,
   return request<ChatMessage>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/messages/${messageId}/schedule-changes`, { action, revision })
 }
 
+export function stopAssistantTurn(conversationId: string, turn: string) {
+  return request<{ stopping: boolean }>('POST', `${conversationsPath}/${encodeURIComponent(conversationId)}/stop/${turn}`, {})
+}
+
 export async function streamConversationMessage(
   conversationId: string,
   payload: {
@@ -288,6 +292,8 @@ export async function streamConversationMessage(
     thinkingEffort?: AssistantThinkingEffort
     deepThinking?: boolean
     autoExecute?: boolean
+    turnId?: string
+    readOnly?: boolean
     references?: ChatReference[]
     images?: (ChatImage | { source: ChatImageSource })[]
   },
@@ -386,6 +392,7 @@ export async function streamConversationMessage(
 
   const token = getToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (payload.turnId) headers['X-Assistant-Turn'] = payload.turnId
   if (token) headers.Authorization = `Bearer ${token}`
 
   const res = await fetch(`${API_BASE}${conversationsPath}/${encodeURIComponent(conversationId)}/messages/stream`, {

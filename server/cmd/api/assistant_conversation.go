@@ -608,6 +608,10 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
+	if reply.KeepStudyAnswer && reply.LearningCreation != nil && answer.ScheduleChanges != nil {
+		answer.ScheduleChanges.StudyAnswer = reply.Message
+		answer.Content = reply.Message + "\n\n" + answer.Content
+	}
 	if reply.KeepStudyAnswer && reply.Note != nil {
 		answer.Content = reply.Message + "\n\n" + answer.Content
 	}
@@ -649,6 +653,28 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
+	if prep.grant != nil {
+		if receipt := prep.grant.receiptSummary(); receipt != "" {
+			answer.Content = receipt + "\n\n" + answer.Content
+			if answer.RenamePlan != nil {
+				answer.RenamePlan.Receipt = receipt
+			}
+			if len(answer.NoteEdit) > 0 {
+				var edit assistantNoteEdit
+				if err := json.Unmarshal(answer.NoteEdit, &edit); err != nil {
+					return nil, err
+				}
+				edit.Receipt = receipt
+				answer.NoteEdit, err = json.Marshal(edit)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if plan := answer.ScheduleChanges; plan != nil && !plan.SingleNote {
+				plan.StudyAnswer = strings.TrimSpace(receipt + "\n\n" + plan.StudyAnswer)
+			}
+		}
+	}
 	messages := []assistantMessage{{Role: "user", Content: content, CreatedAt: nowISO, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {
 		message := &messages[i]
@@ -705,6 +731,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	prep.saved = true
 	saved := messages[1]
 	if reply.Note != nil || reply.NoteWrite != nil || reply.EditNote != nil || reply.OpenNoteID != 0 || reply.Rename != nil || saved.ScheduleChanges != nil ||
 		len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0 {

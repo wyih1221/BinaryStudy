@@ -51,6 +51,9 @@ func handleAssistantPracticeCoach(ctx context.Context, db *sql.DB, grant *assist
 	defer tx.Rollback()
 	query := "SELECT 1 FROM " + userTable + " WHERE id=? AND session_version=? AND deleted_at IS NULL"
 	if input.Operation == "create" {
+		if grant.readOnly {
+			return nil, diaryInputError("重新生成不能创建复练")
+		}
 		query += " FOR UPDATE"
 	}
 	var authorized int

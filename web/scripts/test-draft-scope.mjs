@@ -266,4 +266,25 @@ const draftB = {
   assert.deepEqual(planDraftContext('分析我的草稿', undefined), { kind: 'local-count', count: 0 })
 }
 
+for (const text of ['讲讲草稿箱功能', '不要发给模型，我的草稿怎么同步']) {
+  assert.equal(planDraftContext(text, undefined, [draftA]).kind, 'none')
+}
+const dup = { ...draftA, id: 'other' }
+assert.equal(planDraftContext('对比《A》和《B》两篇草稿', undefined, [draftA, dup, draftB]).kind, 'disambiguate')
+const action = { scope: 'draft', action: 'delete', query: '', ids: [] }
+await assert.rejects(mod.targets(action), /范围/)
+assert.equal((await mod.targets({ ...action, selectedDrafts: [draftA, draftB] })).length, 2)
+const draftC = { ...draftA, id: 'd-c', title: 'C', body: '第三篇' }
+seedDrafts([draftA, draftB, draftC])
+const selectedDrafts = mod.readDrafts().filter(d => d.id !== draftC.id)
+const frozen = { ...action, selectedDrafts }
+assert.equal(writeDraft({ ...draftC, id: 'd-d' }), true)
+assert.equal((await mod.targets(frozen)).length, 2)
+assert.equal(writeDraft({ ...selectedDrafts[0], savedAt: Date.now(), body: '新内容' }), true)
+await assert.rejects(mod.executePlan(selectedDrafts[0], frozen, [], 0), /变更/)
+await mod.executePlan(selectedDrafts[1], frozen, [], 0)
+assert.deepEqual(mod.readDrafts().map(x => x.id).sort(), [selectedDrafts[0].id, 'd-c', 'd-d'].sort())
+const oversized = [draftA, draftB, draftC].map(x => ({ ...x, body: '字'.repeat(25000) }))
+assert.ok(JSON.parse(serializeDraftSelection(oversized, 3)).items.length < 3)
+await assert.rejects(mod.targets({ ...frozen, selectedDrafts: oversized, body: '替换' }), /节选/)
 console.log('✓ test-draft-scope passed')

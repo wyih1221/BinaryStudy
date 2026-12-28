@@ -372,37 +372,20 @@ func previewScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, reques
 	}
 	plan := &assistantScheduleChanges{Kind: scheduleChangesKind, Status: "pending"}
 	today := time.Now().In(statsLocation).Format(time.DateOnly)
-	for _, req := range requests {
-		targets := []assistantScheduleRequest{req}
-		if req.Operation == "delete_course" && req.CourseID == "" && strings.TrimSpace(req.Query) != "" {
-			if idx, err := resolveScheduleTableIndex(base.Document, req.TableID, req.TableName); err == nil {
-				table := base.Document.Tables[idx]
-				var matched []assistantScheduleRequest
-				for _, course := range table.Courses {
-					q := strings.ToLower(strings.TrimSpace(req.Query))
-					if strings.Contains(strings.ToLower(course.Name), q) || strings.Contains(strings.ToLower(course.Teacher), q) {
-						match := req
-						match.TableID, match.CourseID = table.ID, course.ID
-						matched = append(matched, match)
-					}
-				}
-				if len(matched) > 0 {
-					targets = matched
-				}
-			}
+	for _, target := range requests {
+		if target.Operation == "delete_course" && target.CourseID == "" {
+			return nil, diaryInputError("删除课程前请先选定具体课程")
 		}
-		for _, target := range targets {
-			item, next, err := prepareScheduleItem(base, target, len(plan.Items), today)
-			if err != nil {
-				return nil, err
-			}
-			// Never bind following course additions to an old active table after a failed creation.
-			if target.Operation == "create_table" && item.Status == "failed" {
-				return nil, diaryInputError("建表失败，未准备后续课程：" + item.Reason)
-			}
-			plan.Items = append(plan.Items, item)
-			base = next
+		item, next, err := prepareScheduleItem(base, target, len(plan.Items), today)
+		if err != nil {
+			return nil, err
 		}
+		// Never bind following course additions to an old active table after a failed creation.
+		if target.Operation == "create_table" && item.Status == "failed" {
+			return nil, diaryInputError("建表失败，未准备后续课程：" + item.Reason)
+		}
+		plan.Items = append(plan.Items, item)
+		base = next
 	}
 	return plan, nil
 }
@@ -507,7 +490,7 @@ func assistantScheduleChangeAction(db *sql.DB) accountAction {
 		if !bindAccountInput(c, &input) {
 			return nil
 		}
-		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" && input.Action != "reduce-note-tags" {
+		if input.Action != "confirm" && input.Action != "cancel" && input.Action != "retry" && input.Action != "reduce-note-tags" && !strings.HasPrefix(input.Action, "skip:") {
 			badAccountInput(c, "请选择确认、取消或重新预览课表修改")
 			return nil
 		}
@@ -602,6 +585,13 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 	plan := message.ScheduleChanges
 	pending := plan.Status == "pending" || len(plan.Retry) != 0
 	switch {
+	case plan.Creation && plan.Status == "pending" && strings.HasPrefix(action, "skip:"):
+		index, err := strconv.Atoi(strings.TrimPrefix(action, "skip:"))
+		if err != nil || index < 0 || index >= len(plan.Items) || plan.Items[index].Status != "" {
+			return false, nil
+		}
+		plan.Items[index].Status, plan.Items[index].Reason = "skipped", "已取消此项"
+		return true, nil
 	case action == "reduce-note-tags":
 		changed := previewReducedLearningNotes(plan)
 		if changed && plan.Status == "pending" {
@@ -613,11 +603,11 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			plan.Retry = nil
 		} else {
 			plan.Status, message.Content = "cancelled", "已取消"+plan.operationLabel()+"。"
-			if plan.StudyAnswer != "" {
-				message.Content = plan.StudyAnswer + "\n\n" + message.Content
-			}
 			if plan.Creation {
 				message.Content = "已取消批量创建。"
+			}
+			if plan.StudyAnswer != "" {
+				message.Content = plan.StudyAnswer + "\n\n" + message.Content
 			}
 		}
 		return true, nil
@@ -635,7 +625,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			items = plan.Retry
 		}
 		for _, item := range items {
-			if item.Status != "" && plan.WriteKind != "" {
+			if item.Status != "" && (plan.WriteKind != "" || plan.Creation && item.Status == "skipped") {
 				continue
 			}
 			switch {
@@ -666,14 +656,14 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			}
 		}
 		message.Content = fmt.Sprintf("%s已逐项回读核对。成功 %d 项，失败 %d 项，无需修改 %d 项。", plan.operationLabel(), success, failure, skipped)
-		if plan.StudyAnswer != "" {
-			message.Content = plan.StudyAnswer + "\n\n" + message.Content
-		}
 		if plan.Creation {
 			message.Content = fmt.Sprintf("创建结果已逐项回读。成功 %d 项，失败 %d 项，无需修改 %d 项。", success, failure, skipped)
 			if noteMessage := deferredLearningNoteMessage(plan); noteMessage != "" {
 				message.Content += fmt.Sprintf("待调整 %d 项。\n\n%s", deferred, noteMessage)
 			}
+		}
+		if plan.StudyAnswer != "" {
+			message.Content = plan.StudyAnswer + "\n\n" + message.Content
 		}
 		return true, nil
 	case !pending && plan.Status == "applied" && action == "retry" && plan.WriteKind == "":

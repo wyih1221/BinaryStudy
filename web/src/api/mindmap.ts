@@ -27,6 +27,7 @@ export interface MindMapDetail {
 }
 
 export interface MindMapInput {
+  expectedUpdatedAt?: string
   title: string
   subject: string
   chapter?: string

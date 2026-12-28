@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -56,6 +57,7 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
+	saved                bool
 	files                assistantFiles
 	through              int64
 	resetSummary         bool
@@ -97,6 +99,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	var input struct {
+		ReadOnly             bool
 		Message              string
 		Draft                string                `json:"draft"`
 		DraftEntryIDs        []int64               `json:"draftEntryIds"`
@@ -122,6 +125,10 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 24<<20)
 	if c.ShouldBindJSON(&input) != nil || len(input.Draft) > 900000 {
 		badAccountInput(c, "提问、图片或草稿内容过长")
+		return nil, false
+	}
+	if input.ReadOnly && input.ReplaceFromMessageID != 0 {
+		badAccountInput(c, "重新生成不能覆盖历史")
 		return nil, false
 	}
 	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID, input.Images)
@@ -188,16 +195,16 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			return nil, false
 		}
 	}
-	if input.Draft == "" && input.ReplaceFromMessageID == 0 {
+	if !input.ReadOnly && input.Draft == "" && input.ReplaceFromMessageID == 0 && len(images) == 0 && len(references) == 0 {
 		if rename := explicitAssistantRename(input.Message); rename != nil {
 			return &assistantPreparedRun{
-				owner: owner, version: version, conversation: conversation, revision: revision,
+				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute,
 				message: input.Message, localRename: rename, revoke: func() {},
 			}, true
 		}
 		if changes := explicitScheduleChanges(input.Message); len(changes) > 0 {
 			return &assistantPreparedRun{
-				owner: owner, version: version, conversation: conversation, revision: revision,
+				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute,
 				message: input.Message, localScheduleChanges: changes, revoke: func() {},
 			}, true
 		}
@@ -288,6 +295,10 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		run["images"] = images
 	}
 	run["draft"] = input.Draft
+	run["readOnly"] = input.ReadOnly
+	if input.ReadOnly {
+		files.Auto = false
+	}
 	run["agents"] = files.Agents
 	run["memory"] = files.Memory
 	run["summary"] = summary
@@ -299,6 +310,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	activityAudit := assistantAuditEvent{Source: "turn_context", Resource: "activity", Operation: "today_activity",
 		ActorID: owner, ConversationID: conversation.ID, TraceID: scope.traceID}
 	activityAudit.finish(http.StatusOK, activityStarted)
+	scope.turn, scope.readOnly = ctx, input.ReadOnly
 	grant = scope
 	revoke = revokeFn
 	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
@@ -312,7 +324,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		files: files, through: through, resetSummary: reset,
 		owner:                owner,
 		version:              version,
-		autoExecute:          input.AutoExecute,
+		autoExecute:          input.AutoExecute && !input.ReadOnly && !paperPreviewOnly(input.Message),
 		conversation:         conversation,
 		revision:             revision,
 		apiKey:               resolved.apiKey,
@@ -365,6 +377,9 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 			planCount++
 		}
 	}
+	if prep.grant != nil && prep.grant.readOnly && (planCount > 0 || reply.Note != nil || reply.EditNote != nil) {
+		return nil, "重新生成不能执行写入操作", nil
+	}
 	if planCount > 1 || (planCount > 0 && (reply.Note != nil || reply.EditNote != nil || reply.OpenNoteID != 0)) {
 		return nil, "笔记、课表、导图或专注抽签操作冲突", nil
 	}
@@ -372,7 +387,25 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	if err != nil {
 		return nil, "助手返回了无效的笔记操作", nil
 	}
+	if noteWrite != nil && noteWrite.Action != "create" && len(noteWrite.IDs) == 0 {
+		prep.autoExecute = false
+	}
 	if noteWrite != nil {
+		if noteWrite.Action == "edit" && (noteWrite.Body != nil || noteWrite.Tags != nil) {
+			if prep.grant == nil || len(noteWrite.IDs) == 0 {
+				return nil, "请先按 ID 读取要修改的笔记", nil
+			}
+			noteWrite.readVersions = make(map[int64]time.Time)
+			for _, id := range noteWrite.IDs {
+				value, _ := prep.grant.coverage.Load(id)
+				coverage, _ := value.(noteCoverage)
+				updated, ok := prep.grant.reads.Load(id)
+				if !ok || noteWrite.Body != nil && !coverage.complete || noteWrite.Tags != nil && !coverage.tags {
+					return nil, "请完整读取笔记正文或标签后再修改", nil
+				}
+				noteWrite.readVersions[id] = updated.(time.Time)
+			}
+		}
 		reply.NoteWrite, reply.Plan = noteWrite, nil
 	}
 	var note *diaryInput
@@ -396,6 +429,11 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 		if reply.OpenNoteID != 0 || !read || !edit.hasChanges() {
 			return nil, "助手返回了无效的笔记修改，请重试", nil
 		}
+		value, _ := prep.grant.coverage.Load(edit.ID)
+		coverage, _ := value.(noteCoverage)
+		if edit.Body != nil && !coverage.complete || edit.Tags != nil && !coverage.tags {
+			return nil, "请完整读取笔记正文或标签后再修改", nil
+		}
 		edit.readAt = updated.(time.Time)
 	}
 	reply.Note = note
@@ -412,6 +450,19 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	if err == nil && len(reply.MindMapPlan) > 0 {
 		data["mindMapPlan"] = reply.MindMapPlan
 	}
+	if err == nil && prep.grant != nil {
+		prep.grant.operations.Range(func(_, path any) bool {
+			switch path {
+			case "/focus":
+				data["focusMutated"] = true
+			case "/fortune":
+				data["fortuneMutated"] = true
+			case "/mindmaps":
+				data["mindMapMutated"] = true
+			}
+			return true
+		})
+	}
 	if err == nil && reply.MindMapMutated {
 		data["mindMapMutated"] = true
 	}
@@ -425,6 +476,35 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 		data["focusMutated"] = true
 	}
 	return data, "", err
+}
+
+func (prep *assistantPreparedRun) finish(db *sql.DB) {
+	if prep.revoke == nil {
+		return
+	}
+	prep.revoke()
+	prep.revoke = nil
+	if prep.grant != nil {
+		prep.grant.gate.Lock()
+		prep.grant.closed = true
+		prep.grant.gate.Unlock()
+	}
+	if prep.saved || prep.grant == nil || prep.grant.receiptSummary() == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conversation, revision, err := readAssistantConversation(ctx, db, prep.owner, prep.conversation.ID)
+	if err != nil {
+		return
+	}
+	prep.revision, prep.conversation, prep.replaceFromMessageID = revision, conversation, 0
+	prep.resetSummary = false
+	prep.files.Auto = false
+	_, err = saveAssistantTurn(ctx, db, prep, assistantReply{Message: "本轮回答未完成，请核对已执行的操作。", SummarySkipped: true})
+	if err != nil {
+		fmt.Println("assistant receipt persistence failed")
+	}
 }
 
 func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
@@ -455,7 +535,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		if !ok {
 			return
 		}
-		defer prep.revoke()
+		defer prep.finish(db)
 		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
 			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
@@ -506,14 +586,60 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		c.JSON(http.StatusOK, response{Data: data})
 	})
+	type turnKey struct {
+		owner, conversation int64
+		id                  string
+	}
+	type activeTurn struct {
+		cancel context.CancelFunc
+		done   chan struct{}
+	}
+	var turns sync.Map
+	router.POST("/api/assistant/conversations/:id/stop/:turn", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
+		k := turnKey{owner, assistantConversationID(c), c.Param("turn")}
+		// A stop request can arrive before the browser's streaming POST.
+		value, loaded := turns.LoadOrStore(k, (*activeTurn)(nil))
+		if !loaded {
+			time.AfterFunc(180*time.Second, func() { turns.Delete(k) })
+		}
+		turn, _ := value.(*activeTurn)
+		if turn != nil {
+			turn.cancel()
+			select {
+			case <-turn.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		c.JSON(200, response{Data: gin.H{"stopping": !loaded || turn != nil}})
+		return nil
+	}))
 	router.POST("/api/assistant/conversations/:id/messages/stream", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
 		defer cancel()
+		if turn := c.GetHeader("X-Assistant-Turn"); turn != "" {
+			owner, _, ok := authenticate(c, secret)
+			if !ok {
+				unauthorized(c)
+				return
+			}
+			k := turnKey{owner, assistantConversationID(c), turn}
+			active := &activeTurn{cancel, make(chan struct{})}
+			if _, loaded := turns.LoadOrStore(k, active); loaded {
+				badAccountInput(c, "该轮已提交或已停止，请刷新会话")
+				return
+			}
+			defer func() {
+				close(active.done)
+				turns.Store(k, (*activeTurn)(nil))
+				time.AfterFunc(180*time.Second, func() { turns.Delete(k) })
+			}()
+		}
 		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
 			return
 		}
-		defer prep.revoke()
+		defer prep.finish(db)
 		if prep.localRename != nil || len(prep.localScheduleChanges) != 0 {
 			data, err := saveAssistantTurn(ctx, db, prep, assistantReply{Rename: prep.localRename, ScheduleChanges: prep.localScheduleChanges})
 			if err != nil {
@@ -576,6 +702,9 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			}
 		}
 		writeError := func(msg string) {
+			if prep.grant != nil && prep.grant.receiptSummary() != "" {
+				prep.finish(db)
+			}
 			encoded, _ := json.Marshal(gin.H{"message": msg})
 			writeSSE("error", encoded)
 		}

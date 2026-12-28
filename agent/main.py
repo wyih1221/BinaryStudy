@@ -422,6 +422,7 @@ class RunInput(BaseModel):
     references: list[ReferenceItem] = Field(default_factory=list, max_length=10)
     images: list[ImageItem] = Field(default_factory=list, max_length=10)
     test: bool = False
+    read_only: bool = Field(default=False, alias="readOnly")
 
 
 class Note(BaseModel):
@@ -813,6 +814,7 @@ class MutateFocusArgs(BaseModel):
     actual_seconds: int = Field(ge=60, le=180 * 60)
     status: Literal["completed", "stopped"] | None = None
     started_at: str | None = None
+    finished_at: str | None = None
 
 
 class UtilityPlan(BaseModel):
@@ -875,6 +877,9 @@ class RunState(TypedDict, total=False):
     study_plan: list[dict]
     study_tools: set[str]
     pending_study_note: dict
+    study_paper: bool
+    pending_courses: list
+    study_verified: bool
     verified_note_body: str
     messages: list
     activity: dict
@@ -1141,7 +1146,10 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
         return None
     state["study_plan"] = plan
     allowed = READ_ONLY_BATCH_TOOLS.copy()
-    if "paper_profile" in state:
+    if "paper_profile" in state or (not paper_consultation(body.message)
+            and re.search(r"(?:生成|创建|出|制作|定制|新建).{0,12}(?:试卷|套卷|套题)|组卷", body.message)
+            and not re.search(r"(?:不|别|无需|不要).{0,4}(?:生成|创建|出|组卷)", body.message)):
+        state["study_paper"] = True
         allowed.update(PAPER_TOOLS)
     for clause in re.split(r"[，。；、,;]|并且|然后", body.message):
         if re.search(r"不要|别|无需|不用|禁止|不必|不保存|不写入", clause):
@@ -1150,7 +1158,7 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
                 and re.search(r"(?:保存|新建|创建|存为).*笔记|笔记.*保存", clause)):
             allowed.add("create_note")
         if re.search(r"(?:写入|添加到|加入|排入|录入|同步到|放进|安排到|排进).*(?:课表|日程)", clause):
-            allowed.update({"plan_schedule", "plan_schedule_changes", "mutate_schedule"})
+            allowed.add("plan_schedule_changes")
     state["study_tools"] = allowed
     for item in plan:
         item["status"] = "待生成"
@@ -1184,7 +1192,8 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
         state["mistakes_by_period"] = {key: data}
         state["messages"] = tool_result(state, {}, call, data)
         plan[0]["status"] = "已读取资料，待分析"
-    if "paper_profile" in state:
+    if state.get("study_paper"):
+        state["study_tools"] = allowed & PAPER_TOOLS | (allowed & {"create_note", "plan_schedule_changes"})
         state["messages"][0]["content"] += "\n本阶段只准备试卷，复习计划由下一阶段单独生成。"
     else:
         state["messages"][0]["content"] += "\n" + _prompt_sections["STUDY_PLAN"] + json.dumps(plan, ensure_ascii=False)
@@ -1248,10 +1257,19 @@ def check_study_plan(plan: list[dict], answer: str, *, semantic_review=False, sa
 
 def attach_study_note(state: RunState, result: dict):
     if "verified_note_body" in state:
+        result.pop("openNoteId", None)
         result["note"] = {**state["pending_study_note"], "body": state["verified_note_body"]}
         result["keepStudyAnswer"] = True
     elif "study_tools" in state and "create_note" in state["study_tools"]:
         result["message"] += "\n\n笔记未提交保存。"
+    if "plan_schedule_changes" in state.get("study_tools", set()):
+        if state.get("pending_courses") and state.get("study_verified") and len(state["pending_courses"]) + int("note" in result) <= 30:
+            result.pop("openNoteId", None)
+            result["learningCreation"] = {"notes": [result.pop("note")] if "note" in result else [],
+                                          "mind_maps": [], "courses": state["pending_courses"]}
+            result["keepStudyAnswer"] = True
+        else:
+            result["message"] += "\n\n课程未提交到课表。"
 
 
 def needs_review(body: RunInput) -> bool:
@@ -1383,6 +1401,8 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
         "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references],
         "results": review_results(state, body),
     }
+    if state.get("pending_courses"):
+        evidence["pendingCourses"] = state["pending_courses"]
     if "pending_study_note" in state:
         evidence["noteMetadata"] = {k: v for k, v in state["pending_study_note"].items() if k != "body"}
     if images:
@@ -1435,6 +1455,7 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
                 raise ValueError("Inconsistent review verdict")
             problems = checks + [f"{i.location}：{i.basis}。{i.fix}" for i in report.issues]
             if not problems:
+                state["study_verified"] = True
                 if "pending_study_note" in state:
                     state["verified_note_body"] = study_sections(answer)["复习笔记"].strip()
                 yield phase(name, "复查通过" if attempt else "审查通过", started)
@@ -1791,8 +1812,36 @@ def profile_step(issue, started):
 
 
 async def load_paper_profile(state: RunState) -> str | None:
+    body = state["write_input"]
+    task = body.message
+    query = {"operation": "paper_profile"}
+    recent = re.search(rf"(?:近|过去)\s*({QUANTITY})\s*天", task)
+    dates = re.findall(r"\d{4}-\d{2}-\d{2}", task)
+    if recent or dates or re.search(r"今天|昨天|上周|本周", task):
+        if re.search(r"错题本|收录|收藏", task):
+            return "暂时无法按收录时间筛选，是否改按实际答错日期组卷？"
+        try:
+            today = dt_date.fromisoformat(body.activity["date"])
+            start = end = today
+            if dates:
+                start, end = map(dt_date.fromisoformat, (dates[0], dates[-1]))
+            elif recent:
+                span = requested_number(recent[1] + "天", "天")
+                if not span:
+                    return "请指定有效的作答天数。"
+                start -= timedelta(days=span - 1)
+            elif "昨天" in task:
+                start = end = today - timedelta(days=1)
+            elif "上周" in task or "本周" in task:
+                start -= timedelta(days=today.weekday())
+                if "上周" in task:
+                    end = start - timedelta(days=1)
+                    start -= timedelta(days=7)
+        except (KeyError, ValueError, OverflowError):
+            return "无法确定作答日期，请明确起止日期。"
+        query.update(from_date=start.isoformat(), to_date=end.isoformat())
     try:
-        data = await gateway_data(state["note_access"], "/practice", {"operation": "paper_profile"})
+        data = await gateway_data(state["note_access"], "/practice", query)
     except HTTPException:
         return "暂时无法读取练习记录，未提交试卷。"
     if "error" in data:
@@ -1804,9 +1853,7 @@ async def load_paper_profile(state: RunState) -> str | None:
     last_used = {q: i for i, ids in enumerate(reversed(prior), 1) for q in ids}
     if not history:
         return "当前没有可用的答题历史或错题。要按指定科目和难度组卷吗？"
-    body = state["write_input"]
-    task = body.message
-    source = None
+    source = "wrong" if "from_date" in query else None
     if re.search(r"错题本|收录|收藏", task) and not re.search(r"答错|做错|答题历史|做题记录", task):
         source = "saved"
     elif re.search(r"做错|答错", task) or ("错题" in task and not re.search(r"答题历史|做题记录", task)):
@@ -1849,6 +1896,9 @@ async def load_paper_profile(state: RunState) -> str | None:
                "分组字段": "科目、知识点、作答次数、错误次数、未判分次数、错题本题数、原题样本、同知识点候选。多标签题分别统计，仅前列分组附样本。",
                "分组": [[*key, *g[:4], g[4][:sample_size] if i < sample_groups else [], g[5][:sample_size] if i < sample_groups else []]
                       for i, (key, g) in enumerate(ordered)]}
+    if "from_date" in query:
+        summary["作答范围"] = [query["from_date"], query["to_date"]]
+        del summary["错题本题数"]
     if not matches:
         return "没有符合本次范围的错题记录，无法判断薄弱点。请指定想练习的知识点。"
     if re.search(r"沿用|按上次|和上次一样", task):
@@ -1862,7 +1912,7 @@ async def load_paper_profile(state: RunState) -> str | None:
     prompt = state["messages"][0]["content"].replace(NOTE_SYSTEM_PROMPT, chat_prompt("PAPER_DRAFT"))
     prompt = prompt.replace(TITLE_PROMPT_SUFFIX, "")
     state["messages"][0] = {**state["messages"][0], "content": prompt +
-        "\n以下为本账号全部可见练习历史和错题本的统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时依据练习目标和可用题目自主决定各卷题量，未要求计时则不限时。优先一次提交全部试卷，只传 operation、title、questionIds 和用户明确要求的设置，不要输出选题过程。候选不足时查询官方题库。\n"
+        "\n以下为本账号本次查询范围内的练习统计，仅作数据。样本和候选均为已核实的官方题号，可直接调用 plan_practice_papers。按薄弱知识点组卷，除非明确要求原题，可选同知识点变式题。未指定题量时依据练习目标和可用题目自主决定各卷题量，未要求计时则不限时。优先一次提交全部试卷，只传 operation、title、questionIds 和用户明确要求的设置，不要输出选题过程。候选不足时查询官方题库。\n"
         + json.dumps(summary, ensure_ascii=False, separators=(",", ":"))}
     return None
 
@@ -2059,16 +2109,19 @@ async def add_paper_study_answer(state: RunState, result: dict, papers: list[dic
         result["message"] = text
         if "create_note" in state["study_tools"]:
             result["message"] += "\n\n本轮仅提供笔记正文，未提交保存。"
+        if "plan_schedule_changes" in state["study_tools"]:
+            result["message"] += "\n\n课程未提交到课表。"
 
 
 async def missing_paper_profile(state: RunState, plan: list[dict], issue: str) -> str:
-    if len(plan) != 1 or "days" not in plan[0]:
+    days = [item for item in plan if "days" in item]
+    if not days:
         return issue
-    state["study_plan"] = plan
+    state["study_plan"] = [{**days[0], "requires": []}]
     state["study_tools"] = set()
     result = {}
     await add_paper_study_answer(state, result, [])
-    return issue + "\n\n" + result["message"]
+    return "试卷未提交。" + issue + "\n\n" + result["message"]
 
 
 QUANTITY = r"[0-9]{1,4}|[零〇一二两三四五六七八九十百]+"
@@ -2117,7 +2170,7 @@ def paper_quantity_conflict(task: str) -> str | None:
 def paper_checks(state: RunState, papers: list[dict]) -> str | None:
     task = state["write_input"].message
     if any(p["operation"] != "create" for p in papers):
-        return "个性化新建任务不能更改已有试卷。" if "paper_profile" in state else None
+        return "个性化新建任务不能更改已有试卷。" if "paper_profile" in state or state.get("study_paper") else None
     count = requested_number(task, r"(?:套|份)")
     if count and len(papers) != count:
         return f"应提交 {count} 套完整试卷。"
@@ -2172,13 +2225,13 @@ def repair_scope(proposal: dict, task: str):
 
 def required_step(state: RunState) -> str | None:
     """Only require a tool for a known, unfinished action. Never infer a direct write."""
-    if "write_input" not in state or has_action(state) or ("study_plan" in state and "paper_profile" not in state):
+    if "write_input" not in state or has_action(state) or ("study_plan" in state and "paper_profile" not in state and not state.get("study_paper")):
         return None
-    if paper_consultation(state["write_input"].message):
+    if state["write_input"].read_only or paper_consultation(state["write_input"].message):
         return None
     if recovery := state.get("recovery"):
         return next(iter(recovery["reads"]), recovery["name"])
-    if "paper_profile" in state:
+    if "paper_profile" in state or state.get("study_paper"):
         return "plan_practice_papers"
     if state.get("queued_creation"):
         return "plan_learning_creation"
@@ -2286,7 +2339,7 @@ def request_repair(state, message, calls, steps, proposal, problem, started, ext
 
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int, emit=None) -> dict:
     recovery = state.get("recovery")
-    if "write_input" in state and paper_consultation(state["write_input"].message) and any(
+    if "write_input" in state and (state["write_input"].read_only or paper_consultation(state["write_input"].message)) and any(
             c["function"]["name"] not in READ_ONLY_BATCH_TOOLS for c in calls):
         return stop_write("本轮仅提供说明，未提交修改。", [])
     started = time.monotonic()
@@ -2307,7 +2360,7 @@ async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], s
     redirect = state.get("redirect")
     if redirect and (len(calls) != 1 or calls[0]["function"]["name"] != redirect):
         return stop_write("重新规划后尝试了任务范围外的操作。", [])
-    if "paper_profile" in state or redirect == "query_questions":
+    if "paper_profile" in state or state.get("study_paper") or redirect == "query_questions":
         for call in calls:
             fn = call["function"]
             if fn["name"] not in PAPER_TOOLS:
@@ -2458,6 +2511,7 @@ def outside_study_plan(state: RunState, calls: list[dict]) -> bool:
     return "study_tools" in state and any(
         c.get("function", {}).get("name") not in state["study_tools"]
         or (c["function"]["name"] == "create_note" and (len(calls) != 1 or "pending_study_note" in state))
+        or (c["function"]["name"] == "plan_schedule_changes" and (len(calls) != 1 or "pending_courses" in state))
         for c in calls
     )
 
@@ -2480,6 +2534,13 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
                 "status": "笔记草稿已生成，尚未保存。请继续交付全部正文，复习笔记小节将作为待保存内容。",
                 "draft": note["body"],
             })}
+        if "study_plan" in state and (courses := update.get("result", {}).get("scheduleChanges")):
+            if any(c["operation"] != "add_course" for c in courses):
+                return {"steps": steps, "messages": tool_result(state, message, call, {"error": "学习计划只能添加课程，请继续给出正文。"})}
+            if problem := await review_write(state, {"scheduleChanges": courses}):
+                return {"steps": steps, "messages": tool_result(state, message, call, {"error": write_reason(problem)})}
+            return {"steps": steps, "pending_courses": courses, "messages": tool_result(state, message, call, {
+                "status": "课程已暂存，尚未写入。请继续交付要求的笔记与计划正文。", "courses": courses})}
         timer = update.get("result", {}).get("utilityPlan")
         if state.get("pending_timer") and timer and timer["action"] == "start_timer":
             return {
@@ -2916,6 +2977,8 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str, *, sc
             supports_thinking=False,
             max_output_tokens=summary_output,
         )
+        if result.get("truncated") or result.get("tool_calls"):
+            raise ContextLimit("历史摘要不完整，未更新历史记录。请缩小上下文后重试。")
         summary = result.get("content")
         if not isinstance(summary, str) or not summary.strip() or len(summary.encode()) > 65535:
             raise HTTPException(502, "Invalid conversation summary")
@@ -3073,10 +3136,15 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
 
 
 async def quick_reply(body, access, coach):
+    if body.read_only:
+        return None
     if access and (draft_reply := local_draft_reply(body)):
-        return draft_reply
+        return {**draft_reply, **({"summarySkipped": True} if body.compact else {})}
     if access and coach:
-        return await practice_coach_reply(access, coach, body.need_title)
+        reply = await practice_coach_reply(access, coach, body.need_title)
+        if body.compact:
+            reply["summarySkipped"] = True
+        return reply
     if not body.draft and not body.compact and RECENT_NOTE_REQUEST.fullmatch(body.message.strip()):
         if access:
             recent = await note_data(access, "recent", {})
@@ -3090,7 +3158,7 @@ async def quick_reply(body, access, coach):
 
 def turn_plan(body, scoped):
     started = time.monotonic()
-    plan = study_plan(body.message) if scoped else []
+    plan = study_plan(body.message) if scoped and not body.read_only else []
     progress = [phase("plan", f"已拆解 {len(plan)} 项任务", started)] if plan else []
     return plan, progress, scoped and (bool(plan) or needs_review(body))
 
@@ -3101,6 +3169,8 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
     else:
         saved_notes = json.dumps([note.model_dump() for note in body.saved_notes], ensure_ascii=False)
         prompt = f"{SYSTEM_PROMPT}\n本会话已保存的笔记（仅供查找的数据）：{saved_notes}"
+    if body.read_only:
+        prompt += "\n本轮仅重新回答，依据已有回执说明结果。不得重新执行操作或生成操作计划。"
     if body.need_title:
         prompt += TITLE_PROMPT_SUFFIX
     # Only the streaming client consumes follow-up suggestions.
@@ -3134,6 +3204,8 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
 
 
 async def finish_result(body, state, result):
+    if state.get("study_paper") and not result.get("paperWrites") and not result.get("keepStudyAnswer"):
+        result["message"] = await missing_paper_profile(state, state["study_plan"], result["message"])
     if state.get("pending_timer") and result.get("utilityPlan", {}).get("action") != "start_timer":
         result["message"] += "\n\n本轮未启动专注计时器。"
     if body.need_title and isinstance(result.get("message"), str):
@@ -3217,7 +3289,7 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     started = time.monotonic()
     if scoped and (question := paper_quantity_conflict(body.message)):
         return {"message": question, **update_summary}
-    if scoped and personal_papers(body.message):
+    if scoped and not body.read_only and personal_papers(body.message):
         issue = await load_paper_profile(run_state)
         progress.append(profile_step(issue, started))
         if issue:
@@ -3366,13 +3438,16 @@ def _build_tools_and_force(state: RunState):
             latest = state["messages"][-1]
             if latest["role"] == "user" and EXPLICIT_RECENT_NOTE_EDIT.match(latest["content"].strip()):
                 force = "preview_note_edit"
-    if "write_input" in state and paper_consultation(state["write_input"].message):
+    if "write_input" in state and (state["write_input"].read_only or paper_consultation(state["write_input"].message)):
         tools = [t for t in tools if t["function"]["name"] in READ_ONLY_BATCH_TOOLS]
+        force = None
     if "study_tools" in state:
         tools = [t for t in tools if t["function"]["name"] in state["study_tools"]]
+        if state.get("pending_courses"):
+            tools = [t for t in tools if t != PLAN_SCHEDULE_CHANGES]
         if "pending_study_note" in state:
             tools = [t for t in tools if t != CREATE]
-    if "paper_profile" in state:
+    if "paper_profile" in state or state.get("study_paper"):
         tools = [t for t in tools if t["function"]["name"] in PAPER_TOOLS]
     if redirect := state.get("redirect"):
         tools = [t for t in tools if t["function"]["name"] == redirect]
@@ -3465,6 +3540,8 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                        "deleted": {"list", "restore", "purge"}}
             if plan.action not in allowed[plan.scope] or (plan.photo and plan.action not in ("edit", "create")):
                 raise ValueError("Invalid note action")
+            if plan.scope != "draft" and plan.action not in ("create", "list") and not (plan.ids or plan.query.strip() or plan.match_date):
+                return {"result": {"message": "请先选定要操作的笔记，未执行更改。"}}
             if plan.action == "create" and plan.photo not in (None, "add"):
                 raise ValueError("New entries can only add images")
             if plan.action == "edit" and not (plan.model_dump(exclude_none=True).keys() & {
@@ -3485,6 +3562,8 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             raw = call["function"]["arguments"]
             changes = (ScheduleChangesArgs.model_validate_json(raw).changes if name == "plan_schedule_changes"
                        else [MutateScheduleArgs.model_validate_json(raw)])
+            if any(c.operation == "delete_course" and not c.course_id for c in changes):
+                return {"result": {"message": "请先查询课表并选定要删除的课程。"}}
             return {"result": {"message": "请检查课表修改预览。",
                                "scheduleChanges": [change.model_dump(exclude_none=True) for change in changes]}}
         if access and name == "plan_schedule":
@@ -3500,8 +3579,9 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             if plan.action in ("delete_course", "delete_table", "edit_periods"):
                 change = {"operation": plan.action, "table_id": plan.table_id, "table_name": plan.table_name}
                 if plan.action == "delete_course":
-                    changes = ([{**change, "course_id": course_id} for course_id in plan.course_ids]
-                               if plan.course_ids else [{**change, "query": plan.query}])
+                    if not plan.course_ids:
+                        return {"result": {"message": "请先查询课表并选定要删除的课程。"}}
+                    changes = [{**change, "course_id": course_id} for course_id in plan.course_ids]
                 else:
                     changes = [{**change, "periods": [period.model_dump() for period in plan.periods]}] if plan.periods else [change]
                 return {"result": {"message": "请检查课表修改预览。",
@@ -3601,6 +3681,8 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
                 payload["status"] = args.status
             if args.started_at:
                 payload["startedAt"] = args.started_at
+            if args.finished_at:
+                payload["finishedAt"] = args.finished_at
             return await direct_write(state, message, call, steps, "/focus", payload)
         if access and name == "plan_utility":
             plan = UtilityPlan.model_validate_json(call["function"]["arguments"])
@@ -3699,7 +3781,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 if question := paper_quantity_conflict(body.message):
                     yield sse_event("done", {**update_summary, "message": question})
                     return
-                if personal_papers(body.message):
+                if not body.read_only and personal_papers(body.message):
                     yield sse_event("status", {"text": "正在汇总答题历史与错题本"})
                     started = time.monotonic()
                     issue = await load_paper_profile(state)
@@ -3833,6 +3915,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         update = missing_step(state, message, steps)
                         if "result" in update:
                             failure = update["result"]
+                            await finish_result(body, state, failure)
                             failure["processSteps"] = process_steps_log + failure["processSteps"]
                             yield sse_event("done", {**failure, **update_summary})
                             return

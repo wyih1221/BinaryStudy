@@ -142,7 +142,7 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
   const headerText = retry
     ? (noteRetry ? `待确认补建笔记（${visible.length} 项）` : `待确认重试（${visible.length} 项）`)
     : pending
-      ? `待确认 ${visible.length} 项${subject}`
+      ? `待确认 ${visible.filter(item => !item.status).length} 项${subject}`
       : plan.status === 'cancelled'
         ? `已取消 ${visible.length} 项${subject}`
         : failedCount > 0
@@ -216,7 +216,7 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
                     {item.status === 'failed' ? `失败：${item.reason}` : item.reason}
                   </div>
                 )}
-                {plan.writeKind && item.detail && (
+                {(plan.writeKind || plan.creation) && item.detail && (
                   <details className={styles.resultRowSub}>
                     <summary>查看改动内容</summary>
                     <span className={styles.resultDetailText}>{item.detail}</span>
@@ -224,6 +224,9 @@ export function ScheduleChangeCard({ plan, disabled, onAction }: {
                 )}
               </div>
               <div className={styles.resultRowActions}>
+                {plan.creation && pending && !retry && !item.status && visible.length > 1 && (
+                  <button type="button" className="bh-btn bh-btn-ghost" disabled={disabled} onClick={() => submit(`skip:${item.index}`)}>取消此项</button>
+                )}
                 {item.status === 'failed' && (
                   <span className={styles.resultStatusIcon} data-state="err" aria-label="失败">
                     <StatusIcon status="err" />

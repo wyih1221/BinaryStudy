@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 )
 
 type paperHistory struct {
@@ -27,7 +28,19 @@ type assistantPaperProfile struct {
 }
 
 // Count every visible practice attempt once, before joining questions to their topics.
-func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaperProfile, error) {
+func paperProfile(ctx context.Context, tx *sql.Tx, owner int64, query learningQuery) (*assistantPaperProfile, error) {
+	args := []any{owner}
+	objective, written := "", ""
+	bounded := query.From != "" || query.To != ""
+	if bounded {
+		start, end, err := (mistakeQuery{Period: "range", From: query.From, To: query.To}).bounds(time.Now())
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, start.UTC(), end.UTC())
+		objective = " AND r.created_at BETWEEN ? AND ?"
+		written = " AND a.submitted_at BETWEEN ? AND ?"
+	}
 	p := &assistantPaperProfile{History: map[string]*paperHistory{}, Catalog: map[string]*profileQuestion{}}
 	history := func(id string) *paperHistory {
 		if p.History[id] == nil {
@@ -39,7 +52,7 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 		FROM answer_record r LEFT JOIN practice_attempt a ON a.id=r.practice_round_id AND a.user_id=r.user_id
 		WHERE r.user_id=? AND (a.id IS NULL OR (a.result_deleted_at IS NULL AND
 			(a.submitted_at IS NOT NULL OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.settings,'$.gradingMode')),'instant')<>'after_submit')))
-		GROUP BY r.question_id`, owner)
+		`+objective+` GROUP BY r.question_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +69,7 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 		return nil, err
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT w.question_id,w.grade FROM practice_written_answer w
-		JOIN practice_attempt a ON a.id=w.attempt_id WHERE a.user_id=? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL`, owner)
+		JOIN practice_attempt a ON a.id=w.attempt_id WHERE a.user_id=? AND a.submitted_at IS NOT NULL AND a.result_deleted_at IS NULL`+written, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,31 +95,33 @@ func paperProfile(ctx context.Context, tx *sql.Tx, owner int64) (*assistantPaper
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT question_id FROM wrong_book WHERE user_id=?", owner)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+	if !bounded {
+		rows, err = tx.QueryContext(ctx, "SELECT question_id FROM wrong_book WHERE user_id=?", owner)
+		if err != nil {
 			return nil, err
 		}
-		history(id).Saved = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	events, _, err := pendingStudyWrongs(ctx, tx, owner, false)
-	if err != nil {
-		return nil, err
-	}
-	events, err = filterStudyWrongs(ctx, tx, events, false)
-	if err != nil {
-		return nil, err
-	}
-	for _, event := range events {
-		history(event.questionID).Saved = true
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, err
+			}
+			history(id).Saved = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		events, _, err := pendingStudyWrongs(ctx, tx, owner, false)
+		if err != nil {
+			return nil, err
+		}
+		events, err = filterStudyWrongs(ctx, tx, events, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			history(event.questionID).Saved = true
+		}
 	}
 	// The newest paper also supplies the duration when a user asks to reuse it.
 	rows, err = tx.QueryContext(ctx, "SELECT question_ids,time_limit_minutes FROM practice_paper WHERE user_id=? ORDER BY id DESC LIMIT 50", owner)

@@ -31,6 +31,7 @@ type assistantRenameItem struct {
 }
 
 type assistantRenamePlan struct {
+	Receipt  string                 `json:"receipt,omitempty"`
 	Status   string                 `json:"status"`
 	Items    []assistantRenameItem  `json:"items"`
 	Prefix   string                 `json:"prefix,omitempty"`
@@ -331,6 +332,9 @@ func assistantRenameAction(db *sql.DB) accountAction {
 			}
 		}
 		if changed {
+			if plan.Receipt != "" && !strings.HasPrefix(message.Content, plan.Receipt) {
+				message.Content = plan.Receipt + "\n\n" + message.Content
+			}
 			plan.Revision++
 			encoded, err := json.Marshal(plan)
 			if err != nil {

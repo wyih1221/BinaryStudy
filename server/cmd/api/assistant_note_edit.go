@@ -44,6 +44,7 @@ type assistantNoteChange struct {
 }
 
 type assistantNoteEdit struct {
+	Receipt  string                `json:"receipt,omitempty"`
 	Snapshot string                `json:"snapshot,omitempty"`
 	Status   string                `json:"status"`
 	Changes  []assistantNoteChange `json:"changes"`
@@ -101,6 +102,10 @@ func previewAssistantNoteEdit(ctx context.Context, tx *sql.Tx, owner int64, inpu
 		proposed.Title = *input.Title
 	}
 	if input.Body != nil {
+		if dropsNotePhoto(note.Body, *input.Body) {
+			answer.Content = "改写缺少原有图片引用，未覆盖笔记。请保留图片或单独修改图片。"
+			return nil
+		}
 		proposed.Body = *input.Body
 	}
 	if replacement := input.BodyReplace; replacement != nil {
@@ -218,6 +223,9 @@ func assistantNoteEditAction(db *sql.DB) accountAction {
 				message.Content, edit.Status = "已更新这篇笔记。", "applied"
 			} else {
 				message.Content, edit.Status = "已取消这次修改。", "cancelled"
+			}
+			if edit.Receipt != "" {
+				message.Content = edit.Receipt + "\n\n" + message.Content
 			}
 			message.NoteEdit, err = json.Marshal(edit)
 			if err != nil {

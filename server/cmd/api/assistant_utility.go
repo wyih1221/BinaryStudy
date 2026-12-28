@@ -20,6 +20,7 @@ type assistantFortuneRequest struct {
 }
 
 type assistantFocusRequest struct {
+	FinishedAt     string `json:"finishedAt,omitempty"`
 	Action         string `json:"action"`
 	Range          string `json:"range,omitempty"`
 	Keyword        string `json:"keyword,omitempty"`
@@ -117,6 +118,9 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 		}, nil
 
 	case "draw":
+		if grant.readOnly {
+			return nil, diaryInputError("重新生成不能执行写入操作")
+		}
 		subject, wish, err := validateFortuneInput(fortuneInput{Subject: req.Subject, Wish: req.Wish})
 		if err != nil {
 			return nil, err
@@ -253,6 +257,9 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 		}, nil
 
 	case "create":
+		if grant.readOnly {
+			return nil, diaryInputError("重新生成不能执行写入操作")
+		}
 		nowUTC := time.Now().UTC().Truncate(time.Millisecond)
 		label, plannedMinutes, actualSeconds, status, startedAt, err := validateFocusInput(focusInput{
 			Label:          req.Label,
@@ -263,6 +270,15 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 		}, nowUTC)
 		if err != nil {
 			return nil, err
+		}
+		if req.StartedAt != "" || req.FinishedAt != "" {
+			if req.StartedAt == "" {
+				return nil, focusInputError("补记结束时间时需要开始时间")
+			}
+			if req.FinishedAt == "" {
+				req.FinishedAt = startedAt.Add(time.Duration(actualSeconds) * time.Second).Format(time.RFC3339Nano)
+			}
+			return saveFocusSession(nil, ctx, db, grant.owner, focusInput{Label: label, PlannedMinutes: plannedMinutes, ActualSeconds: actualSeconds, Status: status, StartedAt: req.StartedAt, FinishedAt: req.FinishedAt})
 		}
 		result, err := db.ExecContext(ctx,
 			"INSERT INTO focus_session (owner_id,label,planned_minutes,actual_seconds,status,started_at,finished_at) VALUES (?,?,?,?,?,?,?)",
