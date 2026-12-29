@@ -22,8 +22,13 @@ $port = 8082
 if ($Desktop) {
     $existingAgent = (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue).OwningProcess
     . "$PSScriptRoot\desktop-session.ps1"
-    $reuseWeb = Test-StudyWindowReady 'http://localhost:5173'
-    $reuseApi = $reuseWeb -or (Test-StudyReady 'http://127.0.0.1:8082')
+    $portFile = Join-Path $directory 'desktop-port'
+    if (Test-Path -LiteralPath $portFile) {
+        $savedPort = [int](Get-Content -LiteralPath $portFile -Raw)
+        if (Test-StudyWeb "http://localhost:$savedPort") { $webPort = $savedPort }
+    }
+    $reuseWeb = Test-StudyWeb "http://localhost:$webPort"
+    $reuseApi = ($reuseWeb -and (Test-StudyReady "http://localhost:$webPort")) -or (Test-StudyReady 'http://127.0.0.1:8082')
     if (!$reuseWeb) {
         while (Get-NetTCPConnection -State Listen -LocalPort $webPort -ErrorAction SilentlyContinue) {
             $webPort++
@@ -59,6 +64,7 @@ try {
     }
     $url = "http://localhost:$webPort"
     $deadline = (Get-Date).AddMinutes(5)
+    $opened = $false
     Write-Host "$url -> http://127.0.0.1:$port   Ctrl+C to stop"
     while ($true) {
         foreach ($job in $jobs) {
@@ -72,30 +78,33 @@ try {
             if ($job.State -eq 'Completed' -and $job.Name -ne 'Agent') { throw "$($job.Name) stopped" }
         }
         if ($Desktop) {
+            if ($opened) {
+                try {
+                    $state = Invoke-RestMethod "$url/__binarystudy/tabs" -TimeoutSec 2
+                    if ($state.tabs -gt 0 -or $state.idleMs -gt 0) { $seenTab = $true }
+                    if ($state.tabs -eq 0 -and $state.idleMs -ge 30000 -and $seenTab) {
+                        Stop-IdleStudySession $url
+                    }
+                } catch [System.Net.WebException] {
+                    # A Vite restart or a suspended machine is not a tab close.
+                }
+                if (!$seenTab -and (Get-Date) -gt $deadline) { throw 'Browser did not connect to BinaryStudy.' }
+                Start-Sleep -Milliseconds 500
+                continue
+            }
             if ((Get-Date) -gt $deadline) { throw 'Startup timed out.' }
             if (!$reuseApi -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) -and
                 !(Test-StudyReady "http://127.0.0.1:$port")) {
                 throw 'Database unavailable. Check MySQL and run .\dev.ps1 -ResetPassword in PowerShell to update the saved password.'
             }
-            if ((Test-StudyWindowReady $url) -and (Invoke-RestMethod http://127.0.0.1:8000/health).buildId -and
+            if ((Test-StudyWindowReady $url) -and
                 ($jobs[0].State -eq 'Completed' -or (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess -notin $existingAgent)) {
-                $profile = Join-Path $directory ("Chrome-" + [guid]::NewGuid())
-                $browser = Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' -ArgumentList "--user-data-dir=`"$profile`" --no-first-run --no-default-browser-check --disable-background-mode --app=$url" -PassThru
-                try {
-                    while (!$browser.HasExited -and !$browser.MainWindowHandle) {
-                        if ((Get-Date) -gt $deadline) { throw 'Chrome window timed out.' }
-                        Start-Sleep -Milliseconds 250
-                        $browser.Refresh()
-                    }
-                    while (!$browser.HasExited -and $browser.MainWindowHandle) {
-                        Start-Sleep -Milliseconds 500
-                        $browser.Refresh()
-                    }
-                } finally {
-                    if (!$browser.HasExited) { $browser.WaitForExit(2000) | Out-Null }
-                    Remove-Item -LiteralPath $profile -Recurse -Force -ErrorAction SilentlyContinue
-                }
-                return
+                Set-Content -LiteralPath $portFile -Value $webPort -Encoding ascii
+                Write-Output "BinaryStudyReady $url"
+                if ($reuseWeb -and $reuseApi -and $jobs[0].State -eq 'Completed') { return }
+                $opened = $true
+                $seenTab = $false
+                $deadline = (Get-Date).AddMinutes(2)
             }
             Start-Sleep -Milliseconds 750
         }
