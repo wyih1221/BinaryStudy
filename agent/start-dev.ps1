@@ -3,6 +3,8 @@ Push-Location $PSScriptRoot
 try {
     $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
     $running = $null
+    # Windows PowerShell 5.1 resolves every catch type when the health probe fails.
+    Add-Type -AssemblyName System.Net.Http
     try {
         $running = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/health' -TimeoutSec 2
     } catch [System.Net.WebException], [System.Net.Http.HttpRequestException], [System.OperationCanceledException] {
