@@ -1,6 +1,7 @@
 ﻿param([switch]$ResetPassword, [switch]$Desktop)
 
 $ErrorActionPreference = 'Stop'
+if ($Desktop) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 $directory = Join-Path $env:LOCALAPPDATA 'BinaryStudy'
 $file = Join-Path $directory 'mysql-app.xml'
 if ($ResetPassword -or !(Test-Path -LiteralPath $file)) {
@@ -21,6 +22,7 @@ $reuseApi = $false
 $webPort = 5173
 $port = 8082
 if ($Desktop) {
+    Write-Output 'BinaryStudyProgress 15 检查已有服务'
     $existingAgent = (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue).OwningProcess
     . "$PSScriptRoot\desktop-session.ps1"
     $portFile = Join-Path $directory 'desktop-port'
@@ -94,12 +96,26 @@ try {
                 continue
             }
             if ((Get-Date) -gt $deadline) { throw 'Startup timed out.' }
-            if (!$reuseApi -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) -and
+            $webReady = Test-StudyWeb $url
+            $proxyReady = $webReady -and (Test-StudyReady $url)
+            $apiReady = $proxyReady -or (Test-StudyReady "http://127.0.0.1:$port")
+            if (!$reuseApi -and !$apiReady -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) -and
                 !(Test-StudyReady "http://127.0.0.1:$port")) {
-                throw 'Database unavailable. Check MySQL and run .\scripts\dev.ps1 -ResetPassword in PowerShell to update the saved password.'
+                throw '数据库连接失败，请检查 MySQL 或运行 .\scripts\dev.ps1 -ResetPassword 更新密码。'
             }
-            if ((Test-StudyWindowReady $url) -and
-                ($jobs[0].State -eq 'Completed' -or (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess -notin $existingAgent)) {
+            $agentReady = (Test-StudyAgent) -and
+                ($jobs[0].State -eq 'Completed' -or (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue).OwningProcess -notin $existingAgent)
+            $progress = 15
+            $pending = @()
+            if ($apiReady) { $progress += 20 } else { $pending += '后端和数据库' }
+            if ($webReady) { $progress += 20 } else { $pending += '前端' }
+            if ($agentReady) { $progress += 25 } else { $pending += 'AI Agent' }
+            if ($pending.Count) {
+                Write-Output "BinaryStudyProgress $progress 正在等待$($pending -join '、')"
+            } else {
+                Write-Output 'BinaryStudyProgress 80 检查前后端连接'
+            }
+            if ($proxyReady -and $agentReady) {
                 Set-Content -LiteralPath $portFile -Value $webPort -Encoding ascii
                 Write-Output "BinaryStudyReady $url"
                 if ($reuseWeb -and $reuseApi -and $jobs[0].State -eq 'Completed') { return }

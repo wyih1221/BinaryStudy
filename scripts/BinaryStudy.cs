@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -94,53 +94,46 @@ internal static class BinaryStudy
         SendMessageTimeout(window, WM_SETICON, new IntPtr(1), icon.Handle, SMTO_ABORTIFHUNG, 1000, out result);
     }
 
-    private static void WatchWindow(Process browser, Icon icon)
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    private static void WatchWindow(Process browser, Icon icon, Action onVisible)
     {
         // Chrome may replace its profile-specific taskbar ID during startup.
         IntPtr window;
+        var startup = Stopwatch.StartNew();
         do
         {
             browser.Refresh();
             window = browser.MainWindowHandle;
-            if (window != IntPtr.Zero)
+            if (window != IntPtr.Zero && IsWindowVisible(window))
             {
+                if (onVisible != null)
+                {
+                    onVisible();
+                    onVisible = null;
+                }
                 try { SetTaskbarIdentity(window, icon); }
                 catch (COMException error) { Trace.TraceWarning(error.Message); }
             }
-        } while (!browser.WaitForExit(window == IntPtr.Zero ? 100 : 2000));
-    }
-
-    private static void Main(string[] args)
-    {
-        try
-        {
-            if (args.Length == 0)
+            else if (onVisible != null && startup.Elapsed >= TimeSpan.FromMinutes(1))
             {
-                var root = AppDomain.CurrentDomain.BaseDirectory;
-                var powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-                Process.Start(new ProcessStartInfo(powershell,
-                    @"-NoProfile -ExecutionPolicy Bypass -File scripts\desktop.ps1")
-                {
-                    WorkingDirectory = root,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                return;
+                // This process owns a new, private profile and has never shown a window.
+                if (!browser.HasExited) browser.Kill();
+                throw new TimeoutException("Chrome 已启动，但一分钟内未显示窗口，请重试。");
             }
-
-            // The service owner can outlive this window, or exit before it.
-            // Each window therefore has its own independent profile cleanup.
-            ushort port;
-            if (args.Length == 1 && ushort.TryParse(args[0], out port) && port > 0)
-                OpenChrome(port);
-        }
-        catch (Exception error)
-        {
-            MessageBox.Show(error.Message, "BinaryStudy", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        } while (!browser.WaitForExit(onVisible != null ? 100 : 2000));
+        if (onVisible != null) throw new InvalidOperationException("Chrome 在显示窗口前退出。");
     }
 
-    private static void OpenChrome(ushort port)
+    [STAThread]
+    private static void Main()
+    {
+        Application.EnableVisualStyles();
+        Application.Run(new StartupWindow());
+    }
+
+    internal static void OpenChrome(ushort port, Action onVisible)
     {
         var chrome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             @"Google\Chrome\Application\chrome.exe");
@@ -153,7 +146,7 @@ internal static class BinaryStudy
             using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
             using (var browser = Process.Start(new ProcessStartInfo(chrome, options) { UseShellExecute = false }))
             {
-                try { WatchWindow(browser, icon); }
+                try { WatchWindow(browser, icon, onVisible); }
                 finally { browser.WaitForExit(); }
             }
         }

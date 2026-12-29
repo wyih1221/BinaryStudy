@@ -56,11 +56,11 @@ function Test-StudyWeb($url) {
     } catch { return $false }
 }
 
-function Test-StudyWindowReady($url) {
+function Test-StudyAgent {
     try {
         $health = Invoke-RestMethod http://127.0.0.1:8000/health -TimeoutSec 2
         return $health.status -eq 'ok' -and $health.protocolVersion -eq 7 -and
-            $health.buildId -and (Test-StudyWeb $url) -and (Test-StudyReady $url)
+            $health.buildId
     } catch { return $false }
 }
 
