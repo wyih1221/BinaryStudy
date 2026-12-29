@@ -38,6 +38,7 @@ try {
     } finally {
         $writer.Dispose()
     }
+    Copy-Item -LiteralPath $icon -Destination "$PSScriptRoot\BinaryStudy-transparent.ico" -Force
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 "/win32icon:$icon" "/out:$root\BinaryStudy.exe" "$PSScriptRoot\BinaryStudy.cs" "$PSScriptRoot\StartupWindow.cs"
     if ($LASTEXITCODE) { throw 'BinaryStudy launcher build failed.' }
 } finally {
