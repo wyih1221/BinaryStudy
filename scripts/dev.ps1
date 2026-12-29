@@ -15,6 +15,7 @@ if ($ResetPassword -or !(Test-Path -LiteralPath $file)) {
     $secret.Dispose()
 }
 
+$projectRoot = Split-Path -Parent $PSScriptRoot
 $reuseWeb = $false
 $reuseApi = $false
 $webPort = 5173
@@ -41,19 +42,19 @@ while (!$reuseApi -and (Get-NetTCPConnection -State Listen -LocalPort $port -Err
 
 $jobs = @()
 try {
-    $jobs += Start-Job -Name Agent -ArgumentList $PSScriptRoot -ScriptBlock {
+    $jobs += Start-Job -Name Agent -ArgumentList $projectRoot -ScriptBlock {
         param($root)
         & "$root\agent\start-dev.ps1"
     }
     if (!$reuseApi) {
-        $jobs += Start-Job -Name API -ArgumentList $PSScriptRoot,$port,$file -ScriptBlock {
+        $jobs += Start-Job -Name API -ArgumentList $projectRoot,$port,$file -ScriptBlock {
             param($root,$port,$file)
             & "$root\server\start-dev.ps1" -EnableAssistant -Port $port -Password (Import-Clixml -LiteralPath $file)
             if ($LASTEXITCODE) { throw "API exited with $LASTEXITCODE" }
         }
     }
     if (!$reuseWeb) {
-        $jobs += Start-Job -Name Web -ArgumentList $PSScriptRoot,$port,$webPort -ScriptBlock {
+        $jobs += Start-Job -Name Web -ArgumentList $projectRoot,$port,$webPort -ScriptBlock {
             param($root,$port,$webPort)
             Set-Location "$root\web" -ErrorAction Stop
             $env:VITE_USE_MOCK = 'false'
@@ -95,7 +96,7 @@ try {
             if ((Get-Date) -gt $deadline) { throw 'Startup timed out.' }
             if (!$reuseApi -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) -and
                 !(Test-StudyReady "http://127.0.0.1:$port")) {
-                throw 'Database unavailable. Check MySQL and run .\dev.ps1 -ResetPassword in PowerShell to update the saved password.'
+                throw 'Database unavailable. Check MySQL and run .\scripts\dev.ps1 -ResetPassword in PowerShell to update the saved password.'
             }
             if ((Test-StudyWindowReady $url) -and
                 ($jobs[0].State -eq 'Completed' -or (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess -notin $existingAgent)) {
