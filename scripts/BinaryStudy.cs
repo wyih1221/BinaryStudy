@@ -97,13 +97,17 @@ internal static class BinaryStudy
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr window);
 
-    private static void WatchWindow(Process browser, Icon icon, Action onVisible)
+    private static void WatchWindow(Process browser, Icon icon, CancellationToken cancellation, Action onVisible)
     {
         // Chrome may replace its profile-specific taskbar ID during startup.
         IntPtr window;
         var startup = Stopwatch.StartNew();
         do
         {
+            if (onVisible != null && cancellation.IsCancellationRequested) {
+                if (!browser.HasExited) browser.Kill();
+                return;
+            }
             browser.Refresh();
             window = browser.MainWindowHandle;
             if (window != IntPtr.Zero && IsWindowVisible(window))
@@ -133,7 +137,7 @@ internal static class BinaryStudy
         Application.Run(new StartupWindow());
     }
 
-    internal static void OpenChrome(ushort port, Action onVisible)
+    internal static void OpenChrome(ushort port, CancellationToken cancellation, Action onVisible)
     {
         var chrome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             @"Google\Chrome\Application\chrome.exe");
@@ -146,7 +150,7 @@ internal static class BinaryStudy
             using (var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
             using (var browser = Process.Start(new ProcessStartInfo(chrome, options) { UseShellExecute = false }))
             {
-                try { WatchWindow(browser, icon, onVisible); }
+                try { WatchWindow(browser, icon, cancellation, onVisible); }
                 finally { browser.WaitForExit(); }
             }
         }

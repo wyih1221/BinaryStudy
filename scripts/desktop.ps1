@@ -7,6 +7,9 @@ try {
     try { $locked = $lock.WaitOne(320000) }
     catch [Threading.AbandonedMutexException] { $locked = $true }
     if (!$locked) { throw 'BinaryStudy startup timed out.' }
+    if ($env:BINARYSTUDY_LAUNCHER_PID -and !(Get-Process -Id $env:BINARYSTUDY_LAUNCHER_PID -ErrorAction SilentlyContinue)) {
+        return
+    }
 
     [Console]::WriteLine('BinaryStudyProgress 5 检查运行环境')
     & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\dev.ps1" -Desktop 2>&1 |

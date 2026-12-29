@@ -15,36 +15,33 @@ internal sealed class StartupWindow : Form
     private readonly Button dismiss = new Button();
     private readonly Label status = new Label();
     private readonly Label percent = new Label();
+    private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
     private int target;
     private float displayed;
 
     public StartupWindow()
     {
-        Text = "BinaryStudy";
+        Text = "";
+        ShowIcon = false;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        FormBorderStyle = FormBorderStyle.None;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(460, 280);
         DoubleBuffered = true;
         BackColor = Color.FromArgb(250, 250, 255);
         ForeColor = Color.FromArgb(32, 30, 65);
         Font = new Font("Microsoft YaHei UI", 10);
-        using (var outline = RoundedBox(ClientRectangle, 20))
-            Region = new Region(outline);
-
+        // Keep the native frame so DWM draws antialiased corners and caption controls.
+        MinimizeBox = MaximizeBox = true;
         var logo = new PictureBox {
-            Bounds = new Rectangle(194, 26, 72, 72),
+            Bounds = new Rectangle(189, 30, 82, 82),
             SizeMode = PictureBoxSizeMode.Zoom,
-            Image = Image.FromFile(Path.Combine(Application.StartupPath, @"web\public\brand-logo-white-circle.png"))
+            Image = Image.FromFile(Path.Combine(Application.StartupPath, @"web\public\brand-logo.png"))
         };
         Controls.Add(logo);
         Controls.Add(new Label {
-            Text = "BinaryStudy", Bounds = new Rectangle(0, 102, 460, 36),
-            TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 19, FontStyle.Bold)
-        });
-        Controls.Add(new Label {
-            Text = "二进制书房", Bounds = new Rectangle(0, 140, 460, 24),
-            TextAlign = ContentAlignment.MiddleCenter, ForeColor = Grape
+            Text = "二进制书房", Bounds = new Rectangle(0, 110, 460, 42),
+            TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Microsoft YaHei UI", 18, FontStyle.Bold)
         });
         percent.Bounds = new Rectangle(354, 186, 64, 28);
         percent.TextAlign = ContentAlignment.MiddleRight;
@@ -65,6 +62,8 @@ internal sealed class StartupWindow : Form
             using (var border = RoundedBox(button.ClientRectangle, 10))
                 button.Region = new Region(border);
         }
+        foreach (Control control in Controls) control.Anchor = AnchorStyles.None;
+        ResizeRedraw = true;
         retry.Click += delegate { StartLaunch(); };
         dismiss.Click += delegate { Close(); };
         Shown += delegate { StartLaunch(); };
@@ -73,7 +72,7 @@ internal sealed class StartupWindow : Form
             {
                 displayed = Math.Min(target, displayed + Math.Max(0.6f, (target - displayed) * 0.2f));
                 percent.Text = (int)displayed + "%";
-                Invalidate(new Rectangle(42, 224, 376, 10));
+                Invalidate();
                 if (displayed == 100) animation.Interval = 200;
             }
             else if (target == 100) Close();
@@ -97,6 +96,7 @@ internal sealed class StartupWindow : Form
     {
         base.OnPaint(e);
         if (!animation.Enabled) return;
+        e.Graphics.TranslateTransform((ClientSize.Width - 460) / 2, (ClientSize.Height - 280) / 2);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var track = RoundedBox(new Rectangle(42, 224, 376, 10), 5))
         using (var background = new SolidBrush(Color.FromArgb(229, 228, 249)))
@@ -115,15 +115,14 @@ internal sealed class StartupWindow : Form
         retry.Visible = dismiss.Visible = false;
         percent.Visible = true;
         percent.Text = "0%";
-        status.Bounds = new Rectangle(42, 186, 312, 28);
+        status.Bounds = new Rectangle(ClientSize.Width / 2 - 188, ClientSize.Height / 2 + 46, 312, 28);
         status.Text = "正在准备启动…";
         target = 0;
         displayed = 0;
         animation.Interval = 16;
         animation.Start();
         Invalidate();
-        // This foreground thread owns the Chrome profile even after the splash closes.
-        new Thread(Launch).Start();
+        new Thread(Launch) { IsBackground = true }.Start();
     }
 
     private void Report(int progress, string message)
@@ -143,13 +142,17 @@ internal sealed class StartupWindow : Form
         {
             ushort port = StartServices();
             Report(95, "正在打开 Chrome…");
-            BinaryStudy.OpenChrome(port, delegate {
+            // Finish profile cleanup even if the user closes during Chrome startup.
+            Thread.CurrentThread.IsBackground = false;
+            cancellation.Token.ThrowIfCancellationRequested();
+            BinaryStudy.OpenChrome(port, cancellation.Token, delegate {
                 Report(100, "启动完成");
                 visible = true;
             });
         }
         catch (Exception error)
         {
+            if (cancellation.IsCancellationRequested) return;
             if (visible)
             {
                 MessageBox.Show(error.Message, "BinaryStudy", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -157,7 +160,7 @@ internal sealed class StartupWindow : Form
             }
             Invoke(new Action(delegate {
                 animation.Stop();
-                status.Bounds = new Rectangle(30, 166, 400, 62);
+                status.Bounds = new Rectangle(ClientSize.Width / 2 - 200, ClientSize.Height / 2 + 26, 400, 62);
                 status.Text = error.Message;
                 percent.Visible = false;
                 retry.Visible = dismiss.Visible = true;
@@ -169,7 +172,7 @@ internal sealed class StartupWindow : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (e.CloseReason == CloseReason.UserClosing && animation.Enabled && target != 100)
-            e.Cancel = true;
+            cancellation.Cancel();
         base.OnFormClosing(e);
     }
 
@@ -183,6 +186,7 @@ internal sealed class StartupWindow : Form
             RedirectStandardOutput = true,
             StandardOutputEncoding = Encoding.UTF8
         };
+        start.EnvironmentVariables["BINARYSTUDY_LAUNCHER_PID"] = Process.GetCurrentProcess().Id.ToString();
         using (var worker = Process.Start(start))
         {
             string line;

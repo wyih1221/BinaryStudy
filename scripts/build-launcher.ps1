@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
-$image = [Drawing.Image]::FromFile("$root\web\public\brand-logo-white-circle.png")
+$image = [Drawing.Image]::FromFile("$root\web\public\brand-logo.png")
 $icon = [IO.Path]::GetTempFileName()
 try {
     $bitmap = [Drawing.Bitmap]::new($image, 256, 256)

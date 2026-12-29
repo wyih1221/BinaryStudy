@@ -81,6 +81,13 @@ try {
             if ($job.State -eq 'Completed' -and $job.Name -ne 'Agent') { throw "$($job.Name) stopped" }
         }
         if ($Desktop) {
+            # A dismissed splash can leave a worker without a first browser connection.
+            if (!$seenTab -and $env:BINARYSTUDY_LAUNCHER_PID -and
+                !(Get-Process -Id $env:BINARYSTUDY_LAUNCHER_PID -ErrorAction SilentlyContinue)) {
+                if (!$opened) { [Environment]::Exit(0) }
+                $state = Invoke-RestMethod "$url/__binarystudy/tabs" -TimeoutSec 2
+                if ($state.tabs -eq 0 -and $state.idleMs -eq 0) { [Environment]::Exit(0) }
+            }
             if ($opened) {
                 try {
                     $state = Invoke-RestMethod "$url/__binarystudy/tabs" -TimeoutSec 2
