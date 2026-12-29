@@ -69,7 +69,12 @@ type stubConn struct{ h *stubDBHandler }
 
 func (c *stubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not used") }
 func (c *stubConn) Close() error                        { return nil }
-func (c *stubConn) Begin() (driver.Tx, error)           { return nil, errors.New("not used") }
+func (c *stubConn) Begin() (driver.Tx, error)           { return stubUtilityTx{}, nil }
+
+type stubUtilityTx struct{}
+
+func (stubUtilityTx) Commit() error   { return nil }
+func (stubUtilityTx) Rollback() error { return nil }
 
 func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.h.mu.Lock()

@@ -11,13 +11,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-sql-driver/mysql"
 )
+
+var imageFollowUp = regexp.MustCompile("上[一张个]*.{0,6}图|刚才.{0,6}图|之前.{0,6}图|前面.{0,6}图|先前.{0,6}图|第.{1,3}张|最后一张|两张|两题|两道|它们|原图|这张.{0,6}图|那张.{0,6}图")
+var simpleQuestion = regexp.MustCompile("^(?:请|帮我|请帮我)?(?:解释|什么是|介绍一下|讲讲)[^，。；,;！？?]{1,32}[？?。]?$")
+var userContext = regexp.MustCompile("我|我的|笔记|草稿|记录|错题|试卷|题库|真题|课表|日历|导图|专注|抽签|班级|刚才|上次|之前|这个|那个|这道|这张|附件|并|然后|保存|创建|生成|删除|查询|统计|学习情况|课程|日程|番茄|收藏|做过|答错|最近|昨天|今天")
 
 type assistantActivity struct {
 	Date         string `json:"date"`
@@ -28,6 +34,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	PaperScope       string                     `json:"paperScope,omitempty"`
 	KeepStudyAnswer  bool                       `json:"keepStudyAnswer,omitempty"`
 	Plan             json.RawMessage            `json:"notePlan,omitempty"`
 	SchedulePlan     json.RawMessage            `json:"schedulePlan,omitempty"`
@@ -230,7 +237,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	var imageDestination *assistantImageDestination
-	if resolved.SupportsVision && (len(images) == 0 || strings.ContainsAny(input.Message, "图张") || strings.Contains(input.Message, "异同") || strings.Contains(input.Message, "比较") || strings.Contains(input.Message, "对比")) {
+	if resolved.SupportsVision && imageFollowUp.MatchString(input.Message) {
 		err := attachRecentAssistantImages(history, destination, func(messageID int64) (assistantMessageImages, error) {
 			return readAssistantMessageImages(ctx, db, owner, conversation.ID, messageID)
 		})
@@ -250,9 +257,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	run := gin.H{"message": input.Message, "history": history, "activity": gin.H{"date": activity.Date}}
 	greeting := false
 	if len(images) == 0 && len(references) == 0 && input.Draft == "" {
-		switch strings.ToLower(strings.TrimRight(input.Message, "!！。")) {
-		case "你好", "您好", "嗨", "谢谢", "hi", "hello", "早上好", "晚安":
+		switch strings.ToLower(strings.TrimRight(input.Message, "!！。？?")) {
+		case "在吗", "在不在", "早安", "下午好", "晚上好", "你好", "您好", "嗨", "谢谢", "hi", "hello", "早上好", "晚安":
 			greeting = true
+		default:
+			topic := strings.TrimPrefix(strings.TrimPrefix(input.Message, "请"), "帮我")
+			greeting = simpleQuestion.MatchString(input.Message) && !userContext.MatchString(topic)
 		}
 	}
 	if !greeting {
@@ -314,6 +324,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	}
 	scope.turn, scope.readOnly = ctx, input.ReadOnly
 	scope.previewOnly = paperPreviewOnly(input.Message)
+	scope.turnID = c.GetHeader("X-Assistant-Turn")
 	grant = scope
 	revoke = revokeFn
 	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
@@ -562,9 +573,63 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	streamClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	router.POST("/api/assistant/conversations/:id/messages", func(c *gin.Context) {
+	type turnKey struct {
+		owner, conversation int64
+		id                  string
+	}
+	type activeTurn struct {
+		cancel context.CancelFunc
+		done   chan struct{}
+	}
+	var turns sync.Map
+	beginTurn := func(c *gin.Context) (context.Context, func()) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
-		defer cancel()
+		if turn := c.GetHeader("X-Assistant-Turn"); turn != "" {
+			owner, version, ok := authenticate(c, secret)
+			if !ok || checkAccountSession(ctx, db, owner, version) != nil {
+				unauthorized(c)
+				cancel()
+				return nil, nil
+			}
+			k := turnKey{owner, assistantConversationID(c), turn}
+			if len(turn) > 128 {
+				badAccountInput(c, "轮次标识过长")
+				cancel()
+				return nil, nil
+			}
+			res, err := db.ExecContext(ctx, `INSERT INTO assistant_turn(conversation_id,turn_id,state)
+                SELECT id,?,'running' FROM assistant_conversation WHERE id=? AND owner_id=?`, turn, k.conversation, owner)
+			if err != nil {
+				var duplicate *mysql.MySQLError
+				if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+					badAccountInput(c, "该轮已提交或已停止，请刷新会话")
+				} else {
+					accountFailure(c, err)
+				}
+				cancel()
+				return nil, nil
+			}
+			if n, err := res.RowsAffected(); err != nil || n != 1 {
+				badAccountInput(c, "该轮已提交或已停止，请刷新会话")
+				cancel()
+				return nil, nil
+			}
+			active := &activeTurn{cancel, make(chan struct{})}
+			turns.Store(k, active)
+			return ctx, func() {
+				cancel()
+				close(active.done)
+				turns.Delete(k)
+			}
+		}
+		return ctx, cancel
+	}
+	router.POST("/api/assistant/conversations/:id/messages", func(c *gin.Context) {
+		ctx, release := beginTurn(c)
+		if release == nil {
+			return
+		}
+		defer release()
 		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
 			return
@@ -621,24 +686,24 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		c.JSON(http.StatusOK, response{Data: data})
 	})
-	type turnKey struct {
-		owner, conversation int64
-		id                  string
-	}
-	type activeTurn struct {
-		cancel context.CancelFunc
-		done   chan struct{}
-	}
-	var turns sync.Map
 	router.POST("/api/assistant/conversations/:id/stop/:turn", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
 		k := turnKey{owner, assistantConversationID(c), c.Param("turn")}
-		// A stop request can arrive before the browser's streaming POST.
-		value, loaded := turns.LoadOrStore(k, (*activeTurn)(nil))
-		if !loaded {
-			time.AfterFunc(180*time.Second, func() { turns.Delete(k) })
+		if len(k.id) > 128 {
+			return errAssistantConversationMissing
 		}
+		res, err := db.ExecContext(ctx, `INSERT INTO assistant_turn(conversation_id,turn_id,state)
+            SELECT id,?,'stopped' FROM assistant_conversation WHERE id=? AND owner_id=?
+            ON DUPLICATE KEY UPDATE state=IF(assistant_turn.state='running','stopped',assistant_turn.state)`, k.id, k.conversation, owner)
+		if err != nil {
+			return err
+		}
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		value, _ := turns.Load(k)
 		turn, _ := value.(*activeTurn)
-		if turn != nil {
+		if turn != nil && changed > 0 {
 			turn.cancel()
 			select {
 			case <-turn.done:
@@ -646,30 +711,15 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				return ctx.Err()
 			}
 		}
-		c.JSON(200, response{Data: gin.H{"stopping": !loaded || turn != nil}})
+		c.JSON(200, response{Data: gin.H{"stopping": changed > 0}})
 		return nil
 	}))
 	router.POST("/api/assistant/conversations/:id/messages/stream", func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
-		defer cancel()
-		if turn := c.GetHeader("X-Assistant-Turn"); turn != "" {
-			owner, _, ok := authenticate(c, secret)
-			if !ok {
-				unauthorized(c)
-				return
-			}
-			k := turnKey{owner, assistantConversationID(c), turn}
-			active := &activeTurn{cancel, make(chan struct{})}
-			if _, loaded := turns.LoadOrStore(k, active); loaded {
-				badAccountInput(c, "该轮已提交或已停止，请刷新会话")
-				return
-			}
-			defer func() {
-				close(active.done)
-				turns.Store(k, (*activeTurn)(nil))
-				time.AfterFunc(180*time.Second, func() { turns.Delete(k) })
-			}()
+		ctx, release := beginTurn(c)
+		if release == nil {
+			return
 		}
+		defer release()
 		prep, ok := prepareAssistantRun(c, ctx, db, secret, key, enabled, noteTools)
 		if !ok {
 			return

@@ -699,6 +699,9 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
+		if err := grant.recordWrite(ctx, tx, "导图改动", id); err != nil {
+			return nil, err
+		}
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
@@ -752,6 +755,9 @@ func handleAssistantMindMap(ctx context.Context, db *sql.DB, grant *assistantNot
 	finish := func(draft assistantMapDraft, meta map[string]any) (any, error) {
 		updated, err := verifyAssistantMap(ctx, tx, grant.owner, req.ID, draft)
 		if err != nil {
+			return nil, err
+		}
+		if err := grant.recordWrite(ctx, tx, "导图改动", req.ID); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {

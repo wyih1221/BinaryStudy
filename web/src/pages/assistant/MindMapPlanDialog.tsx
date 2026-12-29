@@ -188,7 +188,7 @@ export function MindMapPlanDialog({
       }
 
       if (plan.action === 'delete_map') {
-        await mindMapApi.remove(detail.id)
+        await mindMapApi.remove(detail.id, detail.updatedAt)
         void client.invalidateQueries({ queryKey: ['mind-maps', owner] })
         void client.invalidateQueries({ queryKey: ['mind-map', owner, detail.id] })
         toast('已删除思维导图', 'ok')

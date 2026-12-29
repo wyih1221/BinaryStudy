@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -33,22 +34,48 @@ type assistantNoteGrant struct {
 	owner, version, conversation  int64
 	draftEntryIDs                 []int64
 	traceID                       string
+	turnID                        string
 	reads                         sync.Map
 	writeReceipts                 sync.Map
+	receiptDetails                sync.Map
 	mapReads                      sync.Map
 	calendarNoteIDs               sync.Map // Ordered IDs per date range for this conversation turn.
 }
 
+// Couple the write to the running turn. A concurrent stop either wins and
+// rolls back the mutation, or observes its committed receipt on reload.
+func (g *assistantNoteGrant) recordWrite(ctx context.Context, tx *sql.Tx, kind string, id int64) error {
+	if g == nil || g.turnID == "" {
+		return nil
+	}
+	detail := fmt.Sprintf("%s #%d（%s）", kind, id, time.Now().In(statsLocation).Format("2006-01-02 15:04:05"))
+	res, err := tx.ExecContext(ctx, `UPDATE assistant_turn SET receipts=CONCAT_WS('、',receipts,?)
+        WHERE conversation_id=? AND turn_id=? AND state='running'`, detail, g.conversation, g.turnID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return conflictStudy("本轮已停止或完成，未提交改动")
+	}
+	return nil
+}
+
 func (g *assistantNoteGrant) receiptSummary() string {
 	var names []string
-	g.operations.Range(func(_, path any) bool {
+	g.operations.Range(func(id, path any) bool {
+		detail, _ := g.receiptDetails.Load(id)
+		suffix, _ := detail.(string)
 		switch path {
 		case "/focus":
-			names = append(names, "专注记录")
+			names = append(names, "专注记录"+suffix)
 		case "/fortune":
-			names = append(names, "抽签记录")
+			names = append(names, "抽签记录"+suffix)
 		case "/mindmaps":
-			names = append(names, "导图改动")
+			names = append(names, "导图改动"+suffix)
 		}
 		return true
 	})
@@ -168,6 +195,11 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 				if writeID != "" {
 					grant.writeReceipts.Store(writeID, data)
 					if event.Result != "no_change" {
+						detail := " · " + time.Now().In(statsLocation).Format("01-02 15:04:05")
+						for _, target := range event.Targets {
+							detail += " #" + target.ID
+						}
+						grant.receiptDetails.Store(writeID, detail)
 						grant.operations.Store(writeID, r.URL.Path)
 					}
 				}

@@ -50,6 +50,7 @@ export interface ChatImageSource {
 export interface ChatMessage {
   turnId?: string
   clientResult?: string
+  clientPending?: boolean
   id: number
   role: 'user' | 'assistant'
   content: string
@@ -109,6 +110,7 @@ interface ScheduleChangeItem {
 }
 
 export interface Transcript {
+  unpairedReceipts?: string[]
   hasMore?: boolean
   notePlan?: import('./notePlan').NotePlan
   schedulePlan?: import('./SchedulePlanDialog').SchedulePlan
@@ -215,7 +217,7 @@ export async function getConversation(id: string, before?: number): Promise<Tran
   return request<Transcript>('GET', `${conversationsPath}/${encodeURIComponent(id)}?${query}`)
 }
 
-export type ClientStatus = 'success' | 'partial' | 'failed' | 'download' | 'started' | 'paused' | 'resumed' | 'busy' | 'inactive' | 'running' | 'duration'
+export type ClientStatus = 'cancelled' | 'success' | 'partial' | 'failed' | 'download' | 'started' | 'paused' | 'resumed' | 'busy' | 'inactive' | 'running' | 'duration'
 
 export function reportClientResult(id: string, message: number, status: ClientStatus) {
   return request<{ clientResult: string }>('POST', `${conversationsPath}/${encodeURIComponent(id)}/messages/${message}/client-result`, { status })

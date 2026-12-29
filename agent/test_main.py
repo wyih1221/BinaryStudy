@@ -571,7 +571,9 @@ class PaperRecoveryTest(unittest.TestCase):
                     self.repair_drafts.append(json.loads(messages[-2]["tool_calls"][0]["function"]["arguments"])["operations"])
                 return actions.pop(0)
             if "仅输出清单正文" in messages[0]["content"]:
-                return {"content": "## 七天计划\n" + "\n".join(f"第{i}天 复习栈" for i in range(1, 8))}
+                return {"content": "## 七天计划\n" + "\n".join(f"第{i}天 复习栈的第{i}组练习" for i in range(1, 8))}
+            if "answer" in json.loads(messages[-1]["content"]):
+                return {"content": '{"verdict":"通过","issues":[]}'}
             self.reviews.append(json.loads(messages[-1]["content"]))
             verdict = verdicts.pop(0)
             if isinstance(verdict, Exception):
@@ -1010,6 +1012,13 @@ class PaperRecoveryTest(unittest.TestCase):
             self.assertEqual(5, len(result["paperWrites"]))
             self.assertEqual(1, sum(s["tool"] == "replan" for s in result["processSteps"]))
 
+    def test_empty_query_is_not_replayed(self):
+        for endpoint in ("run", "stream"):
+            query = tool_call("query_questions", operation="list", scope="official", keyword="链表")
+            result = self.run_case(endpoint, [self.papers(1), query, query], ["证据不足"], empty_query=True)
+            self.assertEqual(2, self.lookup_count)
+            self.assertNotIn("paperWrites", result)
+
     def test_same_draft_can_be_verified_after_research(self):
         query = tool_call("query_questions", operation="list", scope="official")
         result = self.run_case("run", [self.papers(1), query, self.papers(1)], ["证据不足", "通过"])
@@ -1037,6 +1046,37 @@ class StreamTest(unittest.TestCase):
             "activity": {"date": "2026-12-15"},
             "noteAccess": {"port": 12345, "token": "a" * 64},
         }
+
+    def test_response_boundaries(self):
+        for endpoint in ("run", "stream"):
+            def ask(text, *replies):
+                actions = iter(replies)
+
+                async def stream(*args, **kwargs):
+                    yield "message", next(actions)
+
+                with patch("main.complete", side_effect=actions), patch("main.complete_stream", stream), \
+                        patch("main.gateway_data", return_value={"items": [], "total": 0}):
+                    res = self.client.post("/v7/" + endpoint, json={**self.input, "message": text})
+                return parse_sse(res.text)[-1][1] if endpoint == "stream" else res.json() if res.status_code == 200 else {"status": res.status_code}
+
+            malformed = {"tool_calls": [{"id": "bad", "function": {"arguments": "{}"}}]}
+            self.assertEqual(422, ask("查题库", malformed)["status"])
+            for content in ("非 JSON", '{"a":1}'):
+                parsed = json.loads(ask("仅返回JSON，描述队列", {"content": content})["message"])
+                self.assertIn("error" if content == "非 JSON" else "a", parsed)
+            truncated = ask("仅返回JSON，描述队列", {"content": '{"a":', "truncated": True})
+            self.assertIn("error", json.loads(truncated["message"]))
+            draft = tool_call("plan_notes", scope="draft", action="create", title="栈", body="后进先出")
+            self.assertNotIn("notePlan", ask("按当前要求创建笔记", {"content": "我会整理"}, draft))
+            question = "你希望重点介绍哪一章呢。"
+            self.assertIn(question, ask("按以下要求新建笔记", {"content": question})["message"])
+            timer = tool_call("plan_utility", action="start_timer", mode="focus", minutes=25)
+            query = tool_call("query_focus", range="7d")
+            for pair in ((timer, query), (query, timer)):
+                result = ask("查最近七天专注并开始25分钟专注", *pair, {"content": "暂无记录"})
+                self.assertEqual("暂无记录", result["message"])
+                self.assertEqual(25, result["utilityPlan"]["minutes"])
 
     def test_consultations_offer_only_reads(self):
         import main
@@ -2615,7 +2655,7 @@ class StreamTest(unittest.TestCase):
                 async def stream(*args, **kwargs):
                     yield "message", paper
 
-                responses = [{"content": body}, {"tool_calls": calls}]
+                responses = [{"content": body}, {"content": '{"verdict":"通过","issues":[]}'}, {"tool_calls": calls}]
                 with patch("main.complete", side_effect=responses if path.endswith("stream") else [paper, *responses]), \
                         patch("main.complete_stream", side_effect=stream), patch("main.review_write", return_value=None):
                     response = self.client.post(path, json={**self.input, "message": task})
@@ -2635,9 +2675,14 @@ class StreamTest(unittest.TestCase):
             async def stream(*args, **kwargs):
                 yield "message", paper
 
-            with patch("main.complete", side_effect=[{"content": body}] if path.endswith("stream") else [paper, {"content": body}]), \
+            with patch("main.complete", side_effect=([] if path.endswith("stream") else [paper]) + [
+                    {"content": body}, {"content": '{"verdict":"通过","issues":[]}'}]) as model, \
                     patch("main.complete_stream", side_effect=stream), patch("main.review_write", return_value=None):
-                response = self.client.post(path, json={**self.input, "message": task})
+                refs = [{"kind": "file", "title": "范围", "content": "指定知识点甲"}]
+                response = self.client.post(path, json={**self.input, "message": task, "references": refs})
+            for call in model.await_args_list[-2:]:
+                self.assertIn("指定知识点甲", str(call.args[1]))
+                self.assertFalse(call.args[2])
             result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
             self.assertIn("第7天", result["message"])
             self.assertTrue(result["paperWrites"])

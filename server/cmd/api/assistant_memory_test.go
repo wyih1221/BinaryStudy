@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestPreferenceDimensions(t *testing.T) {
+	remembered := rememberMessage("手动内容", "我喜欢详细解析")
+	remembered = rememberMessage(remembered, "我偏好用简短变量名写代码")
+	remembered = rememberMessage(rememberMessage(remembered, "我喜欢中文回答"), "我偏好英文回答")
+	if strings.Contains(remembered, "中文回答") || !strings.Contains(remembered, "英文回答") || !strings.Contains(remembered, "详细解析") {
+		t.Fatal(remembered)
+	}
+	if strings.Contains(rememberMessage(remembered, "请忘记我偏好英文回答"), "英文回答") {
+		t.Fatal("preference retained")
+	}
+}
+
 func TestMemoryRetention(t *testing.T) {
 	manual := "# 我的学习计划\n- 练习树"
 	old := rememberMessage(manual, "我的目标是120分")

@@ -99,6 +99,7 @@ type assistantMessageMeta struct {
 
 type assistantMessage struct {
 	TurnID          string                    `json:"turnId,omitempty"`
+	ClientPending   bool                      `json:"clientPending,omitempty"`
 	ClientResult    string                    `json:"clientResult,omitempty"`
 	ID              int64                     `json:"id"`
 	Role            string                    `json:"role"`
@@ -137,7 +138,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		if !bindAccountInput(c, &input) {
 			return nil
 		}
-		label := map[string]string{"success": "执行成功", "failed": "执行失败", "partial": "部分操作失败", "download": "已发起下载，请检查浏览器下载记录", "started": "已启动计时", "paused": "已暂停计时", "resumed": "已恢复计时", "busy": "未启动，已有计时或正在保存", "inactive": "未暂停，没有运行中的计时", "running": "未恢复，没有暂停中的计时", "duration": "未启动，时长超出范围"}[input.Status]
+		label := map[string]string{"cancelled": "已取消，未执行", "success": "执行成功", "failed": "执行失败", "partial": "部分操作失败", "download": "已发起下载，请检查浏览器下载记录", "started": "已启动计时", "paused": "已暂停计时", "resumed": "已恢复计时", "busy": "未启动，已有计时或正在保存", "inactive": "未暂停，没有运行中的计时", "running": "未恢复，没有暂停中的计时", "duration": "未启动，时长超出范围"}[input.Status]
 		mid, err := strconv.ParseInt(c.Param("messageId"), 10, 64)
 		if err != nil || mid <= 0 || label == "" {
 			badAccountInput(c, "无效的本机回执")
@@ -145,7 +146,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 		}
 		result := "原设备回报：" + label + "。"
 		res, err := db.ExecContext(ctx, `UPDATE assistant_conversation s JOIN assistant_message m ON s.id=m.conversation_id
- SET m.meta=JSON_SET(m.meta,'$.clientResult',?),s.context_summary=NULL,s.summary_through=0,s.revision=s.revision+1
+ SET m.meta=JSON_SET(m.meta,'$.clientResult',?),s.context_summary=IF(s.summary_through>=m.id,NULL,s.context_summary),s.summary_through=IF(s.summary_through>=m.id,0,s.summary_through),s.revision=s.revision+1
  WHERE s.id=? AND s.owner_id=? AND m.id=? AND m.role='assistant' AND JSON_UNQUOTE(JSON_EXTRACT(m.meta,'$.clientResult')) IN (?,?,?)`, result, assistantConversationID(c), owner, mid, pendingDeviceResult, "原设备回报：执行失败。", "原设备回报：部分操作失败。")
 		if err != nil {
 			return err
@@ -247,6 +248,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 					return err
 				}
 				message.TurnID, message.ClientResult = meta.TurnID, meta.ClientResult
+				message.ClientPending = meta.ClientResult == pendingDeviceResult
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps
 				message.ProcessSteps = publicProcessSteps(meta.ProcessSteps)
@@ -285,7 +287,30 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 			messages = messages[:limit:limit]
 		}
 		slices.Reverse(messages)
-		c.JSON(http.StatusOK, response{Data: gin.H{"conversation": conversation, "messages": messages, "hasMore": hasMore}})
+		data := gin.H{"conversation": conversation, "messages": messages, "hasMore": hasMore}
+		if before == 0 {
+			pending, err := db.QueryContext(ctx, `SELECT receipts FROM assistant_turn
+                WHERE conversation_id=? AND state<>'saved' AND receipts IS NOT NULL`, id)
+			if err != nil {
+				return err
+			}
+			defer pending.Close()
+			var receipts []string
+			for pending.Next() {
+				var detail string
+				if err := pending.Scan(&detail); err != nil {
+					return err
+				}
+				receipts = append(receipts, detail)
+			}
+			if err := pending.Err(); err != nil {
+				return err
+			}
+			if len(receipts) > 0 {
+				data["unpairedReceipts"] = receipts
+			}
+		}
+		c.JSON(http.StatusOK, response{Data: data})
 		return nil
 	}))
 	router.PATCH(path+"/:id", accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
@@ -517,6 +542,19 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		return nil, errAssistantConversationChanged
 	}
 
+	if prep.turnID != "" {
+		// The final message and the claim commit together. A stopped turn can
+		// only append a receipt for an earlier direct write after revocation.
+		receiptOnly := prep.grant != nil && prep.grant.closed && prep.grant.receiptSummary() != ""
+		res, err := tx.ExecContext(ctx, `UPDATE assistant_turn SET state='saved',receipts=NULL
+            WHERE conversation_id=? AND turn_id=? AND (state='running' OR (state='stopped' AND ?))`, conversation.ID, prep.turnID, receiptOnly)
+		if err != nil {
+			return nil, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return nil, errAssistantConversationChanged
+		}
+	}
 	if reply.SummarySkipped {
 		prep.through = 0
 	}
@@ -536,8 +574,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 					return nil, err
 				}
 			}
-			if _, err = tx.ExecContext(ctx, "UPDATE user_setting SET memory_md=?,memory_revision=memory_revision+1 WHERE user_id=? AND memory_revision=? AND auto_memory=1", memory, owner, prep.files.Revision); err != nil {
+			changed, err := tx.ExecContext(ctx, "UPDATE user_setting SET memory_md=?,memory_revision=memory_revision+1 WHERE user_id=? AND memory_revision=? AND auto_memory=1", memory, owner, prep.files.Revision)
+			if err != nil {
 				return nil, err
+			}
+			if n, err := changed.RowsAffected(); err != nil {
+				return nil, err
+			} else if n == 0 {
+				reply.Message += "\n\n记忆设置已变化，本轮偏好未保存。"
 			}
 		}
 	}
@@ -593,9 +637,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			answer.ScheduleChanges = combined
 			answer.Content += " 请一并核对下方学习任务，确认后逐项创建。"
 		}
+		summary := reply.PaperScope
 		if reply.KeepStudyAnswer {
-			answer.ScheduleChanges.StudyAnswer = reply.Message
-			answer.Content = reply.Message + "\n\n" + answer.Content
+			summary = reply.Message
+		}
+		if summary != "" {
+			answer.ScheduleChanges.StudyAnswer = summary
+			answer.Content = summary + "\n\n" + answer.Content
 		}
 	} else if creation != nil {
 		answer.ScheduleChanges, err = previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
@@ -722,6 +770,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	}
 	if len(reply.Plan)+len(reply.SchedulePlan)+len(reply.MindMapPlan)+len(reply.UtilityPlan) > 0 {
 		answer.ClientResult = pendingDeviceResult
+		answer.ClientPending = true
 	}
 	messages := []assistantMessage{{Role: "user", Content: content, CreatedAt: nowISO, References: prep.references, Images: prep.images}, answer}
 	for i := range messages {

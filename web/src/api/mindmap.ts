@@ -54,8 +54,9 @@ export const mindMapApi = {
   update(id: number, input: MindMapInput) {
     return request<{ item: MindMapDetail }>('PUT', `/api/mind-maps/${id}`, input)
   },
-  remove(id: number) {
-    return request<{ id: number }>('DELETE', `/api/mind-maps/${id}`)
+  remove(id: number, expectedUpdatedAt?: string) {
+    const version = expectedUpdatedAt === undefined ? '' : '?' + new URLSearchParams({ expectedUpdatedAt })
+    return request<{ id: number }>('DELETE', `/api/mind-maps/${id}${version}`)
   },
 }
 

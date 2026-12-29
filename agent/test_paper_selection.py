@@ -95,6 +95,41 @@ class PaperSelectionTest(unittest.TestCase):
             self.assertEqual(order == ids, main.paper_checks(state, [paper]) is None)
             self.assertIn("随机", main.paper_checks(state, [{**paper, "randomCount": 5}]))
 
+    def test_polite_requests_quantities_and_limits(self):
+        for task in ("帮我生成一套试卷可以吗？", "帮我生成一套试卷，不要生成解析"):
+            self.assertEqual("plan_practice_papers", main.required_step(state_for(task)))
+        self.assertTrue(main.personal_papers("请按错题生成一套试卷，可以吗？"))
+        self.assertIsNone(main.paper_quantities("生成一套试卷，第一题放栈")[1])
+        self.assertEqual({1: 10, 2: 20}, main.paper_quantities("第一套10题第二套20题")[3])
+        for text in ("帮我组卷，10题", "生成一套试卷，十道选择题"):
+            self.assertEqual(10, main.paper_quantities(text)[1])
+        for task, limits in (("第一套限时30分钟，改为全部不限时", [None, None]),
+                             ("第一套沿用上次限时", [45, 15]), ("限时30分钟", [30, 30]),
+                             ("分别限时30分钟、45分钟", [30, 45])):
+            papers = [{}, {"timeLimitMinutes": 15}]
+            state = state_for(task)
+            state["paper_profile"] = {"summary": {"上次试卷限时（分钟）": 45}}
+            self.assertIsNone(main.resolve_limits(papers, state))
+            self.assertEqual(limits, [p.get("timeLimitMinutes") for p in papers], task)
+        self.assertTrue(main.resolve_limits([{}], state_for("第一套沿用上次限时")))
+
+    def test_random_review_and_attribute_requests(self):
+        for text in ("只要中档题", "挑最难的题", "全是选择"):
+            with patch("main.gateway_data", return_value={"error": "stop"}) as read:
+                asyncio.run(main.load_paper_profile(state_for("根据答错记录生成一套试卷，" + text)))
+                self.assertTrue(read.call_args.args[-1]["include_attributes"])
+        sample = test_main.PaperRecoveryTest()
+        sample.setUp()
+        sample.task = "按答错记录生成一套试卷，随机选2题"
+        for endpoint in ("run", "stream"):
+            paper = {**draft(sample.variants[:3]), "randomCount": 2}
+            call = test_main.tool_call("plan_practice_papers", operations=[paper])
+            result = sample.run_case(endpoint, [call], ["通过"])
+            selected = sample.reviews[0]["selected"]
+            self.assertEqual(2, len(selected))
+            self.assertEqual(set(selected), set(result["paperWrites"][0]["questionIds"]))
+            self.assertNotIn("randomCount", result["paperWrites"][0])
+
     def test_scripted_replay(self):
         sample = test_main.PaperRecoveryTest()
         sample.setUp()
@@ -102,12 +137,15 @@ class PaperSelectionTest(unittest.TestCase):
         sample.profile["history"]["os"] = dict(attempts=1, wrong=1, saved=False, ungraded=0)
         sample.profile["catalog"]["os"] = dict(subject="操作系统", topics=["调度"])
         sample.profile["recentPapers"] = [original]
-        for repeat in (False, True):
+        for mode in ("普通", "二刷", "稀缺"):
+            repeat = mode == "二刷"
+            if mode == "稀缺":
+                sample.profile["catalog"] = {q: sample.profile["catalog"][q] for q in original}
             sample.task = "按答错记录生成一套试卷" + ("，只用原题二刷" if repeat else "")
             start = perf_counter()
             duplicates = covered = matching = failures = 0
             for i in range(10):
-                ids = original[::-1] if repeat or i == 0 else sample.variants[:2] if i == 1 else [sample.variants[0], "os"]
+                ids = original[::-1] if mode != "普通" or i == 0 else sample.variants[:2] if i == 1 else [sample.variants[0], "os"]
                 call = test_main.tool_call("plan_practice_papers", operations=[draft(ids)])
                 result = sample.run_case("run", [call], ["通过"])
                 if "paperWrites" not in result:
@@ -117,6 +155,6 @@ class PaperSelectionTest(unittest.TestCase):
                 duplicates += comparison["逐卷"][0]["近期整卷同题"]
                 covered += comparison["已覆盖"]
                 matching += comparison["逐卷"][0]["原题数"] == len(ids)
-            print(f"模拟组卷 repeat={repeat} duplicates={duplicates}/10 covered={covered}/20 "
+            print(f"模拟组卷 mode={mode} duplicates={duplicates}/10 covered={covered}/20 "
                   f"all_original={matching}/10 failures={failures}/10 elapsed={perf_counter()-start:.3f}s")
-            self.assertEqual((10, 20, 10, 0) if repeat else (1, 19, 1, 0), (duplicates, covered, matching, failures))
+            self.assertEqual((10, 20, 10, 0) if mode != "普通" else (1, 19, 1, 0), (duplicates, covered, matching, failures))

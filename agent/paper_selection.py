@@ -43,7 +43,15 @@ def paper_issue_label(problem):
     return "；".join(dict.fromkeys(reasons))
 
 
+def paper_action_text(task):
+    task = re.sub(r"(?:不要|不必|无需|不用|先别|暂不)(?:生成|创建|提供|附带|写)?(?:答案|解析|详解|提示)", "", task)
+    if re.search(r"请|帮我|给我", task):
+        task = re.sub(r"可以吗[？?。]*$", "", task)
+    return task
+
+
 def paper_inquiry(task):
+    task = paper_action_text(task)
     if not re.search(r"试卷|组卷|套卷|套题|复练", task):
         return False
     if re.search(r"只想看|只看(?:看|方案|示例)|仅咨询|(?:先别|暂不|不要|不用|无需|不需要|不想)(?:生成|创建|组卷|出卷)", task):
@@ -70,6 +78,7 @@ def paper_consultation(task):
 
 
 def personal_papers(task):
+    task = paper_action_text(task)
     return bool(not paper_inquiry(task) and re.search(r"试卷|组卷|套卷|套题", task)
                 and re.search(r"错题|收藏|收录|做错|答错|答题历史|做题记录|作答记录|薄弱", task)
                 and re.search(r"定制|(?<![列找筛导])出\s*(?:卷|[一二两三四五六七八九十0-9几]|试卷)|生成|组卷|创建|新建|设计|制作|安排", task)
@@ -132,8 +141,11 @@ def paper_comparison(profile, papers):
 
 
 def timing_request(task):
+    task = re.split(r"(?:改为|改成|更正为|最后决定)(?=(?:全部|都|统一|所有|一律|不限时))", task)[-1]
     duration = r"[\d一二两三四五六七八九十百半]+\s*(?:分钟|小时|min\b)"
     timing = re.sub(r"(?:最近|近|过去|之前|前|上次限时)\s*" + duration, "", task, flags=re.I)
+    if re.search(r"(?:全部|所有|统一|一律|都)(?:试卷)?(?:不(?:限时|计时)|取消限时)[。！! ]*$", timing):
+        return "clear"
     if re.search(r"(?:第\s*[\d一二两三四五六七八九十]+\s*[套卷份]|首卷|次卷|分别|各自)"
                  r"[^，。；,;]*(?:限时|计时|时长|时限|" + duration + ")", timing):
         return "individual"

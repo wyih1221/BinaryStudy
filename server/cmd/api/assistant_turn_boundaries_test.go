@@ -192,6 +192,19 @@ func TestAssistantProfileAndMapVersions(t *testing.T) {
 	}
 	_, e = db.Exec("UPDATE mind_map SET is_official=0 WHERE id=?", id)
 	must(e)
+	remove := func(user int64, version time.Time) error {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(id)}}
+		c.Request = httptest.NewRequest("DELETE", "/?expectedUpdatedAt="+version.UTC().Format(time.RFC3339Nano), nil)
+		_, err := mindMapDelete(c, ctx, db, user)
+		return err
+	}
+	if remove(owner, original.UpdatedAt) == nil || remove(fixtureUser(t, db), current.UpdatedAt) == nil {
+		t.Fatal("stale or foreign deletion")
+	}
+	current, e = readMindMapDetail(ctx, db, owner, id)
+	must(e)
+	must(remove(owner, current.UpdatedAt))
 	if current.Title != "新分支" {
 		t.Fatal(current.Title)
 	}
@@ -328,7 +341,10 @@ func TestAssistantWriteScopeMatrix(t *testing.T) {
 		papers := "SELECT COUNT(*) FROM practice_paper WHERE user_id=?"
 		run("生成一套试卷，一共10题", `{"paperWrites":[{"operation":"create","title":"T","questionIds":["exam-2009-01"]},{"operation":"delete","key":"old"}]}`, true)
 		for i, msg := range []string{"仅预览", "不要保存", "先别存", "暂时不要自动保存", "等我确认后再保存", "不用预览，直接保存"} {
-			a := run(msg, fmt.Sprintf(`{"paperWrites":[{"operation":"create","title":"T%d","questionIds":["exam-2009-0%d"]}]}`, i, i+1), false)
+			a := run(msg, fmt.Sprintf(`{"paperScope":"原题范围为实际答错","paperWrites":[{"operation":"create","title":"T%d","questionIds":["exam-2009-0%d"]}]}`, i, i+1), false)
+			if !strings.Contains(a.Content, "原题范围为实际答错") || a.ScheduleChanges.StudyAnswer != "原题范围为实际答错" {
+				t.Fatalf("paper scope missing: %s", a.Content)
+			}
 			expected := i
 			if i == 5 && auto {
 				expected++
@@ -469,13 +485,53 @@ func TestAssistantStopAndReplay(t *testing.T) {
 		}
 	}
 	send("stop/first", "first", false, 200)
+	router = gin.New()
+	must(assistantRoutes(router, db, secret, "", false))
 	send("messages/stream", "first", false, 400)
+	send("messages", "first", false, 400)
+	_, e = db.Exec("INSERT INTO assistant_turn(conversation_id,turn_id,state) VALUES(?,'interrupted','running')", id)
+	must(e)
+	grant := &assistantNoteGrant{owner: owner, conversation: id, turnID: "interrupted"}
+	record := func(hours int) error {
+		start := time.Now().UTC().Add(-time.Duration(hours) * time.Hour).Format(time.RFC3339)
+		raw := fmt.Sprintf(`{"action":"create","label":"receipt","plannedMinutes":25,"actualSeconds":1500,"startedAt":"%s"}`, start)
+		_, err := handleAssistantFocus(t.Context(), db, grant, strings.NewReader(raw))
+		return err
+	}
+	must(record(72))
+	send("stop/interrupted", "interrupted", false, 200)
+	if record(48) == nil {
+		t.Fatal("stopped turn committed a write")
+	}
+	var sessions int
+	must(db.QueryRow("SELECT COUNT(*) FROM focus_session WHERE owner_id=?", owner).Scan(&sessions))
+	if sessions != 1 {
+		t.Fatal("expected rollback after stop", sessions)
+	}
+	conversation, revision, e := readAssistantConversation(t.Context(), db, owner, id)
+	must(e)
+	prep := &assistantPreparedRun{owner: owner, conversation: conversation, revision: revision, turnID: "interrupted", message: "停止"}
+	if _, err := saveAssistantTurn(t.Context(), db, prep, assistantReply{Message: "done"}); err != errAssistantConversationChanged {
+		t.Fatal("stopped reply committed", err)
+	}
+	send("messages", "third", false, 200)
+	router = gin.New()
+	must(assistantRoutes(router, db, secret, "", false))
+	req := httptest.NewRequest("GET", strings.TrimSuffix(path, "/"), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "unpairedReceipts") || !strings.Contains(w.Body.String(), "专注记录 #") {
+		t.Fatal("missing interrupted receipt", w.Body.String())
+	}
+	send("messages/stream", "third", false, 400)
+	send("messages", "third", false, 400)
 	send("messages/stream", "second", true, 200)
 	send("messages/stream", "second", false, 400)
 	send("stop/second", "second", false, 200)
 	var n int
 	must(db.QueryRow("SELECT COUNT(*) FROM assistant_message WHERE conversation_id=?", id).Scan(&n))
-	if n != 2 {
-		t.Fatal("expected one committed pair", n)
+	if n != 4 {
+		t.Fatal("expected two committed pairs", n)
 	}
 }

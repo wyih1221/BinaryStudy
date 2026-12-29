@@ -25,7 +25,55 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(errors(3, "周三 上午学习\n周三 下午学习\n周四 练习"))
         self.assertFalse(errors(3, "|周三|复习|\n|周四|练习|\n|周五|订正|"))
         self.assertFalse(errors(2, "1月31日 复习\n2月1日 练习"))
-        self.assertFalse(errors(14, "".join(f"第{week}周\n" + "".join(f"周{day} 复习\n" for day in "一二三四五六日") for week in (1, 2))))
+        self.assertFalse(errors(14, "".join(f"第{week}周\n" + "".join(f"周{day} 复习第{week}周{day}组\n" for day in "一二三四五六日") for week in (1, 2))))
+
+        self.assertTrue(errors(7, "".join(f"第{i}天 复习\n" for i in range(1, 8))))
+        self.assertTrue(main.check_study_plan([dict(name="计划", days=3, consecutive=True)],
+                        "1月1日 甲\n1月3日 乙\n2月9日 丙", semantic_review=True))
+        self.assertFalse(errors(3, "第1天 读书\n周二 刷题\n周三 复习"))
+
+    async def test_compact_and_attachments(self):
+        for text in ("帮我开始25分钟专注", "查专注记录并暂停计时"):
+            state = await self.state(text, contextWindow=4096, maxOutputTokens=1024)
+            self.assertIn("plan_utility", [t["function"]["name"] for t in main.round_inputs(state)[1]])
+        for text in ("在吗", "帮我解释冒泡排序"):
+            state = await self.state(text)
+            messages, tools, _ = main.round_inputs(state)
+            self.assertFalse(tools)
+            self.assertLess(main.estimated_tokens(messages), 1000)
+        pic = dict(name="原图", dataUrl="data:image/png;base64,YQ==")
+        state = await self.state("你好", supportsVision=True, history=[dict(role="user", content="旧图", images=[pic])])
+        self.assertNotIn(pic["dataUrl"], str(main.round_inputs(state)[0]))
+        state = await self.state("再解释一次", history=[dict(role="user", content="甲"), dict(role="assistant", content="新"*6000)],
+                                 contextWindow=4096, maxOutputTokens=1024)
+        with self.assertRaises(main.ContextLimit):
+            main.round_inputs(state)
+        for text in ("帮我根据错题生成一套复练", "刚才那篇笔记叫什么？"):
+            body = self.body(text, references=[dict(kind="file", title="范围", content="只选图论")])
+            self.assertIsNone(await main.quick_reply(body, body.note_access, main.practice_coach_action(text)))
+
+    async def test_review_and_live_delta(self):
+        from types import SimpleNamespace
+        state = await self.state("把刚才草稿存为正式笔记", draft="草稿证据", history=[dict(role="user", content="旧任务")])
+        with patch("main.complete", return_value={"content": '{"verdict":"通过","issues":[]}'}) as model:
+            await main.review_write(state, {"note": {"title": "栈", "body": "测试"}})
+        evidence = json.loads(model.call_args.args[1][-1]["content"])
+        self.assertEqual("草稿证据", evidence["draft"])
+        self.assertEqual("旧任务", evidence["recent"][0]["content"])
+        self.assertFalse(main.preserves_facts("栈是后进先出的。", "栈是先进先出的。"))
+        finished = False
+
+        async def stream(*args, **kwargs):
+            nonlocal finished
+            yield "delta", "你好"
+            finished = True
+            yield "message", {"content": "你好"}
+
+        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"))
+        with patch("main.complete_stream", stream):
+            response = await main.run_stream(self.body("你好"), request, "Bearer test")
+            flags = [finished async for event in response.body_iterator if "event: delta" in event]
+        self.assertEqual([False], flags)
 
     async def test_evidence_and_public_warning(self):
         state = await self.state("详细分析刚才的班级、抽签和笔记")
@@ -69,6 +117,13 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_image_order(self):
         pics = [dict(name=str(i), dataUrl=f"data:image/png;base64,YQ{i}=") for i in range(7)]
+        twins = [pics[0], dict(pics[0], name="副本")]
+        for text, expected in (("比较栈和队列", 0), ("比较第一张和第二张图", 2)):
+            state = await self.state(text, supportsVision=True, history=[dict(role="user", content="旧图", images=twins)])
+            self.assertEqual(expected, str(main.round_inputs(state)[0]).count(pics[0]["dataUrl"]))
+            with patch("main.complete", return_value={"content": '{"verdict":"通过","issues":[]}'}) as model:
+                _ = [x async for x in main.review_steps(state["write_input"], state, "答复", state["deadline"])]
+            self.assertEqual(expected, str(model.call_args.args[1]).count(pics[0]["dataUrl"]))
         for vision, lost in ((True, False), (True, True), (False, False)):
             history = [dict(role="user", content="原图", images=[] if lost else pics[:6], imageCount=6)]
             state = await self.state("对比第一张图和最后一张与新图", supportsVision=vision, history=history, images=pics[6:])

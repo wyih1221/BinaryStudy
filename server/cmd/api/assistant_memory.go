@@ -92,9 +92,17 @@ var memoryIntent = regexp.MustCompile(`^(?:请)?(记住|我的目标是|我的�
 var privateMemory = regexp.MustCompile(`(?i)密码|密钥|令牌|api[ _-]?key|token|sk-|验证码|身份证|password|secret`)
 
 var temporaryMemory = regexp.MustCompile("这次|本次|这道题|仅限|只在|这回|本轮|今天|暂时|这一次")
+var languagePreference = regexp.MustCompile("(中文|英文|英语|汉语)(回答|回复|作答|输出|讲解|解释|交流|沟通|$)")
+var codeStyle = regexp.MustCompile("变量名|代码|命名|函数名")
 var answerStyle = regexp.MustCompile("详细|简短|精简|简洁|简略|扼要|详尽|展开讲|少说|长答案|短答案")
 
 func memoryCategory(entry string) string {
+	if codeStyle.MatchString(entry) {
+		return entry
+	}
+	if languagePreference.MatchString(entry) {
+		return "回答语言"
+	}
 	if answerStyle.MatchString(entry) {
 		return "详略"
 	}
@@ -110,7 +118,18 @@ const autoMarker = " <!-- auto -->"
 
 // Keep manually written text intact. Only evict entries in the managed list.
 func rememberMessage(memory, message string) string {
-	parts := memoryIntent.FindStringSubmatch(strings.TrimSpace(message))
+	message = strings.TrimSpace(message)
+	if strings.HasPrefix(message, "忘记") || strings.HasPrefix(message, "请忘记") {
+		target := strings.TrimPrefix(strings.TrimPrefix(message, "请"), "忘记")
+		var kept []string
+		for _, line := range strings.Split(memory, "\n") {
+			if line != "- "+target+autoMarker {
+				kept = append(kept, line)
+			}
+		}
+		return strings.Join(kept, "\n")
+	}
+	parts := memoryIntent.FindStringSubmatch(message)
 	if parts == nil || temporaryMemory.MatchString(message) || len(message) > 1024 || privateMemory.MatchString(message) || strings.ContainsAny(message, "？?\r\n") {
 		return memory
 	}

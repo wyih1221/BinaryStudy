@@ -187,7 +187,39 @@ func queryLearningPractice(ctx context.Context, tx *sql.Tx, owner int64, query l
 		}
 		return queryLearningCatalog(ctx, tx, owner, query, query.Operation, snapshot)
 	case "papers":
-		return readPracticePapers(ctx, tx, owner)
+		if query.Subject != "" || len(query.Topics)+len(query.Years)+len(query.Difficulties)+len(query.Types) > 0 || query.FavoritesOnly || query.ID != "" {
+			return nil, invalidStudy("试卷列表仅支持关键词和页码")
+		}
+		raw, err := readPracticePapers(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		catalog := raw.(gin.H)
+		keyword := strings.ToLower(strings.TrimSpace(query.Keyword))
+		items := []practicePaper{}
+		for _, group := range []string{"mine", "all", "years", "mixedAll", "mixedYears", "comprehensiveAll", "comprehensiveYears"} {
+			papers, ok := catalog[group].([]practicePaper)
+			if !ok {
+				papers = []practicePaper{catalog[group].(practicePaper)}
+			}
+			for _, paper := range papers {
+				if strings.Contains(strings.ToLower(paper.Title), keyword) || strings.Contains(strings.ToLower(paper.Key), keyword) {
+					items = append(items, paper)
+				}
+			}
+		}
+		page := learningPage(items, query.Page, 15)
+		latest := make(map[string]practiceAttemptSummary)
+		for _, paper := range page["items"].([]practicePaper) {
+			for _, attempt := range catalog["attempts"].([]practiceAttemptSummary) {
+				if attempt.PaperKey == paper.Key {
+					latest[paper.Key] = attempt
+					break
+				}
+			}
+		}
+		page["latestAttempts"] = latest
+		return page, nil
 	case "paper":
 		if _, ok := personalPracticePaperID(query.ID); ok {
 			return readPersonalPracticePaper(ctx, tx, owner, query.ID)

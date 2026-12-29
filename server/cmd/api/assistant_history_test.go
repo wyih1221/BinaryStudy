@@ -229,6 +229,23 @@ func TestAssistantHistoryPagesAndReceipts(t *testing.T) {
 			ids = append(ids, mid)
 		}
 		must(tx.Commit())
+		cursor := ids[n-11]
+		_, e = db.Exec("UPDATE assistant_conversation SET context_summary='earlier',summary_through=? WHERE id=?", cursor, id)
+		must(e)
+		for _, stage := range []string{"before", "after"} {
+			if stage == "after" {
+				call("POST", fmt.Sprintf("/messages/%d/client-result", ids[n-1]), `{"status":"cancelled"}`, 200)
+			}
+			var through int64
+			must(db.QueryRow("SELECT summary_through FROM assistant_conversation WHERE id=?", id).Scan(&through))
+			start := time.Now()
+			recent, err := readAssistantContext(t.Context(), db, owner, id, through, 0)
+			must(err)
+			if through != cursor || len(recent) != 10 || recent[0].ImageCount != 2 || stage == "after" && !strings.Contains(recent[9].Content, "已取消") {
+				t.Fatal(stage, through, len(recent))
+			}
+			t.Logf("receipt %s history=%d read=%d elapsed=%s", stage, n, len(recent), time.Since(start))
+		}
 		for _, q := range []string{"", "?limit=20"} {
 			runtime.GC()
 			var start, end runtime.MemStats

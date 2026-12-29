@@ -128,7 +128,7 @@ export async function runAutomaticActions(
       if (!map.id && detail.title.trim().toLowerCase() !== map.title?.trim().toLowerCase()) {
         throw new Error('请指定完整的导图标题或导图 ID')
       }
-      if (map.action === 'delete_map') await mindMapApi.remove(detail.id)
+      if (map.action === 'delete_map') await mindMapApi.remove(detail.id, detail.updatedAt)
       else await removeMindMapNodes(detail, automaticMindMapNodeIds(detail, map))
       void client.invalidateQueries({ queryKey: ['mind-maps', owner] })
       void client.invalidateQueries({ queryKey: ['mind-map', owner, detail.id] })

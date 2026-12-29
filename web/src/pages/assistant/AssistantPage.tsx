@@ -537,7 +537,7 @@ export function AssistantPage() {
     setPendingDraftScope(null)
   }, [owner])
 
-  const hasMessages = !!(messages?.length || (pendingUserText && streamingConvId === currentId) || stoppedTurn || failedTurn)
+  const hasMessages = !!(transcript.data?.unpairedReceipts?.length || messages?.length || (pendingUserText && streamingConvId === currentId) || stoppedTurn || failedTurn)
   const isStreaming = pending === 'send' && streamingConvId === currentId
   const isPendingCurrent = pending === 'edit' || isStreaming
 
@@ -988,13 +988,18 @@ export function AssistantPage() {
               try {
                 const receipt = await reportClientResult(id, lastMsg.id, status)
                 queryClient.setQueryData<Transcript>(key, previous => previous && ({
-                  ...previous, messages: previous.messages.map(m => m.id === lastMsg.id ? { ...m, ...receipt } : m),
+                  ...previous, messages: previous.messages.map(m => m.id === lastMsg.id ? { ...m, ...receipt, clientPending: false } : m),
                 }))
               } catch {
                 toast('本机回执未同步，请核对原设备，避免重复操作。', 'error')
               }
             }
-            setReport(lastMsg?.clientResult ? () => record : undefined)
+            let reported = false
+            setReport(lastMsg?.clientResult ? () => (status: ClientStatus) => {
+              if (reported && status === 'cancelled') return
+              reported = true
+              void record(status)
+            } : undefined)
             if (device && notePlan && !autoNote) {
               setPlan({ data: notePlan, autoExecute })
             }
@@ -1940,6 +1945,9 @@ export function AssistantPage() {
                         {loadingEarlier ? '正在加载…' : '加载更早消息'}
                       </button>
                     )}
+                    {transcript.data?.unpairedReceipts?.map((detail, index) => (
+                      <p role="status" key={index}>已保存{detail}。本轮答复尚未同步，请勿重复提交。</p>
+                    ))}
                     {messages?.map((item, idx) => {
                       const isLatest = idx === messages.length - 1 && !pendingUserText && !stoppedTurn && !failedTurn
                       const msgSteps: ToolStep[] | undefined =
@@ -2051,7 +2059,19 @@ export function AssistantPage() {
                             {automaticResults[item.id]
                               ? <p role="status">{automaticResults[item.id]}</p>
                               : <MarkdownReply content={item.content} />}
-                            {item.clientResult && <p role="status">{item.clientResult}</p>}
+                            {item.clientResult && (
+                              <p role="status">
+                                {item.clientResult}
+                                {currentId && item.clientPending && (
+                                  <button type="button" className={styles.textAction} disabled={isPendingCurrent} onClick={async () => {
+                                    const fresh = await recoverConversation(currentId, item.id)
+                                    const latest = fresh?.messages.find(m => m.id === item.id)?.clientResult
+                                    if (!latest) toast('暂时无法核对，请稍后重试。', 'error')
+                                    else if (latest === item.clientResult) toast('仍未收到回执，请在原设备核对，避免重复执行。')
+                                  }}>重新核对回执</button>
+                                )}
+                              </p>
+                            )}
                             {item.noteEdit && (
                               <NoteEditCard
                                 noteEdit={item.noteEdit}
@@ -2341,10 +2361,10 @@ export function AssistantPage() {
         </div>
       </div>
 
-      {plan && owner != null && <NotePlanDialog report={report} plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => setPlan(undefined)} />}
-      {schedulePlan && owner != null && <SchedulePlanDialog report={report} plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => setSchedulePlan(undefined)} />}
-      {mindMapPlan && owner != null && <MindMapPlanDialog report={report} plan={mindMapPlan} owner={owner} close={() => setMindMapPlan(undefined)} />}
-      {utilityPlan && owner != null && <UtilityPlanDialog report={report} plan={utilityPlan} owner={owner} close={() => setUtilityPlan(undefined)} />}
+      {plan && owner != null && <NotePlanDialog report={report} plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { report?.('success'); setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => { report?.('cancelled'); setPlan(undefined) }} />}
+      {schedulePlan && owner != null && <SchedulePlanDialog report={report} plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => { report?.('cancelled'); setSchedulePlan(undefined) }} />}
+      {mindMapPlan && owner != null && <MindMapPlanDialog report={report} plan={mindMapPlan} owner={owner} close={() => { report?.('cancelled'); setMindMapPlan(undefined) }} />}
+      {utilityPlan && owner != null && <UtilityPlanDialog report={report} plan={utilityPlan} owner={owner} close={() => { report?.('cancelled'); setUtilityPlan(undefined) }} />}
       <Modal
         open={pendingDraftScope !== null}
         wide

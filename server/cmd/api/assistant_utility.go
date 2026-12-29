@@ -130,7 +130,12 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 			return nil, err
 		}
 		nowUTC := time.Now().UTC().Truncate(time.Millisecond)
-		result, err := db.ExecContext(ctx,
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		result, err := tx.ExecContext(ctx,
 			"INSERT INTO fortune_draw (owner_id,subject,wish,lot_no,lot_level,lot_title,drawn_at) VALUES (?,?,?,?,?,?,?)",
 			grant.owner, subject, wish, lot.LotNo, lot.Level, lot.Title, nowUTC,
 		)
@@ -141,12 +146,18 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 		if err != nil {
 			return nil, err
 		}
+		var totalAll int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM fortune_draw WHERE owner_id=?", grant.owner).Scan(&totalAll); err != nil {
+			return nil, err
+		}
+		if err := grant.recordWrite(ctx, tx, "抽签记录", id); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
 		if event := assistantAuditFromContext(ctx); event != nil {
 			event.targetID("fortune_draw", id, "applied")
-		}
-		var totalAll int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM fortune_draw WHERE owner_id=?", grant.owner).Scan(&totalAll); err != nil {
-			return nil, err
 		}
 		return map[string]any{
 			"draw":     fortuneDrawFromRow(id, subject, wish, lot.LotNo, nowUTC),
@@ -271,7 +282,7 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 			}
 			input.FinishedAt = start.Add(time.Duration(seconds) * time.Second).Format(time.RFC3339Nano)
 		}
-		return saveFocusSession(nil, ctx, db, grant.owner, input)
+		return saveFocusSession(nil, ctx, db, grant.owner, input, grant)
 
 	default:
 		return nil, focusInputError("未知专注操作")

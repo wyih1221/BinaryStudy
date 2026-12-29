@@ -102,7 +102,6 @@ func TestAssistantLearningQueries(t *testing.T) {
 		{"/stats", `{"operation":"heatmap","days":7}`, "/api/stats/heatmap?days=7"},
 		{"/stats", `{"operation":"weak"}`, "/api/stats/weak"},
 		{"/stats", `{"operation":"leaderboard","metric":"count"}`, "/api/leaderboard?metric=count"},
-		{"/practice", `{"operation":"papers"}`, "/api/practice/papers"},
 	} {
 		got := call(gateway, tool, "POST", tc.path, tc.body, http.StatusOK)
 		if want := api("GET", tc.webPath, "", http.StatusOK); got != want {
@@ -114,6 +113,19 @@ func TestAssistantLearningQueries(t *testing.T) {
 	var paper practicePaper
 	if raw := api("POST", "/api/practice/papers", `{"title":"Fixture paper","questionIds":["exam-2009-02"]}`, http.StatusCreated); json.Unmarshal([]byte(raw), &paper) != nil || paper.Key == "" {
 		t.Fatalf("personal paper missing: %s", raw)
+	}
+	for _, tc := range []struct {
+		keyword    string
+		page, want int
+	}{{"Fixture paper", 1, 1}, {"no-such-title", 1, 0}, {"Fixture paper", 999, 0}} {
+		var result struct {
+			Items []practicePaper
+			Page  int
+		}
+		raw := call(gateway, tool, "POST", "/practice", fmt.Sprintf(`{"operation":"papers","keyword":%q,"page":%d}`, tc.keyword, tc.page), http.StatusOK)
+		if json.Unmarshal([]byte(raw), &result) != nil || result.Page != tc.page || len(result.Items) != tc.want || tc.want == 1 && result.Items[0].Key != paper.Key {
+			t.Fatal(raw)
+		}
 	}
 	if mine := call(gateway, tool, "POST", "/practice", fmt.Sprintf(`{"operation":"paper","id":%q}`, paper.Key), http.StatusOK); mine != api("GET", "/api/practice/papers/"+paper.Key, "", http.StatusOK) {
 		t.Errorf("personal paper contents differ from web: %s", mine)

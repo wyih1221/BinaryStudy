@@ -463,11 +463,25 @@ func mindMapDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64)
 		return nil, sql.ErrNoRows
 	}
 
-	result, err := db.ExecContext(ctx, "DELETE FROM mind_map WHERE id=? AND owner_id=? AND is_official=0", id, owner)
+	query := "DELETE FROM mind_map WHERE id=? AND owner_id=? AND is_official=0"
+	args := []any{id, owner}
+	expected, provided := c.GetQuery("expectedUpdatedAt")
+	if provided {
+		stamp, err := time.Parse(time.RFC3339Nano, expected)
+		if err != nil {
+			return nil, mindMapInputError("无法确认导图版本")
+		}
+		query += " AND updated_at=?"
+		args = append(args, stamp.UTC())
+	}
+	result, err := db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	if changed, _ := result.RowsAffected(); changed == 0 {
+		if provided {
+			return nil, mindMapInputError("导图已变化，请重新预览后删除")
+		}
 		return nil, sql.ErrNoRows
 	}
 	return gin.H{"id": id}, nil
