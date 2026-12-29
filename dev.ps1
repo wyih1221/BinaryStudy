@@ -65,7 +65,10 @@ try {
             Receive-Job $job -ErrorAction Continue 2>&1 | ForEach-Object {
                 Write-Host "[$($job.Name)] $_"
             }
-            if ($job.State -eq 'Failed') { throw "$($job.Name) failed" }
+            if ($job.State -eq 'Failed') {
+                $reason = $job.ChildJobs[0].JobStateInfo.Reason.Message
+                throw "$($job.Name) failed. $reason"
+            }
             if ($job.State -eq 'Completed' -and $job.Name -ne 'Agent') { throw "$($job.Name) stopped" }
         }
         if ($Desktop) {

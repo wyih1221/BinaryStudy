@@ -1,4 +1,11 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-AgentPython {
+    # Windows PowerShell jobs turn even informational stderr into NativeCommandError.
+    # Let the caller check the Python exit code instead.
+    $ErrorActionPreference = 'Continue'
+    & $python @args 2>&1 | ForEach-Object { $_.ToString() }
+}
+
 Push-Location $PSScriptRoot
 try {
     $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
@@ -24,13 +31,13 @@ try {
         py -3.11 -m venv .venv
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Agent virtual environment.' }
     }
-    & $python -m pip install -r requirements.txt
+    Invoke-AgentPython -m pip install -r requirements.txt
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Agent dependencies.' }
-    & $python -m pip check
+    Invoke-AgentPython -m pip check
     if ($LASTEXITCODE -ne 0) { throw 'Agent dependency check failed.' }
-    & $python -c "import main; main.verify_environment()"
+    Invoke-AgentPython -c "import main; main.verify_environment()"
     if ($LASTEXITCODE -ne 0) { throw 'Agent environment differs from requirements.txt.' }
-    & $python -m uvicorn main:app --host 127.0.0.1 --port 8000
+    Invoke-AgentPython -m uvicorn main:app --host 127.0.0.1 --port 8000
     if ($LASTEXITCODE -ne 0) { throw 'The Agent service could not start.' }
 } finally {
     Pop-Location
