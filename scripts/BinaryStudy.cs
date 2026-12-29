@@ -60,7 +60,7 @@ internal static class BinaryStudy
 
     private static void SetTaskbarIdentity(IntPtr window, Icon icon)
     {
-        const string appId = "BinaryStudy.Desktop.Isolated.V2";
+        const string appId = "BinaryStudy.Desktop.Isolated";
         const ushort VT_LPWSTR = 31;
         var iid = typeof(IPropertyStore).GUID;
         IPropertyStore store;
@@ -79,7 +79,7 @@ internal static class BinaryStudy
 
             // Set relaunch metadata before the ID triggers taskbar regrouping.
             SetString(store, new PropertyKey(2), "\"" + Application.ExecutablePath + "\"");
-            SetString(store, new PropertyKey(3), Path.Combine(Application.StartupPath, @"scripts\BinaryStudy-taskbar.ico") + ",0");
+            SetString(store, new PropertyKey(3), Path.Combine(Application.StartupPath, @"scripts\BinaryStudy-transparent.ico") + ",0");
             SetString(store, new PropertyKey(4), "BinaryStudy");
             SetString(store, idKey, appId);
             store.Commit();
