@@ -4,6 +4,7 @@ import { matchPath, Navigate, useLocation, useMatch, useNavigate, useParams, use
 import { roleName, studyApi, type Paper, type PaperStatus } from '../../api/study'
 import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { Modal } from '../../components/Modal'
+import toolbar from '../../components/ListToolbar.module.css'
 import { SearchInput } from '../../components/SearchInput'
 import { SegmentedSlider } from '../../components/SegmentedSlider'
 import { useReveal } from '../../lib/useReveal'
@@ -167,18 +168,27 @@ function ClassContent({ userId }: { userId?: number }) {
           </div>
         </header>
 
-        <div className={styles.toolbar}>
-          <SegmentedSlider variant="gray">
-            <button type="button" aria-pressed={mine} onClick={() => { setPage(1); navigate(withSearch(classesMinePath, params)) }}>我的班级</button>
-            <button type="button" aria-pressed={!mine} onClick={() => { setPage(1); navigate(withSearch(classesLobbyPath, params)) }}>班级大厅</button>
-          </SegmentedSlider>
-          <form className={styles.toolbarRight} onSubmit={(e) => { e.preventDefault(); setPage(1); setSearch(keyword.trim()) }}>
-            <div className={styles.searchBox}>
-              <SearchInput value={keyword} onChange={(e) => { setKeyword(e.target.value); if (!e.target.value) { setSearch(''); setPage(1) } }} placeholder="搜索班级名称" />
+        <section className={`v3-card ${toolbar.toolbar} ${styles.listToolbar}`} aria-label="班级筛选与搜索">
+          <div className={toolbar.toolbarRow}>
+            <div className={toolbar.toolbarLeft}>
+              <SegmentedSlider variant="gray" className={toolbar.scope} role="group" aria-label="班级列表范围">
+                <button type="button" aria-pressed={mine} onClick={() => { setPage(1); navigate(withSearch(classesMinePath, params)) }}>我的班级</button>
+                <button type="button" aria-pressed={!mine} onClick={() => { setPage(1); navigate(withSearch(classesLobbyPath, params)) }}>班级大厅</button>
+              </SegmentedSlider>
             </div>
-            <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
-          </form>
-        </div>
+            <form className={toolbar.toolbarRight} onSubmit={(e) => { e.preventDefault(); setPage(1); setSearch(keyword.trim()) }}>
+              <SearchInput
+                className={toolbar.search}
+                type="search"
+                value={keyword}
+                onChange={(e) => { setKeyword(e.target.value); if (!e.target.value) { setSearch(''); setPage(1) } }}
+                placeholder="搜索班级名称"
+                aria-label="搜索班级名称"
+              />
+              <button type="submit" className="bh-btn bh-btn-ghost">搜索</button>
+            </form>
+          </div>
+        </section>
 
         {(inbox.data?.items.length ?? 0) > 0 && (
           <section className={`v3-card ${styles.card}`}>

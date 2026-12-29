@@ -1776,32 +1776,42 @@
   }
 }
 
+.effortSlider[data-effort='low'] .effortFill::before {
+  opacity: 0.6;
+  animation: effortSparkleFlowA 10s linear infinite;
+}
+
+.effortSlider[data-effort='low'] .effortFill::after {
+  opacity: 0.45;
+  animation: effortSparkleFlowB 13s linear infinite;
+}
+
 .effortSlider[data-effort='medium'] .effortFill {
   animation: effortGradientFlow 7.5s linear infinite;
 }
 
 .effortSlider[data-effort='medium'] .effortFill::before {
   opacity: 0.72;
-  animation: effortSparkleFlowA 8.5s linear infinite;
+  animation: effortSparkleFlowA 7.1s linear infinite;
 }
 
 .effortSlider[data-effort='medium'] .effortFill::after {
   opacity: 0.58;
-  animation: effortSparkleFlowB 11.5s linear infinite;
+  animation: effortSparkleFlowB 9.6s linear infinite;
 }
 
-.effortSlider[data-effort='high'] .effortFill {
+.effortSlider:is([data-effort='high'], [data-effort='auto']) .effortFill {
   animation: effortGradientFlow 3.2s linear infinite;
 }
 
-.effortSlider[data-effort='high'] .effortFill::before {
+.effortSlider:is([data-effort='high'], [data-effort='auto']) .effortFill::before {
   opacity: 0.95;
-  animation: effortSparkleFlowA 3.8s linear infinite;
+  animation: effortSparkleFlowA 3.2s linear infinite;
 }
 
-.effortSlider[data-effort='high'] .effortFill::after {
+.effortSlider:is([data-effort='high'], [data-effort='auto']) .effortFill::after {
   opacity: 0.82;
-  animation: effortSparkleFlowB 5.2s linear infinite;
+  animation: effortSparkleFlowB 4.3s linear infinite;
 }
 
 .effortSlider[data-dragging='true'] .effortFill {

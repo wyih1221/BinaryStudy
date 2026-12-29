@@ -7,7 +7,7 @@ import { PageTitleIcon } from '../../components/AppShell/NavigationIcon'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
-import { customQuestionApi } from '../../api/customQuestions'
+import { customQuestionApi, libraryPageSize } from '../../api/customQuestions'
 import type { CustomQuestionInput } from '../../api/customQuestions'
 import { USE_MOCK } from '../../api/http'
 import type { AnswerRecord, Question, WrongItem } from '../../data/types'
@@ -158,7 +158,7 @@ export function LibraryPage({ mode = 'library' }: { mode?: LibraryPageMode }) {
     }
   }
 
-  const pagination = useQueryListPagination(shown, 10, searchParams, setSearchParams, questions.length > 0)
+  const pagination = useQueryListPagination(shown, libraryPageSize, searchParams, setSearchParams, questions.length > 0)
   const listTop = useRef<HTMLDivElement>(null)
 
   const isOfficial = mode !== 'library' || active === '官方题库'

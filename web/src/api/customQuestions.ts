@@ -38,7 +38,7 @@ export interface CustomQuestionFilters {
   sort: 'newest' | 'oldest'
 }
 
-export const customQuestionPageSize = 10
+export const libraryPageSize = 15
 
 export const initialCustomQuestionFilters: CustomQuestionFilters = {
   keyword: '', subject: '', type: '', difficulty: '', topic: '', sort: 'newest',
@@ -50,12 +50,12 @@ export const customQuestionListQuery = (
   page = 1,
 ) => ({
   queryKey: ['custom-questions', userId, filters, page] as const,
-  queryFn: () => customQuestionApi.list(filters, page),
+  queryFn: () => customQuestionApi.list(filters, page, libraryPageSize),
 })
 
 export const customQuestionApi = {
-  list(filters: CustomQuestionFilters, page: number) {
-    const params = new URLSearchParams({ page: String(page), pageSize: String(customQuestionPageSize) })
+  list(filters: CustomQuestionFilters, page: number, pageSize = 10) {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
     for (const [key, value] of Object.entries(filters)) {
       if (value.trim()) params.set(key, value.trim())
     }

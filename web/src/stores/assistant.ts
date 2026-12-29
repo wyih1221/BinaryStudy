@@ -16,10 +16,10 @@ interface ConversationModels {
 }
 
 export const ASSISTANT_THINKING_EFFORTS = [
-  { id: 'auto', label: '自动' },
   { id: 'low', label: '低' },
   { id: 'medium', label: '中' },
   { id: 'high', label: '高' },
+  { id: 'auto', label: '自动' },
 ] as const
 
 export type AssistantThinkingEffort = (typeof ASSISTANT_THINKING_EFFORTS)[number]['id']

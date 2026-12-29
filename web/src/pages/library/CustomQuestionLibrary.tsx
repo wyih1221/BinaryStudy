@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
-  customQuestionApi, customQuestionPageSize, customQuestionTypes, customSubjects,
+  customQuestionApi, customQuestionListQuery, customQuestionTypes, customSubjects, libraryPageSize,
   initialCustomQuestionFilters,
 } from '../../api/customQuestions'
 import type { CustomQuestion, CustomQuestionFilters, CustomQuestionInput, CustomQuestionType } from '../../api/customQuestions'
@@ -54,8 +54,7 @@ export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement
   const listTop = useRef<HTMLDivElement>(null)
 
   const list = useQuery({
-    queryKey: [...listKey, filters, page],
-    queryFn: () => customQuestionApi.list(filters, page),
+    ...customQuestionListQuery(userId, filters, page),
     enabled: Boolean(userId) && !USE_MOCK,
     placeholderData: keepPreviousData,
   })
@@ -64,7 +63,7 @@ export function CustomQuestionLibrary({ filterSlot }: { filterSlot?: HTMLElement
     queryFn: () => customQuestionApi.detail(selected!),
     enabled: selected !== null,
   })
-  const pageCount = Math.max(1, Math.ceil((list.data?.total ?? 0) / customQuestionPageSize))
+  const pageCount = Math.max(1, Math.ceil((list.data?.total ?? 0) / libraryPageSize))
 
   useEffect(() => {
     if (list.data && !list.isPlaceholderData && page > pageCount) setPage(pageCount)

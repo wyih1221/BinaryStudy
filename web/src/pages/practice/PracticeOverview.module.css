@@ -123,8 +123,7 @@
 }
 
 .mineSection {
-  max-height: calc(100dvh - 210px);
-  overflow-y: auto;
+  min-height: 880px;
   padding: 16px 16px var(--timeline-bottom-inset);
 }
 
