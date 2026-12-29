@@ -118,7 +118,7 @@ func handleAssistantFortune(ctx context.Context, db *sql.DB, grant *assistantNot
 		}, nil
 
 	case "draw":
-		if grant.readOnly {
+		if grant.readOnly || grant.previewOnly {
 			return nil, diaryInputError("重新生成不能执行写入操作")
 		}
 		subject, wish, err := validateFortuneInput(fortuneInput{Subject: req.Subject, Wish: req.Wish})
@@ -257,54 +257,21 @@ func handleAssistantFocus(ctx context.Context, db *sql.DB, grant *assistantNoteG
 		}, nil
 
 	case "create":
-		if grant.readOnly {
+		if grant.readOnly || grant.previewOnly {
 			return nil, diaryInputError("重新生成不能执行写入操作")
 		}
-		nowUTC := time.Now().UTC().Truncate(time.Millisecond)
-		label, plannedMinutes, actualSeconds, status, startedAt, err := validateFocusInput(focusInput{
-			Label:          req.Label,
-			PlannedMinutes: req.PlannedMinutes,
-			ActualSeconds:  req.ActualSeconds,
-			Status:         req.Status,
-			StartedAt:      req.StartedAt,
-		}, nowUTC)
-		if err != nil {
-			return nil, err
+		if strings.TrimSpace(req.StartedAt) == "" {
+			return nil, focusInputError("补记需要具体开始日期和时间")
 		}
-		if req.StartedAt != "" || req.FinishedAt != "" {
-			if req.StartedAt == "" {
-				return nil, focusInputError("补记结束时间时需要开始时间")
+		input := focusInput{Label: req.Label, PlannedMinutes: req.PlannedMinutes, ActualSeconds: req.ActualSeconds, Status: req.Status, StartedAt: req.StartedAt, FinishedAt: req.FinishedAt}
+		if req.FinishedAt == "" {
+			_, _, seconds, _, start, err := validateFocusInput(input, time.Now().UTC())
+			if err != nil {
+				return nil, err
 			}
-			if req.FinishedAt == "" {
-				req.FinishedAt = startedAt.Add(time.Duration(actualSeconds) * time.Second).Format(time.RFC3339Nano)
-			}
-			return saveFocusSession(nil, ctx, db, grant.owner, focusInput{Label: label, PlannedMinutes: plannedMinutes, ActualSeconds: actualSeconds, Status: status, StartedAt: req.StartedAt, FinishedAt: req.FinishedAt})
+			input.FinishedAt = start.Add(time.Duration(seconds) * time.Second).Format(time.RFC3339Nano)
 		}
-		result, err := db.ExecContext(ctx,
-			"INSERT INTO focus_session (owner_id,label,planned_minutes,actual_seconds,status,started_at,finished_at) VALUES (?,?,?,?,?,?,?)",
-			grant.owner, label, plannedMinutes, actualSeconds, status, startedAt.UTC().Truncate(time.Millisecond), nowUTC,
-		)
-		if err != nil {
-			return nil, err
-		}
-		id, err := result.LastInsertId()
-		if err != nil {
-			return nil, err
-		}
-		if event := assistantAuditFromContext(ctx); event != nil {
-			event.targetID("focus_session", id, "applied")
-		}
-		return map[string]any{
-			"session": focusSession{
-				ID:             id,
-				Label:          label,
-				PlannedMinutes: plannedMinutes,
-				ActualSeconds:  actualSeconds,
-				Status:         status,
-				StartedAt:      startedAt.UTC(),
-				FinishedAt:     nowUTC.UTC(),
-			},
-		}, nil
+		return saveFocusSession(nil, ctx, db, grant.owner, input)
 
 	default:
 		return nil, focusInputError("未知专注操作")

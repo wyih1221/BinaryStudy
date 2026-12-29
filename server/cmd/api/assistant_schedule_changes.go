@@ -626,7 +626,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		}
 		var catalog paperCatalog
 		for _, item := range items {
-			if item.Status != "" && (plan.WriteKind != "" || plan.Creation && item.Status == "skipped") {
+			if item.Status != "" && (plan.WriteKind != "" || plan.Creation) {
 				continue
 			}
 			switch {

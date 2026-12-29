@@ -86,7 +86,7 @@ function serializeDraftMetadata(drafts: Draft[]): string {
 }
 
 function matchDraftsByTitle(text: string, drafts: Draft[]): { matches: Draft[]; duplicateTitle: boolean } {
-  const quoted = [...text.matchAll(/[《「“"']([^》」”"'\n]{1,60})[》」”"']/g)]
+  const quoted = [...text.split(/改名为|重命名为|改成|改为/)[0].matchAll(/[《「“"']([^》」”"'\n]{1,60})[》」”"']/g)]
     .map((m) => m[1].trim().toLowerCase())
     .filter(Boolean)
 
@@ -94,8 +94,8 @@ function matchDraftsByTitle(text: string, drafts: Draft[]): { matches: Draft[]; 
     const seen = new Set<Draft>()
     for (const q of quoted) {
       const exact = drafts.filter((d) => d.title.trim().toLowerCase() === q)
-      const matched = exact.length > 0 ? exact : drafts.filter((d) => d.title.trim().toLowerCase().includes(q))
-      matched.forEach((d) => seen.add(d))
+      if (!exact.length) return { matches: [], duplicateTitle: false }
+      exact.forEach((d) => seen.add(d))
     }
     if (seen.size > 0) {
       const matches = [...seen]
@@ -128,7 +128,7 @@ function matchDraftsByTitle(text: string, drafts: Draft[]): { matches: Draft[]; 
 const ORDINAL_CN: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
 
 export function declineDraftContext(text: string) {
-  return /(?:不要|别|不用|禁止|无需|不许|不想|不允许).{0,10}(?:发给|发送|上传|读取|查看|分享|传给|提交|提供给|访问)|草稿(?:箱)?.{0,5}(?:功能|怎么用|怎么同步|如何同步|使用方法)/.test(text)
+  return /(?:不要|别|不用|禁止|无需|不许|不想|不允许|不同意|拒绝|不授权).{0,24}(?:发给|发送|上传|读取|查看|分享|传给|提交|提供给|访问)|草稿(?:箱)?.{0,5}(?:功能|怎么用|怎么同步|如何同步|使用方法)|(?:怎么|如何|怎样).{0,8}草稿/.test(text)
 }
 
 export function planDraftContext(
@@ -173,6 +173,8 @@ export function planDraftContext(
       : { kind: 'confirm-scope', candidates: matches, resolved: true }
   }
 
+  if (drafts.length && /[《「“"']/.test(text)) return { kind: 'disambiguate', matches: drafts }
+
   const isList = /(?:看看|看一下|查看|列出|有哪些|有什么|列表|是什么)/.test(normalized)
     && !/(?:总结|分析|对比|比较|汇总|整理|修改|改|编辑|发布|删除|清空|写了什么)/.test(normalized)
   if (isList) return { kind: 'local-list', count: drafts.length, drafts }
@@ -187,7 +189,7 @@ export function planDraftContext(
   }
 
   if (drafts.length === 0) return { kind: 'local-count', count: 0 }
-  if (drafts.length === 1 && /这篇|那篇|总结|分析|修改|编辑|发布|写了什么|正文/.test(normalized)) {
+  if (drafts.length === 1 && /(?:这篇|那篇|我的)草稿(?:写了什么|正文|的正文)?$/.test(normalized)) {
     return {
       kind: 'send',
       mode: 'single',
@@ -221,8 +223,8 @@ export async function targets(plan: NotePlan): Promise<Target[]> {
       paper: 'cream', photos: [], mood: '', tags: [], savedAt: Date.now() }]
   }
   if (plan.attached) {
-    if (plan.body !== undefined && plan.attached.body.length > 24000) throw new Error('草稿仅发送了节选，不能替换全文')
-    return [plan.attached]
+    if (plan.scope !== 'draft') throw new Error('草稿与操作范围不符')
+    plan = { ...plan, selectedDrafts: [plan.attached] }
   }
   if (plan.scope === 'draft' && !plan.selectedDrafts && plan.action !== 'list') throw new Error('请重新选择草稿范围')
   if (plan.scope === 'draft' && plan.selectedDrafts && plan.body !== undefined && plan.selectedDrafts.some(item => item.body.length > 24000)) throw new Error('草稿仅发送了节选，不能替换全文')
@@ -232,7 +234,9 @@ export async function targets(plan: NotePlan): Promise<Target[]> {
   const query = plan.query.trim().toLowerCase()
   return list.filter(item => {
     if ('deletedAt' in item && Boolean(item.deletedAt) !== (plan.scope === 'deleted')) return false
+    if ('savedAt' in item && plan.ids.length && (item.at == null || !plan.ids.includes(item.at))) return false
     if (plan.match_date && item.date !== plan.match_date) return false
+    if ('savedAt' in item && query && plan.action !== 'list') return item.title.trim().toLowerCase() === query
     return !query || [item.title, item.body, ...item.tags].some(value => value.toLowerCase().includes(query))
   })
 }

@@ -87,8 +87,15 @@ def paper_sources(task):
         sources.append("favorite")
     if not sources:
         sources = ["wrong", "saved"]
+    excluded = set()
+    for mention in re.findall(r"(?:不含|不要|排除|去掉|剔除|不选|不包括|不使用|不出|不包含|不要用)(?:我|已|曾经|所有|题库|的|用|选|任何|全部|被|之前|已经|过)*(收藏|答错|做错|错题本|错题|收录)", task):
+        excluded.add("favorite" if mention == "收藏" else "saved" if mention in ("错题本", "收录") else "wrong")
+    sources = [key for key in sources if key not in excluded]
     intersection = bool(re.search(r"交集|既.+又|(?:同时|且)[^，。；]{0,8}(?:收藏|收录|答错|做错|错题)", task))
-    return sources, intersection, ("与" if intersection else "或").join(labels[s] for s in sources)
+    label = ("与" if intersection else "或").join(labels[s] for s in sources)
+    if excluded:
+        label += "，排除" + "、".join(labels[s] for s in sorted(excluded))
+    return sources, intersection, label, excluded
 
 
 def originals_only(task):

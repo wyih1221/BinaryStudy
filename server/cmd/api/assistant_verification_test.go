@@ -61,7 +61,7 @@ func TestWriteReceiptAfterLostResponse(t *testing.T) {
 	token, _, revoke := tools.grant(owner, 0, id)
 	post := func(path string, want int) string {
 		t.Helper()
-		req := httptest.NewRequest("POST", path, strings.NewReader(`{"action":"create","label":"receipt","plannedMinutes":25,"actualSeconds":120,"status":"completed"}`))
+		req := httptest.NewRequest("POST", path, strings.NewReader(`{"action":"create","label":"receipt","plannedMinutes":25,"actualSeconds":120,"startedAt":"2026-01-01T10:00:00Z","status":"completed"}`))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Assistant-Write", "test")
 		res := httptest.NewRecorder()

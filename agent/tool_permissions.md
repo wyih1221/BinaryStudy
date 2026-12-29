@@ -5,7 +5,7 @@
 | 名称 | 范围 | 动作 | 执行端 |
 | --- | --- | --- | --- |
 | plan_notes | active | list,create,edit,delete | 服务端预览，列表及图片操作交客户端 |
-| plan_notes | deleted | list,restore,purge | 服务端预览，列表交客户端 |
+| plan_notes | deleted | list,restore,purge | 服务端预览，永久删除必须手动确认，列表交客户端 |
 | plan_notes | draft | list,create,edit,delete,publish | 客户端 |
 | plan_schedule | 文件 | export,import | 客户端 |
 | plan_schedule_changes | 课表 | create_table,rename_table,switch_active,set_primary,update_term,add_days_off,remove_days_off,add_course,update_course,delete_course,delete_table,edit_periods | 服务端预览 |

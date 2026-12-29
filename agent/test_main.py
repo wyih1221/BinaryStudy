@@ -806,7 +806,7 @@ class PaperRecoveryTest(unittest.TestCase):
             return tool_call("plan_practice_papers", operations=[
                 {"operation": "create", "title": "链表训练", "questionIds": [qid], "timeLimitMinutes": 30}])
 
-        for suffix, minutes in [("", None), ("，不限时", None), ("，只练链表", None), ("，只看最近30分钟的记录", None),
+        for suffix, minutes in [("", None), ("，不限时", None), ("，只练链表", None), ("，之前练了30分钟这次不限时", None),
                                 ("，限时30分钟", 30), ("，每卷半小时", 30)]:
             with self.subTest(suffix=suffix):
                 self.task = "根据我的错题定制一套试卷" + suffix
@@ -1733,7 +1733,24 @@ class StreamTest(unittest.TestCase):
                                       [(call.args[1], call.args[2]) for call in gateway.await_args_list])
                 self.assertTrue(all(call.args[0].token == self.input["noteAccess"]["token"] for call in gateway.await_args_list))
 
-    def test_practice_paper_tool_only_returns_a_confirmation_request(self):
+    def test_preview_and_incomplete_focus_never_execute(self):
+        for task, call in [
+            ("只预览启动专注25分钟的操作，先别执行", tool_call("plan_utility", action="start_timer", minutes=25)),
+            ("补记前天25分钟专注", tool_call("mutate_focus", planned_minutes=25, actual_seconds=1500)),
+            ("补记前天25分钟专注", tool_call("mutate_focus", started_at="2026-12-13T15:00:00Z", planned_minutes=25, actual_seconds=1500)),
+        ]:
+            for path in ("/v7/run", "/v7/stream"):
+                async def stream(*args, **kwargs):
+                    yield "message", call
+                with patch("main.complete", return_value=call), patch("main.complete_stream", side_effect=stream), \
+                        patch("main.gateway_data", new_callable=AsyncMock) as gateway:
+                    response = self.client.post(path, json={**self.input, "message": task})
+                result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+                self.assertIn("未", result["message"])
+                self.assertNotIn("utilityPlan", result)
+                gateway.assert_not_awaited()
+
+    def test_reject_mixed_paper_request(self):
         create = {"operation": "create", "title": "计网复练", "questionIds": ["exam-2009-38"], "timeLimitMinutes": 25}
         edit = {"operation": "edit", "key": "mine-7", "timeLimitMinutes": None}
         call = tool_call("plan_practice_papers", operations=[create, edit])
@@ -1747,7 +1764,7 @@ class StreamTest(unittest.TestCase):
                 response = self.client.post(f"/v7/{endpoint}", json=self.input)
                 self.assertEqual(200, response.status_code, response.text)
                 result = parse_sse(response.text)[-1][1] if endpoint == "stream" else response.json()
-                self.assertEqual([create, edit], result["paperWrites"])
+                self.assertNotIn("paperWrites", result)
                 gateway.assert_not_awaited()
 
     def test_incomplete_practice_papers_are_repaired_before_submitting_a_batch(self):
@@ -1788,7 +1805,7 @@ class StreamTest(unittest.TestCase):
     def test_expired_login_does_not_report_fortune_or_focus_writes(self):
         denied = {"error": "登录状态已失效，请重新登录"}
         for call in (tool_call("draw_fortune", subject="学习", wish="进步"),
-                     tool_call("mutate_focus", planned_minutes=25, actual_seconds=1500)):
+                     tool_call("mutate_focus", planned_minutes=25, actual_seconds=1500, started_at="2026-01-01T10:00:00Z")):
             with patch("main.complete", side_effect=[call, {"content": denied["error"]}]), \
                     patch("main.gateway_data", return_value=denied):
                 response = self.client.post("/v7/run", json=self.input)
@@ -2052,12 +2069,12 @@ class StreamTest(unittest.TestCase):
         self.assertIsNone(args.status)
 
     def test_fortune_and_focus_tools_and_utility_plan(self):
-        self.input["message"] = "帮我抽一签考研，再补记25分钟高数专注"
+        self.input["message"] = "帮我抽一签考研，再补记2026年1月1日18点开始的25分钟高数专注"
         calls = [
             tool_call("query_fortune", level="上上签"),
             tool_call("draw_fortune", subject="考研", wish="顺利上岸"),
             tool_call("query_focus", range="7d"),
-            tool_call("mutate_focus", label="高数刷题", planned_minutes=25, actual_seconds=1500, status="completed"),
+            tool_call("mutate_focus", label="高数刷题", planned_minutes=25, actual_seconds=1500, status="completed", started_at="2026-01-01T10:00:00Z"),
             {"content": "已为你抽签并补记 25 分钟高数专注。"},
         ]
 
@@ -2585,6 +2602,30 @@ class StreamTest(unittest.TestCase):
                 else:
                     self.assertEqual("网络", result["learningCreation"]["courses"][0]["course_name"])
                     self.assertEqual("慢启动按轮次计算。", result["learningCreation"]["notes"][0]["body"])
+
+    def test_paper_with_independent_writes(self):
+        task = "生成一套试卷，另创建一篇复习笔记，制定七天计划，加入课表"
+        paper = tool_call("plan_practice_papers", operations=[{"operation": "create", "title": "网络", "questionIds": ["exam-2009-01"]}])
+        body = "## 复习笔记\n复习握手。\n## 七天计划\n" + "\n".join(f"第{i}天：练习第{i}组题" for i in range(1, 8))
+        note = tool_call("create_note", title="网络", body="草稿", paper="cream")["tool_calls"]
+        course = tool_call("plan_schedule_changes", changes=[{"operation": "add_course", "course_name": "网络",
+                           "meetings": [{"day": 1, "start": 1, "end": 1, "weeks": [1], "room": "线上"}]}])["tool_calls"]
+        for path in ("/v7/run", "/v7/stream"):
+            for calls in (note + course, course + note, note, note + tool_call("plan_schedule_changes", changes=[{"operation": "delete_course"}])["tool_calls"]):
+                async def stream(*args, **kwargs):
+                    yield "message", paper
+
+                responses = [{"content": body}, {"tool_calls": calls}]
+                with patch("main.complete", side_effect=responses if path.endswith("stream") else [paper, *responses]), \
+                        patch("main.complete_stream", side_effect=stream), patch("main.review_write", return_value=None):
+                    response = self.client.post(path, json={**self.input, "message": task})
+                result = parse_sse(response.text)[-1][1] if path.endswith("stream") else response.json()
+                self.assertEqual(1, len(result["paperWrites"]))
+                self.assertEqual("复习握手。", result["learningCreation"]["notes"][0]["body"])
+                valid_course = course[0] in calls
+                self.assertEqual(int(valid_course), len(result["learningCreation"]["courses"]))
+                if not valid_course:
+                    self.assertIn("课表未提交", result["message"])
 
     def test_ordinary_paper_and_week_are_both_returned(self):
         task = "创建一套操作系统试卷并制定七天复习计划"

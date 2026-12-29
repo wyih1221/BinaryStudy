@@ -56,22 +56,21 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
-	turnID               string
-	saved                bool
-	files                assistantFiles
-	through              int64
-	resetSummary         bool
-	owner                int64
-	version              int64
-	conversation         assistantConversation
-	revision             int64
-	apiKey               []byte
-	outputAPIKey         []byte
-	providerName         string
-	message              string
-	autoExecute          bool
-	replaceFromMessageID int64
-	replaceIsFirst       bool
+	turnID  string
+	saved   bool
+	files   assistantFiles
+	through int64
+
+	owner        int64
+	version      int64
+	conversation assistantConversation
+	revision     int64
+	apiKey       []byte
+	outputAPIKey []byte
+	providerName string
+	message      string
+	autoExecute  bool
+
 	activity             assistantActivity
 	payload              []byte
 	grant                *assistantNoteGrant
@@ -113,11 +112,11 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		ReplaceFromMessageID int64                 `json:"replaceFromMessageId"`
 	}
 	var activity assistantActivity
-	var replaceIsFirst bool
+
 	var files assistantFiles
 	var through, cursor int64
 	var summary string
-	var reset bool
+
 	var compact []assistantContextMessage
 	history := []assistantContextMessage{}
 	var references []assistantReference
@@ -127,8 +126,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		badAccountInput(c, "提问、图片或草稿内容过长")
 		return nil, false
 	}
-	if input.ReadOnly && input.ReplaceFromMessageID != 0 {
-		badAccountInput(c, "重新生成不能覆盖历史")
+	if input.ReplaceFromMessageID != 0 {
+		badAccountInput(c, "请刷新页面，编辑后将追加消息并保留原回执")
 		return nil, false
 	}
 	input.Message = strings.TrimSpace(input.Message)
@@ -178,23 +177,16 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			Title: ref.Title,
 		})
 	}
-	if input.ReplaceFromMessageID > 0 {
-		replaceIsFirst, err = validateAssistantReplaceMessage(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID)
-		if err != nil {
-			assistantConversationFailure(c, err)
-			return nil, false
-		}
-	}
-	if !input.ReadOnly && input.Draft == "" && input.ReplaceFromMessageID == 0 && len(input.Images) == 0 && len(references) == 0 {
+	if !input.ReadOnly && input.Draft == "" && len(input.Images) == 0 && len(references) == 0 {
 		if rename := explicitAssistantRename(input.Message); rename != nil {
 			return &assistantPreparedRun{
-				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute,
+				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute && !paperPreviewOnly(input.Message),
 				message: input.Message, localRename: rename, revoke: func() {},
 			}, true
 		}
 		if changes := explicitScheduleChanges(input.Message); len(changes) > 0 {
 			return &assistantPreparedRun{
-				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute,
+				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute && !paperPreviewOnly(input.Message),
 				message: input.Message, localScheduleChanges: changes, revoke: func() {},
 			}, true
 		}
@@ -220,17 +212,14 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		accountFailure(c, err)
 		return nil, false
 	}
-	if input.ReplaceFromMessageID > 0 && input.ReplaceFromMessageID <= cursor {
-		summary, cursor, reset = "", 0, true
-	}
-	history, err = readAssistantContext(ctx, db, owner, conversation.ID, cursor, input.ReplaceFromMessageID)
+	history, err = readAssistantContext(ctx, db, owner, conversation.ID, cursor, 0)
 	if err != nil {
 		assistantConversationFailure(c, err)
 		return nil, false
 	}
 	compact, history = splitHistoryWithBudget(history, len(files.Agents)+len(files.Memory)+len(summary)+len(input.Message)+len(input.Draft), resolved.ContextWindow)
 	destination := assistantImageDestination{ConfigID: resolved.ID, BaseURL: resolved.BaseURL, ModelID: resolved.ModelID}
-	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, input.ReplaceFromMessageID, input.Images, destination)
+	images, err := resolveAssistantImages(ctx, db, owner, conversation.ID, 0, input.Images, destination)
 	if err != nil {
 		var inputErr assistantImageInputError
 		if errors.As(err, &inputErr) {
@@ -313,7 +302,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 	run["agents"] = files.Agents
 	run["memory"] = files.Memory
 	run["summary"] = summary
-	run["needTitle"] = revision == 0 || (input.ReplaceFromMessageID > 0 && replaceIsFirst)
+	run["needTitle"] = revision == 0
 	if through > 0 {
 		run["compact"] = compact
 	}
@@ -324,6 +313,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		activityAudit.finish(http.StatusOK, activityStarted)
 	}
 	scope.turn, scope.readOnly = ctx, input.ReadOnly
+	scope.previewOnly = paperPreviewOnly(input.Message)
 	grant = scope
 	revoke = revokeFn
 	run["noteAccess"] = gin.H{"port": noteTools.port, "token": token}
@@ -334,33 +324,47 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	return &assistantPreparedRun{
-		files: files, through: through, resetSummary: reset,
-		owner:                owner,
-		version:              version,
-		autoExecute:          input.AutoExecute && !input.ReadOnly && !paperPreviewOnly(input.Message),
-		conversation:         conversation,
-		revision:             revision,
-		apiKey:               resolved.apiKey,
-		outputAPIKey:         outputAPIKey,
-		providerName:         resolved.Name,
-		message:              input.Message,
-		replaceFromMessageID: input.ReplaceFromMessageID,
-		replaceIsFirst:       replaceIsFirst,
-		activity:             activity,
-		payload:              payload,
-		grant:                grant,
-		revoke:               revoke,
-		references:           referenceSummary,
-		images:               images,
-		imageDestination:     imageDestination,
+		files: files, through: through,
+		owner:            owner,
+		version:          version,
+		autoExecute:      input.AutoExecute && !input.ReadOnly && !paperPreviewOnly(input.Message),
+		conversation:     conversation,
+		revision:         revision,
+		apiKey:           resolved.apiKey,
+		outputAPIKey:     outputAPIKey,
+		providerName:     resolved.Name,
+		message:          input.Message,
+		activity:         activity,
+		payload:          payload,
+		grant:            grant,
+		revoke:           revoke,
+		references:       referenceSummary,
+		images:           images,
+		imageDestination: imageDestination,
 	}, true
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
+	if paperPreviewOnly(prep.message) {
+		prep.autoExecute = false
+		if len(reply.UtilityPlan)+len(reply.Plan)+len(reply.MindMapPlan)+len(reply.SchedulePlan) > 0 {
+			note, err := parseAssistantNoteWrite(reply.Plan)
+			if err != nil || note == nil {
+				reply.Plan, reply.UtilityPlan, reply.MindMapPlan, reply.SchedulePlan = nil, nil, nil, nil
+				reply.Message = "本轮仅预览，未执行设备操作。请确认目标后再发送执行指令。"
+			}
+		}
+	}
 	planCount := 0
 	if len(reply.PaperWrites) > 0 {
 		if len(reply.PaperWrites) > 30 {
 			return nil, "一次组卷预览最多包含 30 个项目", nil
+		}
+		creating := reply.PaperWrites[0].Operation == "create"
+		for _, p := range reply.PaperWrites {
+			if (p.Operation == "create") != creating || !creating && (reply.LearningCreation != nil || newPaperRequest.MatchString(prep.message)) {
+				return nil, "新建试卷不能同时修改或删除已有试卷，请分开提交", nil
+			}
 		}
 		planCount++
 	}
@@ -375,6 +379,15 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	}
 	if creation := reply.LearningCreation; creation != nil {
 		count := len(creation.Notes) + len(creation.MindMaps) + len(creation.Courses)
+		if len(reply.PaperWrites) > 0 {
+			if count == 0 || len(creation.MindMaps) > 0 || len(creation.Notes) > 1 || !reply.KeepStudyAnswer ||
+				len(creation.Notes) > 0 && !strings.Contains(prep.message, "笔记") ||
+				len(creation.Courses) > 0 && !strings.Contains(prep.message, "课表") && !strings.Contains(prep.message, "日程") {
+				return nil, "组卷附带的创建请求超出范围", nil
+			}
+			count += len(reply.PaperWrites)
+			prep.autoExecute = false
+		}
 		if count == 0 || count > 30 {
 			return nil, "一次批量创建需包含 1 至 30 个项目", nil
 		}
@@ -383,7 +396,9 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 				return nil, "批量创建只支持新增课表课程", nil
 			}
 		}
-		planCount++
+		if len(reply.PaperWrites) == 0 {
+			planCount++
+		}
 	}
 	for _, raw := range []json.RawMessage{reply.Plan, reply.SchedulePlan, reply.MindMapPlan, reply.UtilityPlan} {
 		if len(raw) > 0 {
@@ -406,7 +421,7 @@ func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assist
 	if err != nil {
 		return nil, "助手返回了无效的笔记操作", nil
 	}
-	if noteWrite != nil && noteWrite.Action != "create" && len(noteWrite.IDs) == 0 {
+	if noteWrite != nil && (noteWrite.Action == "purge" || noteWrite.Action != "create" && len(noteWrite.IDs) == 0) {
 		prep.autoExecute = false
 	}
 	if noteWrite != nil {
@@ -517,8 +532,8 @@ func (prep *assistantPreparedRun) finish(db *sql.DB) {
 	if err != nil {
 		return
 	}
-	prep.revision, prep.conversation, prep.replaceFromMessageID = revision, conversation, 0
-	prep.resetSummary = false
+	prep.revision, prep.conversation = revision, conversation
+
 	prep.files.Auto = false
 	_, err = saveAssistantTurn(ctx, db, prep, assistantReply{Message: "本轮回答未完成，请核对已执行的操作。", SummarySkipped: true})
 	if err != nil {

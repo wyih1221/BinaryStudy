@@ -257,6 +257,9 @@ const draftB = {
   }
 
   seedDrafts([draftA])
+  for (const query of ['总结草稿《不存在》', '我不同意把草稿发给模型，请解释如何编辑草稿', '对比草稿《A》和《不存在》']) {
+    assert.notEqual(planDraftContext(query, undefined).kind, 'send')
+  }
   const onlyOnePlan = planDraftContext('帮我总结这篇草稿', undefined)
   assert.equal(onlyOnePlan.kind, 'send')
   assert.equal(onlyOnePlan.drafts.length, 1)
@@ -287,4 +290,8 @@ assert.deepEqual(mod.readDrafts().map(x => x.id).sort(), [selectedDrafts[0].id, 
 const oversized = [draftA, draftB, draftC].map(x => ({ ...x, body: '字'.repeat(25000) }))
 assert.ok(JSON.parse(serializeDraftSelection(oversized, 3)).items.length < 3)
 await assert.rejects(mod.targets({ ...frozen, selectedDrafts: oversized, body: '替换' }), /节选/)
+const edit = { action: 'edit', scope: 'draft', query: '乙', attached: draftA, ids: [] }
+assert.deepEqual(await mod.targets(edit), [])
+assert.deepEqual(await mod.targets({ ...edit, query: draftA.title }), [draftA])
+assert.deepEqual(await mod.targets({ ...edit, query: '', match_date: '1999-01-01' }), [])
 console.log('✓ test-draft-scope passed')

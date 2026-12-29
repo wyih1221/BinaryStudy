@@ -422,24 +422,6 @@ func readAssistantConversation(ctx context.Context, db *sql.DB, owner, id int64)
 	return conversation, revision, err
 }
 
-func validateAssistantReplaceMessage(ctx context.Context, db *sql.DB, owner, convID, replaceID int64) (bool, error) {
-	var role string
-	err := db.QueryRowContext(ctx, `SELECT m.role FROM assistant_message m
-		JOIN assistant_conversation s ON s.id=m.conversation_id
-		WHERE m.id=? AND s.id=? AND s.owner_id=?`, replaceID, convID, owner).Scan(&role)
-	if errors.Is(err, sql.ErrNoRows) || role != "user" {
-		return false, errAssistantMessageMissing
-	}
-	if err != nil {
-		return false, err
-	}
-	var hasEarlier bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM assistant_message WHERE conversation_id=? AND id<?)", convID, replaceID).Scan(&hasEarlier); err != nil {
-		return false, err
-	}
-	return !hasEarlier, nil
-}
-
 func readAssistantContext(ctx context.Context, db *sql.DB, owner, id, afterID, beforeID int64) ([]assistantContextMessage, error) {
 	history := []assistantContextMessage{}
 	query := `SELECT m.id,m.role,m.content,JSON_UNQUOTE(JSON_EXTRACT(m.meta,'$.clientResult')),JSON_LENGTH(m.meta,'$.images')
@@ -503,7 +485,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	started := time.Now()
 	owner, version, revision := prep.owner, prep.version, prep.revision
 	conversation, content := prep.conversation, prep.message
-	replaceFromID, replaceIsFirst := prep.replaceFromMessageID, prep.replaceIsFirst
+
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -514,17 +496,12 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM "+userTable+" WHERE id=? AND session_version=? AND deleted_at IS NULL FOR UPDATE", owner, version).Scan(&active); err != nil {
 		return nil, err
 	}
-	if revision == 0 || (replaceFromID > 0 && replaceIsFirst) {
+	if revision == 0 {
 		if candidate := sanitizeConversationTitle(reply.Title); candidate != "" {
 			conversation.Title = candidate
 		} else {
 			title := []rune(content)
 			conversation.Title = string(title[:min(len(title), 60)])
-		}
-	}
-	if replaceFromID > 0 {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM assistant_message WHERE conversation_id=? AND id>=?", conversation.ID, replaceFromID); err != nil {
-			return nil, err
 		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE assistant_conversation SET title=?,revision=revision+1,updated_at=UTC_TIMESTAMP(3)
@@ -543,7 +520,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 	if reply.SummarySkipped {
 		prep.through = 0
 	}
-	if prep.through > 0 || prep.resetSummary {
+	if prep.through > 0 {
 		if prep.through > 0 && (strings.TrimSpace(reply.Summary) == "" || len(reply.Summary) > 65535) {
 			return nil, errors.New("invalid conversation summary")
 		}
@@ -551,7 +528,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 	}
-	if prep.files.Auto && replaceFromID == 0 {
+	if prep.files.Auto && (prep.grant == nil || !prep.grant.readOnly) {
 		memory := rememberMessage(prep.files.Memory, content)
 		if memory != prep.files.Memory {
 			if prep.files.Revision == 0 {
@@ -604,6 +581,18 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 		answer.Content = paperPreviewMessage(answer.ScheduleChanges)
+		if creation != nil {
+			combined, err := previewLearningCreation(ctx, tx, owner, creation, prep.activity.Date)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range answer.ScheduleChanges.Items {
+				item.Index = len(combined.Items)
+				combined.Items = append(combined.Items, item)
+			}
+			answer.ScheduleChanges = combined
+			answer.Content += " 请一并核对下方学习任务，确认后逐项创建。"
+		}
 		if reply.KeepStudyAnswer {
 			answer.ScheduleChanges.StudyAnswer = reply.Message
 			answer.Content = reply.Message + "\n\n" + answer.Content
@@ -665,15 +654,14 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		}
 	}
 
-	if reply.KeepStudyAnswer && reply.LearningCreation != nil && answer.ScheduleChanges != nil {
+	if reply.KeepStudyAnswer && len(reply.PaperWrites) == 0 && reply.LearningCreation != nil && answer.ScheduleChanges != nil {
 		answer.ScheduleChanges.StudyAnswer = reply.Message
 		answer.Content = reply.Message + "\n\n" + answer.Content
 	}
 	if reply.KeepStudyAnswer && reply.Note != nil {
 		answer.Content = reply.Message + "\n\n" + answer.Content
 	}
-	previewOnly := len(reply.PaperWrites) > 0 && paperPreviewOnly(prep.message)
-	if prep.autoExecute && !previewOnly && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
+	if prep.autoExecute && !paperPreviewOnly(prep.message) && answer.ScheduleChanges != nil && answer.ScheduleChanges.canAutoExecute() {
 		changed, err := advanceScheduleChanges(ctx, tx, owner, "confirm", &answer)
 		if err != nil {
 			return nil, err

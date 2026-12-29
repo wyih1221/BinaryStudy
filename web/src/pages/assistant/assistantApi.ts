@@ -291,7 +291,6 @@ export async function streamConversationMessage(
   conversationId: string,
   payload: {
     message: string
-    replaceFromMessageId?: number
     draft?: string
     draftEntryIds?: number[]
     model: string
@@ -355,14 +354,9 @@ export async function streamConversationMessage(
       await abortableWait(40, signal)
       callbacks.onDelta?.(chunk)
     }
-    const replaceId = payload.replaceFromMessageId
-    const isFirst =
-      entry.messages.length === 0 || (replaceId != null && entry.messages[0]?.id === replaceId)
+    const isFirst = entry.messages.length === 0
     if (isFirst) {
       entry.conversation = { id: numId, title: payload.message.trim().slice(0, 60) }
-    }
-    if (replaceId != null) {
-      entry.messages = entry.messages.filter((item) => item.id < replaceId)
     }
     const userMsg: ChatMessage = {
       id: mockNextMsgId++,

@@ -25,18 +25,18 @@ type noteCoverage struct {
 }
 
 type assistantNoteGrant struct {
-	gate                         sync.RWMutex
-	closed, readOnly             bool
-	turn                         context.Context
-	operations                   sync.Map
-	coverage                     sync.Map
-	owner, version, conversation int64
-	draftEntryIDs                []int64
-	traceID                      string
-	reads                        sync.Map
-	writeReceipts                sync.Map
-	mapReads                     sync.Map
-	calendarNoteIDs              sync.Map // Ordered IDs per date range for this conversation turn.
+	gate                          sync.RWMutex
+	closed, readOnly, previewOnly bool
+	turn                          context.Context
+	operations                    sync.Map
+	coverage                      sync.Map
+	owner, version, conversation  int64
+	draftEntryIDs                 []int64
+	traceID                       string
+	reads                         sync.Map
+	writeReceipts                 sync.Map
+	mapReads                      sync.Map
+	calendarNoteIDs               sync.Map // Ordered IDs per date range for this conversation turn.
 }
 
 func (g *assistantNoteGrant) receiptSummary() string {
@@ -132,7 +132,7 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 			}
 			writeID := r.Header.Get("X-Assistant-Write")
 			if writeID != "" && (r.URL.Path == "/mindmaps" || r.URL.Path == "/focus" || r.URL.Path == "/fortune") {
-				if grant.readOnly {
+				if grant.readOnly || grant.previewOnly {
 					status = http.StatusForbidden
 					w.WriteHeader(status)
 					return

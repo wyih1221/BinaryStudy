@@ -326,10 +326,11 @@ func TestAssistantWriteScopeMatrix(t *testing.T) {
 		}
 		count := func(sql string) int { var n int; must(db.QueryRow(sql, owner).Scan(&n)); return n }
 		papers := "SELECT COUNT(*) FROM practice_paper WHERE user_id=?"
-		for i, msg := range []string{"仅预览", "不要保存", "直接创建"} {
+		run("生成一套试卷，一共10题", `{"paperWrites":[{"operation":"create","title":"T","questionIds":["exam-2009-01"]},{"operation":"delete","key":"old"}]}`, true)
+		for i, msg := range []string{"仅预览", "不要保存", "先别存", "暂时不要自动保存", "等我确认后再保存", "不用预览，直接保存"} {
 			a := run(msg, fmt.Sprintf(`{"paperWrites":[{"operation":"create","title":"T%d","questionIds":["exam-2009-0%d"]}]}`, i, i+1), false)
 			expected := i
-			if i == 2 && auto {
+			if i == 5 && auto {
 				expected++
 			}
 			if count(papers) != expected {
@@ -359,6 +360,9 @@ func TestAssistantWriteScopeMatrix(t *testing.T) {
 			must(e)
 			confirm(run("删除选中", fmt.Sprintf(`{"notePlan":{"scope":"deleted","action":"purge","ids":%s}}`, raw), false))
 		}
+		if got := run("永久删除《示例》", fmt.Sprintf(`{"notePlan":{"scope":"deleted","action":"purge","ids":[%d,%d]}}`, ids[0], ids[2]), false); got.ScheduleChanges.Status != "pending" || count(notes) != 3 {
+			t.Fatal("expanded purge")
+		}
 		purge(ids[:1])
 		if count(notes) != 2 {
 			t.Fatal("purge expanded")
@@ -366,6 +370,14 @@ func TestAssistantWriteScopeMatrix(t *testing.T) {
 		purge(ids[1:])
 		if count(notes) != 0 {
 			t.Fatal("explicit purge incomplete")
+		}
+		combined := run("生成一套试卷并创建笔记", `{"keepStudyAnswer":true,"paperWrites":[{"operation":"create","title":"复习","questionIds":["exam-2009-01"]}],"learningCreation":{"notes":[{"date":"2026-01-01","paper":"cream","title":"笔记","body":"正文"}]}}`, false)
+		if combined.ScheduleChanges.Status != "pending" || len(combined.ScheduleChanges.Items) != 2 {
+			t.Fatal("combined preview missing")
+		}
+		confirm(combined)
+		if count(notes) != 1 || count(papers) != 7 {
+			t.Fatal("combined writes missing or repeated")
 		}
 	}
 }

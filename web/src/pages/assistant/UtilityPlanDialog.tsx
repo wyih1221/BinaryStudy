@@ -54,23 +54,26 @@ export function UtilityPlanDialog({
         setLoading(false)
         return
       }
+      setFortunes([])
+      setSessions([])
+      setSelectedIds([])
       setLoading(true)
       setError('')
       try {
         if (plan.action === 'delete_fortune') {
           const res = await fortuneApi.list({ level: '', keyword: plan.keyword ?? '' }, 1, 20)
           if (!active) return
-          const matched = plan.id ? res.items.filter((item) => item.id === plan.id) : res.items
-          const list = matched.length ? matched : res.items
+          const list = plan.id != null ? res.items.filter((item) => item.id === plan.id) : res.items
+          if (plan.id != null && !list.length) throw new Error('当前列表找不到指定记录，请前往记录页核对后重试')
           setFortunes(list)
-          setSelectedIds(plan.id && matched.length ? [plan.id] : list.length === 1 ? [list[0].id] : [])
+          setSelectedIds(list.length === 1 ? [list[0].id] : [])
         } else if (plan.action === 'delete_focus') {
           const res = await focusApi.list({ range: 'all', keyword: plan.keyword ?? '' }, 1, 20)
           if (!active) return
-          const matched = plan.id ? res.items.filter((item) => item.id === plan.id) : res.items
-          const list = matched.length ? matched : res.items
+          const list = plan.id != null ? res.items.filter((item) => item.id === plan.id) : res.items
+          if (plan.id != null && !list.length) throw new Error('当前列表找不到指定记录，请前往记录页核对后重试')
           setSessions(list)
-          setSelectedIds(plan.id && matched.length ? [plan.id] : list.length === 1 ? [list[0].id] : [])
+          setSelectedIds(list.length === 1 ? [list[0].id] : [])
         }
       } catch (err) {
         report?.('failed')

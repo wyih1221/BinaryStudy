@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -45,13 +46,12 @@ func readAssistantPaperState(ctx context.Context, tx *sql.Tx, owner int64, key s
 	return state, err
 }
 
+var newPaperRequest = regexp.MustCompile("生成|新建|创建|组卷|出一套|定制|制作试卷")
+var holdAssistantWrite = regexp.MustCompile(`预览|只看方案|(?:先别|别|不|不用|不要|无需|禁止|暂缓|暂不|不必|不允许|不想)(?:再|直接|立即|自动|帮我|马上)*(?:保存|存|执行|操作|提交|写入|修改|改|删除|启动|开始|清空)|(?:等|待|需|先|经).{0,8}(?:确认|同意)|确认.{0,4}再`)
+
 func paperPreviewOnly(message string) bool {
-	for _, phrase := range []string{"预览", "不用保存", "不保存", "不要保存", "先别保存", "无需保存", "暂不保存", "只看方案"} {
-		if strings.Contains(message, phrase) {
-			return true
-		}
-	}
-	return false
+	message = strings.NewReplacer("不用预览", "", "无需预览", "", "不要预览", "", "不需要预览", "", "跳过预览", "", " ", "").Replace(message)
+	return holdAssistantWrite.MatchString(message)
 }
 
 func paperPreviewMessage(plan *assistantScheduleChanges) string {

@@ -31,6 +31,19 @@ class PaperSelectionTest(unittest.TestCase):
         for task in ("如何根据错题生成试卷？", "请按错题生成试卷，只看方案"):
             self.assertTrue(main.paper_consultation(task))
 
+    def test_scope_boundaries(self):
+        self.assertTrue(main.paper_checks(state_for("生成一套试卷，一共10题"), [draft(["a"]), {"operation": "delete", "key": "old"}]))
+        with patch("main.gateway_data") as read:
+            self.assertIn("日期", asyncio.run(main.load_paper_profile(state_for("根据错题定制一套试卷，只看最近30分钟的记录"))))
+            read.assert_not_awaited()
+        for text, expected in [("前天", "2026-12-25"), ("最近一周", "2026-12-21"), ("12月1日至12月7日", "2026-12-01")]:
+            with patch("main.gateway_data", return_value={"error": "stop"}) as read:
+                asyncio.run(main.load_paper_profile(state_for(f"按{text}答错记录生成一套试卷")))
+                self.assertEqual(expected, read.call_args.args[-1]["from_date"])
+        with patch("main.gateway_data", return_value={"error": "stop"}) as read:
+            asyncio.run(main.load_paper_profile(state_for("今天按全部答错记录生成一套试卷")))
+            self.assertNotIn("from_date", read.call_args.args[-1])
+
     def test_quantities(self):
         self.assertEqual(2, main.paper_quantities("帮我出两套试卷，一套选择，一套综合")[0])
         task = "生成一套试卷，每套10题，改为每套12题，共12题"
@@ -59,7 +72,9 @@ class PaperSelectionTest(unittest.TestCase):
         catalog = {q: dict(subject="数据结构", topics=[] if q == "w" else ["栈"]) for q in "fswx"}
         with patch("main.gateway_data", return_value=dict(history=history, catalog=catalog)):
             for scope, expected in (("收藏", "fx"), ("错题本", "sx"), ("答错", "wx"),
-                                    ("答错和收藏", "fwx"), ("答错且收藏", "x")):
+                                    ("答错和收藏", "fwx"), ("答错且收藏", "x"),
+                                    ("答错，不含收藏", "w"), ("收藏，不要答错", "f"),
+                                    ("答错，排除我已经收藏", "w")):
                 state = state_for(f"只用{scope}原题生成一套试卷")
                 self.assertIsNone(asyncio.run(main.load_paper_profile(state)))
                 self.assertEqual(set(expected), state["paper_profile"]["originals"])

@@ -135,7 +135,8 @@ function writeComposerDraft(key: string | null, value: string) {
 type ComposerImage = ChatImage & { source?: ChatImageSource }
 
 type SendOptions = {
-  replaceFromMessageId?: number
+  retryDrafts?: Pick<Draft, 'id' | 'ownerId' | 'savedAt'>[]
+  retryRecipient?: string
   restoreInputOnAbort?: boolean
   draftPayload?: string
   readOnly?: boolean
@@ -720,6 +721,9 @@ export function AssistantPage() {
     }
     if (pending) return
 
+    const recipient = JSON.stringify([currentModelConfig, activeWriter].map(item => item && [item.id, item.baseUrl, item.modelId]))
+    const preview = /预览|只看方案|(?:先别|别|不用|不要|暂不|禁止|无需)(?:自动|直接|立即)?(?:存|保存|执行|改|启动|开始|提交|删除)|(?:等|待|先).{0,8}(?:确认|同意)|确认后再/.test(raw.replace(/(?:不用|无需|不要|跳过)预览/g, ''))
+    const allowDevice = !preview && !options?.readOnly && useAuth.getState().user?.id === owner
     const draft = declineDraftContext(raw) ? undefined : options?.attachedDraft ?? (overrideText === undefined ? attached : undefined)
     if (draft && (draft.ownerId !== owner || !readDrafts().some(item => item.id === draft.id && item.savedAt === draft.savedAt))) {
       setError('草稿已变化，请重新选择')
@@ -728,7 +732,17 @@ export function AssistantPage() {
 
     let draftPayload = draft ? serializeDraftSelection([draft], readDrafts().length) : options?.draftPayload
     let singleMatchedDraft = draft
-    const selectedDrafts = options?.selectedDrafts
+    let selectedDrafts = options?.selectedDrafts
+    if (options?.retryDrafts) {
+      const local = readDrafts()
+      const valid = options.retryDrafts.map(d => local.find(item => d.ownerId === owner && item.id === d.id && item.savedAt === d.savedAt))
+      if (options.retryRecipient !== recipient || valid.some(item => !item) || declineDraftContext(raw)) {
+        setError('草稿或接收模型已变化，请重新选择草稿后发送')
+        return
+      }
+      selectedDrafts = valid.filter((item): item is Draft => !!item)
+      draftPayload = serializeDraftSelection(selectedDrafts, local.length)
+    }
     if (!options?.readOnly && !draft && draftPayload === undefined) {
       const decision = planDraftContext(raw, messages?.at(-2)?.content)
       if (decision.kind === 'local-count') {
@@ -763,7 +777,7 @@ export function AssistantPage() {
         }
         if (decision.count === 0) {
           setLocalDraftNotice({ text: '当前浏览器的草稿箱是空的。', count: 0 })
-        } else if (autoExecute && owner != null) {
+        } else if (allowDevice && autoExecute && owner != null) {
           setPending('edit')
           try {
             const text = await runAutomaticNotePlan({ scope: 'draft', action: 'delete', ids: [], query: '', selectedDrafts: readDrafts() }, owner, queryClient)
@@ -816,7 +830,12 @@ export function AssistantPage() {
     autoScrollRef.current = true
     restoreInputOnAbortRef.current = options?.restoreInputOnAbort ?? overrideText === undefined
     streamUserTextRef.current = raw
-    const retryOptions: SendOptions = { images: activeImages, references: activeReferences, draftPayload, selectedDrafts, readOnly: true }
+    const retrySelection = singleMatchedDraft ? [singleMatchedDraft] : selectedDrafts
+    const retryOptions: SendOptions = {
+      images: activeImages, references: activeReferences, readOnly: true,
+      retryDrafts: retrySelection?.map(({ id, ownerId, savedAt }) => ({ id, ownerId, savedAt })),
+      retryRecipient: retrySelection ? recipient : undefined,
+    }
     streamSendOptionsRef.current = retryOptions
     streamReplyRef.current = ''
     streamToolStepsRef.current = []
@@ -862,12 +881,12 @@ export function AssistantPage() {
 
       await streamConversationMessage(
         id,
-        { message: raw, turnId, readOnly: options?.readOnly, replaceFromMessageId: options?.replaceFromMessageId,
+        { message: raw, turnId, readOnly: options?.readOnly,
           model: currentModelConfig.id,
           outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && (thinkingEffort === 'medium' || thinkingEffort === 'high'),
-          autoExecute: !options?.readOnly && autoExecute,
+          autoExecute: allowDevice && autoExecute,
           draftEntryIds: [...new Set(readDrafts().flatMap(item => item.at === null ? [] : [item.at]))],
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0
@@ -945,7 +964,8 @@ export function AssistantPage() {
             const finalSteps = finalizeToolSteps(streamToolStepsRef.current)
             const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
-            const automatic = !options?.readOnly && autoExecute && owner != null && lastMsg?.role === 'assistant'
+            const device = allowDevice && useAuth.getState().user?.id === owner
+            const automatic = device && autoExecute && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
@@ -975,10 +995,10 @@ export function AssistantPage() {
               }
             }
             setReport(lastMsg?.clientResult ? () => record : undefined)
-            if (notePlan && !autoNote) {
+            if (device && notePlan && !autoNote) {
               setPlan({ data: notePlan, autoExecute })
             }
-            if (turn.schedulePlan && !autoSchedule) {
+            if (device && turn.schedulePlan && !autoSchedule) {
               setSchedulePlan({ data: turn.schedulePlan, autoExecute })
             }
             if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'papers') {
@@ -1000,7 +1020,7 @@ export function AssistantPage() {
               void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
               void queryClient.invalidateQueries({ queryKey: ['mind-map', owner] })
             }
-            if (turn.mindMapPlan && !autoMap) {
+            if (device && turn.mindMapPlan && !autoMap) {
               setMindMapPlan(turn.mindMapPlan)
             }
             if (turn.mindMapMutated) {
@@ -1013,7 +1033,7 @@ export function AssistantPage() {
             if (turn.focusMutated) {
               void queryClient.invalidateQueries({ queryKey: ['focus', owner] })
             }
-            if (turn.utilityPlan) {
+            if (device && turn.utilityPlan) {
               const up = turn.utilityPlan
               if (up.action === 'start_timer') {
                 const max = up.mode === 'break' ? MAX_BREAK_MINUTES : MAX_FOCUS_MINUTES
@@ -1040,7 +1060,7 @@ export function AssistantPage() {
               return {
                 hasMore: previous.hasMore,
                 conversation: turn.conversation,
-                messages: [...previous.messages.filter((item) => item.id < (options?.replaceFromMessageId ?? stampedMessages[0].id)), ...stampedMessages],
+                messages: [...previous.messages.filter((item) => item.id < stampedMessages[0].id), ...stampedMessages],
               }
             })
             void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
@@ -1200,6 +1220,7 @@ export function AssistantPage() {
           void queryClient.invalidateQueries({ queryKey: ['schedule', owner] })
         }
         if (updated.scheduleChanges.creation) {
+          void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
           void queryClient.invalidateQueries({ queryKey: ['diary', owner] })
           void queryClient.invalidateQueries({ queryKey: ['mind-maps', owner] })
         }
@@ -1977,20 +1998,26 @@ export function AssistantPage() {
                                 value={editingMessageText}
                                 onChange={(e) => setEditingMessageText(e.target.value)}
                               />
-                              <div className={styles.editUserActions}>
+                              <p>保留原消息及后续 {messages?.filter(m => m.id > item.id).length} 条记录。只读重发不会执行操作。</p>
+                              <div className={styles.editUserActions} style={{ flexWrap: 'wrap' }}>
+                                <button type="button" className="bh-btn bh-btn-ghost" disabled={!editingMessageText.trim() || !!pending}
+                                  onClick={() => void send(editingMessageText, {
+                                    restoreInputOnAbort: false, references: item.references,
+                                    images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
+                                  })}>执行新任务</button>
                                 <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setEditingMessageId(null)}>取消</button>
                                 <button
                                   type="button"
                                   className="bh-btn bh-btn-grape"
                                   disabled={!editingMessageText.trim() || !!pending}
                                   onClick={() => void send(editingMessageText, {
-                                    replaceFromMessageId: item.id,
+                                    readOnly: true,
                                     restoreInputOnAbort: false,
                                     references: item.references,
                                     images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
                                   })}
                                 >
-                                  保存并重发
+                                  只读重发
                                 </button>
                               </div>
                             </div>
@@ -2371,7 +2398,7 @@ export function AssistantPage() {
             <>
               <p className="bh-hint">
                 {pendingDraftScope.mode === 'disambiguate'
-                  ? '找到多篇可能匹配的草稿，仅会把你勾选的草稿内容发送给模型。'
+                  ? '无法唯一确定目标。仅会把你勾选的草稿内容发送给模型。'
                   : '本次分析涉及多篇草稿，请确认要发送给模型的范围。'}
                 {` 已选 ${chosen.length}/${pendingDraftScope.candidates.length} 篇，约 ${totalChars} 字。`}
               </p>

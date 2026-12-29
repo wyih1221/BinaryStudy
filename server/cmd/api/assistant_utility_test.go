@@ -68,8 +68,8 @@ func (stubDriver) Open(name string) (driver.Conn, error) {
 type stubConn struct{ h *stubDBHandler }
 
 func (c *stubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not used") }
-func (c *stubConn) Close() error                       { return nil }
-func (c *stubConn) Begin() (driver.Tx, error)          { return nil, errors.New("not used") }
+func (c *stubConn) Close() error                        { return nil }
+func (c *stubConn) Begin() (driver.Tx, error)           { return nil, errors.New("not used") }
 
 func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.h.mu.Lock()
@@ -265,13 +265,8 @@ func TestHandleAssistantFocusListAndCreate(t *testing.T) {
 		t.Fatalf("unexpected total: %+v", out)
 	}
 
-	createRes, err := handleAssistantFocus(context.Background(), db, grant, strings.NewReader(`{"action":"create","label":"英语阅读","plannedMinutes":25,"actualSeconds":1500,"status":"completed"}`))
-	if err != nil {
-		t.Fatalf("create err: %v", err)
-	}
-	session := createRes.(map[string]any)["session"].(focusSession)
-	if session.ID != 22 || session.Label != "英语阅读" {
-		t.Fatalf("unexpected session: %+v", session)
+	if _, err = handleAssistantFocus(context.Background(), db, grant, strings.NewReader(`{"action":"create","label":"英语阅读","plannedMinutes":25,"actualSeconds":1500,"status":"completed"}`)); err == nil {
+		t.Fatal("missing start accepted")
 	}
 
 	_, err = handleAssistantFocus(context.Background(), db, grant, strings.NewReader(`{"action":"create","label":"太短","plannedMinutes":25,"actualSeconds":30,"status":"completed"}`))

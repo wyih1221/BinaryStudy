@@ -184,7 +184,7 @@ func TestAssistantToolAuthorization(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ tool, body, resultKey, businessPath, marker string }{
-		{"focus", `{"action":"create","label":"fixture-private-focus","plannedMinutes":25,"actualSeconds":120,"status":"completed"}`, "session", "/api/focus/sessions", "fixture-private-focus"},
+		{"focus", `{"action":"create","label":"fixture-private-focus","plannedMinutes":25,"actualSeconds":120,"startedAt":"2026-01-01T10:00:00Z","status":"completed"}`, "session", "/api/focus/sessions", "fixture-private-focus"},
 		{"fortune", `{"action":"draw","subject":"fixture-private-fortune","wish":"fixture-private-wish"}`, "draw", "/api/fortune/draws", "fixture-private-fortune"},
 	} {
 		path := "/" + tc.tool
