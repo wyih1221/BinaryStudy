@@ -1,14 +1,19 @@
-param([switch]$EnableAssistant)
+param([switch]$EnableAssistant, [int]$Port, [securestring]$Password)
 
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $go = Get-Command go -ErrorAction Stop
-    $port = 8082
-    while (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
-        $port++
+    if (!$Port) {
+        $port = 8082
+        while (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+            $port++
+        }
     }
-    $secret = Read-Host 'Enter the latest MySQL password for binarystudy_app' -AsSecureString
+    $secret = $Password
+    if (!$secret) {
+        $secret = Read-Host 'Enter the latest MySQL password for binarystudy_app' -AsSecureString
+    }
     $credential = [System.Net.NetworkCredential]::new('binarystudy_app', $secret)
     $env:MYSQL_DSN = "binarystudy_app:$($credential.Password)@tcp(127.0.0.1:3306)/binarystudy_dev?parseTime=true"
     $secret.Dispose()
