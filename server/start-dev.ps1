@@ -39,7 +39,12 @@ try {
     }
     $env:API_ADDR = "127.0.0.1:$port"
     Write-Host "Check MySQL at http://127.0.0.1:$port/api/ready"
-    & $go.Source run ./cmd/api
+    # Windows PowerShell jobs treat Go's stderr audit logs as errors.
+    # Keep the logs and let the launcher check the process exit code.
+    & {
+        $ErrorActionPreference = 'Continue'
+        & $go.Source run ./cmd/api 2>&1 | ForEach-Object { $_.ToString() }
+    }
 } finally {
     Pop-Location
 }
