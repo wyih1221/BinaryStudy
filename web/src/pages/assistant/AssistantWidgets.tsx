@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
 import { AttachmentPreview } from './AttachmentControls'
 import { isReadyFile } from './fileAttachment'
@@ -16,7 +16,8 @@ export interface ToolStep {
 
 export interface ProcessEntry {
   id: string
-  kind: 'tool' | 'phase'
+  kind: 'reasoning' | 'tool' | 'phase'
+  thinking?: string
   tool?: string
   label?: string
   status?: 'running' | 'done' | 'warning' | 'blocked' | 'skipped'
@@ -95,32 +96,54 @@ export function ThinkingProcess({
   onToggle: () => void
 }) {
   let runningTool: ProcessEntry | undefined
-  let outcome: ProcessEntry | undefined
+  let firstReasoningStart: number | undefined
+  let reasoningInProgress = false
+  const hasTimeline = entries.some(entry => entry.kind !== 'phase')
+  const hasStages = entries.some(entry => entry.kind === 'phase' && entry.tool === 'plan')
   let toolCount = 0
   let entriesMs = 0
   for (const entry of entries) {
-    if (entry.kind === 'phase' || entry.status === 'blocked') outcome = entry
-    toolCount += 1
-    if (entry.status === 'running') runningTool = entry
+    if (entry.kind === 'reasoning' && entry.startedAt != null) {
+      firstReasoningStart ??= entry.startedAt
+      reasoningInProgress ||= entry.durationMs == null
+    } else if (entry.kind !== 'reasoning') {
+      if (entry.kind === 'phase' && (hasTimeline || hasStages)) continue
+      if (entry.status === 'running') runningTool = entry
+      toolCount += 1
+    }
     if (entry.durationMs && entry.durationMs > 0) {
       entriesMs += entry.durationMs
     }
   }
+  const reasoningStart = reasoningInProgress ? firstReasoningStart : undefined
+  const [timer, setTimer] = useState<{ start: number; seconds: number }>()
+  useLayoutEffect(() => {
+    if (reasoningStart == null) return
+    const start = reasoningStart
+    const tick = () => {
+      const seconds = Math.floor(Math.max(0, performance.now() - start) / 1000)
+      setTimer(previous => previous?.start === start && previous.seconds === seconds ? previous : { start, seconds })
+    }
+    tick()
+    const id = window.setInterval(tick, 100)
+    return () => window.clearInterval(id)
+  }, [reasoningStart])
   if (entries.length === 0) return null
 
   const hasTools = toolCount > 0
-  const totalMs = fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : entriesMs
-  const isActive = Boolean(runningTool || streaming)
+  const totalMs = entriesMs > 0 ? entriesMs : (!hasStages && fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : 0)
+  const isActive = Boolean(runningTool || reasoningStart != null || streaming)
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')
-    : streaming
+    : reasoningStart != null
+      ? `正在思考 ${timer?.start === reasoningStart ? timer.seconds : 0} 秒`
+      : streaming
         ? stripEllipsis(waitingStatus || '正在生成回复')
         : totalMs > 0
-          ? `${outcome ? outcome.label + ' · ' : ''}用时 ${totalMs < 100 ? '<0.1 秒' : formatElapsed(totalMs)}`
-          : outcome?.label ? outcome.label
+          ? `用时 ${formatElapsed(totalMs)}`
           : hasTools
             ? `已执行 ${toolCount} 步`
-            : '已思考'
+            : hasStages ? '任务进度' : '已思考'
 
   return (
     <div className={styles.processBlock} data-active={isActive ? 'true' : undefined}>
@@ -150,7 +173,11 @@ export function ThinkingProcess({
 
       {expanded && (
         <div className={styles.processBody}>
-          {entries.map((entry) => (
+          {entries.filter(entry => !hasTimeline || entry.kind !== 'phase' || entry.tool === 'plan' ||
+            entry.status === 'blocked' || entry.status === 'warning' || entry.status === 'skipped').map((entry) =>
+            entry.kind === 'reasoning' ? (
+              <div key={entry.id} className={styles.processReasoning}>{entry.thinking}</div>
+            ) : (
               <div key={entry.id} className={styles.toolStepItem} data-status={entry.status ?? 'done'}>
                 <span className={styles.toolStepDot} aria-hidden="true" style={{
                   background: entry.status === 'blocked' ? 'var(--state-error)'
@@ -158,11 +185,12 @@ export function ThinkingProcess({
                     : entry.status === 'skipped' ? 'var(--ink-faint)' : undefined,
                 }} />
                 <span className={styles.toolStepLabel}>{stripEllipsis(entry.label ?? '')}</span>
-                {entry.durationMs != null && (
-                  <span className={styles.toolStepTime}>{entry.durationMs < 100 ? '<0.1 秒' : formatElapsed(entry.durationMs)}</span>
+                {entry.durationMs != null && (entry.kind === 'tool' || (!hasTimeline && !hasStages)) && (
+                  <span className={styles.toolStepTime}>{formatElapsed(entry.durationMs)}</span>
                 )}
               </div>
-          ))}
+            ),
+          )}
         </div>
       )}
     </div>

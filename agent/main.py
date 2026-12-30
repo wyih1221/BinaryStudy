@@ -1,7 +1,7 @@
 import asyncio
 import base64
 from collections import Counter
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date as dt_date, timedelta
@@ -15,7 +15,7 @@ import re
 import sys
 import time
 import uuid
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Callable, Literal, TypedDict
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -1099,6 +1099,26 @@ def model_failure(error, received_headers):
     return "invalid_response"
 
 
+async def timed_stream(steps, *args, show_thinking, **kwargs):
+    parts = []
+    started = None
+    async for kind, value in complete_stream(*args, show_thinking=show_thinking, **kwargs):
+        if kind == "reasoning":
+            if show_thinking:
+                if started is None:
+                    started = time.monotonic()
+                parts.append(value)
+                yield kind, {"content": value}
+            continue
+        if started is not None:
+            duration = max(100, int((time.monotonic() - started) * 1000))
+            steps.append({"kind": "reasoning", "thinking": "".join(parts), "durationMs": duration})
+            yield "reasoning_end", {"durationMs": duration}
+            started = None
+            parts.clear()
+        yield kind, value
+
+
 async def complete(
     api_key,
     messages,
@@ -1113,13 +1133,17 @@ async def complete(
     supports_thinking=True,
     max_output_tokens=DEFAULT_MAX_OUTPUT,
     review_id=None,
+    show_thinking=False,
 ):
-    if stage_rounds.get():
+    if rounds := stage_rounds.get():
         # Keep long generations alive, but only dispatch a complete tool call.
-        async for event, value in complete_stream(
-                api_key, messages, tools, force=force, model=model, deep_thinking=deep_thinking,
+        async for event, value in timed_stream(
+                rounds.timeline, api_key, messages, tools, force=force, model=model, deep_thinking=deep_thinking,
+                show_thinking=show_thinking and rounds.events is not None,
                 has_images=has_images, base_url=base_url, thinking_effort=thinking_effort,
                 supports_thinking=supports_thinking, max_output_tokens=max_output_tokens, review_id=review_id):
+            if event in ("reasoning", "reasoning_end"):
+                rounds.events.put_nowait((event, value))
             if event == "message":
                 return value
         raise HTTPException(502, {"failure": "interrupted"})
@@ -1803,6 +1827,7 @@ async def complete_stream(
     supports_thinking=True,
     max_output_tokens=DEFAULT_MAX_OUTPUT,
     review_id=None,
+    show_thinking=False,
 ):
     if not model or not base_url:
         raise HTTPException(422, "Missing model configuration")
@@ -1856,6 +1881,10 @@ async def complete_stream(
                     if choices[0].get("finish_reason") == "length":
                         truncated = True
                     delta = choices[0].get("delta") or {}
+                    if show_thinking and not tool_calls_by_index and not delta.get("tool_calls"):
+                        thinking = delta.get("reasoning_content")
+                        if isinstance(thinking, str) and thinking:
+                            yield "reasoning", thinking
                     if delta.get("tool_calls"):
                         for tc in delta["tool_calls"]:
                             idx = tc.get("index", 0)
@@ -2055,7 +2084,7 @@ async def load_paper_profile(state: RunState) -> str | None:
         await rounds.check(state)
         rounds.calls += 1
     try:
-        data = await gateway_data(state["note_access"], "/practice", query)
+        data = await paper_profile_data(state, query)
     except HTTPException as exc:
         return stage_failure(exc) + "，暂时无法读取练习记录，未提交试卷。"
     if "error" in data:
@@ -2166,6 +2195,8 @@ REVIEW_FAILURES = {
 
 
 async def review_write(state: RunState, proposal: dict, progress=None) -> str | WriteReview | None:
+    if (rounds := stage_rounds.get()) and rounds.finish_tools:
+        rounds.finish_tools()
     body = state["write_input"]
     if state.get("image_gap") or state.get("calendar_gaps"):
         return "资料不完整，请补齐后再提交。"
@@ -3110,7 +3141,7 @@ async def stream_tool_updates(state, message, calls, steps):
 
     def emit(step):
         # Freeze the preview clock before setting up the model client can block the event loop.
-        state["tool_times"].setdefault(calls[0]["id"], max(1, round((time.monotonic() - started) * 1000)))
+        state["tool_times"].setdefault(calls[0]["id"], max(100, int((time.monotonic() - started) * 1000)))
         events.put_nowait(step)
 
     async def apply():
@@ -3213,7 +3244,6 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
             update["queued_creation"] = True
             responses.append(tool_result(state, message, call, queued)[-1])
             continue
-        started = time.monotonic()
         fn = call["function"]
         try:
             normalized = json.dumps(json.loads(fn["arguments"]), sort_keys=True)
@@ -3224,8 +3254,6 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
             responses.append({**batch_reads[key], "tool_call_id": call["id"]})
             continue
         result = await _apply_tool_call({**state, **update, "steps": state["steps"]}, message, call, steps)
-        if "tool_times" in state:
-            state["tool_times"][call["id"]] = max(1, round((time.monotonic() - started) * 1000))
         responses.append(result.pop("messages")[-1])
         batch_reads[key] = responses[-1]
         update.update(result)
@@ -3271,6 +3299,9 @@ class ToolRounds:
     tokens_left: int
     room: int
     request: Request | None = None
+    events: asyncio.Queue | None = None
+    timeline: list = field(default_factory=list)
+    finish_tools: Callable[[], None] | None = None
     calls: int = 0
     retries: int = 0
     call_limit: int = field(default_factory=lambda: MAX_TOOL_CALLS)
@@ -3539,6 +3570,46 @@ async def stage_inference(state, messages, tools, **kwargs):
             await rounds.before_model(state, messages, tools)
 
 
+@contextmanager
+def stage_tools(labels):
+    rounds = stage_rounds.get()
+    if not rounds or rounds.events is None or not labels:
+        yield
+        return
+    started = time.monotonic()
+    for name, label in labels:
+        rounds.events.put_nowait(("process", {"kind": "tool", "tool": name, "label": label, "status": "running"}))
+    failures = set()
+
+    def finish():
+        rounds.finish_tools = None
+        duration = max(100, int((time.monotonic() - started) * 1000) // len(labels))
+        for i, (name, label) in enumerate(labels):
+            step = {"kind": "tool", "tool": name, "label": label, "durationMs": duration,
+                    "status": "blocked" if i in failures else "done"}
+            rounds.timeline.append(step)
+            rounds.events.put_nowait(("process", step))
+
+    rounds.finish_tools = finish
+    completed = False
+    try:
+        yield failures
+        completed = True
+    finally:
+        if rounds.finish_tools:
+            if not completed:
+                failures.update(range(len(labels)))
+            finish()
+
+
+async def paper_profile_data(state, query):
+    with stage_tools([("query_practice", "正在汇总答题历史与错题本")]) as failures:
+        data = await gateway_data(state["note_access"], "/practice", query)
+        if failures is not None and "error" in data:
+            failures.add(0)
+        return data
+
+
 async def act(state: RunState):
     steps = state["steps"] + 1
     messages, tools, force = round_inputs(state)
@@ -3546,6 +3617,7 @@ async def act(state: RunState):
         await rounds.before_model(state, messages, tools)
     access = state.get("note_access")
     message = await stage_inference(state, messages, tools, force=force,
+        show_thinking=bool(stage_rounds.get()),
         model=state.get("model"),
         deep_thinking=bool(state.get("deep_thinking")),
         has_images=bool(state.get("has_images") or state.get("tool_images")),
@@ -3577,7 +3649,21 @@ async def act(state: RunState):
             log_tool_error(state, steps, "empty_model_response", [])
             raise HTTPException(422, "Empty model response")
         return {"result": text_result(state, content), "text_answer": True}
-    return await _apply_tool_calls(state, message, calls, steps)
+    if not (active := stage_rounds.get()) or active.events is None:
+        return await _apply_tool_calls(state, message, calls, steps)
+    names = [call["function"]["name"] for call in calls]
+    labels = [(name, TOOL_STATUS_TEXT.get(name, "正在执行操作")) for name in names]
+    with stage_tools(labels) as failures:
+        update = await _apply_tool_calls(state, message, calls, steps)
+        responses = {m["tool_call_id"]: m["content"] for m in update.get("messages", [])[-len(calls):]
+                     if m["role"] == "tool"}
+        for index, call in enumerate(calls):
+            if call["id"] not in responses:
+                continue
+            output = json.loads(responses[call["id"]])
+            if isinstance(output, dict) and "error" in output:
+                failures.add(index)
+    return update
 
 
 def text_result(state, content):
@@ -4242,7 +4328,7 @@ async def exact_preview(local, request):
     rounds = local["rounds"]
     await rounds.check(local)
     rounds.calls += 1
-    data = await gateway_data(local["note_access"], "/practice", {"operation": "paper_profile", "include_attributes": True})
+    data = await paper_profile_data(local, {"operation": "paper_profile", "include_attributes": True})
     if "error" in data:
         return {"message": data["error"]}
     paper, gap = distributed_paper(task, request, data, local["excluded_questions"])
@@ -4279,8 +4365,32 @@ async def exact_preview(local, request):
     return {"paperWrites": batch, "message": check}
 
 
+async def stream_study(state, body, stages):
+    # LangGraph runs inside each stage. Forward its events while the stage is still active.
+    events = asyncio.Queue()
+    state["rounds"].events = events
+
+    async def produce():
+        try:
+            async for event in staged_study(state, body, stages):
+                events.put_nowait(event)
+        finally:
+            events.put_nowait(None)
+
+    task = asyncio.create_task(produce())
+    try:
+        while (event := await events.get()) is not None:
+            yield event
+        await task
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 async def staged_study(state, body, stages):
-    progress = [phase("plan", f"已拆解 {len(stages)} 项任务")]
+    progress = state["rounds"].timeline
+    progress.append(phase("plan", f"已拆解 {len(stages)} 项任务"))
     yield "process", progress[0]
     answers, papers, summary, ids, evidence = [], [], [], [], []
     bundle = {"notes": [], "courses": [], "mind_maps": []}
@@ -4292,6 +4402,7 @@ async def staged_study(state, body, stages):
     weights = [1 + min(len(s) / 300, 2) + (k == "paper") + ("计划" in t) for k, t, s in stages]
     rounds = state["rounds"]
     for index, (kind, title, section) in enumerate(stages, 1):
+        heading = len(progress)
         started = time.monotonic()
         key = str(index)
         create = bool(writable and kind == "paper" and not paper_inquiry(section)
@@ -4479,10 +4590,11 @@ async def staged_study(state, body, stages):
                 label += " · " + text
         if retries:
             label += f" · 重试 {retries} 次"
-        progress.append(phase("plan", label, started, status))
+        stage = phase("plan", label, started, status)
+        progress.insert(heading, stage)
         round_logger.info("Agent id=%s stage=%d status=%s elapsed_ms=%d retries=%d calls=%d",
-                          rounds.run_id, index, status, progress[-1]["durationMs"], retries, rounds.calls)
-        yield "process", progress[-1]
+                          rounds.run_id, index, status, stage["durationMs"], retries, rounds.calls)
+        yield "process", stage
     if re.search(r"表格汇总|汇总表|汇总.*状态", body.message) or len(completed) < len(stages):
         answers.append("| 阶段 | 结果 |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in summary))
     partial = len(completed) < len(stages)
@@ -5222,6 +5334,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
     json_only = strict_json(body.message)
 
     def final_event(data):
+        thinking_ms = sum(step["durationMs"] for step in data.get("processSteps", []) if step["kind"] == "reasoning")
+        if thinking_ms:
+            data["reasoningMs"] = thinking_ms
         if json_only:
             data["message"] = json_answer(data["message"])
             data.pop("suggestions", None)
@@ -5240,7 +5355,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             if is_v7 and (stages := study_stages(body)):
                 state, update_summary = await prepare_turn(body, access, api_key, deadline, scoped=True)
                 state["rounds"].request = request
-                async for event, data in staged_study(state, body, stages):
+                async for event, data in stream_study(state, body, stages):
                     if event == "done":
                         yield sse_event("delta", {"content": data["message"]})
                         yield final_event({**data, **update_summary})
@@ -5318,7 +5433,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             blocked = await prepare_study_plan(state, body, plan)
             if lookup:
                 step = {"tool": "review_practice_mistakes", "label": label,
-                        "durationMs": max(1, int((time.monotonic() - started) * 1000))}
+                        "durationMs": max(100, int((time.monotonic() - started) * 1000))}
                 tool_steps_log.append(step)
                 process_steps_log.append({"kind": "tool", **step, "status": "blocked" if blocked else "done",
                                           "label": "错题资料不足" if blocked else f"已查询近 {plan[0]['span']} 天错题"})
@@ -5354,7 +5469,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 live = is_v7 and not (required or review or can_delegate_turn or json_only or state.get("study_paper")
                                        or next(unread_files(state), None))
                 pending = sent = ""
-                async for kind, payload in complete_stream(
+                async for kind, payload in timed_stream(
+                    process_steps_log,
                     state["api_key"],
                     round_messages,
                     tools,
@@ -5366,7 +5482,11 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     thinking_effort=state.get("thinking_effort"),
                     supports_thinking=bool(state.get("supports_thinking", True)),
                     max_output_tokens=turn_output(state, round_messages, tools),
+                    show_thinking=is_v7 and not json_only,
                 ):
+                    if kind in ("reasoning", "reasoning_end"):
+                        yield sse_event(kind, payload)
+                        continue
                     # A provider may emit a preamble before deciding to use a tool.
                     if kind == "delta":
                         if live:
@@ -5535,15 +5655,13 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     write_steps = update["replans"][-1:]
                 elif "recovery" in update:
                     write_steps = update["recovery"]["log"][-1:]
-                tool_dur_ms = max(1, round((time.monotonic() - tool_t0) * 1000) - sum(s.get("durationMs", 0) for s in write_steps))
                 if is_v7 and step_labels and not preview_complete:
+                    tool_dur_ms = int((time.monotonic() - tool_t0) * 1000) - sum(s.get("durationMs", 0) for s in write_steps)
+                    per_ms = max(100, tool_dur_ms // len(step_labels))
                     outputs = {m["tool_call_id"]: m["content"] for m in update.get("messages", [])[-len(calls):]
                                if m["role"] == "tool"}
-                    for index, (call_id, tool_name, status_text) in enumerate(step_labels):
-                        per_ms = state["tool_times"].get(call_id)
-                        if not state["tool_times"] and index == 0:
-                            per_ms = tool_dur_ms
-                        tool_steps_log.append({"tool": tool_name, "label": status_text})
+                    for call_id, tool_name, status_text in step_labels:
+                        tool_steps_log.append({"tool": tool_name, "label": status_text, "durationMs": per_ms})
                         label = status_text.removeprefix("正在")
                         status = "done"
                         output = json.loads(outputs[call_id]) if call_id in outputs else None
@@ -5558,10 +5676,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                             label = "已核对写入回执"
                         elif write_steps and write_steps[-1]["status"] == "blocked":
                             status = "blocked"
-                        entry = {"kind": "tool", "tool": tool_name, "status": status, "label": label}
-                        if per_ms is not None:
-                            entry["durationMs"] = per_ms
-                            tool_steps_log[-1]["durationMs"] = per_ms
+                        if status == "done" and not direct:
+                            label = status_text
+                        entry = {"kind": "tool", "tool": tool_name, "status": status, "label": label, "durationMs": per_ms}
                         process_steps_log.append(entry)
                         if status != "done":
                             yield sse_event("process", entry)

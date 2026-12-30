@@ -236,8 +236,11 @@ function processStatusText(step: Pick<ProcessEntry, 'tool' | 'status'> & { label
   }
 }
 
-function finalizeProcessEntries(entries: ProcessEntry[], now = performance.now()): ProcessEntry[] {
+function finalizeProcessEntries(entries: ProcessEntry[], now = performance.now(), reasoningMs?: number): ProcessEntry[] {
   return entries.map((entry) => {
+    if (entry.kind === 'reasoning' && entry.startedAt != null && entry.durationMs == null) {
+      return { ...entry, durationMs: reasoningMs ?? Math.max(100, now - entry.startedAt) }
+    }
     if (entry.kind === 'tool' && entry.status === 'running') {
       return {
         ...entry,
@@ -721,11 +724,15 @@ export function AssistantPage() {
     if (!abortRef.current) return
     const partialReply = streamReplyRef.current
     const partialSteps = finalizeToolSteps(streamToolStepsRef.current)
+    const now = performance.now()
+    const activeTools = streamProcessEntriesRef.current.filter(entry => entry.kind === 'tool' && entry.status === 'running')
+    const batchStart = activeTools[0]?.startedAt
+    const perToolMs = batchStart == null ? undefined : Math.max(100, Math.floor((now - batchStart) / activeTools.length))
     const partialEntries = finalizeProcessEntries(streamProcessEntriesRef.current.map(entry =>
       entry.status === 'running'
         ? { ...entry, status: 'blocked', label: `${entry.label}（已停止）`,
-            durationMs: entry.startedAt == null ? undefined : performance.now() - entry.startedAt }
-        : entry))
+            durationMs: entry.kind === 'tool' ? perToolMs : undefined }
+        : entry), now)
     const userText = streamUserTextRef.current
     const retryOptions = streamSendOptionsRef.current
     if (turnRef.current || partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
@@ -966,13 +973,34 @@ export function AssistantPage() {
             : undefined,
           draft: draftPayload },
         {
+          onReasoning(chunk) {
+            const previous = streamProcessEntriesRef.current
+            const last = previous.at(-1)
+            const now = performance.now()
+            const entries: ProcessEntry[] = last?.kind === 'reasoning' && last.thinking != null && last.durationMs == null
+              ? [...previous.slice(0, -1), { ...last, thinking: last.thinking + chunk }]
+              : [...finalizeProcessEntries(previous, now), {
+                  id: `reasoning-${previous.length}`, kind: 'reasoning', thinking: chunk, startedAt: now,
+                }]
+            streamProcessEntriesRef.current = entries
+            setStreamProcessEntries(entries)
+          },
+          onReasoningEnd(durationMs) {
+            const entries = finalizeProcessEntries(streamProcessEntriesRef.current, performance.now(), durationMs)
+            streamProcessEntriesRef.current = entries
+            setStreamProcessEntries(entries)
+          },
           onProcess(step) {
             const now = performance.now()
             const previous = streamProcessEntriesRef.current
-            const last = previous.at(-1)
-            const replaces = last?.status === 'running' && last.kind === step.kind && last.tool === step.tool
-            const entries = replaces ? previous.slice(0, -1) : finalizeProcessEntries(previous, now)
-            const next = [...entries, { ...step, id: replaces ? last.id : `phase-${entries.length}`, startedAt: now }]
+            const index = step.status === 'running' ? -1 : previous.findIndex(entry =>
+              entry.status === 'running' && entry.kind === step.kind && entry.tool === step.tool)
+            const next = [...previous]
+            if (index >= 0) {
+              next[index] = { ...step, id: previous[index].id }
+            } else {
+              next.push({ ...step, id: `process-${next.length}`, startedAt: now })
+            }
             streamProcessEntriesRef.current = next
             setStreamProcessEntries(next)
             setStreamStatus(processStatusText(step))
@@ -1015,7 +1043,7 @@ export function AssistantPage() {
           onResetReply() {
             streamReplyRef.current = ''
             setStreamReply('')
-            setStreamProcessExpanded(true)
+            setStreamProcessExpanded(false)
           },
           onDelta(chunk) {
             const firstDelta = !streamReplyRef.current
@@ -2038,9 +2066,10 @@ export function AssistantPage() {
                         }))
                       const msgEntries: ProcessEntry[] =
                         item.processSteps && item.processSteps.length > 0
-                          ? item.processSteps.filter(step => step.kind === 'tool' || step.kind === 'phase').map((step, pIdx) => ({
+                          ? item.processSteps.map((step, pIdx) => ({
                               id: `persisted-proc-${item.id}-${pIdx}`,
                               kind: step.kind,
+                              thinking: step.thinking,
                               tool: step.tool,
                               label: step.label,
                               status: step.status ?? (step.kind === 'tool' ? ('done' as const) : undefined),

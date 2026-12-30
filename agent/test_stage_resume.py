@@ -26,6 +26,54 @@ class StageRecoveryTest(unittest.TestCase):
         self.assertEqual("done", events[-1][0])
         return events[-1][1], {k: v for e, d in events if e == "checkpoint" for k, v in d.items()}, model
 
+    def test_live_stage_timeline_interleaves_provider_text_and_tools(self):
+        reads = tool_call("today_activity")
+        other = tool_call("query_practice", operation="records", unsupported=1)["tool_calls"][0]
+        other["id"] = "other"
+        reads["tool_calls"].append(other)
+        replies = iter([reads, {"content": "栈"}, {"content": "示例"}, {"content": "队列"}])
+
+        async def stream(*args, **kwargs):
+            self.assertTrue(kwargs["show_thinking"])
+            yield "reasoning", "核对"
+            yield "reasoning", "资料"
+            yield "message", next(replies)
+
+        with patch("main.complete_stream", stream):
+            events = parse_sse(self.client.post("/v7/stream", json={**self.body, "readOnly": True}).text)
+        self.assertEqual("done", events[-1][0])
+        done = events[-1][1]
+        steps = done["processSteps"]
+        self.assertEqual(["phase", "phase", "reasoning", "tool", "tool", "reasoning", "phase", "reasoning",
+                          "phase", "reasoning"], [s["kind"] for s in steps])
+        self.assertEqual("核对资料", steps[2]["thinking"])
+        self.assertEqual("blocked", steps[4]["status"])
+        self.assertEqual(steps[3]["durationMs"], steps[4]["durationMs"])
+        self.assertGreaterEqual(steps[3]["durationMs"], 100)
+        self.assertEqual(done["reasoningMs"], sum(d["durationMs"] for k, d in events if k == "reasoning_end"))
+        self.assertNotIn("核对资料", done["message"])
+        self.assertEqual(["running", "running", "done", "blocked"],
+                         [d["status"] for k, d in events if k == "process" and d["kind"] == "tool"])
+
+    def test_paper_review_is_outside_tool_timer_and_display(self):
+        paper = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "栈", "questionIds": ["exam-2020-01"]}])
+        replies = iter([{"content": "栈"}, paper, {"content": '{"verdict":"通过","issues":[]}'}, {"content": "队列"}])
+
+        async def stream(*args, **kwargs):
+            if kwargs.get("review_id"):
+                self.assertFalse(kwargs["show_thinking"])
+                self.assertIsNone(main.stage_rounds.get().finish_tools)
+                yield "reasoning", "仅供内部审查"
+            yield "message", next(replies)
+
+        with patch("main.review_write", self.review), patch("main.complete_stream", stream):
+            events = parse_sse(self.client.post("/v7/stream", json=self.body).text)
+        self.assertNotIn("仅供内部审查", str(events))
+        self.assertEqual("栈", events[-1][1]["paperWrites"][0]["title"])
+        self.assertEqual(["running", "done"], [data["status"] for event, data in events
+                                                if event == "process" and data["kind"] == "tool"])
+
     def test_resume_skips_delivered_writes_and_restores_unsubmitted_preview(self):
         paper = tool_call("plan_practice_papers", operations=[
             {"operation": "create", "title": "练习", "questionIds": ["exam-2020-01"]}])

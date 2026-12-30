@@ -40,6 +40,7 @@ type assistantProcessStep struct {
 	Kind       string `json:"kind"`
 	Status     string `json:"status,omitempty"`
 	Content    string `json:"-"`
+	Thinking   string `json:"thinking,omitempty"`
 	Tool       string `json:"tool,omitempty"`
 	Label      string `json:"label,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
@@ -47,6 +48,9 @@ type assistantProcessStep struct {
 
 // Keep internal review and repair events out of both live and saved conversations.
 func (step assistantProcessStep) visible() bool {
+	if step.Kind == "reasoning" {
+		return step.Thinking != "" && step.DurationMs > 0
+	}
 	if step.Kind != "phase" && step.Kind != "tool" {
 		return false
 	}

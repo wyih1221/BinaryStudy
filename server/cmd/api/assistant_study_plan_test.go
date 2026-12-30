@@ -220,6 +220,10 @@ func TestAssistantNoteDeliveryStatus(t *testing.T) {
 }
 
 func TestPublicAssistantProgress(t *testing.T) {
+	display := assistantProcessStep{Kind: "reasoning", Thinking: "先核对题量", DurationMs: 500}
+	if got := publicProcessSteps([]assistantProcessStep{display}); len(got) != 1 || got[0] != display {
+		t.Fatal("missing model thinking step")
+	}
 	parts := []assistantProcessStep{{Kind: "reasoning", Content: "甲"}, {Kind: "tool"}, {Kind: "reasoning", Content: "乙"}}
 	if got := publicProcessSteps(parts); len(got) != 1 || got[0].Kind != "tool" {
 		t.Fatal("raw reasoning exposed")

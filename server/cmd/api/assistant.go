@@ -66,7 +66,6 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
-	started time.Time
 	turnID  string
 	saved   bool
 	files   assistantFiles
@@ -95,7 +94,6 @@ type assistantPreparedRun struct {
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools) (*assistantPreparedRun, bool) {
-	started := time.Now()
 	owner, version, ok := authenticate(c, secret)
 	if !ok {
 		unauthorized(c)
@@ -363,7 +361,6 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	return &assistantPreparedRun{
-		started:     started,
 		resumeInput: resumeInput,
 		files:       files, through: through,
 		owner:            owner,
@@ -386,9 +383,6 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
-	if !prep.started.IsZero() {
-		reply.ReasoningMs = time.Since(prep.started).Milliseconds()
-	}
 	if reply.InputLimit {
 		return nil, "当前模型的上下文窗口不足，请将长正文转为附件、减少引用或选择更大窗口的模型。", nil
 	}
@@ -902,7 +896,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				} else if step.Status == "running" && step.Tool == "write" {
 					writeSSE("status", []byte(`{"text":"正在检查试卷内容"}`))
 				}
-			case "status", "delta":
+			case "status", "delta", "reasoning", "reasoning_end":
 				writeSSE(eventName, eventData)
 			case "error":
 				var payload struct {

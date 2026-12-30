@@ -24,7 +24,8 @@ export interface PersistedToolStep {
 }
 
 export interface PersistedProcessStep {
-  kind: 'tool' | 'phase'
+  kind: 'reasoning' | 'tool' | 'phase'
+  thinking?: string
   status?: 'done' | 'warning' | 'blocked' | 'skipped'
   tool?: string
   label?: string
@@ -150,6 +151,8 @@ export interface Transcript {
 export interface StreamCallbacks {
   onProcess?: (step: Omit<PersistedProcessStep, 'status'> & { label: string; status: PersistedProcessStep['status'] | 'running' }) => void
   onStatus?: (text: string, tool?: string) => void
+  onReasoning?: (chunk: string) => void
+  onReasoningEnd?: (durationMs: number) => void
   onDelta?: (chunk: string) => void
   onResetReply?: () => void
   onDone: (turn: Transcript) => void
@@ -473,6 +476,10 @@ export async function streamConversationMessage(
       }
       if (eventName === 'status' && typeof parsed.text === 'string') {
         callbacks.onStatus?.(parsed.text, typeof parsed.tool === 'string' ? parsed.tool : undefined)
+      } else if (eventName === 'reasoning' && typeof parsed.content === 'string') {
+        callbacks.onReasoning?.(parsed.content)
+      } else if (eventName === 'reasoning_end' && typeof parsed.durationMs === 'number') {
+        callbacks.onReasoningEnd?.(parsed.durationMs)
       } else if (eventName === 'process' && (parsed.kind === 'phase' || parsed.kind === 'tool') &&
           typeof parsed.label === 'string' && typeof parsed.tool === 'string' &&
           (parsed.status === 'running' || parsed.status === 'blocked' || parsed.status === 'done' ||

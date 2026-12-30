@@ -698,7 +698,7 @@ class PaperRecoveryTest(unittest.TestCase):
             with patch("main.review_write", review):
                 result = self.run_case("stream", [self.papers(1)], [])
             steps = {s["tool"]: s for s in result["processSteps"]}
-            self.assertEqual(1, steps["plan_practice_papers"]["durationMs"])
+            self.assertEqual(100, steps["plan_practice_papers"]["durationMs"])
             self.assertEqual(2000, steps["write"]["durationMs"])
 
     def test_only_review_retries_with_original_proposal(self):
@@ -2461,11 +2461,13 @@ class StreamTest(unittest.TestCase):
             events = parse_sse(self.client.post("/v7/stream", json=payload).text)
         done = [data for name, data in events if name == "done"][-1]
         steps = done["processSteps"]
-        self.assertEqual(["tool"], [s["kind"] for s in steps])
-        self.assertEqual("today_activity", steps[0]["tool"])
-        self.assertNotIn("先查询今天的学习记录。", str(events))
-        self.assertNotIn("再根据结果写总结。", str(events))
-        self.assertNotIn("reasoning", str(events))
+        self.assertEqual(["reasoning", "tool", "reasoning"], [s["kind"] for s in steps])
+        self.assertEqual("today_activity", steps[1]["tool"])
+        self.assertEqual("先查询今天的学习记录。", steps[0]["thinking"])
+        self.assertEqual("再根据结果写总结。", steps[2]["thinking"])
+        self.assertEqual(steps[0]["durationMs"] + steps[2]["durationMs"], done["reasoningMs"])
+        self.assertEqual([steps[0]["durationMs"], steps[2]["durationMs"]],
+                         [d["durationMs"] for k, d in events if k == "reasoning_end"])
 
     def test_file_reference_and_ten_image_limit(self):
         one_px_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
@@ -2534,7 +2536,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(200, res.status_code)
         self.assertEqual("deepseek-chat", captured.get("model"))
 
-    def test_deep_thinking_omits_raw_reasoning(self):
+    def test_deep_thinking_keeps_provider_text_separate_from_answer(self):
         captured: dict = {}
 
         async def step1(*_args, **kwargs):
@@ -2550,9 +2552,10 @@ class StreamTest(unittest.TestCase):
         self.assertTrue(captured.get("deep_thinking"))
         reasoning = "".join(data["content"] for name, data in events if name == "reasoning")
         done = [data for name, data in events if name == "done"][-1]
-        self.assertEqual("", reasoning)
+        self.assertEqual("先分析栈和队列的定义。", reasoning)
+        self.assertEqual(reasoning, done["processSteps"][0]["thinking"])
+        self.assertNotIn(reasoning, done["message"])
         self.assertNotIn("reasoning", done)
-        self.assertNotIn("先分析栈和队列的定义。", str(events))
 
     def test_v7_tool_steps_and_suggestions_and_references(self):
         captured_messages: list = []
