@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	Partial          bool                       `json:"partial,omitempty"`
 	InputLimit       bool                       `json:"inputLimit,omitempty"`
 	PaperScope       string                     `json:"paperScope,omitempty"`
 	KeepStudyAnswer  bool                       `json:"keepStudyAnswer,omitempty"`
@@ -64,6 +66,7 @@ type assistantReply struct {
 }
 
 type assistantPreparedRun struct {
+	started time.Time
 	turnID  string
 	saved   bool
 	files   assistantFiles
@@ -80,6 +83,7 @@ type assistantPreparedRun struct {
 	autoExecute  bool
 
 	activity             assistantActivity
+	resumeInput          []byte
 	payload              []byte
 	grant                *assistantNoteGrant
 	revoke               func()
@@ -91,6 +95,7 @@ type assistantPreparedRun struct {
 }
 
 func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret, key []byte, enabled bool, noteTools *assistantNoteTools) (*assistantPreparedRun, bool) {
+	started := time.Now()
 	owner, version, ok := authenticate(c, secret)
 	if !ok {
 		unauthorized(c)
@@ -195,7 +200,7 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		ref.Content, ref.ContextImages = "", nil
 		referenceSummary = append(referenceSummary, ref)
 	}
-	if !input.ReadOnly && input.Draft == "" && len(input.Images) == 0 && len(references) == 0 {
+	if c.GetHeader("X-Assistant-Resume") == "" && !input.ReadOnly && input.Draft == "" && len(input.Images) == 0 && len(references) == 0 {
 		if rename := explicitAssistantRename(input.Message); rename != nil {
 			return &assistantPreparedRun{
 				owner: owner, version: version, conversation: conversation, revision: revision, autoExecute: input.AutoExecute && !paperPreviewOnly(input.Message),
@@ -351,8 +356,16 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		accountFailure(c, err)
 		return nil, false
 	}
+	resumeInput, err := json.Marshal([]any{input.Message, input.ReadOnly, input.AutoExecute, input.Draft, input.References, input.Images})
+	if err != nil {
+		revoke()
+		accountFailure(c, err)
+		return nil, false
+	}
 	return &assistantPreparedRun{
-		files: files, through: through,
+		started:     started,
+		resumeInput: resumeInput,
+		files:       files, through: through,
 		owner:            owner,
 		version:          version,
 		autoExecute:      input.AutoExecute && !input.ReadOnly && !paperPreviewOnly(input.Message),
@@ -373,6 +386,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
+	if !prep.started.IsZero() {
+		reply.ReasoningMs = time.Since(prep.started).Milliseconds()
+	}
 	if reply.InputLimit {
 		return nil, "当前模型的上下文窗口不足，请将长正文转为附件、减少引用或选择更大窗口的模型。", nil
 	}
@@ -604,6 +620,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		cancel context.CancelFunc
 		done   chan struct{}
 	}
+	var resumes assistantResumeStore
 	var turns sync.Map
 	beginTurn := func(c *gin.Context) (context.Context, func()) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 1820*time.Second)
@@ -766,6 +783,42 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 			_, _ = fmt.Fprintf(c.Writer, "event: done\ndata: %s\n\n", encoded)
 			return
 		}
+		keyID := assistantResumeKey{prep.owner, prep.version, prep.conversation.ID, prep.turnID}
+		entry := &assistantResume{revision: prep.revision, fingerprint: sha256.Sum256(prep.resumeInput), stages: make(map[string]json.RawMessage)}
+		if previous := c.GetHeader("X-Assistant-Resume"); previous != "" {
+			source := keyID
+			source.turn = previous
+			entry = resumes.take(source, prep.revision, prep.resumeInput)
+			if entry == nil || prep.turnID == "" {
+				badAccountInput(c, "恢复记录已失效、已使用或任务发生变化，请先核对会话和操作回执")
+				return
+			}
+			var payload map[string]json.RawMessage
+			if err := json.Unmarshal(prep.payload, &payload); err != nil {
+				accountFailure(c, err)
+				return
+			}
+			payload["completed"], _ = json.Marshal(entry.stages)
+			prep.payload, _ = json.Marshal(payload)
+		}
+		defer func() {
+			if prep.turnID == "" || prep.saved || prep.grant == nil {
+				return
+			}
+			prep.finish(db)
+			if prep.saved || prep.grant.receiptSummary() != "" {
+				return
+			}
+			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if _, err := db.ExecContext(cleanup, "UPDATE assistant_turn SET state='stopped' WHERE conversation_id=? AND turn_id=? AND state='running' AND receipts IS NULL", keyID.conversation, keyID.turn); err != nil {
+				return
+			}
+			var safe bool
+			if db.QueryRowContext(cleanup, "SELECT state='stopped' AND receipts IS NULL FROM assistant_turn WHERE conversation_id=? AND turn_id=?", keyID.conversation, keyID.turn).Scan(&safe) == nil && safe && !entry.incomplete {
+				resumes.put(keyID, entry)
+			}
+		}()
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8000/v7/stream", bytes.NewReader(prep.payload))
 		if err != nil {
 			accountFailure(c, err)
@@ -836,6 +889,8 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				continue
 			}
 			switch eventName {
+			case "checkpoint":
+				entry.checkpoint(eventData)
 			case "process":
 				var step assistantProcessStep
 				if json.Unmarshal(eventData, &step) != nil {
@@ -871,6 +926,12 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				if err != nil {
 					writeError("保存对话失败，请稍后重试")
 					return
+				}
+				if reply.Partial && !entry.incomplete && prep.turnID != "" && prep.grant != nil && prep.grant.receiptSummary() == "" {
+					messages := data["messages"].([]assistantMessage)
+					entry.delivered(messages[len(messages)-1].ScheduleChanges)
+					resumes.put(keyID, entry)
+					data["resumable"] = true
 				}
 				encoded, err := json.Marshal(data)
 				if err != nil {

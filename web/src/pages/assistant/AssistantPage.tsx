@@ -140,6 +140,8 @@ function writeComposerDraft(key: string | null, value: string) {
 type ComposerImage = ChatImage & { source?: ChatImageSource }
 
 type SendOptions = {
+  resumeFrom?: string
+  originalAuto?: boolean
   retryDrafts?: Pick<Draft, 'id' | 'ownerId' | 'savedAt'>[]
   retryRecipient?: string
   restoreInputOnAbort?: boolean
@@ -219,7 +221,7 @@ function finalizeToolSteps(steps: ToolStep[], now = performance.now()): ToolStep
 }
 
 function processStatusText(step: Pick<ProcessEntry, 'tool' | 'status'> & { label: string }) {
-  if (step.status === 'running' || step.status === 'blocked') return step.label
+  if (step.tool === 'plan' || step.status === 'running' || step.status === 'blocked') return step.label
   if (step.status === 'warning') return step.label.split(' · ', 1)[0]
   switch (step.tool) {
     case 'profile':
@@ -446,6 +448,7 @@ export function AssistantPage() {
     processEntries: ProcessEntry[]
     retryOptions?: SendOptions
   } | null>(null)
+  const [partialTurn, setPartialTurn] = useState<{ id: number; text: string; options: SendOptions }>()
   const [failedTurn, setFailedTurn] = useState<{
     conversationId: string | null
     userText: string
@@ -724,7 +727,7 @@ export function AssistantPage() {
         : entry))
     const userText = streamUserTextRef.current
     const retryOptions = streamSendOptionsRef.current
-    if (partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
+    if (turnRef.current || partialReply.trim() || partialSteps.length > 0 || partialEntries.length > 0) {
       restoreInputOnAbortRef.current = false
       setStoppedTurn({
         userText,
@@ -772,7 +775,7 @@ export function AssistantPage() {
       return
     }
     const hasFileRef = activeReferences.some((r) => r.kind === 'file')
-    const automaticTurn = autoExecute && !hasFileRef
+    const automaticTurn = (options?.originalAuto ?? autoExecute) && !hasFileRef
     const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : hasFileRef ? '请帮我解析这个文件的内容。' : '')
     if (!raw) return
     if (pending === 'send' && streamingConvId !== currentId) {
@@ -896,8 +899,10 @@ export function AssistantPage() {
     restoreInputOnAbortRef.current = options?.restoreInputOnAbort ?? overrideText === undefined
     streamUserTextRef.current = raw
     const retrySelection = singleMatchedDraft ? [singleMatchedDraft] : selectedDrafts
+    const turnId = crypto.randomUUID()
     const retryOptions: SendOptions = {
-      images: activeImages, references: activeReferences, readOnly: true,
+      images: activeImages, references: activeReferences, readOnly: options?.readOnly,
+      resumeFrom: turnId, originalAuto: automaticTurn,
       retryDrafts: retrySelection?.map(({ id, ownerId, savedAt }) => ({ id, ownerId, savedAt })),
       retryRecipient: retrySelection ? recipient : undefined,
     }
@@ -929,7 +934,6 @@ export function AssistantPage() {
     setEditingMessageId(null)
     setError('')
 
-    const turnId = crypto.randomUUID()
     let id = currentId
     try {
       if (id == null) {
@@ -948,7 +952,7 @@ export function AssistantPage() {
 
       await streamConversationMessage(
         id,
-        { message: raw, turnId, readOnly: options?.readOnly,
+        { message: raw, turnId, readOnly: options?.readOnly, resumeFrom: options?.resumeFrom,
           model: currentModelConfig.id,
           outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
@@ -1039,6 +1043,7 @@ export function AssistantPage() {
             const device = allowDevice && useAuth.getState().user?.id === owner
             const automatic = device && automaticTurn && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
+              setPartialTurn(turn.resumable ? { id: lastMsg.id, text: raw, options: retryOptions } : undefined)
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
               }
@@ -1176,7 +1181,8 @@ export function AssistantPage() {
       await automaticWork
 
       if (streamError) {
-        await recoverConversation(id)
+        const recovered = await recoverConversation(id)
+        if (recovered?.messages.at(-1)?.turnId === turnId) return
         if (/上下文|转为?附件|预算/.test(streamError)) {
           if (useAuth.getState().user?.id === owner && (options?.editingId != null || overrideText === undefined || options?.restoreInputOnAbort)) {
             setBudgetDraft({ key: composerDraftKey(owner, id), reason: streamError, text: input,
@@ -1201,7 +1207,7 @@ export function AssistantPage() {
           writeInflight(null)
         } else {
           const reason = failure instanceof Error ? failure.message : '连接中断'
-          setError(reason + '。结果尚未核实，请先查看会话和相关记录，避免重复提交。')
+          setFailedTurn({ conversationId: id, userText: raw, error: reason + '。重试前将核对本轮回执。', options: retryOptions })
         }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
@@ -2236,6 +2242,12 @@ export function AssistantPage() {
                                 </svg>
                               </button>
                             )}
+                            {isLatest && item.role === 'assistant' && partialTurn?.id === item.id && (
+                              <button type="button" className="bh-btn bh-btn-ghost" disabled={!!pending}
+                                onClick={() => void send(partialTurn.text, { ...partialTurn.options, restoreInputOnAbort: false })}>
+                                继续未完成阶段
+                              </button>
+                            )}
                             {item.role === 'assistant' && formatMessageTime(item.createdAt) && (
                               <time className={styles.messageTime} dateTime={item.createdAt}>
                                 {formatMessageTime(item.createdAt)}
@@ -2314,8 +2326,8 @@ export function AssistantPage() {
                             <button
                               type="button"
                               className={styles.iconActionBtn}
-                              aria-label="重新生成"
-                              title="重新生成"
+                              aria-label="继续执行"
+                              title="继续执行未完成的任务"
                               disabled={!!pending}
                               onClick={() => void send(stoppedTurn.userText, { ...stoppedTurn.retryOptions, restoreInputOnAbort: false })}
                             >

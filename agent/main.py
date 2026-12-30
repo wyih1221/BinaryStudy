@@ -2,6 +2,7 @@ import asyncio
 import base64
 from collections import Counter
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date as dt_date, timedelta
 import hashlib
@@ -26,7 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from paper_selection import (paper_changes, paper_issue_label, apply_time_limit, paper_inquiry,
                              paper_consultation, personal_papers, section_issue, paper_sources,
-                             originals_only, timing_request, paper_comparison, independent_write, paper_action_text)
+                             originals_only, timing_request, paper_comparison, independent_write, paper_action_text,
+                             distribution_request, distributed_paper)
 
 app = FastAPI()
 logger = logging.getLogger(__name__)
@@ -403,6 +405,7 @@ class RunInput(BaseModel):
     images: list[ImageItem] = Field(default_factory=list, max_length=10)
     test: bool = False
     read_only: bool = Field(default=False, alias="readOnly")
+    completed: dict[str, dict] = Field(default_factory=dict, max_length=10)
 
     @model_validator(mode="after")
     def require_window(self):
@@ -1029,6 +1032,9 @@ async def unsupported_parameter(response, name: str) -> bool:
                           rf"|{parameter}\W*(?:is\s+)?{reason}", message))
 
 
+stage_rounds = ContextVar("stage_rounds", default=None)
+
+
 @asynccontextmanager
 async def model_response(client, url, payload, api_key, optional_param, *, review_id=None):
     # Only retry model inference before headers. Never replay a tool or a partially delivered response.
@@ -1070,6 +1076,8 @@ async def model_response(client, url, payload, api_key, optional_param, *, revie
                            round((end - received) * 1000) if response is not None else None, type(exc).__name__, retry)
             if not retry:
                 raise
+            if rounds := stage_rounds.get():
+                rounds.retries += 1
         finally:
             if response is not None:
                 await response.aclose()
@@ -1106,6 +1114,15 @@ async def complete(
     max_output_tokens=DEFAULT_MAX_OUTPUT,
     review_id=None,
 ):
+    if stage_rounds.get():
+        # Keep long generations alive, but only dispatch a complete tool call.
+        async for event, value in complete_stream(
+                api_key, messages, tools, force=force, model=model, deep_thinking=deep_thinking,
+                has_images=has_images, base_url=base_url, thinking_effort=thinking_effort,
+                supports_thinking=supports_thinking, max_output_tokens=max_output_tokens, review_id=review_id):
+            if event == "message":
+                return value
+        raise HTTPException(502, {"failure": "interrupted"})
     if not model or not base_url:
         raise HTTPException(422, "Missing model configuration")
     active_model = model.strip()
@@ -1212,14 +1229,9 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
             and not re.search(r"(?:不|别|无需|不要).{0,4}(?:生成|创建|出|组卷)", body.message)):
         state["study_paper"] = True
         allowed.update(PAPER_TOOLS)
-    for clause in re.split(r"[，。；、,;]|并且|然后", body.message):
-        if re.search(r"不要|别|无需|不用|禁止|不必|不保存|不写入", clause):
-            continue
-        if (any(p["name"] == "复习笔记" for p in plan)
-                and re.search(r"(?:保存|新建|创建|存为).*笔记|笔记.*保存", clause)):
-            allowed.add("create_note")
-        if re.search(r"(?:写入|添加到|加入|排入|录入|同步到|放进|安排到|排进).*(?:课表|日程)", clause):
-            allowed.add("plan_schedule_changes")
+    allowed.update(study_writes(body.message))
+    if not any(p["name"] == "复习笔记" for p in plan):
+        allowed.discard("create_note")
     state["study_tools"] = allowed
     for item in plan:
         item["status"] = "待生成"
@@ -1560,12 +1572,14 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
         output = output_budget(body.context_window, body.max_output_tokens, messages)
         if output < 512:
             raise ContextLimit
-        reply = await asyncio.wait_for(complete(
-            state["api_key"], messages, [], model=body.model, base_url=body.base_url,
+        reply = await asyncio.wait_for(stage_inference(
+            state, messages, [], model=body.model, base_url=body.base_url,
             supports_thinking=body.supports_thinking, thinking_effort=effort, deep_thinking=body.deep_thinking,
             max_output_tokens=output, has_images=bool(images),
         ), timeout=remaining)
-        if (not isinstance(reply, dict) or reply.get("truncated") or reply.get("tool_calls")
+        if isinstance(reply, dict) and reply.get("truncated"):
+            raise ValueError("Review truncated")
+        if (not isinstance(reply, dict) or reply.get("tool_calls")
                 or not isinstance(reply.get("content"), str) or not reply["content"].strip()):
             raise ValueError("Invalid review response")
         return reply["content"].strip()
@@ -1588,7 +1602,16 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
         try:
             effort = resolve_thinking_effort(body)
             raw = await ask(_prompt_sections["ANSWER_REVIEW"], effort, answer=answer, checks=checks)
-            report = ReviewReport.model_validate_json(raw)
+            try:
+                report = ReviewReport.model_validate_json(raw)
+            except ValidationError:
+                rounds = stage_rounds.get()
+                if not rounds or rounds.retries >= 4 or deadline - time.monotonic() < 15:
+                    raise
+                rounds.retries += 1
+                raw = await ask(_prompt_sections["ANSWER_REVIEW"] + "\n仅返回符合指定结构的 JSON，每条问题用简短语句。",
+                                effort, answer=answer, checks=checks)
+                report = ReviewReport.model_validate_json(raw)
             if report.verdict == "通过" and report.issues:
                 raise ValueError("Inconsistent review verdict")
             if report.verdict != "通过" and not report.issues:
@@ -1597,7 +1620,12 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
             if not problems:
                 state["study_verified"] = True
                 if "pending_study_note" in state:
-                    state["verified_note_body"] = study_sections(answer)["复习笔记"].strip()
+                    sections = study_sections(answer)
+                    if not sections.get("复习笔记"):
+                        state["study_verified"] = False
+                        yield answer + "\n\n缺少可核实的复习笔记正文，未提交保存。"
+                        return
+                    state["verified_note_body"] = sections["复习笔记"].strip()
                 yield phase(name, "复查通过" if attempt else "审查通过", started)
                 yield answer
                 return
@@ -1626,7 +1654,8 @@ async def review_steps(body: RunInput, state: RunState, answer: str, deadline: f
             return
         except (TimeoutError, HTTPException, ValueError) as exc:
             yield phase(name, "时间不足，未完成审查" if isinstance(exc, TimeoutError) else "未完成审查", started, "blocked")
-            warning = "\n\n未完成审查，请核实以上内容。"
+            reason = "复查结果格式无效" if isinstance(exc, ValidationError) else stage_failure(exc)
+            warning = f"\n\n未完成审查，请核实以上内容。{reason}。"
             pending = checks
             yield answer + warning + ("\n待核实：\n- " + "\n- ".join(pending) if pending else "")
             return
@@ -1757,6 +1786,7 @@ async def complete_stream(
     thinking_effort=None,
     supports_thinking=True,
     max_output_tokens=DEFAULT_MAX_OUTPUT,
+    review_id=None,
 ):
     if not model or not base_url:
         raise HTTPException(422, "Missing model configuration")
@@ -1787,7 +1817,7 @@ async def complete_stream(
     received_headers = finished = False
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            async with model_response(client, target_url, payload, api_key, optional_param) as response:
+            async with model_response(client, target_url, payload, api_key, optional_param, review_id=review_id) as response:
                 received_headers = True
                 if payload.get("thinking") == {"type": "enabled"}:
                     yield ("status", "已开启思考")
@@ -2007,8 +2037,8 @@ async def load_paper_profile(state: RunState) -> str | None:
         rounds.calls += 1
     try:
         data = await gateway_data(state["note_access"], "/practice", query)
-    except HTTPException:
-        return "暂时无法读取练习记录，未提交试卷。"
+    except HTTPException as exc:
+        return stage_failure(exc) + "，暂时无法读取练习记录，未提交试卷。"
     if "error" in data:
         return data["error"]
     history, catalog = data["history"], data["catalog"]
@@ -2124,6 +2154,8 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
     images = [*previous, *body.images, *state.get("tool_images", [])]
     payload = {"task": body.message, "proposal": proposal, "evidence": evidence, **review_context(body),
                "references": [ref.model_dump(exclude={"id", "context_images"}) for ref in body.references]}
+    if "plan_basis" in state:
+        payload.update(state["plan_basis"])
     if "paperWrites" in proposal and "paper_profile" in state:
         profile = state["paper_profile"]
         # The reviewer needs the counts and actual choices, not the unused candidate lists.
@@ -2149,7 +2181,7 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
     review_id = uuid.uuid4().hex[:12]
     for attempt in (1, 2):
         started = time.monotonic()
-        budget = min(45, deadline - started - 4)
+        budget = min(45 + (min(60, len(content) / 250) if stage_rounds.get() else 0), deadline - started - 4)
         if budget < 1:
             return "剩余时间不足以完成审查。"
         if progress:
@@ -2190,6 +2222,8 @@ async def review_write(state: RunState, proposal: dict, progress=None) -> str | 
                        round((time.monotonic() - started) * 1000), retry)
         if not retry:
             return reason + "，请稍后重试。"
+        if rounds := stage_rounds.get():
+            rounds.retries += 1
         if progress:
             progress(phase("write", reason + "，将重试审查原方案", started, "warning"))
         if failure in ("invalid_response", "invalid_verdict", "empty"):
@@ -2600,6 +2634,8 @@ def paper_checks(state: RunState, papers: list[dict]) -> str | None:
         return f"应提交 {count} 套完整试卷。"
     if specific and max(specific) > len(papers):
         return f"缺少第{max(specific)}套试卷。"
+    if any(len(p["questionIds"]) != len(set(p["questionIds"])) for p in papers):
+        return "同一套试卷中存在重复题号。"
     if state.get("excluded_questions"):
         seen = state["excluded_questions"].copy()
         for paper in papers:
@@ -3119,6 +3155,9 @@ class ToolRounds:
     room: int
     request: Request | None = None
     calls: int = 0
+    retries: int = 0
+    call_limit: int = field(default_factory=lambda: MAX_TOOL_CALLS)
+    token_reserve: int = 0
     stalled: int = 0
     cache: dict = field(default_factory=dict)
     evidence: set = field(default_factory=set)
@@ -3139,7 +3178,7 @@ class ToolRounds:
             self.stop(state, "用户停止")
         if time.monotonic() >= self.deadline:
             self.stop(state, "时间预算已用完")
-        if self.calls >= MAX_TOOL_CALLS:
+        if self.calls >= self.call_limit:
             self.stop(state, "工具调用次数预算已用完")
         if self.tokens_left <= 0:
             self.stop(state, "Token 预算已用完")
@@ -3148,7 +3187,7 @@ class ToolRounds:
         await self.check(state)
         estimate = estimated_tokens(messages) + estimated_tokens(tools)
         reserve = turn_output(state, messages, tools)
-        if estimate + reserve > self.tokens_left:
+        if estimate + reserve > self.tokens_left - self.token_reserve:
             self.stop(state, "剩余 Token 预算不足")
         self.tokens_left -= estimate
         # A tool response shares the next window with actual output, not the configured ceiling.
@@ -3365,17 +3404,31 @@ def checked_calls(message):
     return calls
 
 
+async def stage_inference(state, messages, tools, **kwargs):
+    rounds = state.get("rounds")
+    before = rounds.retries if rounds else 0
+    for attempt in range(2):
+        try:
+            return await complete(state["api_key"], messages, tools, **kwargs)
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            transient = detail.get("failure") in ("headers_timeout", "read_timeout", "interrupted", "connection") or (
+                detail.get("upstreamStatus") in (408, 429, 502, 503, 504))
+            if attempt or not transient or "excluded_questions" not in state or not rounds or (
+                    rounds.retries != before or rounds.retries >= 4 or state["deadline"] - time.monotonic() < 12):
+                raise
+            rounds.retries += 1
+            await asyncio.sleep(0.5)
+            await rounds.before_model(state, messages, tools)
+
+
 async def act(state: RunState):
     steps = state["steps"] + 1
     messages, tools, force = round_inputs(state)
     if rounds := state.get("rounds"):
         await rounds.before_model(state, messages, tools)
     access = state.get("note_access")
-    message = await complete(
-        state["api_key"],
-        messages,
-        tools,
-        force=force,
+    message = await stage_inference(state, messages, tools, force=force,
         model=state.get("model"),
         deep_thinking=bool(state.get("deep_thinking")),
         has_images=bool(state.get("has_images") or state.get("tool_images")),
@@ -3997,7 +4050,7 @@ async def quick_reply(body, access, coach):
 # Only explicit peer headings start a stage. Numeric subquestions stay with their parent.
 STUDY_HEADING = re.compile(
     r"(?:^|\s)(?:#{1,4}\s*)?(?:\*\*)?(?:[一二三四五六七八九十]+|[1-9]\d?)[、.．]\s*"
-    r"(?P<title>(?:学习|学情|错题|知识点|创建|制定|智能|专项|模拟|个性化|复习|执行|结果|任务|阶段)"
+    r"(?P<title>(?:学习|学情|错题|知识点|创建|制定|智能|专项|模拟|个性化|复习|执行|结果|任务|阶段|笔记|专注|课表|日程|资料|课程|练习|保存|查询)"
     r"[\u4e00-\u9fff]{1,18})(?=\s|[：:*]|$)")
 
 
@@ -4005,6 +4058,9 @@ def study_stages(body):
     if body.test or strict_json(body.message) or body.draft:
         return []
     matches = list(STUDY_HEADING.finditer(body.message))
+    peers = [m for m in matches if re.search(r"[一二三四五六七八九十]+[、.．]", m[0])]
+    if len(peers) >= 3:
+        matches = peers
     if not 3 <= len(matches) <= 10:
         return []
     stages = []
@@ -4014,110 +4070,278 @@ def study_stages(body):
             continue
         if re.search("练习|组卷|试卷|模拟卷", title) and not re.search("分析|讲解|回顾", title):
             kind = "paper"
-        elif re.search("诊断|分析|教学|复习|计划|评估|讲解|总结|回顾|检测", title):
+        elif re.search("诊断|分析|教学|复习|计划|评估|讲解|总结|回顾|检测|查询|汇总|整理|笔记|安排", title):
             kind = "read"
         else:
             return []
         section = body.message[match.start():matches[i+1].start() if i+1 < len(matches) else None].strip()
         stages.append((kind, title, section))
-    if len(stages) < 3 or re.search(r"写入课表|加入课表|加入日程|保存笔记|创建笔记|新建笔记", body.message):
+    if len(stages) < 3:
         return []
     return stages
 
 
+def stage_failure(exc):
+    if isinstance(exc, ContextLimit):
+        return str(exc)
+    if isinstance(exc, TimeoutError):
+        return "阶段时间预算已用完"
+    if isinstance(exc, ValidationError):
+        return "工具参数校验失败"
+    if isinstance(exc, ValueError):
+        return "复查达到输出上限" if str(exc) == "Review truncated" else "返回格式无效"
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    if code := detail.get("upstreamStatus"):
+        reason = {401: "认证失败", 403: "权限不足", 429: "请求限流", 400: "请求参数错误"}.get(code, "请求失败")
+        return f"模型服务{reason}（HTTP {code}）"
+    if failure := detail.get("failure"):
+        return REVIEW_FAILURES.get(failure, "模型请求失败").replace("审查模型", "模型").replace("审查", "模型")
+    if exc.detail == "Gateway service unavailable":
+        return "工具服务连接失败或超时"
+    if exc.status_code in (401, 403):
+        return "工具权限不足或授权过期"
+    if exc.status_code in (400, 422):
+        return "模型未返回正文" if exc.detail == "Empty model response" else "工具参数或返回格式错误"
+    return f"服务调用失败（HTTP {exc.status_code}）"
+
+
+def study_writes(section):
+    allowed = set()
+    for clause in re.split(r"[，。；、,;\n]|并且|然后", section):
+        if re.search(r"不要|别|无需|不用|禁止|不必|不保存|不写入|暂不|如何|怎么|是否|能否", clause):
+            continue
+        if re.search(r"(?:保存|新建|创建|存为).*笔记|笔记.*保存", clause):
+            allowed.add("create_note")
+        if re.search(r"(?:写入|添加到|加入|排入|录入|同步到|放进|安排到|排进).*(?:课表|日程)", clause):
+            allowed.add("plan_schedule_changes")
+    return allowed
+
+
+async def exact_preview(local, request):
+    task = local["write_input"].message
+    rounds = local["rounds"]
+    await rounds.check(local)
+    rounds.calls += 1
+    data = await gateway_data(local["note_access"], "/practice", {"operation": "paper_profile", "include_attributes": True})
+    if "error" in data:
+        return {"message": data["error"]}
+    paper, gap = distributed_paper(task, request, data, local["excluded_questions"])
+    if gap:
+        return {"message": gap}
+    batch = [paper]
+    if issue := paper_checks(local, batch) or resolve_limits(batch, local):
+        return {"message": issue}
+    selected = {q: {**data["catalog"][q], "history": data["history"].get(q)} for q in paper["questionIds"]}
+    local["plan_basis"] = {"selected": selected, "excluded": sorted(local["excluded_questions"])}
+    note = "困难按官方题库最高档「较难」核对。" if "困难" in task else ""
+    if note:
+        local["plan_basis"]["difficulty"] = note
+    facts = [f"{k} {v} 题" for k, v in Counter(row["subject"] for row in selected.values()).items()]
+    facts.extend(f"{k} {v} 题" for k, v in Counter(row["level"] for row in selected.values()).items())
+    facts.append(f"曾答错 {sum(bool(row['history'] and row['history']['wrong']) for row in selected.values())} 题")
+    if "settings" in paper:
+        points = paper["settings"]["points"]
+        facts.extend(f"{k} {v} 题" for k, v in Counter(row["type"] for row in selected.values()).items())
+        facts.extend(f"{s} {sum(points[q] for q, row in selected.items() if row['subject'] == s)} 分" for s in request[2])
+        facts.append(f"总分 {sum(points.values())}")
+    if "timeLimitMinutes" in paper:
+        facts.append(f"限时 {paper['timeLimitMinutes']} 分钟")
+    check = note + "，".join(facts) + "，无重复题。"
+    local["plan_basis"]["verified"] = check
+    local["plan_basis"]["scoresByType"] = {
+        kind: sum(paper["settings"]["points"][q] for q in selected if selected[q]["type"] == kind)
+        for kind in request[3] if "settings" in paper}
+    if issue := await review_write(local, {"paperWrites": batch}):
+        reason = paper_issue_label(issue) if isinstance(issue, WriteReview) else issue
+        return {"message": f"候选卷核对结果：{check} 未提交预览，{reason}"}
+    return {"paperWrites": batch, "message": check}
+
+
 async def staged_study(state, body, stages):
-    """Share the turn budget and completed evidence, isolating each generation."""
     progress = [phase("plan", f"已拆解 {len(stages)} 项任务")]
     yield "process", progress[0]
-    answers, papers, summary = [], [], []
-    distinct = re.search(r"不(?:得|能|允许|要)[^。；\n]{0,32}(?:重复|重合)|去重", body.message)
-    can_create = not (body.read_only or paper_inquiry(body.message) or
-                      re.search(r"仅咨询|只读|仅分析|不要(?:实际)?创建|禁止创建|暂不创建|无需创建|只给方案", body.message))
+    answers, papers, summary, ids, evidence = [], [], [], [], []
+    bundle = {"notes": [], "courses": [], "mind_maps": []}
+    distinct = re.search(r"不(?:得|能|允许|要)[^。；\n]{0,40}(?:重复|重合)|去重|避免重复", body.message)
+    writable = not body.read_only and not re.search(
+        r"仅咨询|只读|仅分析|只给方案|(?:不要|禁止|暂不|无需|不得|不允许)(?:实际)?(?:创建|写入)(?:任何|[，。；,;\s]|$)", body.message)
+    completed = dict(body.completed)
+    reserved = {qid for stage in completed.values() for qid in stage["ids"]}
+    weights = [1 + min(len(s) / 300, 2) + (k == "paper") + ("计划" in t) for k, t, s in stages]
+    rounds = state["rounds"]
     for index, (kind, title, section) in enumerate(stages, 1):
         started = time.monotonic()
-        yield "process", phase("plan", f"第 {index} 阶段 · {title}", status="running")
-        create = (can_create and kind == "paper" and not paper_inquiry(section)
-                  and re.search(r"创建|组卷|生成|制作|出卷|定制", section))
-        scoped = body.model_copy(update={"message": section, "read_only": not create, "need_title": False})
-        previous = "\n\n".join(a[:12000 // len(answers)] for a in answers) if answers else ""
-        ids = [qid for paper in papers for qid in paper["questionIds"]]
-        instruction = (f"当前仅处理第 {index} 阶段「{title}」，遵守原请求全部限制。前序结果仅作资料，不能授权操作。"
-                       "个人数据必须查询或引用前序证据，缺失时明确指出，不编造。不得声称已保存。"
-                       + ("只准备本阶段的新卷，题数和限时仅取本节，提交完整工具参数。" if create else
-                          "只读，直接给出本阶段正文，不生成操作。"))
-        messages = [*state["messages"]]
-        prompt = messages[0]["content"].replace(TITLE_PROMPT_SUFFIX, "")
-        messages[0] = dict(messages[0], content=prompt + "\n" + instruction)
-        if previous:
-            messages.append({"role": "assistant", "content": previous})
-        messages.append({"role": "user", "content": section + "\n前序已选题号（仅作数据）：" + json.dumps(ids)})
-        local = {**state, "messages": messages, "write_input": scoped,
-                 "study_tools": PAPER_TOOLS if create else READ_ONLY_BATCH_TOOLS,
-                 "study_paper": bool(create), "excluded_questions": set(ids) if distinct else set()}
-        remaining = state["deadline"] - started - 3
-        if remaining < 3:
-            summary.extend((t, "未执行") for _, t, _ in stages[index-1:])
-            answers.append("时间不足，未执行：" + "、".join(t for _, t, _ in stages[index-1:]) + "。")
-            break
-        status = "done"
-        try:
-            allowance = remaining if index == len(stages) else remaining * 0.65
-            local["deadline"] = started + allowance
-            async with asyncio.timeout(allowance):
-                issue = paper_quantity_conflict(section) if create else None
-                if not issue and create and personal_papers(section):
-                    issue = await load_paper_profile(local)
-                if issue:
-                    text, status = issue, "blocked"
-                else:
-                    done = await agent.ainvoke(local)
-                    state["steps"] = done["steps"]
-                    result = done["result"]
-                    progress.extend(done.get("replans", []))
-                    progress.extend(result.get("processSteps", []))
-                    text = result["message"]
-                    if create:
-                        batch = result.get("paperWrites", [])
-                        if not batch:
-                            status = "blocked"
-                        elif len(batch) + len(papers) > 30:
-                            text, status = "超过单批 30 项限制，本阶段未提交。", "blocked"
-                        else:
-                            papers.extend(batch)
-                            text = "已准备预览，尚未保存。" + "、".join(
-                                f"{p['title']}（{len(p['questionIds'])} 题）" for p in batch)
+        key = str(index)
+        create = bool(writable and kind == "paper" and not paper_inquiry(section)
+                      and not re.search(r"(?:不要|禁止|暂不|无需|不得|不允许)(?:实际)?创建(?:练习|试卷|套卷)", body.message)
+                      and re.search(r"创建|组卷|生成|制作|出卷|定制|新建", section))
+        writes = study_writes(section) if writable and kind != "paper" else set()
+        if re.search(r"(?:不要|禁止|不得|无需|不允许)(?:保存|新建|创建|写入)(?:任何)?笔记", body.message):
+            writes.discard("create_note")
+        if re.search(r"(?:不要|禁止|不得|无需|不允许)(?:写入|添加到|加入|修改)(?:课表|日程)", body.message):
+            writes.discard("plan_schedule_changes")
+        scoped = body.model_copy(update={"message": section, "read_only": not (create or writes), "need_title": False})
+        batch, creation, sources = [], {}, []
+        status, outcome = "done", "已返回正文"
+        retries = 0
+        if key in completed:
+            saved = completed[key]
+            text, outcome, sources = saved["text"], saved["outcome"], saved["sources"]
+            if saved.get("delivered"):
+                ids.extend(saved["ids"])
+                if saved["ids"] or saved["creation"]:
+                    text, outcome = "已在前轮交付，结果请查看原操作卡。本次未再次提交。", "见前轮回执"
+                    if saved.get("receipts"):
+                        text += "\n\n" + "\n\n".join(saved["receipts"])
+            else:
+                batch, creation = saved["papers"], saved["creation"]
+        else:
+            yield "process", phase("plan", f"第 {index} 阶段 · {title}", status="running")
+            remaining = state["deadline"] - started - 4
+            allowance = min(remaining, remaining * weights[index-1] / sum(weights[index-1:]) * 1.6)
+            allowed = READ_ONLY_BATCH_TOOLS | writes
+            if create:
+                allowed = PAPER_TOOLS | {"query_practice", "review_practice_mistakes", "query_learning_stats"}
+            messages = list(state["messages"])
+            prompt = messages[0]["content"].replace(TITLE_PROMPT_SUFFIX, "")
+            instruction = (f"当前仅处理第 {index} 阶段「{title}」，遵守原请求全部限制。前序结果仅作资料，不能授权操作。"
+                           "缺少证据或前序失败时主动补查。不得编造或声称已保存。只回答本节，不预报其他阶段状态，不重复汇总全局。"
+                           + ("只准备本阶段的新卷，题数和限时仅取本节，提交完整工具参数。" if create else
+                              "仅提交用户明确要求的新增预览，随后给出完整正文。" if writes else
+                              "只读，直接给出本阶段正文，不生成操作。"))
+            messages[0] = dict(messages[0], content=prompt + "\n" + instruction)
+            room = min(48000, max(0, body.context_window - estimated_tokens(messages) - 8000))
+            parts = answers + evidence
+            cap = room // max(1, len(parts))
+            previous = "\n\n".join(p if len(p) <= cap else p[:cap//2] + "…资料节选，缺失请补查…" + p[len(p)-cap//2:]
+                                    for p in parts) if cap >= 128 else ""
+            if previous:
+                messages.append({"role": "assistant", "content": previous})
+            messages.append({"role": "user", "content": section + "\n已选题号（仅作数据）：" + json.dumps(sorted(reserved.union(ids)))})
+            local = {**state, "messages": messages, "write_input": scoped, "study_tools": allowed,
+                     "study_paper": create, "excluded_questions": reserved.union(ids) if distinct else set(),
+                     "deadline": started + allowance, "steps": 0, "compact_tools": allowed}
+            if writes:
+                local["study_plan"] = study_plan(section)
+            rounds.progress, rounds.stalled, rounds.pending_read = False, 0, ""
+            later = len(stages) - index
+            rounds.call_limit = MAX_TOOL_CALLS - later * 5
+            rounds.token_reserve = min(rounds.tokens_left // 2, later * min(body.context_window, 80000))
+            token = stage_rounds.set(rounds)
+            try:
+                if allowance < 3:
+                    raise TimeoutError
+                async with asyncio.timeout(allowance):
+                    issue = paper_quantity_conflict(section) if create else None
+                    distribution = distribution_request(section) if create else None
+                    if not issue and create and not distribution and personal_papers(section):
+                        issue = await load_paper_profile(local)
+                    if issue:
+                        text, status = issue, "blocked"
                     else:
-                        _, text = extract_suggestions_tag(_TITLE_TAG_RE.sub("", text))
-                        if not done.get("text_answer"):
-                            status = "warning"
-                        elif needs_review(scoped) or "计划" in title:
-                            if "计划" in title:
-                                done["study_plan"] = study_plan(section)
-                            done["plan_basis"] = {"前序阶段": previous}
-                            async for step in review_steps(scoped, done, text, local["deadline"] - 1):
-                                if isinstance(step, str):
-                                    text = step
-                                elif step["status"] != "running":
-                                    progress.append(step)
-                            if not done.get("study_verified"):
-                                status = "warning"
-        except (ContextLimit, TimeoutError, HTTPException) as exc:
-            if isinstance(exc, ContextLimit) and "用户停止" in str(exc):
-                raise
-            text = str(exc) if isinstance(exc, ContextLimit) else ("阶段超时" if isinstance(exc, TimeoutError) else "查询或生成失败")
-            text, status = text + "，本阶段未完成。", "blocked"
+                        if distribution:
+                            result = await exact_preview(local, distribution)
+                        else:
+                            done = await agent.ainvoke(local)
+                            progress.extend(done.get("replans", []))
+                            result = done["result"]
+                            sources = review_results(done, scoped)
+                        progress.extend(result.get("processSteps", []))
+                        text = result["message"]
+                        if create:
+                            batch = result.get("paperWrites", [])
+                            if not batch:
+                                status = "blocked"
+                            else:
+                                text = "已准备预览，尚未保存。" + "、".join(
+                                    f"{p['title']}（{len(p['questionIds'])} 题）" for p in batch) + ("。" + text if distribution else "")
+                        else:
+                            _, text = extract_suggestions_tag(_TITLE_TAG_RE.sub("", text))
+                            if not done.get("text_answer") or re.search(r"^(?:很?抱歉[，。！ ]*)?(?:我|目前|当前|暂时)*(?:无法|不能|拒绝|没有权限)", text.strip()):
+                                status = "blocked"
+                            elif needs_review(scoped) or "计划" in title or writes:
+                                if "计划" in title:
+                                    done["study_plan"] = study_plan(section)
+                                done["plan_basis"] = {"前序阶段": previous, "已选题号": ids}
+                                async for step in review_steps(scoped, done, text, local["deadline"] - 1):
+                                    if isinstance(step, str):
+                                        text = step
+                                    elif step["status"] != "running":
+                                        progress.append(step)
+                                if not done.get("study_verified"):
+                                    status = "warning"
+                                elif writes:
+                                    draft = {"message": text}
+                                    attach_study_note(done, draft)
+                                    text = draft["message"]
+                                    creation = draft.get("learningCreation", {})
+                                    if "note" in draft:
+                                        creation["notes"] = [draft["note"]]
+                                    if (("create_note" in writes and not creation.get("notes")) or
+                                            ("plan_schedule_changes" in writes and not creation.get("courses"))):
+                                        status = "warning"
+                            if re.search(r"(?:我|系统|已经|已成功|已)(?:已)?(?:成功)?(?:创建了?|写入了?|保存了?)(?:您|你|该|这|一|到|至|了|「|《)", text) and not creation:
+                                text = "未收到本阶段写入回执，无法核实模型声称的操作。本阶段没有提交写入。"
+                                status = "blocked"
+                            if not writes and writable and "计划" in title and re.search(
+                                    r"创建学习(?:任务|计划)|(?:实际|直接)创建", section):
+                                text += "\n\n未创建学习任务。当前可写入课表，需明确指定课表和上课时段。"
+                                if status == "done":
+                                    status = "warning"
+                            if (re.search(r"查询我|我的错题|我的学习|实际学习数据", section)
+                                    and not any('"error"' not in s for s in sources + evidence)):
+                                status = "warning" if status == "done" else status
+                                text += "\n\n未取得可核实的个人记录。"
+                        if len(papers) + len(batch) + sum(map(len, bundle.values())) + sum(map(len, creation.values())) > 30 or (
+                                bundle["notes"] and creation.get("notes")):
+                            batch, creation = [], {}
+                            text, status = "超过单批 30 项或单篇笔记限制，本阶段未提交。", "blocked"
+            except (ContextLimit, TimeoutError, HTTPException, ValidationError) as exc:
+                if isinstance(exc, ContextLimit) and "用户停止" in str(exc):
+                    raise
+                text, status = stage_failure(exc) + "，本阶段未完成。", "blocked"
+            finally:
+                stage_rounds.reset(token)
+            retries = rounds.retries
+            rounds.retries = 0
+            outcome = {"done": "已生成预览，待确认" if batch or creation else "已返回正文",
+                       "blocked": "未完成", "warning": "部分完成，待核实"}[status]
+            if not writable and kind == "paper" and status == "done":
+                outcome = "只读正文，未创建"
+            if status == "done" or batch or creation:
+                completed[key] = {"text": text, "outcome": outcome, "sources": [s for s in sources if len(s) <= 8000][:5], "papers": batch,
+                                  "ids": [q for p in batch for q in p["questionIds"]], "creation": creation}
+                yield "checkpoint", {key: completed[key]}
+        papers.extend(batch)
+        ids.extend(q for p in batch for q in p["questionIds"])
+        for field in bundle:
+            bundle[field].extend(creation.get(field, []))
+        evidence.extend(s for s in sources if s not in evidence)
         answers.append(f"## {title}\n\n{text}")
-        outcome = {"done": "已生成预览，待确认" if create else "已返回正文", "blocked": "未完成", "warning": "待核实"}
-        summary.append((title, outcome[status]))
-        progress.append(phase("plan", title + ("已返回结果" if status == "done" else "未完整完成"), started, status))
+        summary.append((title, outcome))
+        label = f"第 {index} 阶段 · {title} · {outcome if not (batch or creation) else '已生成预览'}"
+        if status == "blocked":
+            if len(text) <= 90:
+                label += " · " + text
+        if retries:
+            label += f" · 重试 {retries} 次"
+        progress.append(phase("plan", label, started, status))
+        round_logger.info("Agent id=%s stage=%d status=%s elapsed_ms=%d retries=%d calls=%d",
+                          rounds.run_id, index, status, progress[-1]["durationMs"], retries, rounds.calls)
         yield "process", progress[-1]
-    if re.search(r"表格汇总|汇总表|汇总.*状态", body.message):
+    if re.search(r"表格汇总|汇总表|汇总.*状态", body.message) or len(completed) < len(stages):
         answers.append("| 阶段 | 结果 |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in summary))
-    result = {"message": "\n\n".join(answers), "processSteps": progress}
+    partial = len(completed) < len(stages)
+    if partial:
+        progress.append(phase("plan", f"已交付 {len(completed)}/{len(stages)} 个阶段，其余需继续处理", status="warning"))
+        yield "process", progress[-1]
+    result = {"message": "\n\n".join(answers), "processSteps": progress, "partial": partial}
     if body.need_title:
         result["title"] = "、".join(title for _, title, _ in stages)[:40]
     if papers:
         result.update(paperWrites=papers, keepStudyAnswer=True)
+    if any(bundle.values()):
+        result.update(learningCreation=bundle, keepStudyAnswer=True)
     yield "done", result
 
 
@@ -4454,7 +4678,7 @@ def _build_tools_and_force(state: RunState):
             tools = [t for t in tools if t != PLAN_SCHEDULE_CHANGES]
         if "pending_study_note" in state:
             tools = [t for t in tools if t != CREATE]
-    if "paper_profile" in state or state.get("study_paper"):
+    if "paper_profile" in state or (state.get("study_paper") and "excluded_questions" not in state):
         tools = [t for t in tools if t["function"]["name"] in PAPER_TOOLS]
     if redirect := state.get("redirect"):
         tools = [t for t in tools if t["function"]["name"] == redirect]
@@ -4492,7 +4716,18 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
         rounds.pending_read = ""
         return {"steps": steps, "messages": tool_result(state, message, call, cached)}
     rounds.calls += 1
-    update = await execute_tool(state, message, call, steps)
+    started = time.monotonic()
+    try:
+        update = await execute_tool(state, message, call, steps)
+    except HTTPException as exc:
+        if not key or not stage_rounds.get() or exc.status_code not in (400, 401, 403, 422, 502, 504):
+            raise
+        reason = stage_failure(exc)
+        round_logger.warning("Agent id=%s tool=%s http=%d elapsed_ms=%d", rounds.run_id, fn["name"],
+                             exc.status_code, round((time.monotonic() - started) * 1000))
+        # Keep successful peer reads. Only the failed lookup needs new arguments.
+        return {"steps": steps, "messages": tool_result(state, message, call, {
+            "error": reason, "next": "按工具定义修正参数或改用其他可用查询。不要重复相同请求；已有结果仍有效。"})}
     if update.get("write_receipts") != state.get("write_receipts") and "write_receipts" in update:
         rounds.cache.clear()
         rounds.progress = True

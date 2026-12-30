@@ -607,7 +607,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 				message.Content = "已取消批量创建。"
 			}
 			if plan.StudyAnswer != "" {
-				message.Content = plan.StudyAnswer + "\n\n" + message.Content
+				message.Content = plan.studyReceipt() + "\n\n" + message.Content
 			}
 		}
 		return true, nil
@@ -664,7 +664,7 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 			}
 		}
 		if plan.StudyAnswer != "" {
-			message.Content = plan.StudyAnswer + "\n\n" + message.Content
+			message.Content = plan.studyReceipt() + "\n\n" + message.Content
 		}
 		return true, nil
 	case !pending && plan.Status == "applied" && action == "retry" && plan.WriteKind == "":
@@ -687,6 +687,23 @@ func advanceScheduleChanges(ctx context.Context, tx *sql.Tx, owner int64, action
 		return len(plan.Retry) > 0, nil
 	}
 	return false, nil
+}
+
+func (plan *assistantScheduleChanges) studyReceipt() string {
+	if !strings.Contains(plan.StudyAnswer, "已准备预览，尚未保存。") && !strings.Contains(plan.StudyAnswer, "已生成预览，待确认") {
+		return plan.StudyAnswer
+	}
+	label := "已取消"
+	if plan.Status == "applied" {
+		label = "已创建"
+		for _, item := range plan.Items {
+			if item.Status != "succeeded" {
+				label = "已处理，逐项结果见回执"
+				break
+			}
+		}
+	}
+	return strings.NewReplacer("已准备预览，尚未保存。", label+"。", "已生成预览，待确认", label).Replace(plan.StudyAnswer)
 }
 
 func (plan *assistantScheduleChanges) operationLabel() string {

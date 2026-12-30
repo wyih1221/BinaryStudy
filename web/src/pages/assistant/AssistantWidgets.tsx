@@ -109,7 +109,7 @@ export function ThinkingProcess({
   if (entries.length === 0) return null
 
   const hasTools = toolCount > 0
-  const totalMs = entriesMs > 0 ? entriesMs : (fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : 0)
+  const totalMs = fallbackTotalMs && fallbackTotalMs > 0 ? fallbackTotalMs : entriesMs
   const isActive = Boolean(runningTool || streaming)
   const summaryText = runningTool
     ? stripEllipsis(runningTool.label ?? '')

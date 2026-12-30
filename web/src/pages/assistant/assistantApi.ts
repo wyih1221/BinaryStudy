@@ -131,6 +131,7 @@ interface ScheduleChangeItem {
 }
 
 export interface Transcript {
+  resumable?: boolean
   unpairedReceipts?: string[]
   hasMore?: boolean
   notePlan?: import('./notePlan').NotePlan
@@ -323,6 +324,7 @@ export async function streamConversationMessage(
     deepThinking?: boolean
     autoExecute?: boolean
     turnId?: string
+    resumeFrom?: string
     readOnly?: boolean
     references?: ChatReference[]
     images?: (ChatImage | { source: ChatImageSource })[]
@@ -408,6 +410,7 @@ export async function streamConversationMessage(
   const token = getRequestToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (payload.turnId) headers['X-Assistant-Turn'] = payload.turnId
+  if (payload.resumeFrom) headers['X-Assistant-Resume'] = payload.resumeFrom
   if (token) headers.Authorization = `Bearer ${token}`
 
   const res = await fetch(`${API_BASE}${conversationsPath}/${encodeURIComponent(conversationId)}/messages/stream`, {

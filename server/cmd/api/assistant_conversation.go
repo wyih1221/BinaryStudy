@@ -58,7 +58,7 @@ func (step assistantProcessStep) visible() bool {
 	case "draft", "evidence", "review", "repair", "recheck", "write", "selection", "replan", "scope", "research":
 		return false
 	}
-	return step.Status != "warning"
+	return step.Tool == "plan" || step.Status != "warning"
 }
 
 func publicProcessSteps(steps []assistantProcessStep) []assistantProcessStep {

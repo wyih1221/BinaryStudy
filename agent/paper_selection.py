@@ -166,3 +166,106 @@ def apply_time_limit(papers, task, summary):
             paper["timeLimitMinutes"] = minutes
         else:
             paper.pop("timeLimitMinutes", None)
+
+
+def distribution_request(task):
+    subjects = "数据结构|计算机组成原理|操作系统|计算机网络"
+    task = re.sub(r"\s+", "", task)
+    def quotas(names, unit):
+        return {key: int(n) for key, n in re.findall(rf"({names})(?:题)?[：:]?(\d+){unit}", task)}
+    counts = quotas(subjects, "(?:道|题)")
+    levels = quotas("简单|中等|较难|困难", "道")
+    scores = quotas(subjects, "分(?!钟)")
+    types = {("单选题" if "选" in kind else "综合题"): int(n)
+             for n, kind in re.findall(r"(\d+)道(单项选择题|单选题|综合应用题|综合题)", task)}
+    if not ((counts and levels) or (scores and types)):
+        return
+    return counts, levels, scores, types
+
+
+def distributed_paper(task, request, data, excluded):
+    """Construct an exact candidate from authoritative attributes or report the gap."""
+    counts, levels, scores, types = request
+    catalog, history = data["catalog"], data["history"]
+    task = re.sub(r"\s+", "", task)
+    title = re.search(r"(?:名为|标题为|名称为)[「《“]([^」》”]+)[」》”]", task)
+    total = re.search(r"(?:总计|共|合计)(\d+)道题", task)
+    minimum = re.search(r"至少(?:包含|有|选)?(\d+)道[^。，；]{0,10}(?:做错|答错|错题)", task)
+    wrong = {q for q, row in history.items() if row["wrong"]}
+    weak = {topic for q in wrong if q in catalog for topic in catalog[q]["topics"]}
+    candidates = sorted(catalog.keys() - excluded, key=lambda q: (
+        q not in wrong, -len(weak.intersection(catalog[q]["topics"])), q in history, q))
+    available = len(wrong.intersection(candidates))
+    if minimum and available < int(minimum[1]):
+        return None, f"需要至少 {minimum[1]} 道曾答错的题，排除重复后仅有 {available} 道。"
+    ids, points = [], {}
+    if levels and counts and not (scores or types):
+        if sum(counts.values()) != sum(levels.values()):
+            return None, f"科目合计 {sum(counts.values())} 题，难度合计 {sum(levels.values())} 题。"
+        # For each filled quota vector keep the selection with the most prior mistakes.
+        keys = list(counts) + list(levels)
+        goal = tuple([*counts.values(), *levels.values()])
+        states = {(0,) * len(keys): (0, [])}
+        for subject, required in counts.items():
+            for level in levels:
+                pool = [q for q in candidates if catalog[q]["subject"] == subject
+                        and catalog[q]["level"] == ("较难" if level == "困难" else level)]
+                a, b = keys.index(subject), keys.index(level)
+                next_states = {}
+                for vector, (hits, chosen) in states.items():
+                    for n in range(min(len(pool), required-vector[a], levels[level]-vector[b]) + 1):
+                        v = list(vector)
+                        v[a] += n
+                        v[b] += n
+                        if level == list(levels)[-1] and v[a] != required:
+                            continue
+                        key = tuple(v)
+                        value = hits + len(wrong.intersection(pool[:n]))
+                        if key not in next_states or next_states[key][0] < value:
+                            next_states[key] = value, chosen + pool[:n]
+                        if len(next_states) > 5000:
+                            return None, "组合过多，无法在预算内核实全部配额，请拆分试卷。"
+                states = next_states
+        if goal not in states:
+            return None, f"排除重复后无法同时满足科目 {counts} 和难度 {levels}。"
+        hits, ids = states[goal]
+        if minimum and hits < int(minimum[1]):
+            return None, f"在科目和难度配额内最多可选 {hits} 道错题，要求至少 {minimum[1]} 道。"
+    elif scores and set(types) == {"单选题", "综合题"} and not (levels or counts):
+        unit = re.search(r"(?:单项选择题|单选题)每题(\d+)分", task)
+        if not unit or not int(unit[1]):
+            return None, "缺少单选题每题分值，无法核实各科分数。"
+        per = int(unit[1])
+        # Allocate counts proportionally, then distribute residual points within each subject.
+        for kind in ("单选题", "综合题"):
+            allocation = dict.fromkeys(scores, 0)
+            if types[kind] > len(candidates):
+                return None, f"{kind}要求 {types[kind]} 题，候选总数只有 {len(candidates)}。"
+            for _ in range(types[kind]):
+                subject = max(scores, key=lambda s: scores[s] / (allocation[s] + 1))
+                allocation[subject] += 1
+            for subject, n in allocation.items():
+                pool = [q for q in candidates if catalog[q]["subject"] == subject and catalog[q]["type"] == kind]
+                if len(pool) < n:
+                    return None, f"当前分配需要{subject}{kind} {n} 道，可选 {len(pool)} 道。"
+                residual = scores[subject] - sum(points[q] for q in ids if catalog[q]["subject"] == subject)
+                if kind == "综合题" and not n and residual:
+                    return None, f"{subject}剩余 {residual} 分，当前题型分配无法覆盖。"
+                for i, q in enumerate(pool[:n]):
+                    points[q] = per if kind == "单选题" else residual // n + int(i < residual % n)
+                    if not 1 <= points[q] <= 100:
+                        return None, f"{subject}单题分值超出 1 至 100 分范围。"
+                    ids.append(q)
+        for label, value in re.findall(r"(总分|综合应用题共|综合题共|单项选择题每题\d+分，共|单选题每题\d+分，共)(\d+)分", task):
+            actual = sum(v for q, v in points.items() if label == "总分" or catalog[q]["type"] == ("单选题" if "选" in label else "综合题"))
+            if actual != int(value):
+                return None, f"{label}要求 {value} 分，按各科分配实际 {actual} 分。"
+    else:
+        return None, "尚无法同时核实以下配额：" + str([x for x in request if x])
+    if total and len(ids) != int(total[1]):
+        return None, f"要求 {total[1]} 道，配额合计 {len(ids)} 道。"
+    paper = {"operation": "create", "title": title[1] if title else "、".join(counts or scores) + "练习",
+             "questionIds": ids}
+    if points:
+        paper["settings"] = {"points": points}
+    return paper, None
