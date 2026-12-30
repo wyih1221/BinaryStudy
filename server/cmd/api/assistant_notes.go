@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type assistantNoteTools struct {
@@ -291,6 +292,29 @@ type assistantNoteMatch struct {
 	ID    int64  `json:"id"`
 	Title string `json:"title"`
 	Date  string `json:"date"`
+	*noteSearchSnippet
+}
+
+type noteSearchSnippet struct {
+	Field      string `json:"field"`
+	TagIndex   *int   `json:"tagIndex,omitempty"`
+	Snippet    string `json:"snippet"`
+	Start      int    `json:"start"`
+	End        int    `json:"end"`
+	MatchStart int    `json:"matchStart"`
+	MatchEnd   int    `json:"matchEnd"`
+}
+
+func noteSnippet(field, text, term string) *noteSearchSnippet {
+	i := strings.Index(text, term)
+	if i < 0 {
+		return nil
+	}
+	at := utf8.RuneCountInString(text[:i])
+	end := at + utf8.RuneCountInString(term)
+	runes := []rune(text)
+	left, right := max(0, at-48), min(len(runes), end+48)
+	return &noteSearchSnippet{Field: field, Snippet: string(runes[left:right]), Start: left, End: right, MatchStart: at, MatchEnd: end}
 }
 
 func (grant *assistantNoteGrant) search(ctx context.Context, db *sql.DB, query assistantNoteQuery) (any, error) {
@@ -309,8 +333,17 @@ func (grant *assistantNoteGrant) search(ctx context.Context, db *sql.DB, query a
 		where += filter.clause
 		args = append(args, filter.value)
 	}
-	if keyword := strings.TrimSpace(query.Query); keyword != "" {
-		where += " AND (LOCATE(?,title)>0 OR LOCATE(?,body)>0 OR LOCATE(?,CAST(tags AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci)>0)"
+	keyword := query.Query
+	if utf8.RuneCountInString(keyword) > 128 {
+		return nil, diaryInputError("检索词最多 128 个字符")
+	}
+	columns := "id,title,entry_date"
+	searching := strings.TrimSpace(keyword) != ""
+	if searching {
+		columns += ",body,tags"
+		where += ` AND (LOCATE(?,title COLLATE utf8mb4_bin)>0 OR LOCATE(?,body COLLATE utf8mb4_bin)>0
+		 OR EXISTS (SELECT 1 FROM JSON_TABLE(tags, '$[*]' COLUMNS(tag TEXT CHARACTER SET utf8mb4 PATH '$')) AS jt
+		 WHERE LOCATE(?,jt.tag COLLATE utf8mb4_bin)>0))`
 		args = append(args, keyword, keyword, keyword)
 	}
 	if query.BeforeID > 0 {
@@ -318,7 +351,7 @@ func (grant *assistantNoteGrant) search(ctx context.Context, db *sql.DB, query a
 		args = append(args, query.BeforeID)
 	}
 	const pageSize = 8
-	rows, err := db.QueryContext(ctx, "SELECT id,title,entry_date FROM diary_entry"+where+" ORDER BY id DESC LIMIT ?", append(args, pageSize+1)...)
+	rows, err := db.QueryContext(ctx, "SELECT "+columns+" FROM diary_entry"+where+" ORDER BY id DESC LIMIT ?", append(args, pageSize+1)...)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +360,33 @@ func (grant *assistantNoteGrant) search(ctx context.Context, db *sql.DB, query a
 	for rows.Next() {
 		var match assistantNoteMatch
 		var date time.Time
-		if err := rows.Scan(&match.ID, &match.Title, &date); err != nil {
+		var body string
+		var tags []byte
+		dest := []any{&match.ID, &match.Title, &date}
+		if searching {
+			dest = append(dest, &body, &tags)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
+		}
+		if searching {
+			match.noteSearchSnippet = noteSnippet("body", body, keyword)
+			if match.noteSearchSnippet == nil {
+				match.noteSearchSnippet = noteSnippet("title", match.Title, keyword)
+			}
+			if match.noteSearchSnippet == nil {
+				var values []string
+				if err := json.Unmarshal(tags, &values); err != nil {
+					return nil, err
+				}
+				for i, value := range values {
+					if hit := noteSnippet("tag", value, keyword); hit != nil {
+						hit.TagIndex = &i
+						match.noteSearchSnippet = hit
+						break
+					}
+				}
+			}
 		}
 		match.Date = date.Format(time.DateOnly)
 		matches = append(matches, match)

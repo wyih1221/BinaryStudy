@@ -165,6 +165,25 @@ func TestAssistantMemoryRevision(t *testing.T) {
 		if i == 0 && !strings.Contains(after.Memory, "详细解析") || i > 0 && after.Memory != "手工内容" {
 			t.Fatalf("memory lost at %d", i)
 		}
+		sources, err := memorySources(ctx, db, owner, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			duplicate := after
+			duplicate.Memory += "\n" + after.Memory
+			if copied, err := memorySources(ctx, db, owner, duplicate); err != nil || len(copied) != 0 {
+				t.Fatal(copied, err)
+			}
+			if len(sources) != 1 || sources[0].ConversationID != id || sources[0].MessageID == 0 || sources[0].Line != 0 || sources[0].Content != prep.message {
+				t.Fatal(sources)
+			}
+			if foreign, err := memorySources(ctx, db, fixtureUser(t, db), after); err != nil || len(foreign) != 0 {
+				t.Fatal(foreign, err)
+			}
+		} else if len(sources) != 0 {
+			t.Fatal(sources)
+		}
 	}
 }
 

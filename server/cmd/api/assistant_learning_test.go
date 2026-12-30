@@ -89,9 +89,32 @@ func TestAssistantLearningQueries(t *testing.T) {
 	exec(`INSERT INTO answer_record(user_id,question_id,submission_id,chosen,is_correct,created_at)
 		VALUES (?,?,UUID(),'A',0,UTC_TIMESTAMP(3))`, owner, questionID)
 	exec(`INSERT INTO wrong_book(user_id,question_id,chosen,created_at) VALUES (?,?,'A',UTC_TIMESTAMP(3))`, owner, questionID)
+	evidence := func(token, keyword, dates string) map[string][]studyEvidence {
+		t.Helper()
+		body := fmt.Sprintf(`{"operation":"evidence","keyword":%q%s}`, keyword, dates)
+		var res struct{ Notes, Attempts, Wrong []studyEvidence }
+		if err := json.Unmarshal([]byte(call(gateway, token, "POST", "/stats", body, 200)), &res); err != nil {
+			t.Fatal(err)
+		}
+		return map[string][]studyEvidence{"notes": res.Notes, "attempts": res.Attempts, "wrong": res.Wrong}
+	}
+	sample := evidence(tool, questionID, "")
+	if len(sample["attempts"]) != 1 || len(sample["wrong"]) != 1 || *sample["attempts"][0].Correct || sample["wrong"][0].QuestionID != questionID {
+		t.Fatal(sample)
+	}
+	if otherSample := evidence(other, questionID, ""); len(otherSample["attempts"])+len(otherSample["wrong"]) != 0 {
+		t.Fatal(otherSample)
+	}
+	if past := evidence(tool, questionID, `,"to_date":"2000-01-01"`); len(past["attempts"])+len(past["wrong"]) != 0 {
+		t.Fatal(past)
+	}
 	note := exec(`INSERT INTO diary_entry(owner_id,title,body,entry_date,paper,mood,tags,photos,created_at,updated_at)
 		VALUES (?,'Fixture note','body','2026-12-22','cream','',JSON_ARRAY('fixture'),JSON_ARRAY(),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`, owner)
 	custom := api("POST", "/api/questions", `{"type":"judge","subject":"数据结构","difficulty":2,"stem":"Fixture custom","topics":["栈"],"answer":"true","analysis":"fixture"}`, http.StatusCreated)
+	if notes := evidence(tool, "Fixture", `,"from_date":"2026-12-22","to_date":"2026-12-22"`)["notes"]; len(notes) != 1 || notes[0].NoteID != note {
+		t.Fatal(notes)
+	}
+	evidence(tool, "二叉树", "")
 	var customID struct{ ID int64 }
 	if err := json.Unmarshal([]byte(custom), &customID); err != nil || customID.ID == 0 {
 		t.Fatalf("custom question missing: %s", custom)

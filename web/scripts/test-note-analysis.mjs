@@ -56,3 +56,12 @@ test('preview reads scope only and never starts a task, then creates and control
     ...['pause','resume','cancel','retry'].map(action => [path + '/7/' + action, 'POST', {tokenBudget: 1000, costBudget: 25}]),
   ])
 })
+
+test('related snippets use search even across all notes while explicit exhaustive review uses the checklist', () => {
+  for (const goal of ['在所有笔记中找出与 TCP 拥塞控制相关的内容', '查找全部笔记里题号 408-13 的原文', '从所有笔记中提取和 O(n log n) 相关的片段', '找出全部笔记中记载 RTT 的例子并总结']) {
+    assert.equal(analysis.isAnalysisGoal(goal), false, goal)
+  }
+  for (const goal of ['逐篇读完笔记，找出和 TCP 相关的内容', '逐篇搜索我的笔记，不遗漏任何一篇', '读完我的所有笔记再找出与 TCP 相关的内容', '无遗漏地核对所有笔记里的公式']) {
+    assert.equal(analysis.isAnalysisGoal(goal), true, goal)
+  }
+})

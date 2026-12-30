@@ -87,9 +87,10 @@ type assistantImage struct {
 }
 
 type assistantMessageMeta struct {
-	TurnID       string `json:"turnId,omitempty"`
-	AnalysisID   int64  `json:"analysisId,omitempty"`
-	ClientResult string `json:"clientResult,omitempty"`
+	MemoryRevision int64  `json:"memoryRevision,omitempty"`
+	TurnID         string `json:"turnId,omitempty"`
+	AnalysisID     int64  `json:"analysisId,omitempty"`
+	ClientResult   string `json:"clientResult,omitempty"`
 	assistantMessageImages
 
 	ReasoningMs  int64                  `json:"reasoningMs,omitempty"`
@@ -571,6 +572,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			return nil, err
 		}
 	}
+	var memoryRevision int64
 	if prep.files.Auto && (prep.grant == nil || !prep.grant.readOnly) {
 		memory := rememberMessage(prep.files.Memory, content)
 		if memory != prep.files.Memory {
@@ -587,6 +589,8 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 				return nil, err
 			} else if n == 0 {
 				reply.Message += "\n\n记忆设置已变化，本轮偏好未保存。"
+			} else if rememberMessage("", content) != "" {
+				memoryRevision = prep.files.Revision + 1
 			}
 		}
 	}
@@ -804,6 +808,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 				imageMeta.Destination = prep.imageDestination
 			}
 			encoded, err := json.Marshal(assistantMessageMeta{
+				MemoryRevision:         memoryRevision,
 				assistantMessageImages: imageMeta,
 				TurnID:                 message.TurnID,
 				ClientResult:           message.ClientResult,
@@ -819,6 +824,7 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 			}
 			raw := string(encoded)
 			metaJSON = &raw
+			memoryRevision = 0 // Only the user's message is the source.
 		}
 		message.CreatedNote = i == 1 && reply.Note != nil && message.NoteID != nil
 		result, err := tx.ExecContext(ctx, `INSERT INTO assistant_message (conversation_id,role,content,note_id,note_title,created_note,note_edit,meta)

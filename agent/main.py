@@ -280,8 +280,8 @@ PREVIEW_EDIT = tool("preview_note_edit", "预览对本会话已保存笔记的�
     "paper": {"type": "string", "enum": ["cream", "blue", "rose", "mint"]},
 }, required=["id"])
 FIELDS = {"type": "array", "items": {"type": "string", "enum": ["body", "tags", "mood", "paper"]}}
-SEARCH = tool("search_notes", "按标题、正文、标签关键词或日期搜索个人笔记，只返回标题、日期和 ID", {
-    "query": {"type": "string", "description": "用笔记里可能出现的短关键词"},
+SEARCH = tool("search_notes", "在正式笔记中精确查找术语、题号、公式。引用 snippet 时给出标题、ID、field 与 matchStart 到 matchEnd（从0起，右端不含）。只代表命中片段，不能证明已通读。", {
+    "query": {"type": "string", "maxLength": 128, "description": "保留原文大小写、空格和符号"},
     "from": {"type": "string", "description": "起始笔记日期 YYYY-MM-DD"},
     "to": {"type": "string", "description": "结束笔记日期 YYYY-MM-DD"},
     "before_id": {"type": "integer", "description": "下一页游标，使用结果里的 before_id"},
@@ -296,7 +296,7 @@ class AttachmentRead(BaseModel):
 
 READ_ATTACHMENT = tool("read_attachment",
     "按附件 id 读取原文。offset 从 0 起，query 可定位自此开始的第一处精确匹配，limit 为最多字符数。"
-    "按返回的 end 续读，end 等于 total 表示到达末尾。位置是字符偏移，不是页码。",
+    "found=false 表示未命中。按返回的 end 续读，end 等于 total 表示到达末尾。位置是字符偏移，不是页码。",
     AttachmentRead.model_json_schema()["properties"], ["id"])
 
 
@@ -640,7 +640,10 @@ class QueryNotesArgs(BaseModel):
 
 class QueryLearningStatsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    operation: Literal["summary", "heatmap", "weak", "leaderboard"]
+    operation: Literal["summary", "heatmap", "weak", "leaderboard", "evidence"]
+    keyword: str | None = Field(default=None, max_length=100)
+    from_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    to_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     days: int | None = Field(default=None, ge=1, le=366)
     year: int | None = Field(default=None, ge=1900)
     limit: int | None = Field(default=None, ge=1, le=50)
@@ -648,6 +651,18 @@ class QueryLearningStatsArgs(BaseModel):
     metric: Literal["checkin", "count"] | None = None
     class_id: int | None = Field(default=None, gt=0)
     page: int | None = Field(default=None, ge=1, le=10000)
+
+    @model_validator(mode="after")
+    def check_evidence(self):
+        if self.operation == "evidence":
+            if not self.keyword or not self.keyword.strip():
+                raise ValueError("学情分析需要关键词")
+            for day in (self.from_date, self.to_date):
+                if day:
+                    dt_date.fromisoformat(day)
+            if self.from_date and self.to_date and self.from_date > self.to_date:
+                raise ValueError("起始日期不能晚于结束日期")
+        return self
 
 
 LEARNING_QUERIES = {
@@ -658,7 +673,7 @@ LEARNING_QUERIES = {
     "query_notes": ("/note-list", QueryNotesArgs,
                     "按关键词、日期、标签分页查询本人正式笔记或最近删除，返回元数据和总数；查看正文另用 read_note，最近删除需指定 scope=deleted。", ["scope"]),
     "query_learning_stats": ("/stats", QueryLearningStatsArgs,
-                             "查本人学习汇总(summary)、热力图(heatmap)、薄弱知识点(weak)，或全站和有权限的班级榜(leaderboard)。", ["operation"]),
+                             "学习汇总(summary)、热力图(heatmap)、薄弱知识点(weak)、榜单(leaderboard)。判断某知识点掌握程度须用 evidence，填 keyword 和可选 from_date/to_date，默认近30天。按日期和ID引用笔记、作答和错题样本，错题不另算一次作答。仅有笔记只能说明关注频率。", ["operation"]),
 }
 LEARNING_TOOLS = [tool(name, description, schema.model_json_schema()["properties"], required)
                   for name, (_, schema, description, required) in LEARNING_QUERIES.items()]
@@ -3063,7 +3078,7 @@ def file_ranges(messages):
             reads = {c["id"] for c in msg["tool_calls"] if c["function"]["name"] == "read_attachment"}
         if msg["role"] == "tool" and msg["tool_call_id"] in reads:
             data = json.loads(msg["content"])
-            if "error" not in data:
+            if "error" not in data and data.get("found") is not False:
                 ranges.setdefault(data["id"], []).append((data["start"], data["end"]))
     return ranges
 
@@ -3117,6 +3132,17 @@ def compact_file_reads(current):
 
 def context_notice(state: RunState) -> str:
     image_notice = "\n\n" + state["image_gap"] if state.get("image_gap") else ""
+    for msg in state.get("messages", []):
+        if msg["role"] != "tool" or '"attempts"' not in msg["content"]:
+            continue
+        data = json.loads(msg["content"])
+        if isinstance(data, dict) and data.keys() >= {"keyword", "notes", "attempts", "wrong", "fromDate", "toDate"}:
+            image_notice += (f"\n\n「{data['keyword']}」证据样本（{data['fromDate']} 至 {data['toDate']}）"
+                             f"笔记 {len(data['notes'])} 篇、作答 {len(data['attempts'])} 次、错题 {len(data['wrong'])} 道。")
+            if data.get("truncated"):
+                image_notice += "每类仅展示最近 10 项。"
+            if not data["attempts"]:
+                image_notice += "缺少作答记录，不能仅凭笔记提及频率判断掌握程度。"
     for ref, cursor in unread_files(state):
         image_notice += f"\n\n附件「{ref.title}」未读完，首个未读字符偏移为 {cursor}，共 {ref.chars} 字符。"
     return image_notice + "".join(
@@ -3509,7 +3535,7 @@ def context_settings(body: RunInput, messages: list[dict]) -> dict:
             ("query_calendar", "日历|日程"), ("query_schedule", "课表|课程|有.*课"),
             ("query_questions", r"题库|exam-\d{4}|年.*题|真题"),
             ("query_practice", "错题本|做题记录"), ("review_practice_mistakes", "错题|答错"),
-            ("query_learning_stats", "统计|学习记录|薄弱"), ("today_activity", "今天.*学习"),
+            ("query_learning_stats", "统计|学习记录|薄弱|掌握|学情|学得怎么样"), ("today_activity", "今天.*学习"),
             ("search_notes", "笔记"), ("read_note", "笔记"), ("query_mindmap", "导图"),
             ("query_focus", "专注|番茄"), ("query_class", "班级|成员|入班"),
             ("query_fortune", "抽签|签文"), ("recent_note", "那篇|刚才.*笔记"),
@@ -3565,6 +3591,8 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str, *, sc
         start = end
 
     messages = [{"role": "system", "content": prompt}]
+    if body.memory or re.search(r"长期记忆|记住|忘记|MEMORY\.md", body.message, re.I):
+        messages[0]["content"] += "\n长期记忆跨对话使用。用户可在设置 → AI 助手 → MEMORY.md 查看来源、纠正或删除后保存。以当前明确纠正为准，不承诺未经确认的保存结果。"
     if body.agents or body.memory or (not fresh and summary):
         messages[0]["content"] += PREFERENCES_PROMPT_SUFFIX
         messages.append({"role": "user", "content": json.dumps({
@@ -3817,9 +3845,27 @@ async def analyze_note(body: NoteAnalysisInput, authorization: Annotated[str, He
     return {**result, **analysis_usage(data, inputs, output)}
 
 
+def requires_note_manifest(message):
+    text = re.sub(r"\s+", "", message)
+    if not re.search(r"笔记|日记", text) or re.search(r"(?:无需|不用|不要|不必|别|禁止).{0,6}(?:读|看|分析|总结|整理)|删除|恢复|改名|重命名|清空", text):
+        return False
+    if re.search(r"逐篇|逐条|一篇篇|无遗漏|不遗漏|一篇不漏|一篇也?不落|读完.{0,8}\d+篇|(?:读完|通读|遍历|读遍)(?:我的|我写的)?(?:笔记|日记)", text):
+        return True
+    if not re.search(r"(?:全部|所有|全量|全库|每一?篇|每一?条).{0,12}(?:笔记|日记)|(?:笔记|日记)(?:都|全部|全都|每一?篇|所有)", text):
+        return False
+    if re.search(r"读完|通读|遍历|读遍|看完|看一遍|看遍|过一遍|全部读|都读|阅读", text):
+        return True
+    if re.search(r"查找|搜索|检索|找出|找一下|相关|匹配|片段|原文位置", text):
+        return False
+    return bool(re.search(r"读|分析|总结|梳理|整理|提取|归纳|汇总|复盘|检查|统计.{0,6}疑问", text))
+
+
 async def quick_reply(body, access, coach):
     if body.read_only or body.references or body.images or strict_json(body.message):
         return None
+    if access and not body.draft and requires_note_manifest(body.message):
+        return {"message": "全量阅读尚未启动。请点击「+ → 全量分析笔记」，确认清单与预算后开始。",
+                **({"summarySkipped": True} if body.compact else {})}
     if access and (draft_reply := local_draft_reply(body)):
         return {**draft_reply, **({"summarySkipped": True} if body.compact else {})}
     if access and coach:
@@ -4215,7 +4261,9 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
         data = json.loads(output["content"])
         if not isinstance(data, dict) or "error" not in data:
             rounds.cache[key] = data
-            if data and not (isinstance(data, dict) and data.get("items") == []):
+            empty = isinstance(data, dict) and (data.get("items") == [] or data.get("found") is False
+                                                or fn["name"] == "search_notes" and data.get("notes") == [])
+            if data and not empty:
                 signature = (fn["name"], json.dumps(data, sort_keys=True))
                 if signature not in rounds.evidence:
                     rounds.evidence.add(signature)

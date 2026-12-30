@@ -46,7 +46,7 @@ class ToolRoundsTest(unittest.TestCase):
             {"operation": "create", "title": "练习卷", "questionIds": ["exam-2009-01"]}])
         for path in ("run", "stream"):
             with self.assertLogs(main.round_logger, "INFO") as logs, patch("main.review_write", return_value=None):
-                text, requests, calls = self.ask("逐篇读取笔记并创建一套试卷", [
+                text, requests, calls = self.ask("逐页查询指定笔记并创建一套试卷", [
                     *[reads(i) for i in range(1, 27)], paper], path)
             self.assertIn("paperWrites", text)
             self.assertEqual((27, 26), (requests, calls))
@@ -55,14 +55,14 @@ class ToolRoundsTest(unittest.TestCase):
 
     def test_repeat_and_three_empty_results_stop(self):
         for ids, expected in [([1, 1, 1, 1], 1), ([1, 2, 3, 4], 3)]:
-            text, _, calls = self.ask("逐篇读取27篇笔记", [reads(i) for i in ids] * 5,
+            text, _, calls = self.ask("查询指定的27篇笔记", [reads(i) for i in ids] * 5,
                                       lookup=lambda *args: {"items": []})
             self.assertEqual(expected, calls)
             self.assertIn("连续 3 轮", text)
             self.assertIn("未读", text)
 
     def test_hard_limit_never_dispatches_49th(self):
-        text, requests, calls = self.ask("逐篇读取60篇笔记", [reads(i) for i in range(1, 61)])
+        text, requests, calls = self.ask("查询指定的60篇笔记", [reads(i) for i in range(1, 61)])
         self.assertEqual((48, 48), (requests, calls))
         self.assertIn("48 轮", text)
         self.assertIn("未读", text)

@@ -84,7 +84,11 @@ export function isAnalysisGoal(goal: string) {
   if (!/笔记|日记/.test(text) || /(?:无需|不用|不要|不必|别|禁止).{0,6}(?:读|看|分析|总结|整理)|删除|恢复|改名|重命名|清空/.test(text)) return false
   const allNotes = /(?:全部|所有|全量|全库|每一?篇|每一?条).{0,12}(?:笔记|日记)|(?:笔记|日记)(?:都|全部|全都|每一?篇|所有)/.test(text)
   const eachNote = /逐篇|逐条|一篇篇|无遗漏|不遗漏|一篇不漏|一篇也?不落|读完.{0,8}\d+篇|(?:读完|通读|遍历|读遍)(?:我的|我写的)?(?:笔记|日记)/.test(text)
-  return (allNotes || eachNote) && /读|看完|看一遍|看遍|过一遍|分析|总结|梳理|整理|提取|归纳|汇总|遍历|复盘|检查|找出|统计.{0,6}疑问/.test(text)
+  if (eachNote) return true
+  if (!allNotes) return false
+  if (/读完|通读|遍历|读遍|看完|看一遍|看遍|过一遍|全部读|都读|阅读/.test(text)) return true
+  if (/查找|搜索|检索|找出|找一下|相关|匹配|片段|原文位置/.test(text)) return false
+  return /读|分析|总结|梳理|整理|提取|归纳|汇总|复盘|检查|统计.{0,6}疑问/.test(text)
 }
 
 export function forceAnalysis(goal: string) {

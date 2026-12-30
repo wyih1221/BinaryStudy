@@ -110,6 +110,13 @@ type attachmentPart struct {
 	End   int    `json:"end"`
 	Total int    `json:"total"`
 	Text  string `json:"text"`
+	*attachmentHit
+}
+
+type attachmentHit struct {
+	Found      bool `json:"found"`
+	MatchStart int  `json:"matchStart"`
+	MatchEnd   int  `json:"matchEnd"`
 }
 
 func (g *assistantNoteGrant) readAttachment(ctx context.Context, db *sql.DB, q attachmentQuery) (attachmentPart, error) {
@@ -118,10 +125,12 @@ func (g *assistantNoteGrant) readAttachment(ctx context.Context, db *sql.DB, q a
 	if !ok {
 		return part, sql.ErrNoRows
 	}
-	if q.Offset < 0 || q.Offset >= ref.Chars || q.Limit < 1 || q.Limit > 8000 || utf8.RuneCountInString(q.Query) > 128 {
+	termSize := utf8.RuneCountInString(q.Query)
+	if q.Offset < 0 || q.Offset >= ref.Chars || q.Limit < 1 || q.Limit > 8000 || termSize > min(q.Limit, 128) {
 		return part, diaryInputError("附件位置或读取长度无效")
 	}
 	start := q.Offset
+	part.ID, part.Total = q.ID, ref.Chars
 	if q.Query != "" {
 		var pos int
 		err := db.QueryRowContext(ctx, "SELECT LOCATE(?,body COLLATE utf8mb4_bin,?) FROM assistant_attachment WHERE owner_id=? AND id=?", q.Query, start+1, g.owner, q.ID).Scan(&pos)
@@ -129,9 +138,10 @@ func (g *assistantNoteGrant) readAttachment(ctx context.Context, db *sql.DB, q a
 			return part, err
 		}
 		if pos == 0 {
-			return part, diaryInputError("在指定范围内没有找到原文")
+			return part, nil
 		}
 		start = pos - 1
+		part.attachmentHit = &attachmentHit{Found: true, MatchStart: start, MatchEnd: start + termSize}
 	}
 	var text string
 	err := db.QueryRowContext(ctx, "SELECT SUBSTRING(body,?,?) FROM assistant_attachment WHERE owner_id=? AND id=?", start+1, q.Limit, g.owner, q.ID).Scan(&text)
@@ -140,11 +150,12 @@ func (g *assistantNoteGrant) readAttachment(ctx context.Context, db *sql.DB, q a
 	}
 	// Keep complete paragraphs/rows where possible. The next range starts at end.
 	if start+q.Limit < ref.Chars {
-		if i := strings.LastIndexByte(text, '\n'); i >= 0 && i >= len(text)/2 {
+		if i := strings.LastIndexByte(text, '\n'); i >= 0 && i >= len(text)/2 && i+1 >= len(q.Query) {
 			text = text[:i+1]
 		}
 	}
-	return attachmentPart{ID: q.ID, Start: start, End: start + utf8.RuneCountInString(text), Total: ref.Chars, Text: text}, nil
+	part.Start, part.End, part.Text = start, start+utf8.RuneCountInString(text), text
+	return part, nil
 }
 
 func attachmentReader(db *sql.DB) func(context.Context, *assistantNoteGrant, *http.Request) (any, error) {
@@ -155,7 +166,15 @@ func attachmentReader(db *sql.DB) func(context.Context, *assistantNoteGrant, *ht
 		if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
 			return nil, diaryInputError("附件参数无效")
 		}
-		auditAssistantOperation(ctx, "read", "read")
-		return g.readAttachment(ctx, db, q)
+		operation := "read"
+		if q.Query != "" {
+			operation = "search"
+		}
+		auditAssistantOperation(ctx, operation, "read", "search")
+		part, err := g.readAttachment(ctx, db, q)
+		if err == nil && q.Query != "" && part.attachmentHit == nil {
+			return map[string]any{"id": part.ID, "total": part.Total, "found": false}, nil
+		}
+		return part, err
 	}
 }

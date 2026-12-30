@@ -104,7 +104,7 @@ func auditLearningQuery(ctx context.Context, dataset string, query learningQuery
 	case "note-list":
 		auditAssistantOperation(ctx, query.Scope, "active", "deleted")
 	case "stats":
-		auditAssistantOperation(ctx, query.Operation, "summary", "heatmap", "weak", "leaderboard")
+		auditAssistantOperation(ctx, query.Operation, "summary", "heatmap", "weak", "leaderboard", "evidence")
 		if query.ClassID != nil {
 			event.targetID("class", *query.ClassID, "")
 		}
@@ -254,6 +254,8 @@ func queryLearningStats(ctx context.Context, tx *sql.Tx, owner int64, query lear
 	}
 	today := statsToday()
 	switch query.Operation {
+	case "evidence":
+		return learningEvidence(ctx,tx,owner,today,query)
 	case "summary":
 		return readStatsSummary(ctx, tx, owner, today, values)
 	case "heatmap":

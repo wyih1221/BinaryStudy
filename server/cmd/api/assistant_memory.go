@@ -29,6 +29,57 @@ func readAssistantFiles(ctx context.Context, db *sql.DB, owner int64) (assistant
 	return f, err
 }
 
+type memorySource struct {
+	Line           int    `json:"line"`
+	ConversationID int64  `json:"conversationId"`
+	MessageID      int64  `json:"messageId"`
+	Title          string `json:"title"`
+	Content        string `json:"content"`
+}
+
+// Resolve only successful writes to still-present automatic lines. Older
+// unmarked conversations cannot establish provenance, even for identical text.
+func memorySources(ctx context.Context, db *sql.DB, owner int64, files assistantFiles) ([]memorySource, error) {
+	lines := make(map[string]int)
+	for i, line := range strings.Split(files.Memory, "\n") {
+		if strings.HasSuffix(line, autoMarker) {
+			if _, exists := lines[line]; exists {
+				lines[line] = -1 // Copied lines have no unique source.
+			} else {
+				lines[line] = i
+			}
+		}
+	}
+	sources := []memorySource{}
+	if len(lines) == 0 {
+		return sources, nil
+	}
+	rows, err := db.QueryContext(ctx, `SELECT c.id,m.id,c.title,m.content FROM assistant_conversation c
+		JOIN assistant_message m ON m.conversation_id=c.id
+		WHERE c.owner_id=? AND m.role='user' AND m.meta->>'$.memoryRevision' BETWEEN 1 AND ?
+		ORDER BY m.id DESC`, owner, files.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s memorySource
+		if err = rows.Scan(&s.ConversationID, &s.MessageID, &s.Title, &s.Content); err != nil {
+			return nil, err
+		}
+		line := rememberMessage("", s.Content)
+		if index, ok := lines[line]; ok && index >= 0 {
+			s.Line = index
+			sources = append(sources, s)
+			delete(lines, line)
+			if len(lines) == 0 {
+				break
+			}
+		}
+	}
+	return sources, rows.Err()
+}
+
 func assistantFileRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 	const path = "/api/assistant/files"
 	router.GET(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, _ int64) error {
@@ -36,7 +87,15 @@ func assistantFileRoutes(router *gin.Engine, db *sql.DB, secret []byte) {
 		if err != nil {
 			return err
 		}
-		c.JSON(http.StatusOK, response{Data: f})
+		sources, err := memorySources(ctx, db, owner, f)
+		if err != nil {
+			return err
+		}
+		c.Header("Cache-Control", "private, no-store")
+		c.JSON(http.StatusOK, response{Data: struct {
+			assistantFiles
+			Sources []memorySource `json:"sources"`
+		}{f, sources}})
 		return nil
 	}))
 	router.PUT(path, accountEndpoint(db, secret, func(c *gin.Context, ctx context.Context, owner, version int64) error {
@@ -120,10 +179,10 @@ const autoMarker = " <!-- auto -->"
 func rememberMessage(memory, message string) string {
 	message = strings.TrimSpace(message)
 	if strings.HasPrefix(message, "忘记") || strings.HasPrefix(message, "请忘记") {
-		target := strings.TrimPrefix(strings.TrimPrefix(message, "请"), "忘记")
+		target := strings.TrimLeft(strings.TrimPrefix(strings.TrimPrefix(message, "请"), "忘记"), "：:，, ")
 		var kept []string
 		for _, line := range strings.Split(memory, "\n") {
-			if line != "- "+target+autoMarker {
+			if line != "- "+target+autoMarker && line != "- 记住"+target+autoMarker {
 				kept = append(kept, line)
 			}
 		}

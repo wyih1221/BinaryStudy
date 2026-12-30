@@ -18,6 +18,9 @@ func TestPreferenceDimensions(t *testing.T) {
 }
 
 func TestMemoryRetention(t *testing.T) {
+	if got := rememberMessage(rememberMessage("手写", "请记住：我想练树"), "请忘记：我想练树"); got != "手写" {
+		t.Fatal(got)
+	}
 	manual := "# 我的学习计划\n- 练习树"
 	old := rememberMessage(manual, "我的目标是120分")
 	if !strings.Contains(old, "120分") || rememberMessage(old, "我的目标是120分") != old {
