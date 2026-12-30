@@ -37,7 +37,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Agent dependency check failed.' }
     Invoke-AgentPython -c "import main; main.verify_environment()"
     if ($LASTEXITCODE -ne 0) { throw 'Agent environment differs from requirements.txt.' }
-    Invoke-AgentPython -m uvicorn main:app --host 127.0.0.1 --port 8000
+    $go = Get-Command go -ErrorAction Stop
+    & {
+        $ErrorActionPreference = 'Continue'
+        & $go.Source run ../scripts/reload.go agent 2>&1 | ForEach-Object { $_.ToString() }
+    }
     if ($LASTEXITCODE -ne 0) { throw 'The Agent service could not start.' }
 } finally {
     Pop-Location

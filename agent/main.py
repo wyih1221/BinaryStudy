@@ -58,11 +58,14 @@ def load_prompt_sections(source):
     return sections
 
 
-def build_id(dependencies):
+def build_id(dependencies, sources=None):
     digest = hashlib.sha256(json.dumps(dependencies, sort_keys=True).encode())
-    for path in (Path(__file__), _prompt_file, Path(__file__).with_name("paper_selection.py"),
-                 Path(__file__).with_name("requirements.txt")):
-        digest.update(path.read_bytes())
+    if sources is None:
+        sources = (Path(__file__).read_bytes(), _prompt_file.read_bytes(),
+                   Path(__file__).with_name("paper_selection.py").read_bytes(),
+                   Path(__file__).with_name("requirements.txt").read_bytes())
+    for source in sources:
+        digest.update(source)
     return digest.hexdigest()[:16]
 
 
@@ -79,30 +82,36 @@ def verify_environment():
         raise RuntimeError("Agent dependency mismatch: " + ", ".join(mismatches))
 
 
-BUILD_ID = build_id(DEPENDENCIES)
-_prompt_sections = load_prompt_sections(_prompt_file.read_text(encoding="utf-8"))
-
-MATH_FORMAT_INSTRUCTION = "\n" + _prompt_sections["MATH_FORMAT_INSTRUCTION"]
-TITLE_PROMPT_SUFFIX = "\n\n" + _prompt_sections["TITLE_PROMPT_SUFFIX"]
-SUGGESTIONS_PROMPT_SUFFIX = "\n\n" + _prompt_sections["SUGGESTIONS_PROMPT_SUFFIX"]
-TITLE_FALLBACK_PROMPT = _prompt_sections["TITLE_FALLBACK_PROMPT"]
-PRACTICE_GRADING_PROMPT = _prompt_sections["PRACTICE_GRADING_PROMPT"]
-OUTPUT_EDITOR_PROMPT = _prompt_sections["OUTPUT_EDITOR_PROMPT"]
-CONVERSATION_SUMMARY_PROMPT = _prompt_sections["CONVERSATION_SUMMARY_PROMPT"]
-PREFERENCES_PROMPT_SUFFIX = "\n" + _prompt_sections["PREFERENCES_PROMPT_SUFFIX"]
-DRAFT_PROMPT_SUFFIX = "\n" + _prompt_sections["DRAFT_PROMPT_SUFFIX"]
-REFERENCES_PROMPT_SUFFIX = "\n" + _prompt_sections["REFERENCES_PROMPT_SUFFIX"]
-NO_VISION_PROMPT_SUFFIX = "\n" + _prompt_sections["NO_VISION_PROMPT_SUFFIX"]
-CONNECTION_TOOL_PROBE_PROMPT = _prompt_sections["CONNECTION_TOOL_PROBE_PROMPT"]
-CONNECTION_TEXT_PROBE_PROMPT = _prompt_sections["CONNECTION_TEXT_PROBE_PROMPT"]
-
-
 def chat_prompt(section):
     return _prompt_sections[section] + "\n" + _prompt_sections["SHARED_REPLY"] + MATH_FORMAT_INSTRUCTION
 
 
-SYSTEM_PROMPT = chat_prompt("SYSTEM_PROMPT")
-NOTE_SYSTEM_PROMPT = chat_prompt("NOTE_SYSTEM_PROMPT")
+def install_prompts(source, revision):
+    sections = load_prompt_sections(source.decode("utf-8").replace("\r\n", "\n"))
+    math = "\n" + sections["MATH_FORMAT_INSTRUCTION"]
+    shared = "\n" + sections["SHARED_REPLY"] + math
+    # Publish only after every required section has passed validation.
+    globals().update(
+        BUILD_ID=revision, _prompt_sections=sections, MATH_FORMAT_INSTRUCTION=math,
+        SYSTEM_PROMPT=sections["SYSTEM_PROMPT"] + shared,
+        NOTE_SYSTEM_PROMPT=sections["NOTE_SYSTEM_PROMPT"] + shared,
+        TITLE_PROMPT_SUFFIX="\n\n" + sections["TITLE_PROMPT_SUFFIX"],
+        SUGGESTIONS_PROMPT_SUFFIX="\n\n" + sections["SUGGESTIONS_PROMPT_SUFFIX"],
+        TITLE_FALLBACK_PROMPT=sections["TITLE_FALLBACK_PROMPT"],
+        PRACTICE_GRADING_PROMPT=sections["PRACTICE_GRADING_PROMPT"],
+        OUTPUT_EDITOR_PROMPT=sections["OUTPUT_EDITOR_PROMPT"],
+        CONVERSATION_SUMMARY_PROMPT=sections["CONVERSATION_SUMMARY_PROMPT"],
+        PREFERENCES_PROMPT_SUFFIX="\n" + sections["PREFERENCES_PROMPT_SUFFIX"],
+        DRAFT_PROMPT_SUFFIX="\n" + sections["DRAFT_PROMPT_SUFFIX"],
+        REFERENCES_PROMPT_SUFFIX="\n" + sections["REFERENCES_PROMPT_SUFFIX"],
+        NO_VISION_PROMPT_SUFFIX="\n" + sections["NO_VISION_PROMPT_SUFFIX"],
+        CONNECTION_TOOL_PROBE_PROMPT=sections["CONNECTION_TOOL_PROBE_PROMPT"],
+        CONNECTION_TEXT_PROBE_PROMPT=sections["CONNECTION_TEXT_PROBE_PROMPT"],
+    )
+
+
+install_prompts(_prompt_file.read_bytes(), build_id(DEPENDENCIES))
+
 
 _TITLE_TAG_RE = re.compile(r"^\s*\[\[TITLE\s*[:：]\s*([^\n\]]{1,80})\]\][ \t]*(?:\r?\n)*", re.IGNORECASE)
 

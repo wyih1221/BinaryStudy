@@ -43,7 +43,7 @@ try {
     # Keep the logs and let the launcher check the process exit code.
     & {
         $ErrorActionPreference = 'Continue'
-        & $go.Source run ./cmd/api 2>&1 | ForEach-Object { $_.ToString() }
+        & $go.Source run ../scripts/reload.go api 2>&1 | ForEach-Object { $_.ToString() }
     }
 } finally {
     Pop-Location
