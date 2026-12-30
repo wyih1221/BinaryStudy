@@ -132,6 +132,7 @@ interface ScheduleChangeItem {
 
 export interface Transcript {
   resumable?: boolean
+  resumeKind?: 'review' | 'continue'
   unpairedReceipts?: string[]
   hasMore?: boolean
   notePlan?: import('./notePlan').NotePlan

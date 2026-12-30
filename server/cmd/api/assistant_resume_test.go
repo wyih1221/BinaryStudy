@@ -31,6 +31,21 @@ func TestAssistantResumeRequiresSameRequestAndSingleUse(t *testing.T) {
 	}
 }
 
+func TestPendingReviewDoesNotConsumeReceiptsOrStageCapacity(t *testing.T) {
+	entry := assistantResume{stages: make(map[string]json.RawMessage)}
+	for _, key := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"} {
+		entry.checkpoint([]byte(`{"` + key + `":{"review":{}}}`))
+	}
+	entry.delivered(nil)
+	if strings.Contains(string(entry.stages["1"]), "delivered") {
+		t.Fatal("pending draft marked delivered")
+	}
+	entry.checkpoint([]byte(`{"1":{"text":"approved"}}`))
+	if entry.incomplete || !strings.Contains(string(entry.stages["1"]), "approved") {
+		t.Fatal("could not replace draft with completed stage")
+	}
+}
+
 func TestAssistantStudyReceiptRequiresReadback(t *testing.T) {
 	plan := assistantScheduleChanges{Status: "applied", StudyAnswer: "已准备预览，尚未保存。\n| 试卷 | 已生成预览，待确认 |",
 		Items: []assistantScheduleItem{{Status: "succeeded"}, {Status: "failed"}}}

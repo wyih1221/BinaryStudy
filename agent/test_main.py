@@ -228,6 +228,16 @@ class WriteReviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("interrupted", error.exception.detail["failure"])
         self.assertEqual([], output)
 
+    async def test_interrupted_text_preserves_only_visible_content(self):
+        from main import complete_stream
+        chunk = json.dumps({"choices": [{"delta": {"content": "已写一段", "reasoning_content": "私有"}}]})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, text="data: " + chunk + "\n\n")))
+        with patch("main.httpx.AsyncClient", return_value=client):
+            events = [e async for e in complete_stream("test", [], [], model="test", base_url=TEST_MODEL["baseUrl"])]
+        self.assertEqual(("message", {"content": "已写一段", "interrupted": True, "truncated": True}), events[-1])
+        self.assertNotIn("私有", str(events))
+
     async def test_failed_request_logs_stage_and_time_without_payload(self):
         from main import complete
 
@@ -562,6 +572,7 @@ class PaperRecoveryTest(unittest.TestCase):
                 "needTitle": need_title, "supportsVision": not image_detail,
                 "noteAccess": {"port": 12345, "token": "b" * 64}}
         self.reviews = []
+        self.review_limits = []
         self.events = []
         self.repair_drafts = []
         self.offered = []
@@ -578,6 +589,7 @@ class PaperRecoveryTest(unittest.TestCase):
             if "answer" in json.loads(messages[-1]["content"]):
                 return {"content": '{"verdict":"通过","issues":[]}'}
             self.reviews.append(json.loads(messages[-1]["content"]))
+            self.review_limits.append(kwargs["max_output_tokens"])
             verdict = verdicts.pop(0)
             if isinstance(verdict, Exception):
                 raise verdict
@@ -703,6 +715,48 @@ class PaperRecoveryTest(unittest.TestCase):
                         running = [s["label"] for ev, s in self.events if ev == "process" and s["status"] == "running"]
                         self.assertTrue(any("审查" in label for label in running))
                         self.assertTrue(any("重试" in label for label in running))
+
+    def test_review_checkpoint_keeps_all_five_without_reselection(self):
+        for bad, reason in [({"content": ""}, "未返回正文"), ({"content": "私有", "truncated": True}, "截断")]:
+            result = self.run_case("stream", [self.papers(1)], [bad, bad])
+            self.assertEqual([8192, 16384], self.review_limits)
+            self.assertTrue(result["partial"])
+            self.assertIn(reason, result["message"])
+            self.assertNotIn("paperWrites", result)
+            self.assertNotIn("私有", str(result))
+            self.assertNotIn("_retry", result)
+            for i in range(1, 6):
+                self.assertIn(f"链表训练 {i}", result["message"])
+            saved, = [data for event, data in self.events if event == "checkpoint"]
+            self.assertNotIn("local-test", str(saved))
+            client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+            body = {**TEST_MODEL, "message": self.task, "activity": {}, "completed": saved,
+                    "noteAccess": {"port": 12345, "token": "b" * 64}}
+            with patch("main.complete", return_value={"content": '{"verdict":"通过","issues":[]}'}) as model, \
+                    patch("main.gateway_data") as lookup:
+                event, reply = parse_sse(client.post("/v7/stream", json=body).text)[-1]
+            self.assertEqual("done", event)
+            self.assertEqual(self.reviews[-1]["proposal"]["paperWrites"], reply["paperWrites"])
+            self.assertIn("原题范围", reply["paperScope"])
+            lookup.assert_not_called()
+            model.assert_awaited_once()
+            self.assertEqual([], model.await_args.args[2])
+
+    def test_note_draft_survives_review_timeout_without_write(self):
+        self.task = "新建笔记记录链表的插入"
+        call = tool_call("create_note", title="链表", body="先连接后继节点。", paper="cream")
+        async def stream(*args, **kwargs):
+            yield "message", call
+        body = {**TEST_MODEL, "message": self.task, "activity": {},
+                "noteAccess": {"port": 12345, "token": "b" * 64}}
+        client = TestClient(app, headers={"Authorization": "Bearer local-test"})
+        with patch("main.complete", side_effect=TimeoutError), patch("main.complete_stream", stream):
+            events = parse_sse(client.post("/v7/stream", json=body).text)
+        self.assertEqual("done", events[-1][0])
+        reply = events[-1][1]
+        self.assertNotIn("note", reply)
+        self.assertIn("先连接后继节点。", reply["message"])
+        self.assertTrue(reply["partial"])
 
     def test_review_failures_remain_blocked_and_distinct(self):
         for failures, expected in [
@@ -1021,6 +1075,7 @@ class PaperRecoveryTest(unittest.TestCase):
             result = self.run_case(endpoint, [self.papers(1), query, query], ["证据不足"], empty_query=True)
             self.assertEqual(2, self.lookup_count)
             self.assertNotIn("paperWrites", result)
+            self.assertIn("链表训练 5", result["message"])
 
     def test_same_draft_can_be_verified_after_research(self):
         query = tool_call("query_questions", operation="list", scope="official")
@@ -1049,6 +1104,29 @@ class StreamTest(unittest.TestCase):
             "activity": {"date": "2026-12-15"},
             "noteAccess": {"port": 12345, "token": "a" * 64},
         }
+
+    def test_resume_text_without_tools_or_duplicate_prefix(self):
+        body = {**self.input, "message": "介绍栈", "completed": {"0": {"prefix": "栈的特点"}}}
+        with patch("main.needs_review", return_value=False), \
+                patch("main.complete", return_value={"content": "栈的特点是后进先出。"}) as model:
+            event, reply = parse_sse(self.client.post("/v7/stream", json=body).text)[-1]
+        self.assertEqual("done", event)
+        self.assertEqual("栈的特点是后进先出。", reply["message"])
+        self.assertEqual([], model.await_args.args[2])
+
+    def test_resume_answer_only_rechecks_original(self):
+        async def stream(*args, **kwargs):
+            yield "message", {"content": "栈是后进先出。"}
+        with patch("main.needs_review", return_value=True), patch("main.complete_stream", stream), \
+                patch("main.complete", side_effect=[TimeoutError(), {"content": '{"verdict":"通过","issues":[]}'}]) as model:
+            events = parse_sse(self.client.post("/v7/stream", json=self.input).text)
+            saved, = [data for event, data in events if event == "checkpoint"]
+            self.assertIn("未完成审查", events[-1][1]["message"])
+            body = {**self.input, "completed": saved}
+            event, reply = parse_sse(self.client.post("/v7/stream", json=body).text)[-1]
+        self.assertEqual("done", event)
+        self.assertEqual("栈是后进先出。", reply["message"])
+        self.assertEqual(2, model.await_count)
 
     def test_response_boundaries(self):
         for endpoint in ("run", "stream"):

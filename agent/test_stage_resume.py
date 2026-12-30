@@ -11,6 +11,7 @@ from test_main import TEST_MODEL, parse_sse, tool_call
 
 class StageRecoveryTest(unittest.TestCase):
     def setUp(self):
+        self.review = main.review_write
         self.client = TestClient(main.app, headers={"Authorization": "Bearer local-test"})
         self.body = {**TEST_MODEL, "activity": {"date": "2026-12-15"},
                      "noteAccess": {"port": 12345, "token": "a" * 64},
@@ -40,6 +41,32 @@ class StageRecoveryTest(unittest.TestCase):
         self.assertNotIn("paperWrites", final)
         self.assertIn("exam-2020-01", str(model.call_args.args[1]))
         self.assertFalse(final["partial"])
+
+    def test_pending_paper_stage_only_repeats_review(self):
+        paper = tool_call("plan_practice_papers", operations=[
+            {"operation": "create", "title": "原卷", "questionIds": ["exam-2020-01"]}])
+        with patch("main.review_write", self.review):
+            result, saved, _ = self.stream([{"content": "栈"}, paper, {"content": ""}, {"content": ""}, {"content": "队列"}])
+        self.assertTrue(result["partial"])
+        self.assertNotIn("paperWrites", result)
+        self.assertIn("原卷", result["message"])
+        self.assertIn("review", saved["2"])
+        recovered, _, model = self.stream([{"content": '{"verdict":"通过","issues":[]}'}], completed=saved)
+        self.assertEqual(1, model.await_count)
+        self.assertFalse(recovered["partial"])
+        self.assertEqual("原卷", recovered["paperWrites"][0]["title"])
+
+    def test_interrupted_read_stage_resumes_from_prefix(self):
+        partial = {"content": "栈的特点", "truncated": True, "interrupted": True}
+        task = "一、知识点教学 栈 二、知识点教学 队列 三、复习总结 栈与队列"
+        result, saved, _ = self.stream([partial, HTTPException(502), {"content": "队列"}, {"content": "小结"}],
+                                       message=task)
+        self.assertTrue(result["partial"])
+        self.assertEqual("栈的特点", saved["1"]["prefix"])
+        recovered, _, model = self.stream([{"content": "是后进先出。"}], message=task, completed=saved)
+        self.assertEqual(1, model.await_count)
+        self.assertIn("栈的特点是后进先出。", recovered["message"])
+        self.assertFalse(recovered["partial"])
 
     def test_bounded_timeout_and_refusal(self):
         error = HTTPException(502, {"failure": "read_timeout"})
@@ -72,7 +99,14 @@ class StageRecoveryTest(unittest.TestCase):
         self.assertIn("复查结果格式无效", result["message"])
         self.assertIn("原计划", result["message"])
         self.assertNotIn("工具参数校验失败", result["message"])
-        self.assertEqual({"1", "3"}, set(saved))
+        self.assertTrue(result["partial"])
+        self.assertEqual({"1", "3"}, {k for k, v in saved.items() if "outcome" in v})
+        self.assertEqual("原计划", saved["2"]["answer"])
+        resumed, _, model = self.stream([{"content": '{"verdict":"通过","issues":[]}'}],
+                                        message=task, completed=saved)
+        self.assertEqual(1, model.await_count)
+        self.assertIn("原计划", resumed["message"])
+        self.assertFalse(resumed["partial"])
 
     def test_plan_tools_only_when_authorized(self):
         for token, allowed in [("写入课表", True), ("不要写入课表", False), ("只读，写入课表", False)]:

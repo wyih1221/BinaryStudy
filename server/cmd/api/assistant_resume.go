@@ -67,8 +67,10 @@ func (entry *assistantResume) checkpoint(data []byte) {
 		return
 	}
 	for k, v := range stages {
-		if len(entry.stages) < 10 {
+		if _, exists := entry.stages[k]; exists || len(entry.stages) < 10 {
 			entry.stages[k] = v
+		} else {
+			entry.incomplete = true
 		}
 	}
 }
@@ -101,7 +103,7 @@ func (entry *assistantResume) delivered(plan *assistantScheduleChanges) {
 		}
 		var stage map[string]json.RawMessage
 		if json.Unmarshal(raw, &stage) == nil && stage != nil {
-			if string(stage["delivered"]) == "true" {
+			if stage["review"] != nil || stage["answer"] != nil || stage["prefix"] != nil || string(stage["delivered"]) == "true" {
 				continue
 			}
 			var papers []json.RawMessage

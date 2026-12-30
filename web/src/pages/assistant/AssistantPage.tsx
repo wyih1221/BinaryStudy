@@ -448,10 +448,11 @@ export function AssistantPage() {
     processEntries: ProcessEntry[]
     retryOptions?: SendOptions
   } | null>(null)
-  const [partialTurn, setPartialTurn] = useState<{ id: number; text: string; options: SendOptions }>()
+  const [partialTurn, setPartialTurn] = useState<{ id: number; text: string; options: SendOptions; label: string }>()
   const [failedTurn, setFailedTurn] = useState<{
     conversationId: string | null
     userText: string
+    reply?: string
     error: string
     options?: SendOptions
   } | null>(null)
@@ -1043,7 +1044,10 @@ export function AssistantPage() {
             const device = allowDevice && useAuth.getState().user?.id === owner
             const automatic = device && automaticTurn && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
-              setPartialTurn(turn.resumable ? { id: lastMsg.id, text: raw, options: retryOptions } : undefined)
+              setPartialTurn(turn.resumable ? {
+                id: lastMsg.id, text: raw, options: retryOptions,
+                label: turn.resumeKind === 'review' ? '重新审查原稿' : turn.resumeKind === 'continue' ? '继续生成' : '继续未完成阶段',
+              } : undefined)
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
               }
@@ -1182,15 +1186,16 @@ export function AssistantPage() {
 
       if (streamError) {
         const recovered = await recoverConversation(id)
+        if (useAuth.getState().user?.id !== owner) return
         if (recovered?.messages.at(-1)?.turnId === turnId) return
         if (/上下文|转为?附件|预算/.test(streamError)) {
           if (useAuth.getState().user?.id === owner && (options?.editingId != null || overrideText === undefined || options?.restoreInputOnAbort)) {
             setBudgetDraft({ key: composerDraftKey(owner, id), reason: streamError, text: input,
               references: activeReferences, images: activeImages, editingId: options?.editingId })
           }
-          return
+          if (!streamReplyRef.current.trim()) return
         }
-        setFailedTurn({ conversationId: id, userText: raw, error: streamError, options: retryOptions })
+        setFailedTurn({ conversationId: id, userText: raw, reply: streamReplyRef.current, error: streamError, options: retryOptions })
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') {
@@ -1207,7 +1212,8 @@ export function AssistantPage() {
           writeInflight(null)
         } else {
           const reason = failure instanceof Error ? failure.message : '连接中断'
-          setFailedTurn({ conversationId: id, userText: raw, error: reason + '。重试前将核对本轮回执。', options: retryOptions })
+          setFailedTurn({ conversationId: id, userText: raw, reply: streamReplyRef.current,
+            error: reason + '。重试前将核对本轮回执。', options: retryOptions })
         }
       } else {
         const errMsg = failure instanceof Error ? failure.message : '发送失败，请重试'
@@ -2245,7 +2251,7 @@ export function AssistantPage() {
                             {isLatest && item.role === 'assistant' && partialTurn?.id === item.id && (
                               <button type="button" className="bh-btn bh-btn-ghost" disabled={!!pending}
                                 onClick={() => void send(partialTurn.text, { ...partialTurn.options, restoreInputOnAbort: false })}>
-                                继续未完成阶段
+                                {partialTurn.label}
                               </button>
                             )}
                             {item.role === 'assistant' && formatMessageTime(item.createdAt) && (
@@ -2346,6 +2352,12 @@ export function AssistantPage() {
                         <div className={styles.messageRow} data-role="assistant" data-latest="true">
                           <div className={styles.bubbleContent}>
                             <AssistantAvatarHeader name={name} />
+                            {failedTurn.reply && (
+                              <>
+                                <strong>已接收部分正文，尚未核实</strong>
+                                <MarkdownReply content={failedTurn.reply} />
+                              </>
+                            )}
                             <ErrorReplyCard
                               message={failedTurn.error}
                               disabled={!!pending}

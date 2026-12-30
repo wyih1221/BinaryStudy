@@ -930,8 +930,18 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 				if reply.Partial && !entry.incomplete && prep.turnID != "" && prep.grant != nil && prep.grant.receiptSummary() == "" {
 					messages := data["messages"].([]assistantMessage)
 					entry.delivered(messages[len(messages)-1].ScheduleChanges)
-					resumes.put(keyID, entry)
 					data["resumable"] = true
+					if raw := entry.stages["0"]; raw != nil {
+						var draft map[string]json.RawMessage
+						if json.Unmarshal(raw, &draft) == nil {
+							if draft["prefix"] != nil {
+								data["resumeKind"] = "continue"
+							} else if draft["review"] != nil || draft["answer"] != nil {
+								data["resumeKind"] = "review"
+							}
+						}
+					}
+					resumes.put(keyID, entry)
 				}
 				encoded, err := json.Marshal(data)
 				if err != nil {
