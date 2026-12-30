@@ -75,6 +75,27 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
             flags = [finished async for event in response.body_iterator if "event: delta" in event]
         self.assertEqual([False], flags)
 
+    async def test_live_answer_with_tools_and_split_tags(self):
+        from types import SimpleNamespace
+        finished = False
+
+        async def stream(key, messages, tools, **kwargs):
+            nonlocal finished
+            self.assertTrue(tools)
+            parts = ["[[TI", "TLE: 数据结构]]\n", "栈和", "队列", "不同。\n[", "[SUG", "GESTIONS: 举例]]"]
+            for part in parts:
+                yield "delta", part
+            finished = True
+            yield "message", {"content": "".join(parts)}
+
+        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"))
+        with patch("main.complete_stream", stream):
+            response = await main.run_stream(self.body("栈和队列有什么区别", needTitle=True), request, "Bearer test")
+            parts = [(finished, json.loads(event.split("data: ")[1])["content"])
+                     async for event in response.body_iterator if "event: delta" in event]
+        self.assertFalse(parts[0][0])
+        self.assertEqual("栈和队列不同。", "".join(text for _, text in parts))
+
     async def test_evidence_and_public_warning(self):
         state = await self.state("详细分析刚才的班级、抽签和笔记")
         for i, (name, data) in enumerate([

@@ -140,6 +140,27 @@ def extract_title_tag(text: str) -> tuple[str | None, str]:
 _SUGGESTIONS_TAG_RE = re.compile(r"\s*\[\[SUGGESTIONS\s*[:：]\s*([^\n\]]+)\]\]\s*$", re.IGNORECASE)
 
 
+def visible_delta(pending: str, at_title: bool) -> tuple[str, str]:
+    if at_title:
+        prefix = pending.lstrip().upper()
+        if "[[TITLE".startswith(prefix) or prefix.startswith("[[TITLE"):
+            title, body = extract_title_tag(pending)
+            if not title:
+                return "", pending
+            pending = body
+    # Hold the possible suggestions footer, including its preceding whitespace.
+    footer = re.search(r"\[\[SUGGESTIONS", pending, re.I)
+    start = footer.start() if footer else -1
+    if start < 0:
+        start = len(pending)
+        for i in range(max(0, start - len("[[SUGGESTIONS")), start):
+            if pending[i] == "[" and "[[SUGGESTIONS".startswith(pending[i:].upper()):
+                start = i
+                break
+    visible = pending[:start].rstrip()
+    return visible, pending[len(visible):]
+
+
 def extract_suggestions_tag(text: str) -> tuple[list[str], str]:
     match = _SUGGESTIONS_TAG_RE.search(text)
     if not match:
@@ -4210,8 +4231,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 )
                 message = None
                 chunks = []
-                live = (not tools and not required and not review and not can_delegate_turn
-                        and state.get("compact_active") and not json_only)
+                live = is_v7 and not (required or review or can_delegate_turn or json_only or state.get("study_paper"))
+                pending = sent = ""
                 async for kind, payload in complete_stream(
                     state["api_key"],
                     round_messages,
@@ -4228,7 +4249,14 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     # A provider may emit a preamble before deciding to use a tool.
                     if kind == "delta":
                         if live:
-                            yield sse_event("delta", {"content": payload})
+                            pending += payload
+                            # One chunk of lookahead suppresses short tool preambles.
+                            if tools and not sent and pending == payload:
+                                continue
+                            piece, pending = visible_delta(pending, body.need_title and not sent)
+                            if piece:
+                                sent += piece
+                                yield sse_event("delta", {"content": piece})
                         else:
                             chunks.append(payload)
                     elif kind == "status" and not drafting:
@@ -4238,6 +4266,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
                 calls = checked_calls(message) if is_v7 else message.get("tool_calls") or []
+                if calls and sent:
+                    yield sse_event("delta", {"reset": True})
                 if drafting:
                     planned = any(c["function"]["name"] == "plan_practice_papers" for c in calls)
                     label = "已生成组卷草案" if planned else "尚未生成完整组卷草案"
@@ -4250,8 +4280,11 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     calls = []
                 if message.get("truncated") and not required:
                     partial = json_answer("") if json_only else truncated_text(message)
-                    if not live:
-                        yield sse_event("delta", {"content": partial})
+                    if not partial.startswith(sent):
+                        yield sse_event("delta", {"reset": True})
+                        sent = ""
+                    if partial != sent:
+                        yield sse_event("delta", {"content": partial[len(sent):]})
                     yield final_event({**update_summary, "message": partial})
                     return
                 if not calls:
@@ -4304,7 +4337,13 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                                 elif ev_kind == "fallback":
                                     content = ev_val
                                     yield sse_event("delta", {"content": ev_val})
-                        elif not live:
+                        elif live:
+                            if not content.startswith(sent):
+                                yield sse_event("delta", {"reset": True})
+                                sent = ""
+                            if content != sent:
+                                yield sse_event("delta", {"content": content[len(sent):]})
+                        else:
                             for piece in chunks if "".join(chunks) == content else [content]:
                                 yield sse_event("delta", {"content": piece})
                     if json_only:

@@ -128,6 +128,7 @@ export interface StreamCallbacks {
   onProcess?: (step: Omit<PersistedProcessStep, 'status'> & { label: string; status: PersistedProcessStep['status'] | 'running' }) => void
   onStatus?: (text: string, tool?: string) => void
   onDelta?: (chunk: string) => void
+  onResetReply?: () => void
   onDone: (turn: Transcript) => void
   onError: (message: string) => void
 }
@@ -455,6 +456,8 @@ export async function streamConversationMessage(
           kind: parsed.kind, tool: parsed.tool, label: parsed.label, status: parsed.status,
           durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : undefined,
         })
+      } else if (eventName === 'delta' && parsed.reset === true) {
+        callbacks.onResetReply?.()
       } else if (eventName === 'delta' && typeof parsed.content === 'string') {
         callbacks.onDelta?.(parsed.content)
       } else if (eventName === 'error') {

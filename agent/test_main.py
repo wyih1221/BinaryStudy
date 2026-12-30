@@ -2249,6 +2249,23 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("今日学习总结", done["title"])
         self.assertEqual("今天完成了 3 道题。", done["message"])
 
+    def test_stream_clears_live_preamble_before_tool_status(self):
+        async def stream(*args, **kwargs):
+            if any(m["role"] == "tool" for m in args[1]):
+                yield "delta", "今天完成了"
+                yield "delta", "三道题。"
+                yield "message", {"content": "今天完成了三道题。"}
+            else:
+                yield "delta", "我先"
+                yield "delta", "查一下记录。"
+                yield "message", tool_call("today_activity")
+
+        with patch("main.complete_stream", stream), patch("main.note_data", return_value={"practiceCount": 3}):
+            events = parse_sse(self.client.post("/v7/stream", json={**self.input, "message": "总结一下我今天的学习"}).text)
+        reset = events.index(("delta", {"reset": True}))
+        self.assertEqual("status", events[reset + 1][0])
+        self.assertEqual("今天完成了三道题。", "".join(e["content"] for k, e in events[reset+1:] if k == "delta"))
+
     def test_stream_records_interleaved_process_steps(self):
         async def step1(*_args, **_kwargs):
             yield ("reasoning", "先查询今天的学习记录。")

@@ -940,6 +940,11 @@ export function AssistantPage() {
               setStreamProcessEntries(finished)
             }
           },
+          onResetReply() {
+            streamReplyRef.current = ''
+            setStreamReply('')
+            setStreamProcessExpanded(true)
+          },
           onDelta(chunk) {
             const firstDelta = !streamReplyRef.current
             if (firstDelta) {
