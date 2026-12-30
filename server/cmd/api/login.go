@@ -24,10 +24,14 @@ type sessionClaims struct {
 }
 
 func issueToken(id int64, now time.Time, secret []byte, version int64) (string, error) {
+	lifetime := 7 * 24 * time.Hour
+	if localSessions {
+		lifetime = 30 * 24 * time.Hour
+	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, sessionClaims{Version: version, RegisteredClaims: jwt.RegisteredClaims{
 		Subject:   strconv.FormatInt(id, 10),
 		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(7 * 24 * time.Hour)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(lifetime)),
 	}}).SignedString(secret)
 }
 
@@ -103,6 +107,15 @@ func authenticate(c *gin.Context, secret []byte) (int64, int64, bool) {
 	id, idErr := strconv.ParseInt(claims.Subject, 10, 64)
 	valid := err == nil && idErr == nil && id > 0 && claims.Version >= 0
 	if valid {
+		if localSessions {
+			renewed, err := issueToken(id, time.Now().UTC(), secret, claims.Version)
+			if err != nil {
+				_ = c.Error(err)
+				return 0, 0, false
+			}
+			c.Header("Cache-Control", "no-store")
+			c.Header("X-BinaryStudy-Session", renewed)
+		}
 		if event := assistantAuditFromContext(c.Request.Context()); event != nil {
 			event.ActorID = id
 		}

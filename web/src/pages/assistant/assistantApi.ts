@@ -1,5 +1,5 @@
 import { ApiError, request, USE_MOCK, type ApiEnvelope } from '../../api/http'
-import { getToken } from '../../lib/token'
+import { getRequestToken, renewSession } from '../../lib/token'
 import type { AssistantThinkingEffort } from '../../stores/assistant'
 
 export interface Conversation {
@@ -383,7 +383,7 @@ export async function streamConversationMessage(
     return
   }
 
-  const token = getToken()
+  const token = getRequestToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (payload.turnId) headers['X-Assistant-Turn'] = payload.turnId
   if (token) headers.Authorization = `Bearer ${token}`
@@ -409,6 +409,7 @@ export async function streamConversationMessage(
     return
   }
 
+  if (import.meta.env.DEV) renewSession(token, res)
   const reader = res.body?.getReader()
   if (!reader) {
     callbacks.onError('浏览器不支持流式读取响应')

@@ -113,7 +113,7 @@ func launch(g *gateway, agent bool, dir, revision string) error {
 			}
 		}()
 		// Skip optimization of the edited package only. Dependencies stay cached.
-		build := exec.Command("go", "build", "-buildvcs=false", "-gcflags=-N -l", "-ldflags=-s -w", "-o", binary, "./cmd/api")
+		build := exec.Command("go", "build", "-tags=binarystudy_local", "-buildvcs=false", "-gcflags=-N -l", "-ldflags=-s -w", "-o", binary, "./cmd/api")
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
 		if err := build.Run(); err != nil {
 			return fmt.Errorf("build: %w", err)

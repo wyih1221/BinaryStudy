@@ -6,6 +6,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export { useAuth } from './src/stores/auth'
+      export { getRequestToken, getToken, renewSession, setToken } from './src/lib/token'
       export { loadPractice, loadPracticeSnapshot, summarize, usePracticeStore } from './src/stores/practice'
     `,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
@@ -15,11 +16,12 @@ const bundle = await build({
   format: 'esm',
   platform: 'browser',
   define: {
+    'import.meta.env.DEV': 'true',
     'import.meta.env.VITE_USE_MOCK': '"false"',
     'import.meta.env.VITE_API_BASE': '""',
   },
 })
-const { useAuth, usePracticeStore, loadPractice, loadPracticeSnapshot, summarize } =
+const { useAuth, usePracticeStore, loadPractice, loadPracticeSnapshot, summarize, getRequestToken, getToken, renewSession, setToken } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 
 const questions = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
@@ -63,4 +65,25 @@ assert.deepEqual(usePracticeStore.getState().answers, {})
 globalThis.fetch = async () => reply({ ...snapshot, answers: { a: answers.a } })
 await loadPracticeSnapshot()
 assert.deepEqual(usePracticeStore.getState().answers, { a: answers.a })
+const storage = new Map()
+globalThis.localStorage = {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key),
+}
+const renewal = value => new Response(null, { headers: { 'X-BinaryStudy-Session': value } })
+setToken('second')
+renewSession('second', renewal('renewed'))
+renewSession('second', renewal('stale'))
+assert.equal(getRequestToken(), 'renewed')
+renewSession('renewed', renewal('later'))
+assert.equal(getToken(), useAuth.getState().token)
+assert.equal(getRequestToken(), 'later')
+assert.deepEqual(usePracticeStore.getState().answers, { a: answers.a })
+useAuth.getState().logout()
+renewSession('later', renewal('late-response'))
+assert.equal(getRequestToken(), null)
+setToken('another-user')
+renewSession('later', renewal('late-response'))
+assert.equal(getToken(), 'another-user')
 console.log('Practice state ordering, account isolation and ungraded statistics passed')

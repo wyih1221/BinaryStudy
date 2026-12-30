@@ -18,7 +18,7 @@ func TestRegistrationHashWorksForLogin(t *testing.T) {
 
 func TestCurrentUserRejectsInvalidTokens(t *testing.T) {
 	secret := []byte("test-only-secret-for-checking-tokens")
-	expired, err := issueToken(1, time.Now().Add(-8*24*time.Hour), secret, 0)
+	expired, err := issueToken(1, time.Now().Add(-31*24*time.Hour), secret, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

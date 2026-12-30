@@ -1,4 +1,4 @@
-import { getToken, USE_MOCK } from '../lib/token'
+import { getRequestToken, renewSession, USE_MOCK } from '../lib/token'
 import { MockError, mockRequest } from './mockRouter'
 
 /** 是否走内置 mock。默认走 mock，接入后端时设置 VITE_USE_MOCK=false */
@@ -28,7 +28,7 @@ export async function request<T>(
   body?: unknown,
   options?: { signal?: AbortSignal },
 ): Promise<T> {
-  const token = getToken()
+  const token = getRequestToken()
 
   if (USE_MOCK) {
     try {
@@ -55,7 +55,9 @@ export async function request<T>(
     throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
   }
 
-  return readEnvelope<T>(res)
+  const data = await readEnvelope<T>(res)
+  if (import.meta.env.DEV) renewSession(token, res)
+  return data
 }
 
 async function readEnvelope<T>(res: Response): Promise<T> {
@@ -76,7 +78,7 @@ async function readEnvelope<T>(res: Response): Promise<T> {
 /** 上传文件（目前只有笔记照片用） */
 export async function upload<T>(path: string, form: FormData): Promise<T> {
   if (USE_MOCK) throw new ApiError(50000, '本地示例模式不能上传照片，请连接后端')
-  const token = getToken()
+  const token = getRequestToken()
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
   let res: Response
@@ -85,5 +87,7 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
   } catch {
     throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
   }
-  return readEnvelope<T>(res)
+  const data = await readEnvelope<T>(res)
+  if (import.meta.env.DEV) renewSession(token, res)
+  return data
 }
