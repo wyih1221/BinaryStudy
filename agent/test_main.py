@@ -1068,7 +1068,7 @@ class StreamTest(unittest.TestCase):
             for content in ("非 JSON", '{"a":1}'):
                 parsed = json.loads(ask("仅返回JSON，描述队列", {"content": content})["message"])
                 self.assertIn("error" if content == "非 JSON" else "a", parsed)
-            truncated = ask("仅返回JSON，描述队列", {"content": '{"a":', "truncated": True})
+            truncated = ask("仅返回JSON，描述队列", *[{"content": '{"a":', "truncated": True}] * 3)
             self.assertIn("error", json.loads(truncated["message"]))
             draft = tool_call("plan_notes", scope="draft", action="create", title="栈", body="后进先出")
             self.assertNotIn("notePlan", ask("按当前要求创建笔记", {"content": "我会整理"}, draft))
@@ -1127,6 +1127,89 @@ class StreamTest(unittest.TestCase):
             return [e async for e in main.delegate_output_stream(model, "test", "完整原稿")]
         with patch("main.complete_stream", editor):
             self.assertEqual([("fallback", "完整原稿")], asyncio.run(run()))
+
+    def test_continuation_preserves_prefix_and_never_replays_tools(self):
+        first = {"content": "队列遵循先进先出", "truncated": True}
+
+        async def stream(*args, **kwargs):
+            yield "delta", first["content"]
+            yield "message", first
+
+        for route in ("run", "stream"):
+            tail = {"content": "先进先出，栈相反。"}
+            with patch("main.complete", side_effect=[first, tail] if route == "run" else [tail]) as model, \
+                    patch("main.complete_stream", stream):
+                response = self.client.post("/v7/" + route, json=self.input)
+            if route == "stream":
+                events = parse_sse(response.text)
+                result = events[-1][1]
+                self.assertEqual(result["message"], "".join(e["content"] for k, e in events if k == "delta"))
+            else:
+                result = response.json()
+            self.assertEqual("队列遵循先进先出，栈相反。", result["message"])
+            self.assertEqual([], model.call_args.args[2])
+            self.assertEqual(32768, model.call_args.kwargs["max_output_tokens"])
+            self.assertEqual("low", model.call_args.kwargs["thinking_effort"])
+
+    def test_empty_retry_and_budget_exhaustion(self):
+        empty = {"content": "", "truncated": True}
+        with patch("main.complete", side_effect=[empty, {"content": "恢复正文"}]):
+            self.assertEqual("恢复正文", self.client.post("/v7/run", json=self.input).json()["message"])
+        with patch("main.complete", return_value=empty) as model:
+            answer = self.client.post("/v7/run", json=self.input).json()
+            self.assertIn("上限", answer["message"])
+            self.assertEqual(3, model.await_count)
+        with patch("main.complete", side_effect=[{"content": "已给出部分", "truncated": True}, HTTPException(502)]):
+            self.assertIn("已给出部分", self.client.post("/v7/run", json=self.input).json()["message"])
+
+    def test_stage_boundaries_and_read_only_permissions(self):
+        import main
+        task = ("一、学习情况诊断\n1. 查询30天。\n二、错题专项分析\n选10道错题。\n"
+                "三、创建个性化专项练习\n创建一份练习，共20道题。\n四、智能组卷\n创建一套试卷，限时180分钟。\n"
+                "五、制定学习计划\n未来7天，每天3小时。\n六、知识点教学\n出3道题。\n七、执行与结果要求\n不要改记录。")
+        body = main.RunInput(**{**self.input, "message": task, "readOnly": True, "maxOutputTokens": 8192})
+        stages = main.study_stages(body)
+        self.assertEqual(6, len(stages))
+        self.assertEqual(20, main.paper_quantities(stages[2][2])[2])
+        self.assertNotIn("3小时", stages[3][2])
+        self.assertEqual(8192, body.max_output_tokens)
+        self.assertEqual([], main.study_stages(body.model_copy(update={"message": "一、学习计划\n二、复习安排"})))
+        with patch("main.complete", return_value={"content": "本阶段正文"}) as model:
+            result = self.client.post("/v7/run", json=body.model_dump(by_alias=True)).json()
+        self.assertNotIn("paperWrites", result)
+        for call in model.call_args_list:
+            self.assertTrue({t["function"]["name"] for t in call.args[2]} <= main.READ_ONLY_BATCH_TOOLS)
+
+    def test_partial_call_restarts_without_executing_fragments(self):
+        partial = {"truncated": True, "content": ""}
+        lookup = tool_call("today_activity")
+        with patch("main.complete", side_effect=[partial, lookup, {"content": "查询结束"}]) as model:
+            result = self.client.post("/v7/run", json={**self.input, "message": "今天学习情况"}).json()
+        self.assertIn("查询结束", result["message"])
+        self.assertEqual(3, model.await_count)
+        self.assertEqual(1, sum(m["role"] == "tool" for m in model.call_args.args[1]))
+
+    def test_separate_stages_retain_progress_and_limit_writes(self):
+        task = ("一、学习情况诊断 1. 查看学习情况。 二、错题专项分析 1. 复盘。 "
+                "三、创建个性化专项练习 创建一份练习，共1道题。 四、智能组卷 创建一套试卷，共1道题。不得重复。 "
+                "五、制定学习计划 给出计划。 六、知识点教学 出3道题。 七、执行与结果要求 不得删除。请用表格汇总。")
+        def paper(title, qid="exam-2020-01"):
+            return tool_call("plan_practice_papers", operations=[
+                {"operation": "create", "title": title, "questionIds": [qid]}])
+        for route in ("run", "stream"):
+            replies = [{"content": "诊断正文"}, HTTPException(502), paper("专项练习"), paper("模拟试卷"),
+                       paper("模拟试卷", "exam-2020-02"), {"content": "复习安排"},
+                       {"content": '{"verdict":"通过","issues":[]}'}, {"content": "教学正文"}]
+            with patch("main.complete", side_effect=replies) as model:
+                response = self.client.post("/v7/" + route, json={**self.input, "message": task})
+            result = response.json() if route == "run" else parse_sse(response.text)[-1][1]
+            self.assertEqual("已拆解 6 项任务", result["processSteps"][0]["label"])
+            self.assertEqual(["专项练习", "模拟试卷"], [p["title"] for p in result["paperWrites"]])
+            self.assertEqual(["exam-2020-02"], result["paperWrites"][1]["questionIds"])
+            for expected in ("诊断正文", "失败", "| 错题专项分析 | 未完成 |", "复习安排", "教学正文"):
+                self.assertIn(expected, result["message"])
+            self.assertIn("诊断正文", str(model.call_args_list[2].args[1]))
+            self.assertNotIn("plan_practice_papers", [t["function"]["name"] for t in model.call_args.args[2]])
 
     def test_truncated_normal_answer_is_marked_on_both_routes(self):
         reply = {"content": "[[TITLE: 测试]]\n未完[[SUGGESTIONS: 追问", "truncated": True}

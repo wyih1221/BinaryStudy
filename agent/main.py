@@ -367,6 +367,9 @@ class ReferenceItem(BaseModel):
         return self
 
 
+DEFAULT_MAX_OUTPUT = 32768
+
+
 class OutputModel(BaseModel):
     model: str = Field(min_length=1, max_length=120, pattern=r"\S")
     base_url: str = Field(alias="baseUrl", min_length=1, max_length=255, pattern=r"^https?://")
@@ -393,7 +396,7 @@ class RunInput(BaseModel):
     supports_thinking: bool = Field(default=True, alias="supportsThinking")
     supports_vision: bool = Field(default=True, alias="supportsVision")
     context_window: int = Field(default=0, ge=4096, le=2000000, alias="contextWindow")
-    max_output_tokens: int = Field(default=8192, ge=512, le=131072, alias="maxOutputTokens")
+    max_output_tokens: int = Field(default=DEFAULT_MAX_OUTPUT, ge=512, le=131072, alias="maxOutputTokens")
     deep_thinking: bool = Field(default=False, alias="deepThinking")
     output_model: OutputModel | None = Field(default=None, alias="outputModel")
     references: list[ReferenceItem] = Field(default_factory=list, max_length=10)
@@ -872,6 +875,7 @@ class RunState(TypedDict, total=False):
     rounds: "ToolRounds"
     deadline: float
     paper_profile: dict
+    excluded_questions: set[str]
     recovery: dict
     redirect: str | None
     replans: list[dict]
@@ -1087,7 +1091,7 @@ async def complete(
     base_url=None,
     thinking_effort=None,
     supports_thinking=True,
-    max_output_tokens=8192,
+    max_output_tokens=DEFAULT_MAX_OUTPUT,
     review_id=None,
 ):
     if not model or not base_url:
@@ -1740,7 +1744,7 @@ async def complete_stream(
     base_url=None,
     thinking_effort=None,
     supports_thinking=True,
-    max_output_tokens=8192,
+    max_output_tokens=DEFAULT_MAX_OUTPUT,
 ):
     if not model or not base_url:
         raise HTTPException(422, "Missing model configuration")
@@ -1822,6 +1826,8 @@ async def complete_stream(
     assembled: dict = {"content": "".join(content_parts)}
     if truncated:
         assembled["truncated"] = True
+        if tool_calls_by_index:
+            assembled["content"] = ""
     if tool_calls_by_index and not truncated:
         assembled["tool_calls"] = [tool_calls_by_index[i] for i in sorted(tool_calls_by_index)]
     yield ("message", assembled)
@@ -2237,10 +2243,85 @@ def write_reason(problem: WriteReview | str) -> str:
 TRUNCATION_NOTICE = "\n\n回复达到输出上限，内容不完整。"
 
 
+async def recover_output(state, messages, tools, force, message):
+    """Retry generation only. Never replay tools or splice partial arguments."""
+    body = state.get("write_input")
+    structured = body and strict_json(body.message)
+    rounds = state.get("rounds")
+    limit = state["max_output_tokens"]
+    for _ in range(2):
+        prefix = _TITLE_TAG_RE.sub("", message.get("content") or "")
+        prefix = re.split(r"\s*\[\[(?:TITLE|SUGGESTIONS)\b", prefix, flags=re.I)[0]
+        resume = bool(prefix.strip()) and not (message.get("tool_calls") or structured or force)
+        if resume:
+            retry_tools = []
+            instruction = "仅从上一段末尾接着写正文，不重述已有内容，不执行操作，不添加标题标签。"
+        else:
+            retry_tools = tools if not has_action(state) else [t for t in tools if t["function"]["name"] in READ_ONLY_BATCH_TOOLS]
+            instruction = "上次输出被截断。简短推理，重新给出完整结果。需要工具时只生成一个完整调用，不重复已执行的操作。"
+        retry = list(messages)
+        if resume:
+            retry.append({"role": "assistant", "content": prefix[-2048:]})
+        retry.append({"role": "user", "content": instruction})
+        if estimated_tokens(retry) + estimated_tokens(retry_tools) + limit + 128 > state["context_window"]:
+            break
+        remaining = state["deadline"] - time.monotonic() - 2
+        if remaining < 3:
+            break
+        try:
+            if rounds:
+                rounds.tokens_left -= max(0, limit - estimated_tokens(message))
+                await rounds.before_model(state, retry, retry_tools)
+            response = await asyncio.wait_for(complete(
+                state["api_key"], retry, retry_tools, force=force, model=state["model"], base_url=state["base_url"],
+                supports_thinking=state["supports_thinking"], thinking_effort="low",
+                has_images=bool(state.get("has_images") or state.get("tool_images")), max_output_tokens=limit), remaining)
+        except ContextLimit as exc:
+            if "用户停止" in str(exc):
+                raise
+            break
+        except (TimeoutError, HTTPException):
+            break
+        if rounds:
+            rounds.tokens_left -= estimated_tokens(response)
+        if response.get("tool_calls"):
+            allowed = {t["function"]["name"] for t in retry_tools}
+            if not allowed:
+                break
+            try:
+                calls = checked_calls(response) if not response.get("truncated") else []
+            except HTTPException:
+                calls = []
+            if calls and all(c["function"]["name"] in allowed for c in calls):
+                return response
+            continue
+        part = response.get("content") or ""
+        if not part.strip():
+            if response.get("truncated"):
+                continue
+            break
+        if resume:
+            part = _TITLE_TAG_RE.sub("", part)
+            if part.startswith(prefix):
+                part = part[len(prefix):]
+            else:
+                overlap = next((n for n in range(min(len(prefix), len(part), 512), 3, -1)
+                                if prefix.endswith(part[:n])), 0)
+                part = part[overlap:]
+            if not part.strip():
+                break
+            response = {**response, "content": prefix + part}
+        message = response
+        if not message.get("truncated"):
+            return message
+    return message
+
+
 def truncated_text(message: dict) -> str:
     text = message.get("content") or ""
     text = _TITLE_TAG_RE.sub("", text)
-    return re.sub(r"\s*\[\[(?:TITLE|SUGGESTIONS)\b.*\Z", "", text, flags=re.I | re.S).rstrip() + TRUNCATION_NOTICE
+    text = re.sub(r"\s*\[\[(?:TITLE|SUGGESTIONS)\b.*\Z", "", text, flags=re.I | re.S).rstrip()
+    return text + TRUNCATION_NOTICE if text else "回复达到输出上限，未取得完整正文或工具参数。请分段重试。"
 
 
 async def add_paper_study_answer(state: RunState, result: dict, papers: list[dict]):
@@ -2278,8 +2359,13 @@ async def add_paper_study_answer(state: RunState, result: dict, papers: list[dic
             max_output_tokens=output), remaining)
     except (TimeoutError, HTTPException):
         return
+    if reply.get("truncated"):
+        reply = await recover_output(state, messages, [], None, reply)
+        if reply.get("truncated"):
+            result["message"] += "\n\n" + truncated_text(reply)
+            return
     text = reply.get("content")
-    if not isinstance(text, str) or not text.strip() or reply.get("truncated") or reply.get("tool_calls"):
+    if not isinstance(text, str) or not text.strip() or reply.get("tool_calls"):
         return
     if papers:
         review_state = {**state, "study_verified": False,
@@ -2499,6 +2585,12 @@ def paper_checks(state: RunState, papers: list[dict]) -> str | None:
         return f"应提交 {count} 套完整试卷。"
     if specific and max(specific) > len(papers):
         return f"缺少第{max(specific)}套试卷。"
+    if state.get("excluded_questions"):
+        seen = state["excluded_questions"].copy()
+        for paper in papers:
+            if seen.intersection(paper["questionIds"]):
+                return "与前序练习存在重复题，请更换重合的题目。"
+            seen.update(paper["questionIds"])
     actual = [p.get("randomCount") or len(p["questionIds"]) for p in papers]
     for i, size in enumerate(actual, 1):
         if expected := specific.get(i, each):
@@ -2603,7 +2695,7 @@ def missing_step(state: RunState, message: dict, steps: int) -> dict:
             and not re.search(r"exam-|https?://|[{}<>]|已(?:保存|成功|创建|完成|提交|生成)|密码|密钥|令牌", content, re.I)):
         return stop_write(content, [])
     if message.get("truncated"):
-        reason = "模型输出达到长度上限"
+        return {**replan(state, steps, "模型输出达到长度上限"), "thinking_effort": "low"}
     elif target in READ_ONLY_BATCH_TOOLS:
         reason = "模型未调用必要的查询工具"
     else:
@@ -3274,16 +3366,18 @@ async def act(state: RunState):
         base_url=state.get("base_url"),
         thinking_effort=state.get("thinking_effort"),
         supports_thinking=bool(state.get("supports_thinking", True)),
-        max_output_tokens=int(state.get("max_output_tokens", 8192)),
+        max_output_tokens=int(state.get("max_output_tokens", DEFAULT_MAX_OUTPUT)),
     )
     if rounds:
         rounds.tokens_left -= estimated_tokens(message)
+    if message.get("truncated") and not required_step(state):
+        message = await recover_output(state, messages, tools, force, message)
     message = continue_file_read(state, message, tools)
     calls = checked_calls(message) if "write_input" in state else message.get("tool_calls") or []
     if message.get("truncated"):
         if required_step(state):
             return missing_step(state, message, steps)
-        return {"result": {"message": truncated_text(message)}}
+        return {"result": text_result(state, truncated_text(message))}
     if calls and not tools:
         return {"result": {"message": "工具调用轮次已用完，请缩小查询范围后重试。"}}
     if not calls:
@@ -3884,6 +3978,133 @@ async def quick_reply(body, access, coach):
             return {"message": "当前会话没有已保存且可打开的笔记。"}
 
 
+# Only explicit peer headings start a stage. Numeric subquestions stay with their parent.
+STUDY_HEADING = re.compile(
+    r"(?:^|\s)(?:#{1,4}\s*)?(?:\*\*)?(?:[一二三四五六七八九十]+|[1-9]\d?)[、.．]\s*"
+    r"(?P<title>(?:学习|学情|错题|知识点|创建|制定|智能|专项|模拟|个性化|复习|执行|结果|任务|阶段)"
+    r"[\u4e00-\u9fff]{1,18})(?=\s|[：:*]|$)")
+
+
+def study_stages(body):
+    if body.test or strict_json(body.message) or body.draft:
+        return []
+    matches = list(STUDY_HEADING.finditer(body.message))
+    if not 3 <= len(matches) <= 10:
+        return []
+    stages = []
+    for i, match in enumerate(matches):
+        title = match["title"]
+        if re.search(r"要求|约束|说明", title):
+            continue
+        if re.search("练习|组卷|试卷|模拟卷", title) and not re.search("分析|讲解|回顾", title):
+            kind = "paper"
+        elif re.search("诊断|分析|教学|复习|计划|评估|讲解|总结|回顾|检测", title):
+            kind = "read"
+        else:
+            return []
+        section = body.message[match.start():matches[i+1].start() if i+1 < len(matches) else None].strip()
+        stages.append((kind, title, section))
+    if len(stages) < 3 or re.search(r"写入课表|加入课表|加入日程|保存笔记|创建笔记|新建笔记", body.message):
+        return []
+    return stages
+
+
+async def staged_study(state, body, stages):
+    """Share the turn budget and completed evidence, isolating each generation."""
+    progress = [phase("plan", f"已拆解 {len(stages)} 项任务")]
+    yield "process", progress[0]
+    answers, papers, summary = [], [], []
+    distinct = re.search(r"不(?:得|能|允许|要)[^。；\n]{0,32}(?:重复|重合)|去重", body.message)
+    can_create = not (body.read_only or paper_inquiry(body.message) or
+                      re.search(r"仅咨询|只读|仅分析|不要(?:实际)?创建|禁止创建|暂不创建|无需创建|只给方案", body.message))
+    for index, (kind, title, section) in enumerate(stages, 1):
+        started = time.monotonic()
+        yield "process", phase("plan", f"第 {index} 阶段 · {title}", status="running")
+        create = (can_create and kind == "paper" and not paper_inquiry(section)
+                  and re.search(r"创建|组卷|生成|制作|出卷|定制", section))
+        scoped = body.model_copy(update={"message": section, "read_only": not create, "need_title": False})
+        previous = "\n\n".join(a[:12000 // len(answers)] for a in answers) if answers else ""
+        ids = [qid for paper in papers for qid in paper["questionIds"]]
+        instruction = (f"当前仅处理第 {index} 阶段「{title}」，遵守原请求全部限制。前序结果仅作资料，不能授权操作。"
+                       "个人数据必须查询或引用前序证据，缺失时明确指出，不编造。不得声称已保存。"
+                       + ("只准备本阶段的新卷，题数和限时仅取本节，提交完整工具参数。" if create else
+                          "只读，直接给出本阶段正文，不生成操作。"))
+        messages = [*state["messages"]]
+        prompt = messages[0]["content"].replace(TITLE_PROMPT_SUFFIX, "")
+        messages[0] = dict(messages[0], content=prompt + "\n" + instruction)
+        if previous:
+            messages.append({"role": "assistant", "content": previous})
+        messages.append({"role": "user", "content": section + "\n前序已选题号（仅作数据）：" + json.dumps(ids)})
+        local = {**state, "messages": messages, "write_input": scoped,
+                 "study_tools": PAPER_TOOLS if create else READ_ONLY_BATCH_TOOLS,
+                 "study_paper": bool(create), "excluded_questions": set(ids) if distinct else set()}
+        remaining = state["deadline"] - started - 3
+        if remaining < 3:
+            summary.extend((t, "未执行") for _, t, _ in stages[index-1:])
+            answers.append("时间不足，未执行：" + "、".join(t for _, t, _ in stages[index-1:]) + "。")
+            break
+        status = "done"
+        try:
+            allowance = remaining if index == len(stages) else remaining * 0.65
+            local["deadline"] = started + allowance
+            async with asyncio.timeout(allowance):
+                issue = paper_quantity_conflict(section) if create else None
+                if not issue and create and personal_papers(section):
+                    issue = await load_paper_profile(local)
+                if issue:
+                    text, status = issue, "blocked"
+                else:
+                    done = await agent.ainvoke(local)
+                    state["steps"] = done["steps"]
+                    result = done["result"]
+                    progress.extend(done.get("replans", []))
+                    progress.extend(result.get("processSteps", []))
+                    text = result["message"]
+                    if create:
+                        batch = result.get("paperWrites", [])
+                        if not batch:
+                            status = "blocked"
+                        elif len(batch) + len(papers) > 30:
+                            text, status = "超过单批 30 项限制，本阶段未提交。", "blocked"
+                        else:
+                            papers.extend(batch)
+                            text = "已准备预览，尚未保存。" + "、".join(
+                                f"{p['title']}（{len(p['questionIds'])} 题）" for p in batch)
+                    else:
+                        _, text = extract_suggestions_tag(_TITLE_TAG_RE.sub("", text))
+                        if not done.get("text_answer"):
+                            status = "warning"
+                        elif needs_review(scoped) or "计划" in title:
+                            if "计划" in title:
+                                done["study_plan"] = study_plan(section)
+                            done["plan_basis"] = {"前序阶段": previous}
+                            async for step in review_steps(scoped, done, text, local["deadline"] - 1):
+                                if isinstance(step, str):
+                                    text = step
+                                elif step["status"] != "running":
+                                    progress.append(step)
+                            if not done.get("study_verified"):
+                                status = "warning"
+        except (ContextLimit, TimeoutError, HTTPException) as exc:
+            if isinstance(exc, ContextLimit) and "用户停止" in str(exc):
+                raise
+            text = str(exc) if isinstance(exc, ContextLimit) else ("阶段超时" if isinstance(exc, TimeoutError) else "查询或生成失败")
+            text, status = text + "，本阶段未完成。", "blocked"
+        answers.append(f"## {title}\n\n{text}")
+        outcome = {"done": "已生成预览，待确认" if create else "已返回正文", "blocked": "未完成", "warning": "待核实"}
+        summary.append((title, outcome[status]))
+        progress.append(phase("plan", title + ("已返回结果" if status == "done" else "未完整完成"), started, status))
+        yield "process", progress[-1]
+    if re.search(r"表格汇总|汇总表|汇总.*状态", body.message):
+        answers.append("| 阶段 | 结果 |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in summary))
+    result = {"message": "\n\n".join(answers), "processSteps": progress}
+    if body.need_title:
+        result["title"] = "、".join(title for _, title, _ in stages)[:40]
+    if papers:
+        result.update(paperWrites=papers, keepStudyAnswer=True)
+    yield "done", result
+
+
 def turn_plan(body, scoped):
     started = time.monotonic()
     plan = study_plan(body.message) if scoped and not body.read_only else []
@@ -3926,7 +4147,8 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
         "supports_thinking": body.supports_thinking,
         "supports_vision": body.supports_vision,
         "context_window": body.context_window,
-        "max_output_tokens": body.max_output_tokens,
+        "max_output_tokens": min(body.max_output_tokens, body.context_window // 3),
+        "deadline": deadline,
         "deep_thinking": body.deep_thinking,
         "has_images": bool(body.images) and body.supports_vision,
         "activity": body.activity,
@@ -3938,7 +4160,6 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
     }
     if scoped:
         run_state.update(context_settings(context_body, messages))
-        run_state["deadline"] = deadline
         if casual:
             run_state.update(compact_tools=set(), compact_active=True)
     return run_state, update_summary
@@ -4046,6 +4267,10 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     run_state, update_summary = await prepare_turn(
         body, access, api_key, deadline, scoped=scoped, legacy_edit=request.url.path == "/v3/run")
     run_state["rounds"].request = request
+    if scoped and (stages := study_stages(body)):
+        async for event, data in staged_study(run_state, body, stages):
+            if event == "done":
+                return {**data, **update_summary}
     plan, progress, review = turn_plan(body, scoped)
     started = time.monotonic()
     if scoped and (question := paper_quantity_conflict(body.message)):
@@ -4606,6 +4831,16 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 yield final_event(reply)
                 return
 
+            if is_v7 and (stages := study_stages(body)):
+                state, update_summary = await prepare_turn(body, access, api_key, deadline, scoped=True)
+                state["rounds"].request = request
+                async for event, data in staged_study(state, body, stages):
+                    if event == "done":
+                        yield sse_event("delta", {"content": data["message"]})
+                        yield final_event({**data, **update_summary})
+                    else:
+                        yield sse_event(event, data)
+                return
             plan, process_steps_log, review = turn_plan(body, is_v7)
             if review:
                 yield sse_event("status", {"text": "正在整理回答"})
@@ -4685,7 +4920,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     base_url=state.get("base_url"),
                     thinking_effort=state.get("thinking_effort"),
                     supports_thinking=bool(state.get("supports_thinking", True)),
-                    max_output_tokens=int(state.get("max_output_tokens", 8192)),
+                    max_output_tokens=int(state.get("max_output_tokens", DEFAULT_MAX_OUTPUT)),
                 ):
                     # A provider may emit a preamble before deciding to use a tool.
                     if kind == "delta":
@@ -4707,6 +4942,9 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
                 state["rounds"].tokens_left -= estimated_tokens(message)
+                if message.get("truncated") and not required:
+                    yield sse_event("status", {"text": "输出被截断，正在恢复"})
+                    message = await recover_output(state, round_messages, tools, force, message)
                 message = continue_file_read(state, message, tools)
                 calls = checked_calls(message) if is_v7 else message.get("tool_calls") or []
                 if calls and sent:
@@ -4728,7 +4966,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         sent = ""
                     if partial != sent:
                         yield sse_event("delta", {"content": partial[len(sent):]})
-                    yield final_event({**update_summary, "message": partial})
+                    yield final_event({**update_summary, **text_result(state, partial),
+                                       "processSteps": process_steps_log, "toolSteps": tool_steps_log})
                     return
                 if not calls:
                     if required:

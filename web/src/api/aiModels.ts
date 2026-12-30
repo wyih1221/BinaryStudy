@@ -2,6 +2,8 @@ import { request } from './http'
 import { USE_MOCK } from '../lib/token'
 import type { AIModelConfig } from './types'
 
+export const DEFAULT_MAX_OUTPUT = 32768
+
 export interface AIModelListResponse {
   activeModelId: string
   practiceGradingModelId: string
@@ -103,7 +105,7 @@ export async function createAIModel(input: SaveAIModelInput): Promise<AIModelLis
       supportsThinking: Boolean(input.supportsThinking),
       supportsVision: Boolean(input.supportsVision),
       contextWindow: input.contextWindow ?? 128000,
-      maxOutputTokens: input.maxOutputTokens ?? 8192,
+      maxOutputTokens: input.maxOutputTokens ?? DEFAULT_MAX_OUTPUT,
     }
     writeMockCustomModels([...customs, created])
     return { ...mockListResponse(), model: created }

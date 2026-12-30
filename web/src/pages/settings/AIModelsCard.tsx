@@ -2,6 +2,7 @@ import { DropdownSelect } from '../../components/DropdownSelect'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  DEFAULT_MAX_OUTPUT,
   createAIModel,
   deleteAIModel,
   listAIModels,
@@ -51,7 +52,7 @@ function emptyDraft(): ModelDraft {
     supportsThinking: false,
     supportsVision: false,
     contextWindow: '',
-    maxOutputTokens: '8192',
+    maxOutputTokens: String(DEFAULT_MAX_OUTPUT),
   }
 }
 
@@ -156,7 +157,7 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
       setDraftTestFeedback({ ok: false, message: '请配置模型上下文长度（4096 至 2000000）' })
       return null
     }
-    const mo = Math.max(512, Math.min(131072, Number.parseInt(draft.maxOutputTokens, 10) || 8192))
+    const mo = Math.max(512, Math.min(131072, Number.parseInt(draft.maxOutputTokens, 10) || DEFAULT_MAX_OUTPUT))
     return { contextWindow: cw, maxOutputTokens: mo }
   }
 
