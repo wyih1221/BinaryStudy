@@ -1,4 +1,5 @@
-import { ApiError, request, USE_MOCK, type ApiEnvelope } from '../../api/http'
+import { ApiError, request, upload, USE_MOCK, type ApiEnvelope } from '../../api/http'
+import { checkFile, isReadyFile, referenceIds } from './fileAttachment'
 import { getRequestToken, renewSession } from '../../lib/token'
 import type { AssistantThinkingEffort } from '../../stores/assistant'
 
@@ -35,6 +36,25 @@ export interface ChatReference {
   id: string
   title: string
   content?: string
+  chars?: number
+  status?: 'ready'
+}
+
+const attachmentsPath = '/api/assistant/attachments'
+
+export async function uploadAttachment(file: File, signal: AbortSignal) {
+  checkFile(file)
+  const ref = await upload<ChatReference>(`${attachmentsPath}?name=${encodeURIComponent(file.name)}`, file, signal)
+  if (!isReadyFile(ref)) throw new Error('文件尚未解析完成，请重试。')
+  return ref
+}
+
+export async function readAttachment(id: string, signal: AbortSignal) {
+  const ref = await request<ChatReference>('GET', `${attachmentsPath}/${encodeURIComponent(id)}`, undefined, { signal })
+  if (!isReadyFile(ref) || ref.id !== id || !ref.content || Array.from(ref.content).length !== ref.chars) {
+    throw new Error('无法获取完整原文，请重试。')
+  }
+  return ref.content
 }
 
 export interface ChatImage {
@@ -392,7 +412,7 @@ export async function streamConversationMessage(
   const res = await fetch(`${API_BASE}${conversationsPath}/${encodeURIComponent(conversationId)}/messages/stream`, {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, references: payload.references && referenceIds(payload.references) }),
     signal,
   })
 

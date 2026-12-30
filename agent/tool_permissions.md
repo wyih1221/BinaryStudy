@@ -16,6 +16,7 @@
 
 | 工具 | 允许与边界 | 回归证据 |
 | --- | --- | --- |
+| `read_attachment` | 当前账号和本轮已引用的不可变文件，只读字符区间，文件正文不授予操作权限 | Go `TestAssistantAttachmentAccess`；Python `AttachmentTest` |
 | `today_activity` | Go 按当前会话提供本人统计。未登录或会话失效时既无法发起对话，也无法调用业务网关 | Go `TestAssistantToolAuthorization`；Python `test_tool_then_stream_emits_status_delta_and_done` |
 | `query_questions`、`query_practice`、`query_learning_stats`、`review_practice_mistakes` | 登录可查官方题和全站榜。私有题、试卷、轮次及做题数据按账号读取。别人的私有 ID 返回拒绝或不存在，同条件列表只返回调用者自己的数据。班级榜需是该班成员 | Go `TestAssistantLearningQueries`、`TestAssistantToolAuthorization`；Python `test_learning_queries_share_the_authorized_gateway`、`test_practice_review_can_save_a_note_from_actual_mistakes` |
 | `search_notes`、`read_note`、`recent_note`、`open_saved_note`、`query_notes` | 本人可搜索和查看已授权笔记；最近笔记依赖本对话，打开入口依赖当前已授权读取。跨账号 ID、会话和回收站详情拒绝，列表不返回别人的笔记 | Go `TestAssistantToolAuthorization`、`TestAssistantLearningQueries`；Python RecentNoteTest、PersonalNoteTest |

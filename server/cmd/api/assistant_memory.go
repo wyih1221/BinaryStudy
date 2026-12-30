@@ -169,7 +169,7 @@ func splitHistory(history []assistantContextMessage, used int) ([]assistantConte
 }
 
 func splitHistoryWithBudget(history []assistantContextMessage, used, contextWindow int) ([]assistantContextMessage, []assistantContextMessage) {
-	cw, _ := normalizeAIBudget(contextWindow, defaultAIMaxOutput)
+	cw := contextWindow
 	keepBytes := min(1600000, max(8000, cw*500000/defaultAIContextWindow))
 	triggerBytes := min(2400000, max(12000, cw*800000/defaultAIContextWindow))
 	cut := 0

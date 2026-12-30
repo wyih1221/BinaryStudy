@@ -74,7 +74,9 @@ import {
   type ToolStep,
 } from './AssistantWidgets'
 import { MentionPopover } from './MentionPopover'
-import { ACCEPTED_FILE_ACCEPT, parseUploadedFile } from './fileAttachment'
+import { ACCEPTED_FILE_ACCEPT, isReadyFile, MAX_REFERENCES, messageOverflow } from './fileAttachment'
+import { useAttachments } from './AttachmentControls'
+import attachmentStyles from './AttachmentControls.module.css'
 import styles from './AssistantPage.module.css'
 
 const MAX_IMAGES = 10
@@ -138,6 +140,7 @@ type SendOptions = {
   retryDrafts?: Pick<Draft, 'id' | 'ownerId' | 'savedAt'>[]
   retryRecipient?: string
   restoreInputOnAbort?: boolean
+  editingId?: number
   draftPayload?: string
   readOnly?: boolean
   selectedDrafts?: Draft[]
@@ -149,7 +152,6 @@ type SendOptions = {
 function referenceMessageImage(image: ChatImage, messageId: number, index: number): ComposerImage {
   return { ...image, source: { messageId, imageNumber: index + 1 } }
 }
-const MAX_REFERENCES = 10
 
 function EditIcon() {
   return (
@@ -415,7 +417,8 @@ export function AssistantPage() {
   const [messageToolSteps, setMessageToolSteps] = useState<Record<number, ToolStep[]>>({})
   const [streamProcessEntries, setStreamProcessEntries] = useState<ProcessEntry[]>([])
   const [messageProcessEntries, setMessageProcessEntries] = useState<Record<number, ProcessEntry[]>>({})
-  const [references, setReferences] = useState<ChatReference[]>([])
+  const attachments = useAttachments(draftKey, message, setMessage)
+  const { references, setReferences } = attachments
   const [pendingReferences, setPendingReferences] = useState<ChatReference[]>([])
   const [images, setImages] = useState<ComposerImage[]>([])
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
@@ -461,6 +464,32 @@ export function AssistantPage() {
 
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null)
   const [editingMessageText, setEditingMessageText] = useState('')
+  const editFiles = useAttachments(draftKey, editingMessageText, setEditingMessageText)
+  const [budgetDraft, setBudgetDraft] = useState<{
+    key: string | null
+    reason: string
+    text: string
+    references: ChatReference[]
+    images: ComposerImage[]
+    editingId?: number
+  }>()
+  // A new conversation can receive its first response before navigation finishes.
+  useEffect(() => {
+    if (!budgetDraft || budgetDraft.key !== draftKey) return
+    if (budgetDraft.editingId != null) {
+      setEditingMessageId(budgetDraft.editingId)
+      setEditingMessageText(budgetDraft.text)
+      editFiles.setReferences(budgetDraft.references)
+      editFiles.setBudgetError(budgetDraft.reason)
+    } else {
+      setMessage(next => next || budgetDraft.text)
+      setReferences(next => next.length ? next : budgetDraft.references)
+      setImages(next => next.length ? next : budgetDraft.images)
+      attachments.setBudgetError(budgetDraft.reason)
+    }
+    setBudgetDraft(undefined)
+  }, [budgetDraft, draftKey, attachments.setBudgetError, editFiles.setBudgetError, editFiles.setReferences, setReferences])
+  const editDisabled = !!pending || editFiles.blocked || (!editingMessageText.trim() && !editFiles.references.some(isReadyFile))
 
   const messageListRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLElement>(null)
@@ -638,7 +667,8 @@ export function AssistantPage() {
 
   function startConversation() {
     setAttached(undefined)
-    setReferences([])
+    attachments.reset()
+    editFiles.reset()
     setImages([])
     setError('')
     setEditingMessageId(null)
@@ -706,13 +736,20 @@ export function AssistantPage() {
       setError('当前模型不支持识图，请切换模型或移除图片后再发。')
       return
     }
-    const typedText = (overrideText ?? message).trim()
+    const input = overrideText ?? message
+    if (overrideText === undefined && attachments.blocked) return
+    if (messageOverflow(input)) {
+      setError('正文超过 50000 字符，请缩短或转为附件。')
+      return
+    }
+    const typedText = input.trim() ? input : ''
     const activeReferences = options?.references ?? (overrideText === undefined ? references : [])
-    if (activeReferences.some(r => r.kind === 'file' && !r.content)) {
+    if (activeReferences.some(r => r.kind === 'file' && !isReadyFile(r))) {
       setError('历史记录只保存了文件名，请在输入框重新附加原文件后发送。')
       return
     }
     const hasFileRef = activeReferences.some((r) => r.kind === 'file')
+    const automaticTurn = autoExecute && !hasFileRef
     const raw = typedText || (activeImages.length > 0 ? '请帮我解析这张图片的内容。' : hasFileRef ? '请帮我解析这个文件的内容。' : '')
     if (!raw) return
     if (pending === 'send' && streamingConvId !== currentId) {
@@ -856,6 +893,7 @@ export function AssistantPage() {
     setStreamProcessEntries([])
     setMentionState({ open: false, query: '', triggerStart: null })
     if (overrideText === undefined) {
+      attachments.setBudgetError('')
       setMessage('')
       setReferences([])
       setImages([])
@@ -877,6 +915,7 @@ export function AssistantPage() {
       const key = [...historyKey, id]
       writeInflight({ convId: id, turnId, startedAt: Date.now() })
       let streamError = ''
+
       let automaticWork: Promise<void> | undefined
 
       await streamConversationMessage(
@@ -886,7 +925,7 @@ export function AssistantPage() {
           outputModel: activeWriter?.id,
           thinkingEffort: currentModelConfig.supportsThinking ? thinkingEffort : undefined,
           deepThinking: currentModelConfig.supportsThinking && (thinkingEffort === 'medium' || thinkingEffort === 'high'),
-          autoExecute: allowDevice && autoExecute,
+          autoExecute: allowDevice && automaticTurn,
           draftEntryIds: [...new Set(readDrafts().flatMap(item => item.at === null ? [] : [item.at]))],
           references: activeReferences.length > 0 ? activeReferences : undefined,
           images: activeImages.length > 0
@@ -970,7 +1009,7 @@ export function AssistantPage() {
             const finalEntries = finalizeProcessEntries(streamProcessEntriesRef.current)
             const lastMsg = turn.messages.at(-1)
             const device = allowDevice && useAuth.getState().user?.id === owner
-            const automatic = device && autoExecute && owner != null && lastMsg?.role === 'assistant'
+            const automatic = device && automaticTurn && owner != null && lastMsg?.role === 'assistant'
             if (lastMsg?.role === 'assistant') {
               if (finalSteps.length > 0 && (!lastMsg.toolSteps || lastMsg.toolSteps.length === 0)) {
                 setMessageToolSteps((prev) => ({ ...prev, [lastMsg.id]: finalSteps }))
@@ -1006,10 +1045,10 @@ export function AssistantPage() {
               void record(status)
             } : undefined)
             if (device && notePlan && !autoNote) {
-              setPlan({ data: notePlan, autoExecute })
+              setPlan({ data: notePlan, autoExecute: automaticTurn })
             }
             if (device && turn.schedulePlan && !autoSchedule) {
-              setSchedulePlan({ data: turn.schedulePlan, autoExecute })
+              setSchedulePlan({ data: turn.schedulePlan, autoExecute: automaticTurn })
             }
             if (lastMsg?.scheduleChanges?.status === 'applied' && lastMsg.scheduleChanges.writeKind === 'papers') {
               void queryClient.invalidateQueries({ queryKey: [...practicePapersKey, owner] })
@@ -1110,6 +1149,13 @@ export function AssistantPage() {
 
       if (streamError) {
         await recoverConversation(id)
+        if (/上下文|转为?附件|预算/.test(streamError)) {
+          if (useAuth.getState().user?.id === owner && (options?.editingId != null || overrideText === undefined || options?.restoreInputOnAbort)) {
+            setBudgetDraft({ key: composerDraftKey(owner, id), reason: streamError, text: input,
+              references: activeReferences, images: activeImages, editingId: options?.editingId })
+          }
+          return
+        }
         setFailedTurn({ conversationId: id, userText: raw, error: streamError, options: retryOptions })
       }
     } catch (failure) {
@@ -1475,41 +1521,6 @@ export function AssistantPage() {
     }
   }
 
-  async function addUploadedFiles(fileList: FileList | File[]) {
-    const all = Array.from(fileList)
-    if (all.length === 0) return
-    const imageFiles = all.filter((f) => f.type.startsWith('image/'))
-    const docFiles = all.filter((f) => !f.type.startsWith('image/'))
-    if (imageFiles.length > 0) {
-      void addImageFiles(imageFiles)
-    }
-    if (docFiles.length === 0) return
-    const remaining = MAX_REFERENCES - references.length
-    if (remaining <= 0) {
-      toast(`单轮最多引用 ${MAX_REFERENCES} 项资料或文件`, 'error')
-      return
-    }
-    const parsed: ChatReference[] = []
-    for (const file of docFiles.slice(0, remaining)) {
-      try {
-        const ref = await parseUploadedFile(file)
-        if (!references.some((item) => item.kind === ref.kind && item.id === ref.id)
-          && !parsed.some((item) => item.id === ref.id)) {
-          parsed.push(ref)
-        }
-      } catch (err) {
-        toast(err instanceof Error ? err.message : `读取「${file.name}」失败`, 'error')
-      }
-    }
-    if (parsed.length > 0) {
-      setReferences((prev) => [...prev, ...parsed].slice(0, MAX_REFERENCES))
-      toast(`已添加 ${parsed.length} 个文件`, 'ok')
-    }
-    if (docFiles.length > remaining) {
-      toast(`已达到 ${MAX_REFERENCES} 项引用/文件上限`, 'ok')
-    }
-  }
-
   const composerDisabled = (!!pending && !isStreaming) || (currentId != null && !transcript.data && !USE_MOCK)
 
   const statusText = error || (USE_MOCK && !isStreaming ? '本地演示模式' : '')
@@ -1545,7 +1556,7 @@ export function AssistantPage() {
           </button>
         )}
         {(references.length > 0 || images.length > 0) && (
-          <div className={styles.attachmentStrip} aria-label="已添加的附件与引用">
+          <div className={`${styles.attachmentStrip} ${attachmentStyles.strip}`} aria-label="已添加的附件与引用">
             {[
               ...references.map((item) => ({ kind: 'ref' as const, item, order: attachOrder(item) })),
               ...images.map((item, idx) => ({ kind: 'img' as const, item, idx, order: attachOrder(item) })),
@@ -1556,7 +1567,8 @@ export function AssistantPage() {
                   <ReferenceChips
                     key={`ref-${entry.item.kind}-${entry.item.id}`}
                     items={[entry.item]}
-                    onRemove={(kind, id) => setReferences((prev) => prev.filter((item) => !(item.kind === kind && item.id === id)))}
+                    onRemove={attachments.onRemove}
+                    onRestore={attachments.onRestore}
                   />
                 ) : (
                   <ImageAttachments
@@ -1592,22 +1604,29 @@ export function AssistantPage() {
           multiple
           hidden
           onChange={(e) => {
-            if (e.target.files) void addUploadedFiles(e.target.files)
+            if (e.target.files) {
+              const files = Array.from(e.target.files)
+              void addImageFiles(files)
+              attachments.enqueue(files.filter(file => !file.type.startsWith('image/')))
+            }
             e.target.value = ''
           }}
         />
+        {attachments.controls}
         <textarea
           ref={textareaRef}
           className={styles.composerInput}
           rows={1}
           aria-label="消息"
           aria-describedby={statusText ? 'assistant-status' : undefined}
-          maxLength={10000}
+          aria-invalid={attachments.overflow > 0}
           placeholder={`向 ${name} 提问，输入 @ 引用资料，或上传图片/文件…`}
           value={message}
           disabled={composerDisabled}
           onChange={(e) => handleComposerChange(e.target.value, e.target.selectionStart)}
           onPaste={(e) => {
+            attachments.onPaste(e)
+            if (e.defaultPrevented || e.clipboardData.getData('text/plain')) return
             const files = e.clipboardData?.files
             if (files && Array.from(files).some((f) => f.type.startsWith('image/'))) {
               e.preventDefault()
@@ -1762,7 +1781,7 @@ export function AssistantPage() {
               className={`bh-btn bh-btn-grape ${styles.sendBtn}`}
               aria-label={isStreaming ? '停止生成' : '发送消息'}
               title={isStreaming ? '停止' : '发送'}
-              disabled={!isStreaming && (composerDisabled || !currentModelConfig || (!message.trim() && images.length === 0 && !references.some((r) => r.kind === 'file')))}
+              disabled={!isStreaming && (composerDisabled || attachments.blocked || !currentModelConfig || (!message.trim() && images.length === 0 && !references.some((r) => r.kind === 'file')))}
               onClick={() => (isStreaming ? cancelStreaming() : void send())}
             >
               {isStreaming ? (
@@ -2002,31 +2021,40 @@ export function AssistantPage() {
                         {item.role === 'user' ? (
                           editingMessageId === item.id ? (
                             <div className={styles.editUserBox}>
+                              {editFiles.references.length > 0 && (
+                                <div className={`${styles.attachmentStrip} ${attachmentStyles.strip}`}>
+                                  <ReferenceChips items={editFiles.references} onRemove={editFiles.onRemove} onRestore={editFiles.onRestore} />
+                                </div>
+                              )}
+                              {editFiles.controls}
                               <textarea
                                 className="bh-input"
                                 style={{ height: 'auto' }}
                                 rows={4}
                                 aria-label="编辑消息"
-                                maxLength={10000}
+                                aria-invalid={editFiles.overflow > 0}
+                                onPaste={editFiles.onPaste}
                                 value={editingMessageText}
                                 onChange={(e) => setEditingMessageText(e.target.value)}
                               />
                               <p>保留原消息及后续 {messages?.filter(m => m.id > item.id).length} 条记录。只读重发不会执行操作。</p>
                               <div className={styles.editUserActions} style={{ flexWrap: 'wrap' }}>
-                                <button type="button" className="bh-btn bh-btn-ghost" disabled={!editingMessageText.trim() || !!pending}
+                                <button type="button" className="bh-btn bh-btn-ghost" disabled={editDisabled}
                                   onClick={() => void send(editingMessageText, {
-                                    restoreInputOnAbort: false, references: item.references,
+                                    editingId: item.id,
+                                    restoreInputOnAbort: false, references: editFiles.references,
                                     images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
                                   })}>执行新任务</button>
-                                <button type="button" className="bh-btn bh-btn-ghost" onClick={() => setEditingMessageId(null)}>取消</button>
+                                <button type="button" className="bh-btn bh-btn-ghost" onClick={() => { editFiles.reset(); setEditingMessageId(null) }}>取消</button>
                                 <button
                                   type="button"
                                   className="bh-btn bh-btn-grape"
-                                  disabled={!editingMessageText.trim() || !!pending}
+                                  disabled={editDisabled}
                                   onClick={() => void send(editingMessageText, {
+                                    editingId: item.id,
                                     readOnly: true,
                                     restoreInputOnAbort: false,
-                                    references: item.references,
+                                    references: editFiles.references,
                                     images: item.images?.map((image, index) => referenceMessageImage(image, item.id, index)),
                                   })}
                                 >
@@ -2144,6 +2172,7 @@ export function AssistantPage() {
                                 onClick={() => {
                                   setEditingMessageId(item.id)
                                   setEditingMessageText(item.content)
+                                  editFiles.reset(item.references)
                                 }}
                               >
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

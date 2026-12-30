@@ -75,16 +75,17 @@ async function readEnvelope<T>(res: Response): Promise<T> {
   return payload.data
 }
 
-/** 上传文件（目前只有笔记照片用） */
-export async function upload<T>(path: string, form: FormData): Promise<T> {
-  if (USE_MOCK) throw new ApiError(50000, '本地示例模式不能上传照片，请连接后端')
+export async function upload<T>(path: string, form: FormData | File, signal?: AbortSignal): Promise<T> {
+  if (USE_MOCK) throw new ApiError(50000, '本地示例模式不能上传文件，请连接后端')
   const token = getRequestToken()
   const headers: Record<string, string> = {}
+  if (form instanceof File) headers['Content-Type'] = 'application/octet-stream'
   if (token) headers.Authorization = `Bearer ${token}`
   let res: Response
   try {
-    res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form })
-  } catch {
+    res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: form, signal })
+  } catch (error) {
+    if (signal?.aborted) throw error
     throw new ApiError(50000, '网络连接失败，请检查后端是否启动')
   }
   const data = await readEnvelope<T>(res)

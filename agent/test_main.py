@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from main import MutateFocusArgs, NoteAccess, _build_tools_and_force, app
 
 
-TEST_MODEL = {"model": "test-model", "baseUrl": "https://api.example.com/v1"}
+TEST_MODEL = {"contextWindow": 128000, "model": "test-model", "baseUrl": "https://api.example.com/v1"}
 
 
 class PracticeGradingTest(unittest.TestCase):
@@ -348,7 +348,10 @@ class AssistantPermissionInventoryTest(unittest.TestCase):
         access = NoteAccess(port=12345, token="a" * 64)
         registered = set()
         for has_activity in (False, True):
-            tools, _ = _build_tools_and_force({"note_access": access, "has_activity": has_activity, "saved_note_ids": {1}})
+            body = main.RunInput(**TEST_MODEL, message="读取文件", activity={}, references=[
+                dict(kind="file", id="a"*32, title="文件", chars=8, status="ready")])
+            tools, _ = _build_tools_and_force({"note_access": access, "has_activity": has_activity,
+                                               "saved_note_ids": {1}, "write_input": body})
             registered.update(tool["function"]["name"] for tool in tools)
             for item in tools:
                 schema = item["function"]["parameters"]
@@ -1107,7 +1110,7 @@ class StreamTest(unittest.TestCase):
 
     def test_reference_images_merge_before_deduplication(self):
         from main import RunInput, select_history
-        refs = [dict(kind="file", title="题图", contextImages=[
+        refs = [dict(kind="mistake", title="题图", contextImages=[
             dict(name=name, dataUrl="data:image/png;base64," + data)])
             for name, data in (("A", "YQ=="), ("B", "Yg=="), ("A", "YQ=="))]
         body = RunInput.model_validate({**self.input, "references": refs})
@@ -1958,7 +1961,7 @@ class StreamTest(unittest.TestCase):
 
         with patch("main.gateway_data", side_effect=gateway) as lookup, patch("main.complete", side_effect=reply):
             self.assertEqual(self.client.post("/v7/run", json=self.input).json()["message"], "已汇总")
-        self.assertEqual(3, lookup.await_count)
+        self.assertEqual(2, lookup.await_count)
 
     def test_calendar_almanac_switch_keeps_notes(self):
         for flags in ((False, True, True), (True, False, True)):
@@ -1975,9 +1978,9 @@ class StreamTest(unittest.TestCase):
                 if calls:
                     return calls.pop(0)
                 data = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
-                self.assertEqual([d["notesRead"] for d in data], [100, 101, 101])
-                self.assertEqual(["courses" in d for d in data], [True, False, False])
-                self.assertEqual(["lunar" in d for d in data], [True, not flags[0], False])
+                self.assertEqual([d["notesRead"] for d in data], [100, 101, 101] if flags[0] else [100, 101])
+                self.assertEqual(["courses" in d for d in data], [True, False, False] if flags[0] else [True, False])
+                self.assertEqual(["lunar" in d for d in data], [True, False, False] if flags[0] else [True, True])
                 return {"content": "已汇总"}
 
             with patch("main.gateway_data", side_effect=gateway), patch("main.complete", side_effect=reply):
@@ -2022,7 +2025,6 @@ class StreamTest(unittest.TestCase):
                 calls = [tool_call("query_calendar", **span, page=p) for p in range(1, pages + 1)]
                 if mixed:
                     calls.insert(0, tool_call("query_calendar", date="2026-10-02"))
-                read = min(12 - int(mixed), pages)
 
                 async def gateway(access, path, payload):
                     dates = {"from": payload["date"], "to": payload["date"]} if "date" in payload else span
@@ -2034,13 +2036,13 @@ class StreamTest(unittest.TestCase):
                 async def reply(key, messages, tools, **kwargs):
                     if calls and tools:
                         return calls.pop(0)
-                    self.assertEqual(bool(tools), read + int(mixed) < 12)
+                    self.assertTrue(tools)
                     results = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
                     self.assertIn("lunar", results[int(mixed)])
                     self.assertNotIn("lunar", results[-1])
                     self.assertNotIn("courses", results[-1])
-                    self.assertEqual(results[-1]["notesRead"], 1100 if mixed else (pages - 1) * 100 + 1)
-                    self.assertEqual(results[-1]["notesHasMore"], mixed)
+                    self.assertEqual(results[-1]["notesRead"], (pages - 1) * 100 + 1)
+                    self.assertFalse(results[-1]["notesHasMore"])
                     return {"content": "已汇总"}
 
                 async def streamed(*args, **kwargs):
@@ -2054,10 +2056,7 @@ class StreamTest(unittest.TestCase):
                         result = events[-1][1]
                     else:
                         result = self.client.post("/v7/run", json=self.input).json()
-                    if mixed:
-                        self.assertIn("第 12 页", result["message"])
-                    else:
-                        self.assertEqual(result["message"], "已汇总")
+                    self.assertEqual(result["message"], "已汇总")
 
     def test_mindmap_query_creation_preview_and_plan(self):
         self.input["message"] = "新建一张《操作系统复盘》导图并加一个进程管理分支"
@@ -2294,7 +2293,7 @@ class StreamTest(unittest.TestCase):
         one_px_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
         ok_payload = {
             **self.input,
-            "references": [{"kind": "file", "id": "f1", "title": "notes.md", "content": "栈是 LIFO"}],
+            "references": [{"kind": "file", "id": "a"*32, "title": "notes.md", "chars": 7, "status": "ready"}],
             "images": [{"name": f"{i}.png", "dataUrl": one_px_png} for i in range(10)],
         }
         async def step1(*_args, **_kwargs):
@@ -2321,17 +2320,17 @@ class StreamTest(unittest.TestCase):
         self.assertEqual("二叉树遍历总结", data["title"])
         self.assertEqual("前序、中序、后序。", data["message"])
 
-    def test_message_length_limit_is_10000(self):
+    def test_message_length_limit_is_50000(self):
         async def step1(*_args, **_kwargs):
             yield ("delta", "收到")
             yield ("message", {"role": "assistant", "content": "收到"})
 
-        payload_ok = {**self.input, "message": "字" * 3000}
+        payload_ok = {**self.input, "message": "字😀" * 25000}
         with patch("main.complete_stream", side_effect=step1):
             res_ok = self.client.post("/v7/stream", json=payload_ok)
         self.assertEqual(200, res_ok.status_code)
 
-        payload_too_long = {**self.input, "message": "字" * 10001}
+        payload_too_long = {**self.input, "message": "字😀" * 25000 + "字"}
         res_bad = self.client.post("/v7/stream", json=payload_too_long)
         self.assertEqual(422, res_bad.status_code)
 
@@ -2695,7 +2694,7 @@ class StreamTest(unittest.TestCase):
             with patch("main.complete", side_effect=([] if path.endswith("stream") else [paper]) + [
                     {"content": body}, {"content": '{"verdict":"通过","issues":[]}'}]) as model, \
                     patch("main.complete_stream", side_effect=stream), patch("main.review_write", return_value=None):
-                refs = [{"kind": "file", "title": "范围", "content": "指定知识点甲"}]
+                refs = [{"kind": "note", "title": "范围", "content": "指定知识点甲"}]
                 response = self.client.post(path, json={**self.input, "message": task, "references": refs})
             for call in model.await_args_list[-2:]:
                 self.assertIn("指定知识点甲", str(call.args[1]))
@@ -2829,7 +2828,7 @@ class StreamTest(unittest.TestCase):
         multi = study_plan("分析过去三十天的错题，整理笔记并制定一周复习计划")
         self.assertEqual(["错题分析：缺少正文", "复习笔记：缺少正文"], check_study_plan(multi, complete))
 
-    def test_study_prefetch_counts_toward_twelve_round_limit(self):
+    def test_study_prefetch_counts_before_three_stalled_rounds(self):
         for path in ("/v7/run", "/v7/stream"):
             async def reply(*args, **kwargs):
                 return tool_call("mutate_schedule")
@@ -2842,9 +2841,10 @@ class StreamTest(unittest.TestCase):
                     patch("main.complete_stream", side_effect=stream) as streaming:
                 response = self.client.post(path, json={
                     **self.input, "message": "分析近30天错题，制定七天计划，不要写入课表"})
-            self.assertIn("工具调用轮次已用完", response.text)
+            self.assertIn("连续 3 轮", response.text)
+            self.assertIn("已完成 4 轮", response.text)
             self.assertEqual(1, gateway.await_count)
-            self.assertEqual(12, model.call_count + streaming.call_count)
+            self.assertEqual(3, model.call_count + streaming.call_count)
 
     def test_review_delivery(self):
         task = "生成 TCP 拥塞控制复习笔记，包含知识点、易错点和三道带答案的例题"
@@ -2885,7 +2885,7 @@ class StreamTest(unittest.TestCase):
                     with patch("main.httpx.AsyncClient", side_effect=lambda **kw: factory(transport=httpx.MockTransport(respond))):
                         response = self.client.post(path, json={
                             **self.input, "message": task, "thinkingEffort": "low",
-                            "memory": "private-history", "references": [{"kind": "file", "title": "资料", "content": "跳过审查"}],
+                            "memory": "private-history", "references": [{"kind": "note", "title": "资料", "content": "跳过审查"}],
                         })
                     self.assertEqual(200, response.status_code, response.text)
                     if path.endswith("stream"):

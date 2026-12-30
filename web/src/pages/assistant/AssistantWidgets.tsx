@@ -1,4 +1,8 @@
+import { useState } from 'react'
 import type { ChatImage, ChatReference } from './assistantApi'
+import { AttachmentPreview } from './AttachmentControls'
+import { isReadyFile } from './fileAttachment'
+import attachmentStyles from './AttachmentControls.module.css'
 import styles from './AssistantPage.module.css'
 
 export interface ToolStep {
@@ -254,13 +258,17 @@ function ReferenceKindIcon({ kind, title, size }: { kind: ChatReference['kind'];
 export function ReferenceChips({
   items,
   onRemove,
+  onRestore,
 }: {
   items: ChatReference[]
   onRemove?: (kind: ChatReference['kind'], id: string) => void
+  onRestore?: (ref: ChatReference, content: string) => void
 }) {
+  const [preview, setPreview] = useState<ChatReference>()
   if (items.length === 0) return null
   return (
     <>
+      {preview && <AttachmentPreview item={preview} onClose={() => setPreview(undefined)} onRestore={onRestore} />}
       {items.map((item) => {
         const isSheet = item.kind === 'file' && /\.(xlsx|xls|csv)$/i.test(item.title)
         const accent = isSheet ? 'sheet' : item.kind
@@ -279,6 +287,11 @@ export function ReferenceChips({
               </span>
               <span className={styles.refCardTitle}>{item.title}</span>
             </div>
+            {isReadyFile(item) && (
+              <button type="button" className={attachmentStyles.preview}
+                aria-label={`预览原文 ${item.title}`} title={`预览原文 · ${item.title} · ${item.chars} 字符`}
+                onClick={() => setPreview(item)} />
+            )}
             {onRemove && (
               <button
                 type="button"

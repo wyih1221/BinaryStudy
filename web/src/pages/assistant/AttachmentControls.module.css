@@ -1,0 +1,39 @@
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  max-height: 22vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.notice > span {
+  flex: 1 1 160px;
+}
+
+.source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+}
+
+.preview:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--grape);
+}
+
+.strip {
+  max-height: 25vh;
+  overflow-y: auto;
+}

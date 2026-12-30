@@ -16,7 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const assistantMessageLimit = 10000
+const assistantMessageLimit = 50000
 
 var (
 	errAssistantConversationMissing = errors.New("assistant conversation missing")
@@ -72,6 +72,8 @@ func publicProcessSteps(steps []assistantProcessStep) []assistantProcessStep {
 }
 
 type assistantReference struct {
+	Chars         int              `json:"chars,omitempty"`
+	Status        string           `json:"status,omitempty"`
 	ContextImages []assistantImage `json:"contextImages,omitempty"`
 	Kind          string           `json:"kind"`
 	ID            string           `json:"id"`
@@ -824,6 +826,13 @@ func saveAssistantTurn(ctx context.Context, db *sql.DB, prep *assistantPreparedR
 		message.ID, err = result.LastInsertId()
 		if err != nil {
 			return nil, err
+		}
+		for _, ref := range message.References {
+			if ref.Kind == "file" {
+				if _, err = tx.ExecContext(ctx, "INSERT INTO assistant_message_attachment(message_id,attachment_id) VALUES(?,?)", message.ID, ref.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

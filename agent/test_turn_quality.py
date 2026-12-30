@@ -2,7 +2,7 @@ import asyncio
 import json
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import main
 from test_main import TEST_MODEL, tool_call
@@ -10,7 +10,7 @@ from test_main import TEST_MODEL, tool_call
 
 class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
     def body(self, task, **kwargs):
-        return main.RunInput(**TEST_MODEL, message=task, activity={"date": "2026-12-28"},
+        return main.RunInput(**(TEST_MODEL | {"contextWindow": kwargs.pop("contextWindow", 128000)}), message=task, activity={"date": "2026-12-28"},
                              noteAccess={"port": 12345, "token": "b" * 64}, **kwargs)
 
     async def state(self, task, **kwargs):
@@ -49,7 +49,7 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(main.ContextLimit):
             main.round_inputs(state)
         for text in ("帮我根据错题生成一套复练", "刚才那篇笔记叫什么？"):
-            body = self.body(text, references=[dict(kind="file", title="范围", content="只选图论")])
+            body = self.body(text, references=[dict(kind="file", title="范围", id="b"*32, chars=4, status="ready")])
             self.assertIsNone(await main.quick_reply(body, body.note_access, main.practice_coach_action(text)))
 
     async def test_review_and_live_delta(self):
@@ -69,7 +69,7 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
             finished = True
             yield "message", {"content": "你好"}
 
-        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"))
+        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"), is_disconnected=AsyncMock(return_value=False))
         with patch("main.complete_stream", stream):
             response = await main.run_stream(self.body("你好"), request, "Bearer test")
             flags = [finished async for event in response.body_iterator if "event: delta" in event]
@@ -88,7 +88,7 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
             finished = True
             yield "message", {"content": "".join(parts)}
 
-        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"))
+        request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/v7/stream"), is_disconnected=AsyncMock(return_value=False))
         with patch("main.complete_stream", stream):
             response = await main.run_stream(self.body("栈和队列有什么区别", needTitle=True), request, "Bearer test")
             parts = [(finished, json.loads(event.split("data: ")[1])["content"])
@@ -164,7 +164,7 @@ class TurnQualityTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, get.await_count)
             self.assertEqual(list("0123"), [m["tool_call_id"] for m in res["messages"][-4:]])
             await main.validated_tool_calls(state, {}, calls[:3], 2)
-            self.assertEqual(3, get.await_count)
+            self.assertEqual(2, get.await_count)
 
     async def test_continuations_and_clarification(self):
         state = await self.state("创建笔记")

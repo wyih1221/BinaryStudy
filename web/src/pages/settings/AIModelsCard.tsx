@@ -50,7 +50,7 @@ function emptyDraft(): ModelDraft {
     enabled: true,
     supportsThinking: false,
     supportsVision: false,
-    contextWindow: '128000',
+    contextWindow: '',
     maxOutputTokens: '8192',
   }
 }
@@ -151,7 +151,11 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
       toast('请填写 API Key', 'error')
       return null
     }
-    const cw = Math.max(4096, Math.min(2000000, Number.parseInt(draft.contextWindow, 10) || 128000))
+    const cw = Number(draft.contextWindow)
+    if (!Number.isInteger(cw) || cw < 4096 || cw > 2000000) {
+      setDraftTestFeedback({ ok: false, message: '请配置模型上下文长度（4096 至 2000000）' })
+      return null
+    }
     const mo = Math.max(512, Math.min(131072, Number.parseInt(draft.maxOutputTokens, 10) || 8192))
     return { contextWindow: cw, maxOutputTokens: mo }
   }
@@ -444,7 +448,10 @@ export function AIModelsCard({ children }: { children: ReactNode }) {
                 step={1024}
                 className="bh-input"
                 value={draft.contextWindow}
-                onChange={(e) => setDraft({ ...draft, contextWindow: e.target.value })}
+                onChange={(e) => {
+                  setDraftTestFeedback(null)
+                  setDraft({ ...draft, contextWindow: e.target.value })
+                }}
               />
             </div>
             <div className="bh-field">

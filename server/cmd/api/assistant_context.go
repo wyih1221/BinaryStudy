@@ -54,7 +54,7 @@ func resolveAssistantReferences(ctx context.Context, db *sql.DB, owner, version 
 	for _, raw := range input {
 		ref := assistantReference{Kind: raw.Kind, ID: strings.TrimSpace(raw.ID)}
 		key := [2]string{ref.Kind, ref.ID}
-		if ref.Kind != "file" && seen[key] {
+		if seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -65,7 +65,15 @@ func resolveAssistantReferences(ctx context.Context, db *sql.DB, owner, version 
 		var err error
 		switch ref.Kind {
 		case "file":
-			ref.Title, ref.Content = strings.TrimSpace(raw.Title), strings.TrimSpace(raw.Content)
+			if raw.Content != "" || raw.ID != ref.ID {
+				return nil, diaryInputError("请重新上传附件")
+			}
+			ref, err = loadAttachment(ctx, db, owner, ref.ID, false)
+			if err != nil {
+				return nil, err
+			}
+			refs = append(refs, ref)
+			continue
 		case "note":
 			err = db.QueryRowContext(ctx, "SELECT title,body FROM diary_entry"+assistantNoteOwner+" AND id=?",
 				owner, version, id).Scan(&ref.Title, &ref.Content)
@@ -118,7 +126,7 @@ func resolveAssistantReferences(ctx context.Context, db *sql.DB, owner, version 
 		if ref.Title == "" || strings.TrimSpace(ref.Content) == "" {
 			return nil, diaryInputError("引用资料为空，请重新选择")
 		}
-		if utf8.RuneCountInString(ref.Content) > 12000 || strings.HasSuffix(ref.Content, "[内容已截断]") {
+		if utf8.RuneCountInString(ref.Content) > 12000 {
 			return nil, diaryInputError("引用资料过长，无法完整读取，请缩小范围")
 		}
 		if title := []rune(ref.Title); len(title) > 120 {

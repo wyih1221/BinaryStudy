@@ -44,6 +44,9 @@ func TestAssistantCompressedConfirmationAndShortcut(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		return req
 	}
+	attachment := strings.Repeat("a", 32)
+	_, err = db.Exec("INSERT INTO assistant_attachment VALUES(?,?, 'a.txt','参考内容',4,'ready',UTC_TIMESTAMP(3))", attachment, owner)
+	must(err)
 	for _, suffix := range []string{"", "/stream"} {
 		for _, auto := range []bool{false, true} {
 			for _, punct := range []string{"", "。", "!"} {
@@ -51,7 +54,7 @@ func TestAssistantCompressedConfirmationAndShortcut(t *testing.T) {
 					input := gin.H{"message": command + punct, "autoExecute": auto}
 					for _, attached := range []bool{false, true} {
 						if attached {
-							input["references"] = []gin.H{{"kind": "file", "title": "a.txt", "id": "a", "content": "参考内容"}}
+							input["references"] = []gin.H{{"kind": "file", "id": attachment}}
 						}
 						c, _ := gin.CreateTestContext(httptest.NewRecorder())
 						c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(id)}}

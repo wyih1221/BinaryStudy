@@ -26,6 +26,7 @@ type noteCoverage struct {
 }
 
 type assistantNoteGrant struct {
+	attachments                   map[string]assistantReference
 	gate                          sync.RWMutex
 	closed, readOnly, previewOnly bool
 	turn                          context.Context
@@ -220,6 +221,7 @@ func (tools *assistantNoteTools) handler(db *sql.DB) http.Handler {
 		}
 		return data, nil
 	})
+	handle("POST /attachments", attachmentReader(db))
 	handle("POST /notes", func(ctx context.Context, grant *assistantNoteGrant, r *http.Request) (any, error) {
 		var query assistantNoteQuery
 		decoder := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096))

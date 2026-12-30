@@ -34,6 +34,7 @@ type assistantActivity struct {
 }
 
 type assistantReply struct {
+	InputLimit       bool                       `json:"inputLimit,omitempty"`
 	PaperScope       string                     `json:"paperScope,omitempty"`
 	KeepStudyAnswer  bool                       `json:"keepStudyAnswer,omitempty"`
 	Plan             json.RawMessage            `json:"notePlan,omitempty"`
@@ -137,7 +138,13 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		badAccountInput(c, "请刷新页面，编辑后将追加消息并保留原回执")
 		return nil, false
 	}
-	input.Message = strings.TrimSpace(input.Message)
+	if n := utf8.RuneCountInString(input.Message); n > assistantMessageLimit {
+		badAccountInput(c, fmt.Sprintf("正文为 %d 字符，上限 50000，请将长正文转为附件", n))
+		return nil, false
+	}
+	if strings.TrimSpace(input.Message) == "" {
+		input.Message = ""
+	}
 	if input.Message == "" && len(input.Images) > 0 {
 		input.Message = "请帮我解析这张图片的内容。"
 	} else if input.Message == "" {
@@ -148,8 +155,8 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 			}
 		}
 	}
-	if length := utf8.RuneCountInString(input.Message); length == 0 || length > assistantMessageLimit {
-		badAccountInput(c, "请输入 1 至 10000 个字符")
+	if input.Message == "" {
+		badAccountInput(c, "请输入 1 至 50000 个字符")
 		return nil, false
 	}
 	input.Model = strings.TrimSpace(input.Model)
@@ -178,11 +185,15 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		return nil, false
 	}
 	for _, ref := range references {
-		referenceSummary = append(referenceSummary, assistantReference{
-			Kind:  ref.Kind,
-			ID:    strings.TrimSpace(ref.ID),
-			Title: ref.Title,
-		})
+		if ref.Kind == "file" {
+			// Attachment text cannot opt a turn into automatic writes.
+			input.AutoExecute = false
+			if !attachmentAction.MatchString(input.Message) {
+				input.ReadOnly = true
+			}
+		}
+		ref.Content, ref.ContextImages = "", nil
+		referenceSummary = append(referenceSummary, ref)
 	}
 	if !input.ReadOnly && input.Draft == "" && len(input.Images) == 0 && len(references) == 0 {
 		if rename := explicitAssistantRename(input.Message); rename != nil {
@@ -323,6 +334,12 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 		activityAudit.finish(http.StatusOK, activityStarted)
 	}
 	scope.turn, scope.readOnly = ctx, input.ReadOnly
+	scope.attachments = make(map[string]assistantReference)
+	for _, ref := range references {
+		if ref.Kind == "file" {
+			scope.attachments[ref.ID] = ref
+		}
+	}
 	scope.previewOnly = paperPreviewOnly(input.Message)
 	scope.turnID = c.GetHeader("X-Assistant-Turn")
 	grant = scope
@@ -356,6 +373,9 @@ func prepareAssistantRun(c *gin.Context, ctx context.Context, db *sql.DB, secret
 }
 
 func validateAndSaveAssistantReply(ctx context.Context, db *sql.DB, prep *assistantPreparedRun, reply assistantReply) (gin.H, string, error) {
+	if reply.InputLimit {
+		return nil, "当前模型的上下文窗口不足，请将长正文转为附件、减少引用或选择更大窗口的模型。", nil
+	}
 	if paperPreviewOnly(prep.message) {
 		prep.autoExecute = false
 		if len(reply.UtilityPlan)+len(reply.Plan)+len(reply.MindMapPlan)+len(reply.SchedulePlan) > 0 {
@@ -555,6 +575,7 @@ func (prep *assistantPreparedRun) finish(db *sql.DB) {
 func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig string, enabled bool) error {
 	assistantConversationRoutes(router, db, secret)
 	assistantFileRoutes(router, db, secret)
+	assistantAttachmentRoutes(router, db, secret)
 	aiModelRoutes(router, db, secret, keyConfig, enabled)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
 	router.POST("/api/practice/attempts/:id/written/:question/grade", practiceWrittenGradeEndpoint(db, secret, key, enabled))

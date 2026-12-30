@@ -104,16 +104,7 @@ func parseCustomAIModelID(id string) (int64, bool) {
 	return parsed, true
 }
 
-func normalizeAIBudget(contextWindow, maxOutputTokens int) (int, int) {
-	if contextWindow <= 0 {
-		contextWindow = defaultAIContextWindow
-	}
-	if contextWindow < minAIContextWindow {
-		contextWindow = minAIContextWindow
-	}
-	if contextWindow > maxAIContextWindow {
-		contextWindow = maxAIContextWindow
-	}
+func normalizeAIOutput(maxOutputTokens int) int {
 	if maxOutputTokens <= 0 {
 		maxOutputTokens = defaultAIMaxOutput
 	}
@@ -123,7 +114,7 @@ func normalizeAIBudget(contextWindow, maxOutputTokens int) (int, int) {
 	if maxOutputTokens > maxAIMaxOutput {
 		maxOutputTokens = maxAIMaxOutput
 	}
-	return contextWindow, maxOutputTokens
+	return maxOutputTokens
 }
 
 func isValidActiveAIModel(ctx context.Context, db *sql.DB, userID int64, modelID string) (bool, error) {
@@ -177,7 +168,7 @@ func listUserAIModels(ctx context.Context, db *sql.DB, userID int64) (string, []
 			return "", nil, err
 		}
 		m.ID = fmt.Sprintf("%s%d", customAIModelIDPrefix, numID)
-		m.ContextWindow, m.MaxOutputTokens = normalizeAIBudget(m.ContextWindow, m.MaxOutputTokens)
+		m.MaxOutputTokens = normalizeAIOutput(m.MaxOutputTokens)
 		if m.Enabled {
 			if firstEnabled == "" {
 				firstEnabled = m.ID
@@ -235,6 +226,10 @@ func resolveUserAIModel(c *gin.Context, ctx context.Context, db *sql.DB, encKey 
 			badAccountInput(c, "所选模型已禁用，请先在设置中启用或切换其他模型")
 			return nil, false
 		}
+		if m.ContextWindow < minAIContextWindow || m.ContextWindow > maxAIContextWindow {
+			badAccountInput(c, "所选模型缺少有效上下文窗口，请在模型设置中配置")
+			return nil, false
+		}
 		apiKey, err := decryptAIKey(encKey, enc)
 		if err != nil {
 			badAccountInput(c, fmt.Sprintf("无法读取「%s」的 API Key，请在设置中重新保存", m.Name))
@@ -242,7 +237,7 @@ func resolveUserAIModel(c *gin.Context, ctx context.Context, db *sql.DB, encKey 
 		}
 		m.ID = fmt.Sprintf("%s%d", customAIModelIDPrefix, numID)
 		m.HasAPIKey = true
-		m.ContextWindow, m.MaxOutputTokens = normalizeAIBudget(m.ContextWindow, m.MaxOutputTokens)
+		m.MaxOutputTokens = normalizeAIOutput(m.MaxOutputTokens)
 		return &resolvedAIModel{aiModelConfig: m, apiKey: apiKey}, true
 	}
 
@@ -411,14 +406,15 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 		if input.SupportsVision != nil {
 			supportsVision = *input.SupportsVision
 		}
-		cw, mo := 0, 0
-		if input.ContextWindow != nil {
-			cw = *input.ContextWindow
+		if input.ContextWindow == nil || *input.ContextWindow < minAIContextWindow || *input.ContextWindow > maxAIContextWindow {
+			badAccountInput(c, "请配置模型上下文长度（4096 至 2000000）")
+			return
 		}
+		cw, mo := *input.ContextWindow, 0
 		if input.MaxOutputTokens != nil {
 			mo = *input.MaxOutputTokens
 		}
-		cw, mo = normalizeAIBudget(cw, mo)
+		mo = normalizeAIOutput(mo)
 
 		res, err := db.ExecContext(ctx,
 			"INSERT INTO user_ai_model (user_id, name, base_url, model_id, api_key_enc, enabled, supports_thinking, supports_vision, context_window, max_output_tokens) "+
@@ -540,11 +536,15 @@ func aiModelRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig stri
 		if input.ContextWindow != nil {
 			cw = *input.ContextWindow
 		}
+		if cw < minAIContextWindow || cw > maxAIContextWindow {
+			badAccountInput(c, "请配置模型上下文长度（4096 至 2000000）")
+			return
+		}
 		mo := current.MaxOutputTokens
 		if input.MaxOutputTokens != nil {
 			mo = *input.MaxOutputTokens
 		}
-		current.ContextWindow, current.MaxOutputTokens = normalizeAIBudget(cw, mo)
+		current.ContextWindow, current.MaxOutputTokens = cw, normalizeAIOutput(mo)
 
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {

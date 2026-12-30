@@ -2,6 +2,7 @@ import asyncio
 import base64
 from collections import Counter
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import date as dt_date, timedelta
 import hashlib
 from importlib.metadata import version
@@ -21,7 +22,7 @@ from fastapi.responses import StreamingResponse
 from langgraph.graph import END, START, StateGraph
 from lunar_python import Solar
 from lunar_python.util import HolidayUtil
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from paper_selection import (paper_changes, paper_issue_label, apply_time_limit, paper_inquiry,
                              paper_consultation, personal_papers, section_issue, paper_sources,
@@ -285,6 +286,20 @@ SEARCH = tool("search_notes", "按标题、正文、标签关键词或日期搜�
     "to": {"type": "string", "description": "结束笔记日期 YYYY-MM-DD"},
     "before_id": {"type": "integer", "description": "下一页游标，使用结果里的 before_id"},
 }, required=[])
+class AttachmentRead(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    offset: int = Field(default=0, ge=0, lt=100000)
+    limit: int = Field(default=8000, ge=1, le=8000)
+    query: str = Field(default="", max_length=128)
+
+
+READ_ATTACHMENT = tool("read_attachment",
+    "按附件 id 读取原文。offset 从 0 起，query 可定位自此开始的第一处精确匹配，limit 为最多字符数。"
+    "按返回的 end 续读，end 等于 total 表示到达末尾。位置是字符偏移，不是页码。",
+    AttachmentRead.model_json_schema()["properties"], ["id"])
+
+
 READ_NOTE = tool("read_note", "读取一个笔记的标题和日期，并按需附带指定字段", {
     "id": {"type": "integer"},
     "scope": {"type": "string", "enum": ["active", "deleted"]},
@@ -341,6 +356,15 @@ class ReferenceItem(BaseModel):
     title: str = Field(max_length=200)
     content: str = Field(default="", max_length=12000)
     context_images: list[ImageItem] = Field(default_factory=list, alias="contextImages")
+    chars: int | None = Field(default=None, ge=1, le=100000, strict=True)
+    status: Literal["ready"] | None = None
+
+    @model_validator(mode="after")
+    def validate_file(self):
+        if self.kind == "file" and (not re.fullmatch("[0-9a-f]{32}", self.id) or self.content
+                                    or not self.status or not self.chars or self.context_images):
+            raise ValueError("附件标识或解析状态无效")
+        return self
 
 
 class OutputModel(BaseModel):
@@ -351,7 +375,7 @@ class OutputModel(BaseModel):
 
 
 class RunInput(BaseModel):
-    message: str = Field(max_length=10000)
+    message: str = Field(max_length=50000)
     activity: dict
     history: list[HistoryMessage] = Field(default_factory=list)
     draft: str = ""
@@ -368,7 +392,7 @@ class RunInput(BaseModel):
     thinking_effort: Literal["auto", "low", "medium", "high"] | None = Field(default=None, alias="thinkingEffort")
     supports_thinking: bool = Field(default=True, alias="supportsThinking")
     supports_vision: bool = Field(default=True, alias="supportsVision")
-    context_window: int = Field(default=128000, ge=4096, le=2000000, alias="contextWindow")
+    context_window: int = Field(default=0, ge=4096, le=2000000, alias="contextWindow")
     max_output_tokens: int = Field(default=8192, ge=512, le=131072, alias="maxOutputTokens")
     deep_thinking: bool = Field(default=False, alias="deepThinking")
     output_model: OutputModel | None = Field(default=None, alias="outputModel")
@@ -376,6 +400,12 @@ class RunInput(BaseModel):
     images: list[ImageItem] = Field(default_factory=list, max_length=10)
     test: bool = False
     read_only: bool = Field(default=False, alias="readOnly")
+
+    @model_validator(mode="after")
+    def require_window(self):
+        if not self.test and not self.context_window:
+            raise ValueError("请先配置模型上下文窗口")
+        return self
 
 
 class Note(BaseModel):
@@ -824,6 +854,7 @@ PLAN_UTILITY = tool(
 
 
 class RunState(TypedDict, total=False):
+    rounds: "ToolRounds"
     deadline: float
     paper_profile: dict
     recovery: dict
@@ -1073,7 +1104,9 @@ async def complete(
                                       review_id=review_id) as response:
                 received_headers = True
                 await response.aread()
-                choice = response.json()["choices"][0]
+                payload_out = response.json()
+                choice = payload_out["choices"][0]
+                log_model_usage(payload_out)
             if not isinstance(choice, dict) or not isinstance(choice["message"], dict):
                 raise ValueError("Invalid model response")
             if choice.get("finish_reason") == "length":
@@ -1169,6 +1202,9 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
             args.update(from_date=(today - timedelta(days=span - 1)).isoformat(), to_date=today.isoformat())
         call = {"id": "study_mistakes", "type": "function", "function": {
             "name": "review_practice_mistakes", "arguments": json.dumps(args)}}
+        if rounds := state.get("rounds"):
+            await rounds.check(state)
+            rounds.calls += 1
         try:
             data = await gateway_data(state["note_access"], "/practice-mistakes", args)
         except HTTPException as exc:
@@ -1187,6 +1223,9 @@ async def prepare_study_plan(state: RunState, body: RunInput, plan: list[dict]) 
                 f"\n\n{p['name']}：缺少错题分析，未生成针对性内容。" for p in plan[1:])
         key = "last30" if span == 30 else json.dumps(args, sort_keys=True)
         state["mistakes_by_period"] = {key: data}
+        if rounds:
+            rounds.cache[("review_practice_mistakes", json.dumps(args, sort_keys=True))] = data
+            rounds.evidence.add(("review_practice_mistakes", json.dumps(data, sort_keys=True)))
         state["messages"] = tool_result(state, {}, call, data)
         plan[0]["status"] = "已读取资料，待分析"
     if state.get("study_paper"):
@@ -1365,6 +1404,10 @@ class ContextLimit(Exception):
     pass
 
 
+class InputLimit(ContextLimit):
+    """The current draft cannot fit even before the first tool call."""
+
+
 def estimated_tokens(value) -> int:
     # Provider tokenizers and image tiling differ. Never count base64 as prompt text.
     if isinstance(value, dict) and value.get("type") == "image_url":
@@ -1424,7 +1467,7 @@ def review_results(state: RunState, body: RunInput, target=None) -> list[str]:
         elif name in {"query_notes", "search_notes"} and not (follow_up or re.search(r"笔记|回收站|最近删除", body.message)):
             continue
         elif name not in {"query_class", "query_fortune", "query_notes", "search_notes", "review_practice_mistakes", "query_schedule", "query_learning_stats",
-                           "query_practice", "query_mindmap", "today_activity", "query_focus"}:
+                         "query_practice", "query_mindmap", "today_activity", "query_focus", "read_attachment"}:
             continue
         if content not in results:
             results.append(content)
@@ -1638,6 +1681,7 @@ TOOL_STATUS_TEXT = {
     "plan_notes": "正在准备笔记操作",
     "today_activity": "正在读取今日学习记录",
     "search_notes": "正在检索个人笔记",
+    "read_attachment": "正在读取附件原文",
     "read_note": "正在读取笔记内容",
     "recent_note": "正在读取笔记内容",
     "create_note": "正在生成学习笔记",
@@ -1726,6 +1770,7 @@ async def complete_stream(
                     if not raw:
                         continue
                     chunk = json.loads(raw)
+                    log_model_usage(chunk)
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
@@ -1850,6 +1895,7 @@ def tool_result(state, message, call, data):
 
 
 READ_ONLY_BATCH_TOOLS = {
+    "read_attachment",
     *LEARNING_QUERIES,
     "today_activity", "review_practice_mistakes", "search_notes", "read_note", "recent_note",
     "query_schedule", "query_calendar", "query_class", "query_mindmap", "query_fortune", "query_focus",
@@ -1923,6 +1969,9 @@ async def load_paper_profile(state: RunState) -> str | None:
         except (KeyError, ValueError, OverflowError):
             return "无法确定作答日期，请明确起止日期。"
         query.update(from_date=start.isoformat(), to_date=end.isoformat())
+    if rounds := state.get("rounds"):
+        await rounds.check(state)
+        rounds.calls += 1
     try:
         data = await gateway_data(state["note_access"], "/practice", query)
     except HTTPException:
@@ -2516,7 +2565,7 @@ def replan(state: RunState, steps: int, reason: str) -> dict:
     attempts = state.get("replans", [])
     if not target:
         return stop_write(reason + "，没有可安全重试的操作。", [])
-    if len(attempts) >= 2 or steps >= MAX_TOOL_ROUNDS - 1:
+    if len(attempts) >= 2 or steps >= round_limit(state) - 1:
         return stop_write(reason + "，自动纠错次数已用完。", [])
     if state["deadline"] - time.monotonic() < 15:
         return stop_write(reason + "，剩余时间不足以重新生成并复查。", [])
@@ -2569,7 +2618,7 @@ def request_repair(state, message, calls, steps, proposal, problem, started, ext
     seen = previous["seen"] if previous else []
     signature = json.dumps(proposal, sort_keys=True, ensure_ascii=False)
     limit = 3 if "paperWrites" in proposal or "learningCreation" in proposal else 2
-    if signature in seen or len(seen) >= limit or steps >= MAX_TOOL_ROUNDS - 1:
+    if signature in seen or len(seen) >= limit or steps >= round_limit(state) - 1:
         return stop_write("未能生成符合要求的新方案，已停止重试。", log, started)
     if state["deadline"] - time.monotonic() < 15:
         return stop_write("剩余时间不足以修正并复查。", log, started)
@@ -2599,6 +2648,13 @@ def request_repair(state, message, calls, steps, proposal, problem, started, ext
 
 
 async def _apply_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int, emit=None) -> dict:
+    update = await execute_tool_calls(state, message, calls, steps, emit)
+    if rounds := state.get("rounds"):
+        rounds.finish(state, update, steps)
+    return update
+
+
+async def execute_tool_calls(state: RunState, message: dict, calls: list[dict], steps: int, emit=None) -> dict:
     recovery = state.get("recovery")
     if "write_input" in state and paper_inquiry(state["write_input"].message) and any(
             c["function"]["name"] == "plan_practice_papers" for c in calls):
@@ -2892,7 +2948,7 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
         if key in batch_reads:
             responses.append({**batch_reads[key], "tool_call_id": call["id"]})
             continue
-        result = await _apply_tool_call({**state, **update}, message, call, steps)
+        result = await _apply_tool_call({**state, **update, "steps": state["steps"]}, message, call, steps)
         if "tool_times" in state:
             state["tool_times"][call["id"]] = max(1, round((time.monotonic() - started) * 1000))
         responses.append(result.pop("messages")[-1])
@@ -2906,11 +2962,163 @@ async def validated_tool_calls(state: RunState, message: dict, calls: list[dict]
     return update
 
 
-MAX_TOOL_ROUNDS = 12
+MAX_TOOL_ROUNDS = 48
+MAX_TOOL_CALLS = 96
+MAX_TURN_TOKENS = 2_000_000
+round_logger = logging.getLogger("uvicorn.error.rounds")
+
+
+def log_model_usage(response):
+    usage = response.get("usage")
+    if isinstance(usage, dict):
+        round_logger.info("Agent provider usage prompt_tokens=%s completion_tokens=%s total_tokens=%s",
+                    usage.get("prompt_tokens"), usage.get("completion_tokens"), usage.get("total_tokens"))
+
+
+def initial_round_limit(task):
+    sources = sum(key in task for key in ("错题", "笔记", "课表", "组卷", "附件", "试卷", "题库"))
+    if (sources >= 3 or re.search(r"逐篇|逐页|逐段|所有笔记|全部笔记|(?:[2-9]\d|\d{3,})\s*[页篇]", task)
+            or len(re.findall(r"然后|接着|再|最后|并且", task)) >= 2):
+        return 24
+    if sources <= 1 and re.fullmatch(r"(?:请|帮我|请帮我)?(?:查看|查询|查一下|看看|读取|搜索)[^，。、；,;并再]{1,24}", task.strip()):
+        return 6
+    return 12
+
+
+def round_limit(state):
+    return state["rounds"].limit if "rounds" in state else 12
+
+
+@dataclass
+class ToolRounds:
+    limit: int
+    deadline: float
+    tokens_left: int
+    room: int
+    request: Request | None = None
+    calls: int = 0
+    stalled: int = 0
+    cache: dict = field(default_factory=dict)
+    evidence: set = field(default_factory=set)
+    last_read: str = ""
+    pending_read: str = ""
+    progress: bool = False
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+
+    def stop(self, state, reason):
+        round_logger.info("Agent id=%s stop=%s rounds=%d calls=%d", self.run_id, reason, state["steps"], self.calls)
+        progress = f"最近读到{self.last_read}。" if self.last_read else ""
+        gap = f"尚未读取{self.pending_read}。" if self.pending_read else "其余资料未读。"
+        raise ContextLimit(f"{reason}。已完成 {state['steps']} 轮，取得 {len(self.evidence)} 份不同结果。"
+                           + progress + gap + "后续操作未提交。" + context_notice(state))
+
+    async def check(self, state):
+        if self.request and await self.request.is_disconnected():
+            self.stop(state, "用户停止")
+        if time.monotonic() >= self.deadline:
+            self.stop(state, "时间预算已用完")
+        if self.calls >= MAX_TOOL_CALLS:
+            self.stop(state, "工具调用次数预算已用完")
+        if self.tokens_left <= 0:
+            self.stop(state, "Token 预算已用完")
+
+    async def before_model(self, state, messages, tools):
+        await self.check(state)
+        estimate = estimated_tokens(messages) + estimated_tokens(tools)
+        reserve = state["max_output_tokens"]
+        if estimate + reserve > self.tokens_left:
+            self.stop(state, "剩余 Token 预算不足")
+        self.tokens_left -= estimate
+        self.room = state["context_window"] - estimate - reserve - 128
+        round_logger.info("Agent id=%s round=%d limit=%d calls=%d estimated_input_tokens=%d",
+                          self.run_id, state["steps"], self.limit, self.calls, estimate)
+
+    def finish(self, state, update, steps):
+        self.pending_read = ""
+        progress, self.progress = self.progress, False
+        self.stalled = 0 if progress else self.stalled + 1
+        round_logger.info("Agent id=%s round=%d limit=%d calls=%d stalled=%d tokens_left=%d",
+                          self.run_id, steps, self.limit, self.calls, self.stalled, self.tokens_left)
+        if "result" in update:
+            return
+        current = {**state, **update}
+        if steps >= MAX_TOOL_ROUNDS:
+            self.stop(current, "已达到 48 轮工具调用上限")
+        if self.stalled >= 3:
+            self.stop(current, "连续 3 轮没有新进展")
+        if (progress and self.limit - steps <= 2 and self.limit < MAX_TOOL_ROUNDS
+                and self.calls < MAX_TOOL_CALLS and self.room > 0 and time.monotonic() + 2 < self.deadline
+                and self.tokens_left >= state["context_window"] - self.room):
+            previous = self.limit
+            self.limit = min(MAX_TOOL_ROUNDS, previous + (8 if previous >= 24 else 4))
+            round_logger.info("Agent id=%s round=%d before=%d after=%d reason=new_evidence",
+                              self.run_id, steps, previous, self.limit)
+
+
+def file_ranges(messages):
+    ranges = {}
+    reads = set()
+    for msg in messages:
+        if msg.get("tool_calls"):
+            reads = {c["id"] for c in msg["tool_calls"] if c["function"]["name"] == "read_attachment"}
+        if msg["role"] == "tool" and msg["tool_call_id"] in reads:
+            data = json.loads(msg["content"])
+            if "error" not in data:
+                ranges.setdefault(data["id"], []).append((data["start"], data["end"]))
+    return ranges
+
+
+def unread_files(state):
+    body = state.get("write_input")
+    if not body or not any(ref.kind == "file" for ref in body.references):
+        return
+    task = re.sub(r"(?:不要|不必|不用|无需|不需要|别)[^，。；,;]*", "", body.message)
+    if not re.search(r"通读|逐段阅读|完整阅读|读完(?:全部|所有)?(?:附件|文件|全文)|阅读(?:全部|所有)附件", task):
+        return
+    ranges = file_ranges(state["messages"])
+    for ref in body.references:
+        if ref.kind != "file":
+            continue
+        cursor = 0
+        for start, end in sorted(ranges.get(ref.id, [])):
+            if start > cursor:
+                break
+            cursor = max(cursor, end)
+        if cursor < ref.chars:
+            yield ref, cursor
+
+
+def continue_file_read(state, message, tools):
+    if message.get("tool_calls") or message.get("truncated") or READ_ATTACHMENT not in tools:
+        return message
+    # When explicitly asked to read through, never finalize on a gap.
+    for ref, offset in unread_files(state):
+        args = json.dumps({"id": ref.id, "offset": offset})
+        return {"tool_calls": [{"id": uuid.uuid4().hex, "type": "function",
+                                 "function": {"name": "read_attachment", "arguments": args}}]}
+    return message
+
+
+def compact_file_reads(current):
+    # Drop only complete, older attachment-only exchanges. Keep the latest raw evidence.
+    calls = [i for i, msg in enumerate(current) if msg.get("tool_calls")]
+    removed = set()
+    for i in calls[:-1]:
+        batch = current[i]["tool_calls"]
+        if all(c["function"]["name"] == "read_attachment" for c in batch):
+            removed.update(range(i, i + 1 + len(batch)))
+    if not removed:
+        return current
+    ranges = file_ranges([current[i] for i in sorted(removed)])
+    progress = "已读附件区间（原文已移出窗口，需要时重新定位）：" + json.dumps(ranges)
+    return [*current[:calls[0]], {"role": "user", "content": progress},
+            *(m for i, m in enumerate(current) if i >= calls[0] and i not in removed)]
 
 
 def context_notice(state: RunState) -> str:
     image_notice = "\n\n" + state["image_gap"] if state.get("image_gap") else ""
+    for ref, cursor in unread_files(state):
+        image_notice += f"\n\n附件「{ref.title}」未读完，首个未读字符偏移为 {cursor}，共 {ref.chars} 字符。"
     return image_notice + "".join(
         f"\n\n{span} 的笔记尚未查全，仍需读取第 {page} 页。"
         for span, page in state.get("calendar_gaps", {}).items()
@@ -2943,7 +3151,7 @@ def round_inputs(state: RunState):
     messages = state["messages"]
     if state.get("compact_active") and not state.get("compact_tools"):
         tools, force = [], None
-    elif state["steps"] < MAX_TOOL_ROUNDS:
+    elif state["steps"] < round_limit(state):
         tools, force = _build_tools_and_force(state)
     else:
         tools, force = [], None
@@ -2962,16 +3170,25 @@ def round_inputs(state: RunState):
     budget = state["context_window"] - state["max_output_tokens"] - 128
     required = estimated_tokens(messages[0]) + estimated_tokens(current)
     tool_cost = estimated_tokens(tools)
-    if required + tool_cost > budget and not force and "compact_tools" in state:
+    reserve_read = 16384 if READ_ATTACHMENT in tools else 0
+    if required + tool_cost + reserve_read > budget and not force and "compact_tools" in state:
         state["compact_active"] = True
         tools = [t for t in tools if t["function"]["name"] in state["compact_tools"]]
         tool_cost = estimated_tokens(tools)
         compact = messages[0]["content"].replace(NOTE_SYSTEM_PROMPT, chat_prompt("DIRECT_CONTEXT"))
         messages = [dict(messages[0], content=compact), *messages[1:]]
         required = estimated_tokens(messages[0]) + estimated_tokens(current)
+    reading = any(t["function"]["name"] == "read_attachment" for t in tools)
+    if reading and required + tool_cost > budget - min(1024, budget // 2):
+        current = compact_file_reads(current)
+        required = estimated_tokens(messages[0]) + estimated_tokens(current)
     if required + tool_cost > budget:
-        raise ContextLimit("当前模型的上下文窗口无法容纳本轮要求、必要资料及工具，无法完整作答。请减少引用或选择更大窗口的模型。")
+        if not state["steps"]:
+            raise InputLimit("当前模型的上下文窗口无法容纳本轮要求、必要资料及工具。请将长正文转为附件、减少引用或选择更大窗口的模型。")
+        raise ContextLimit("本轮上下文预算不足，已停止读取，请缩小范围。" + context_notice(state))
     remaining = budget - required - tool_cost
+    if reading:
+        remaining //= 2
     history = []
     turns = []
     for message in messages[1:start]:
@@ -3017,6 +3234,8 @@ def checked_calls(message):
 async def act(state: RunState):
     steps = state["steps"] + 1
     messages, tools, force = round_inputs(state)
+    if rounds := state.get("rounds"):
+        await rounds.before_model(state, messages, tools)
     access = state.get("note_access")
     message = await complete(
         state["api_key"],
@@ -3031,6 +3250,9 @@ async def act(state: RunState):
         supports_thinking=bool(state.get("supports_thinking", True)),
         max_output_tokens=int(state.get("max_output_tokens", 8192)),
     )
+    if rounds:
+        rounds.tokens_left -= estimated_tokens(message)
+    message = continue_file_read(state, message, tools)
     calls = checked_calls(message) if "write_input" in state else message.get("tool_calls") or []
     if message.get("truncated"):
         if required_step(state):
@@ -3078,7 +3300,7 @@ builder = StateGraph(RunState)
 builder.add_node("act", act)
 builder.add_edge(START, "act")
 builder.add_conditional_edges("act", lambda state: END if "result" in state else "act")
-agent = builder.compile()
+agent = builder.compile().with_config(recursion_limit=MAX_TOOL_ROUNDS + 2)
 
 
 COACH_CREATE_REQUEST = re.compile(r"(?:学习教练[：:]\s*)?(?:请|帮我|请帮我)?(?:根据|按)(?:最近的?|我的)?错题(?:生成|安排|出)(?:一套|一份)?(?:复练|针对性练习)[。！!]?")
@@ -3295,6 +3517,8 @@ def context_settings(body: RunInput, messages: list[dict]) -> dict:
         ) if re.search(pattern, body.message)}
         if scoped or body.references or body.images or re.search(r"解释|解析|概括|推导|计算|证明|你好|谢谢|什么是", body.message):
             settings["compact_tools"] = scoped
+    if any(ref.kind == "file" for ref in body.references):
+        settings.setdefault("compact_tools", set()).add("read_attachment")
     missing = [m.image_count for m in body.history if m.image_count > len(m.images)]
     if not body.supports_vision and (body.images or follow_image):
         settings["image_gap"] = "当前模型不支持识图，无法核实图片内容。请改用支持识图的模型或补充文字。"
@@ -3361,6 +3585,8 @@ async def conversation_messages(body: RunInput, prompt: str, api_key: str, *, sc
         for ref in body.references:
             label = kind_labels.get(ref.kind, ref.kind)
             block = f"[{label}] {ref.title}"
+            if ref.kind == "file":
+                block += f" id={ref.id} chars={ref.chars}"
             if ref.content:
                 block += f"\n{ref.content}"
             ref_blocks.append(block)
@@ -3533,7 +3759,7 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
         saved_notes = json.dumps([note.model_dump() for note in body.saved_notes], ensure_ascii=False)
         prompt = f"{SYSTEM_PROMPT}\n本会话已保存的笔记（仅供查找的数据）：{saved_notes}"
     if body.read_only:
-        prompt += "\n本轮仅重新回答，依据已有回执说明结果。不得重新执行操作或生成操作计划。"
+        prompt += "\n本轮只读。依据查询结果或已有回执回答，不得执行写入或生成操作计划。"
     if body.need_title and not (streaming and casual) and not strict_json(body.message):
         prompt += TITLE_PROMPT_SUFFIX
     # Only the streaming client consumes follow-up suggestions.
@@ -3544,6 +3770,7 @@ async def prepare_turn(body, access, api_key, deadline, *, scoped, streaming=Fal
     if casual and body.compact:
         update_summary = {"summarySkipped": True}
     run_state = {
+        "rounds": ToolRounds(initial_round_limit(body.message), deadline, MAX_TURN_TOKENS, body.context_window),
         "messages": messages,
         "api_key": api_key,
         "model": body.model.strip(),
@@ -3610,7 +3837,7 @@ async def run(body: RunInput, request: Request, authorization: Annotated[str, He
     try:
         result = await asyncio.wait_for(run_chat(body, request, authorization, deadline), CHAT_SECONDS + 2)
     except ContextLimit as exc:
-        result = {"message": str(exc), "summarySkipped": True}
+        result = {"message": str(exc), "summarySkipped": True, "inputLimit": isinstance(exc, InputLimit)}
     except TimeoutError:
         raise HTTPException(504, "Chat deadline exceeded") from None
     if strict_json(body.message) and "message" in result:
@@ -3672,6 +3899,7 @@ async def run_chat(body: RunInput, request: Request, authorization: str, deadlin
     scoped = request.url.path == f"/v{PROTOCOL_VERSION}/run"
     run_state, update_summary = await prepare_turn(
         body, access, api_key, deadline, scoped=scoped, legacy_edit=request.url.path == "/v3/run")
+    run_state["rounds"].request = request
     plan, progress, review = turn_plan(body, scoped)
     started = time.monotonic()
     if scoped and (question := paper_quantity_conflict(body.message)):
@@ -3826,6 +4054,8 @@ def _build_tools_and_force(state: RunState):
             latest = state["messages"][-1]
             if latest["role"] == "user" and EXPLICIT_RECENT_NOTE_EDIT.match(latest["content"].strip()):
                 force = "preview_note_edit"
+    if access and "write_input" in state and any(ref.kind == "file" for ref in state["write_input"].references):
+        tools.append(READ_ATTACHMENT)
     if "write_input" in state and (state["write_input"].read_only or paper_consultation(state["write_input"].message)):
         tools = [t for t in tools if t["function"]["name"] in READ_ONLY_BATCH_TOOLS]
         force = None
@@ -3850,6 +4080,52 @@ def _build_tools_and_force(state: RunState):
 
 
 async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: int):
+    rounds = state.get("rounds")
+    if not rounds:
+        return await execute_tool(state, message, call, steps)
+    fn = call["function"]
+    key = None
+    if fn["name"] in READ_ONLY_BATCH_TOOLS:
+        try:
+            arguments = json.loads(fn["arguments"])
+            key = (fn["name"], json.dumps(arguments, sort_keys=True))
+        except (ValueError, TypeError, KeyError):
+            raise HTTPException(422, "Invalid tool arguments") from None
+        if isinstance(arguments, dict):
+            if fn["name"] == "read_note" and type(arguments.get("id")) is int:
+                rounds.pending_read = f"笔记 {arguments['id']}"
+            elif type(arguments.get("page")) is int:
+                rounds.pending_read = f"第 {arguments['page']} 页"
+    await rounds.check(state)
+    if rounds.room <= 0:
+        rounds.stop(state, "上下文预算已用完")
+    if key in rounds.cache:
+        cached = rounds.cache[key]
+        rounds.room -= estimated_tokens(cached)
+        rounds.pending_read = ""
+        return {"steps": steps, "messages": tool_result(state, message, call, cached)}
+    rounds.calls += 1
+    update = await execute_tool(state, message, call, steps)
+    if update.get("write_receipts") != state.get("write_receipts") and "write_receipts" in update:
+        rounds.cache.clear()
+        rounds.progress = True
+    if key and "messages" in update:
+        output = update["messages"][-1]
+        rounds.room -= estimated_tokens(output)
+        data = json.loads(output["content"])
+        if not isinstance(data, dict) or "error" not in data:
+            rounds.cache[key] = data
+            if data and not (isinstance(data, dict) and data.get("items") == []):
+                signature = (fn["name"], json.dumps(data, sort_keys=True))
+                if signature not in rounds.evidence:
+                    rounds.evidence.add(signature)
+                    rounds.progress = True
+                    rounds.last_read = rounds.pending_read
+        rounds.pending_read = ""
+    return update
+
+
+async def execute_tool(state: RunState, message: dict, call: dict, steps: int):
     access = state.get("note_access")
     name = None
     try:
@@ -4090,6 +4366,20 @@ async def _apply_tool_call(state: RunState, message: dict, call: dict, steps: in
             if state.get("focus_mutated"):
                 res["focusMutated"] = True
             return {"result": res}
+        if access and name == "read_attachment":
+            query = AttachmentRead.model_validate_json(call["function"]["arguments"])
+            if not any(ref.kind == "file" and ref.id == query.id for ref in state["write_input"].references):
+                data = {"error": "请先引用要读取的附件"}
+            else:
+                # Leave space for the call envelope, the source range and other reads in the batch.
+                calls = message.get("tool_calls", [call])
+                left = len(calls) - calls.index(call)
+                room = (state["rounds"].room - estimated_tokens(message)) // left - 96
+                if room < 32:
+                    raise ContextLimit("附件读取空间不足，请缩小读取范围或选择更大上下文窗口。")
+                query.limit = min(query.limit, max(1, room // 2))
+                data = await gateway_data(access, "/attachments", query.model_dump())
+            return {"steps": steps, "messages": tool_result(state, message, call, data)}
         if access and name in ("search_notes", "read_note", "recent_note"):
             arguments = json.loads(call["function"]["arguments"])
             operation = {"search_notes": "search", "read_note": "read", "recent_note": "recent"}[name]
@@ -4176,6 +4466,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
             if body.compact:
                 yield sse_event("status", {"text": "正在整理较早的对话"})
             state, update_summary = await prepare_turn(body, access, api_key, deadline, scoped=is_v7, streaming=True)
+            state["rounds"].request = request
             if is_v7:
                 if question := paper_quantity_conflict(body.message):
                     yield final_event({**update_summary, "message": question})
@@ -4224,6 +4515,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                     label = "正在筛选相关题目"
                     yield sse_event("process", phase("paper_draft", label, status="running"))
                 round_messages, tools, force = round_inputs(state)
+                await state["rounds"].before_model(state, round_messages, tools)
                 can_delegate_turn = bool(
                     body.output_model
                     and output_key
@@ -4231,7 +4523,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 )
                 message = None
                 chunks = []
-                live = is_v7 and not (required or review or can_delegate_turn or json_only or state.get("study_paper"))
+                live = is_v7 and not (required or review or can_delegate_turn or json_only or state.get("study_paper")
+                                       or next(unread_files(state), None))
                 pending = sent = ""
                 async for kind, payload in complete_stream(
                     state["api_key"],
@@ -4265,6 +4558,8 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                         message = payload
                 if message is None:
                     raise HTTPException(502, "Model returned no usable message")
+                state["rounds"].tokens_left -= estimated_tokens(message)
+                message = continue_file_read(state, message, tools)
                 calls = checked_calls(message) if is_v7 else message.get("tool_calls") or []
                 if calls and sent:
                     yield sse_event("delta", {"reset": True})
@@ -4449,7 +4744,7 @@ async def run_stream(body: RunInput, request: Request, authorization: Annotated[
                 state.update(update)
         except ContextLimit as exc:
             yield sse_event("delta", {"content": json_answer(str(exc)) if json_only else str(exc)})
-            yield final_event({"message": str(exc), "summarySkipped": True})
+            yield final_event({"message": str(exc), "summarySkipped": True, "inputLimit": isinstance(exc, InputLimit)})
         except HTTPException as exc:
             yield sse_event("error", {"status": exc.status_code, "detail": exc.detail})
         except Exception as exc:
