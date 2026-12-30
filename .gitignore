@@ -1,4 +1,38 @@
+# 根目录只接收项目源码、构建与部署所需文件。
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/agent/
+!/deploy.sh
+!/scripts/
+!/server/
+!/web/
+
+# Web 和服务端只开放项目使用的子目录与入口文件。
+/web/*
+!/web/.gitignore
+!/web/index.html
+!/web/package.json
+!/web/package-lock.json
+!/web/public/
+!/web/scripts/
+!/web/src/
+!/web/tsconfig.json
+!/web/vite.config.ts
+/server/*
+!/server/cmd/
+!/server/exambank/
+!/server/go.mod
+!/server/go.sum
+!/server/migrations/
+!/server/scripts/
+!/server/start-dev.ps1
+
 # ---- 依赖与构建产物 ----
+/scripts/build-*/
+*.exe
+*.pyc
 node_modules/
 .venv/
 __pycache__/
@@ -8,17 +42,22 @@ dist-ssr/
 
 # ---- 本地环境变量 ----
 .env
-.env.local
-.env.*.local
+.env.*
+!/web/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
-# ---- 移植原料：wenguo.shawu.chat 的整站镜像 ----
-# 非本人版权内容，公开仓库不再分发；功能代码已全部移植进 web/src
-wenguo/
-
-# ---- 项目笔记与临时产物 ----
-.workbuddy/
-.backup/
-.shot/
+# ---- 日志与本地数据库 ----
+*.log
+*.bak
+*.dump
+*.db
+*.sqlite*
+*.sql
+*.sql.gz
+!/server/migrations/*.sql
 
 # ---- 编辑器 / 系统 ----
 .vscode/
@@ -26,16 +65,14 @@ wenguo/
 .DS_Store
 Thumbs.db
 
-# ---- 根目录遗留的临时图片 ----
-1b57a5757af4aff31544ea63531b8efe.jpg
-
 # ---- 打包上传用的产物，不进版本库 ----
 *.zip
 
 # ---- 本地联调与调度产生的临时目录 ----
+wenguo/
+.workbuddy/
+.backup/
+.shot/
 .schedule-*/
 .playwright-mcp/
 .vite/
-
-# ---- 候选稿引用的第三方样式库，本地保留即可 ----
-design/lib/
