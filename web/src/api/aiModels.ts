@@ -2,7 +2,7 @@ import { request } from './http'
 import { USE_MOCK } from '../lib/token'
 import type { AIModelConfig } from './types'
 
-export const DEFAULT_MAX_OUTPUT = 32768
+export const DEFAULT_MAX_OUTPUT = 131072
 
 export interface AIModelListResponse {
   activeModelId: string

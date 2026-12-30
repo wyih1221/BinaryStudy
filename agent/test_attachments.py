@@ -24,7 +24,7 @@ class AttachmentTest(unittest.IsolatedAsyncioTestCase):
             messages,tools,_ = main.round_inputs(state)
             self.assertIn("read_attachment",[t["function"]["name"] for t in tools])
             self.assertIn("b"*32,str(messages))
-            self.assertLessEqual(main.estimated_tokens(messages)+main.estimated_tokens(tools)+state["max_output_tokens"]+128,size)
+            self.assertLessEqual(main.estimated_tokens(messages)+main.estimated_tokens(tools)+main.turn_output(state, messages, tools)+128,size)
 
     async def test_consecutive_chunks_fit_small_window(self):
         from unittest.mock import patch

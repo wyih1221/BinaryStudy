@@ -82,6 +82,7 @@ import attachmentStyles from './AttachmentControls.module.css'
 import styles from './AssistantPage.module.css'
 
 const MAX_IMAGES = 10
+const INFLIGHT_TIMEOUT_MS = 1_820_000
 const INFLIGHT_KEY = 'bh.assistant.inflight'
 
 interface InflightTurn {
@@ -344,7 +345,7 @@ export function AssistantPage() {
     currentId != null &&
     inflight &&
     inflight.convId === currentId &&
-    Date.now() - inflight.startedAt < 180_000,
+    Date.now() - inflight.startedAt < INFLIGHT_TIMEOUT_MS,
   )
   const transcript = useQuery({
     queryKey: transcriptKey,
@@ -354,7 +355,7 @@ export function AssistantPage() {
     retry: false,
     refetchInterval: (query) => {
       if (!inflightActive || !inflight) return false
-      if (Date.now() - inflight.startedAt >= 180_000) return false
+      if (Date.now() - inflight.startedAt >= INFLIGHT_TIMEOUT_MS) return false
       return query.state.data?.messages.some(m => m.turnId === inflight.turnId) ? false : 2000
     },
   })
@@ -362,7 +363,7 @@ export function AssistantPage() {
   useEffect(() => {
     const entry = readInflight()
     if (!entry) return
-    if (Date.now() - entry.startedAt >= 180_000) {
+    if (Date.now() - entry.startedAt >= INFLIGHT_TIMEOUT_MS) {
       writeInflight(null)
       return
     }

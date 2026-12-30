@@ -1128,6 +1128,22 @@ class StreamTest(unittest.TestCase):
         with patch("main.complete_stream", editor):
             self.assertEqual([("fallback", "完整原稿")], asyncio.run(run()))
 
+    def test_output_limit_tracks_remaining_context_and_model_cap(self):
+        import main
+        body = main.RunInput(**self.input)
+        self.assertEqual(131072, body.max_output_tokens)
+        messages = [{"role": "user", "content": "test"}]
+        tools = [main.READ]
+        state = {"context_window": 256000, "max_output_tokens": body.max_output_tokens}
+        self.assertEqual(131072, main.turn_output(state, messages, tools))
+        state["context_window"] = 128000
+        self.assertEqual(128000 - main.estimated_tokens(messages) - main.estimated_tokens(tools) - 128,
+                         main.turn_output(state, messages, tools))
+        state["max_output_tokens"] = 8192
+        self.assertEqual(8192, main.turn_output(state, messages, tools))
+        with self.assertRaises(main.ContextLimit):
+            main.turn_output(state, [{"role": "user", "content": "a" * 384000}], tools)
+
     def test_continuation_preserves_prefix_and_never_replays_tools(self):
         first = {"content": "队列遵循先进先出", "truncated": True}
 
@@ -1148,7 +1164,8 @@ class StreamTest(unittest.TestCase):
                 result = response.json()
             self.assertEqual("队列遵循先进先出，栈相反。", result["message"])
             self.assertEqual([], model.call_args.args[2])
-            self.assertEqual(32768, model.call_args.kwargs["max_output_tokens"])
+            self.assertGreater(model.call_args.kwargs["max_output_tokens"], 128000 // 3)
+            self.assertLess(model.call_args.kwargs["max_output_tokens"], 128000)
             self.assertEqual("low", model.call_args.kwargs["thinking_effort"])
 
     def test_empty_retry_and_budget_exhaustion(self):

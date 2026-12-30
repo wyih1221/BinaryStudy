@@ -23,7 +23,7 @@ import (
 
 const (
 	defaultAIContextWindow = 128000
-	defaultAIMaxOutput     = 32768
+	defaultAIMaxOutput     = 131072
 	maxCustomAIModels      = 20
 	minAIContextWindow     = 4096
 	maxAIContextWindow     = 2000000

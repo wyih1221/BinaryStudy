@@ -590,7 +590,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		}
 		go scheduleAnalyses(db, key)
 	}
-	client := &http.Client{Timeout: 175 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Timeout: 1810 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	streamClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -606,7 +606,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	}
 	var turns sync.Map
 	beginTurn := func(c *gin.Context) (context.Context, func()) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 180*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 1820*time.Second)
 		if turn := c.GetHeader("X-Assistant-Turn"); turn != "" {
 			owner, version, ok := authenticate(c, secret)
 			if !ok || checkAccountSession(ctx, db, owner, version) != nil {
