@@ -1,0 +1,118 @@
+.fields,
+.scope,
+.progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.fields p,
+.progress p {
+  margin: 0;
+}
+
+.fields {
+  color: var(--ink);
+}
+
+.fields > label,
+.pair > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fields input:not([type='checkbox']),
+.fields textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.fields textarea {
+  resize: vertical;
+}
+
+.fields summary {
+  cursor: pointer;
+}
+
+.fields summary + * {
+  margin-top: 8px;
+}
+
+.fields a {
+  color: var(--grape);
+  text-decoration: underline;
+}
+
+.fields [role='alert'] {
+  color: var(--err);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fields .check,
+.heading,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heading {
+  justify-content: space-between;
+}
+
+.tabs > button {
+  flex: 1;
+}
+
+.scope {
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  justify-items: start;
+}
+
+.progress {
+  gap: 6px;
+  color: var(--ink);
+}
+
+.progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--grape);
+}
+
+.note {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.note .scope {
+  margin-top: 10px;
+}
+
+.text {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 420px) {
+  .fields input:not([type='checkbox']) {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}

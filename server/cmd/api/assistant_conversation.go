@@ -88,6 +88,7 @@ type assistantImage struct {
 
 type assistantMessageMeta struct {
 	TurnID       string `json:"turnId,omitempty"`
+	AnalysisID   int64  `json:"analysisId,omitempty"`
 	ClientResult string `json:"clientResult,omitempty"`
 	assistantMessageImages
 
@@ -101,6 +102,7 @@ type assistantMessageMeta struct {
 
 type assistantMessage struct {
 	TurnID          string                    `json:"turnId,omitempty"`
+	AnalysisID      int64                     `json:"analysisId,omitempty"`
 	ClientPending   bool                      `json:"clientPending,omitempty"`
 	ClientResult    string                    `json:"clientResult,omitempty"`
 	ID              int64                     `json:"id"`
@@ -250,6 +252,7 @@ func assistantConversationRoutes(router *gin.Engine, db *sql.DB, secret []byte) 
 					return err
 				}
 				message.TurnID, message.ClientResult = meta.TurnID, meta.ClientResult
+				message.AnalysisID = meta.AnalysisID
 				message.ClientPending = meta.ClientResult == pendingDeviceResult
 				message.ReasoningMs = meta.ReasoningMs
 				message.ToolSteps = meta.ToolSteps

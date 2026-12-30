@@ -55,6 +55,8 @@ import {
   runAutomaticNotePlan,
 } from './automaticActions'
 import { NotePlanDialog } from './NotePlanDialog'
+import { AnalysisCard, AnalysisDialog } from './NoteAnalysis'
+import { createAnalysis, isAnalysisGoal, type AnalysisConfig } from './analysis'
 import { SchedulePlanDialog, type SchedulePlan } from './SchedulePlanDialog'
 import { ScheduleChangeCard } from './ScheduleChangeCard'
 import { MindMapPlanDialog, type MindMapPlan } from './MindMapPlanDialog'
@@ -429,6 +431,7 @@ export function AssistantPage() {
   const modelMenuRef = useRef<HTMLDivElement>(null)
   const permissionMenuRef = useRef<HTMLDivElement>(null)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [analysisGoal, setAnalysisGoal] = useState<string>()
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false)
   const [mentionState, setMentionState] = useState<{ open: boolean; query: string; triggerStart: number | null }>({
@@ -556,6 +559,7 @@ export function AssistantPage() {
   }, [messages, pendingUserText, pendingImages.length, streamReply, streamStartedAt, stoppedTurn, failedTurn])
 
   useEffect(() => {
+    setAnalysisGoal(undefined)
     setAttached(undefined)
     setReport(undefined)
     setPlan(undefined)
@@ -572,6 +576,7 @@ export function AssistantPage() {
 
   useEffect(() => {
     autoScrollRef.current = true
+    setAnalysisGoal(undefined)
     setStoppedTurn(null)
     setFailedTurn(turn => turn?.conversationId === currentId ? turn : null)
     setMentionState({ open: false, query: '', triggerStart: null })
@@ -663,6 +668,23 @@ export function AssistantPage() {
     queryClient.setQueryData<Transcript>([...historyKey, String(conversation.id)], { conversation, messages: [] })
     void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
     return conversation
+  }
+
+  async function startAnalysis(config: AnalysisConfig) {
+    const conversationId = currentId == null ? (await ensureNewConversation()).id : Number(currentId)
+    if (owner !== useAuth.getState().user?.id) return
+    const job = await createAnalysis({ ...config, conversationId })
+    if (owner !== useAuth.getState().user?.id) return
+    const id = String(conversationId)
+    queryClient.setQueryData(['note-analysis', owner, job.id], job)
+    setAnalysisGoal(undefined)
+    writeComposerDraft(draftKey, '')
+    setMessage('')
+    setError('')
+    autoScrollRef.current = true
+    if (currentId == null) setParams({ conversation: id }, { replace: true })
+    void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
+    await queryClient.invalidateQueries({ queryKey: [...historyKey, id] })
   }
 
   function startConversation() {
@@ -757,6 +779,11 @@ export function AssistantPage() {
       return
     }
     if (pending) return
+
+    if (!USE_MOCK && overrideText === undefined && isAnalysisGoal(raw)) {
+      setAnalysisGoal(raw)
+      return
+    }
 
     const recipient = JSON.stringify([currentModelConfig, activeWriter].map(item => item && [item.id, item.baseUrl, item.modelId]))
     const preview = /预览|只看方案|(?:先别|别|不用|不要|暂不|禁止|无需)(?:自动|直接|立即)?(?:存|保存|执行|改|启动|开始|提交|删除)|(?:等|待|先).{0,8}(?:确认|同意)|确认后再/.test(raw.replace(/(?:不用|无需|不要|跳过)预览/g, ''))
@@ -1722,6 +1749,18 @@ export function AssistantPage() {
                     </svg>
                     <span className={styles.composerMenuTitle}>引用资料</span>
                   </button>
+                  {!USE_MOCK && <button type="button" role="menuitem" className={styles.composerMenuItem} disabled={!!pending}
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      if (!currentModelConfig) toast('请先在设置中添加并启用 AI 模型', 'error')
+                      else setAnalysisGoal(message.trim() ? message : '逐篇阅读全部笔记，按学科整理知识点、疑问与错误。')
+                    }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <rect x="4" y="3" width="16" height="18" rx="2" />
+                      <path d="M8 8h8M8 12h8M8 16h5" />
+                    </svg>
+                    <span className={styles.composerMenuTitle}>全量分析笔记</span>
+                  </button>}
                 </div>
               )}
             </div>
@@ -2092,6 +2131,7 @@ export function AssistantPage() {
                             {automaticResults[item.id]
                               ? <p role="status">{automaticResults[item.id]}</p>
                               : <MarkdownReply content={item.content} />}
+                            {item.analysisId != null && owner != null && <AnalysisCard id={item.analysisId} owner={owner} />}
                             {item.clientResult && (
                               <p role="status">
                                 {item.clientResult}
@@ -2395,6 +2435,10 @@ export function AssistantPage() {
         </div>
       </div>
 
+      {analysisGoal !== undefined && owner != null && currentModelConfig && (
+        <AnalysisDialog key={owner} owner={owner} initial={analysisGoal} model={currentModelConfig}
+          hasExtras={!!attached || images.length > 0 || references.length > 0} start={startAnalysis} close={() => setAnalysisGoal(undefined)} />
+      )}
       {plan && owner != null && <NotePlanDialog report={report} plan={plan.data} owner={owner} autoExecute={plan.autoExecute} attach={draft => { report?.('success'); setAttached(draft); setPlan(undefined); textareaRef.current?.focus() }} close={() => { report?.('cancelled'); setPlan(undefined) }} />}
       {schedulePlan && owner != null && <SchedulePlanDialog report={report} plan={schedulePlan.data} owner={owner} autoExecute={schedulePlan.autoExecute} close={() => { report?.('cancelled'); setSchedulePlan(undefined) }} />}
       {mindMapPlan && owner != null && <MindMapPlanDialog report={report} plan={mindMapPlan} owner={owner} close={() => { report?.('cancelled'); setMindMapPlan(undefined) }} />}

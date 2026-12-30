@@ -578,6 +578,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 	assistantAttachmentRoutes(router, db, secret)
 	aiModelRoutes(router, db, secret, keyConfig, enabled)
 	key, _ := base64.StdEncoding.DecodeString(keyConfig)
+	analysisRoutes(router, db, secret, key, enabled)
 	router.POST("/api/practice/attempts/:id/written/:question/grade", practiceWrittenGradeEndpoint(db, secret, key, enabled))
 	router.POST("/api/submissions/:submissionID/ai-grade", studySubmissionAIGradeEndpoint(db, secret, key, enabled))
 	var noteTools *assistantNoteTools
@@ -587,6 +588,7 @@ func assistantRoutes(router *gin.Engine, db *sql.DB, secret []byte, keyConfig st
 		if err != nil {
 			return err
 		}
+		go scheduleAnalyses(db, key)
 	}
 	client := &http.Client{Timeout: 175 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse

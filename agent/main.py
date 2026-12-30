@@ -36,7 +36,7 @@ REQUIRED_SECTIONS = frozenset("""
 SHARED_REPLY SYSTEM_PROMPT NOTE_SYSTEM_PROMPT DIRECT_CONTEXT
 MATH_FORMAT_INSTRUCTION TITLE_PROMPT_SUFFIX SUGGESTIONS_PROMPT_SUFFIX TITLE_FALLBACK_PROMPT
 PRACTICE_GRADING_PROMPT PAPER_DRAFT WRITE_REVIEW GRADE_REVIEW
-GRADE_REPAIR STUDY_PLAN ANSWER_REVIEW ANSWER_REPAIR
+GRADE_REPAIR STUDY_PLAN ANSWER_REVIEW ANSWER_REPAIR NOTE_ANALYSIS
 OUTPUT_EDITOR_PROMPT CONVERSATION_SUMMARY_PROMPT PREFERENCES_PROMPT_SUFFIX DRAFT_PROMPT_SUFFIX
 REFERENCES_PROMPT_SUFFIX NO_VISION_PROMPT_SUFFIX CONNECTION_TOOL_PROBE_PROMPT CONNECTION_TEXT_PROBE_PROMPT
 """.split())
@@ -3715,6 +3715,106 @@ async def grade_practice(body: PracticeGradeInput, authorization: Annotated[str,
         return await asyncio.wait_for(reviewed_grade(body, api_key, payload), GRADE_SECONDS)
     except (ValueError, TimeoutError):
         raise HTTPException(502, "Grade review incomplete") from None
+
+
+class NoteAnalysisInput(OutputModel):
+    goal: str = Field(max_length=500)
+    title: str = Field(max_length=200)
+    text: str = Field(min_length=1, max_length=18000)
+
+
+class NoteFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    subject: str = Field(pattern=r"\S")
+    kind: Literal["knowledge", "question", "error", "resolved", "inference"]
+    summary: str = Field(pattern=r"\S")
+    quote: str = Field(pattern=r"\S")
+    start: int | None = Field(default=None, ge=0)
+    end: int | None = Field(default=None, gt=0)
+
+
+class NoteFindings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    findings: list[NoteFinding] = Field(min_length=1)
+
+    def locate(self, text):
+        for item in self.findings:
+            if item.start is None:
+                item.start = text.index(item.quote)
+            if item.end is None:
+                item.end = item.start + len(item.quote)
+            if item.end > len(text) or text[item.start:item.end] != item.quote:
+                raise ValueError("Unverified note quote")
+            # Reject explicit contradictions rather than silently relabel a model inference.
+            if item.kind == "error" and re.search(r"没(?:有)?(?:做|答|算|写|选|记)?错|并非错误", item.quote):
+                raise ValueError("Negated error")
+            if item.kind == "question" and re.search(r"已(?:经)?(?:解决|弄懂|理解|搞懂)|不再有疑问", item.quote):
+                raise ValueError("Resolved question")
+        return self.model_dump()
+
+
+def analysis_usage(response, input_estimate, output_estimate):
+    usage = response.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    details = usage.get("completion_tokens_details")
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if type(reasoning) is not int or reasoning < 0:
+        reasoning = 0
+    actual_input = type(prompt) is int and prompt >= 0
+    actual_output = type(completion) is int and completion >= reasoning
+    return {"inputTokens": prompt if actual_input else input_estimate,
+            "outputTokens": completion if actual_output else output_estimate + reasoning,
+            "reasoningTokens": reasoning,
+            "estimated": not (actual_input and actual_output)}
+
+
+@app.post(f"/v{PROTOCOL_VERSION}/note-analysis")
+async def analyze_note(body: NoteAnalysisInput, authorization: Annotated[str, Header()] = ""):
+    scheme, _, api_key = authorization.partition(" ")
+    if scheme != "Bearer" or not api_key.strip():
+        raise HTTPException(401, "Missing model credential")
+    messages = [
+        {"role": "system", "content": _prompt_sections["NOTE_ANALYSIS"]},
+        {"role": "user", "content": body.model_dump_json(include={"goal", "title", "text"})},
+    ]
+    inputs = estimated_tokens(messages)
+    limit = min(1024, body.max_output_tokens)
+    if inputs + limit + 128 > body.context_window:
+        return {"error": "笔记分块超出模型上下文预算", "retryable": False, **analysis_usage({}, 0, 0)}
+    payload = {"model": body.model, "messages": messages, "max_tokens": limit}
+    # The Go worker owns retries and accounts for each attempt separately.
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(40, connect=10)) as client:
+            response = await client.post(normalize_chat_completions_url(body.base_url),
+                                         headers={"Authorization": authorization}, json=payload)
+    except httpx.RequestError as exc:
+        sent = not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+        return {"error": "笔记分析模型连接失败或请求超时", "retryable": True,
+                **analysis_usage({}, inputs if sent else 0, 0)}
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not response.is_success:
+        status = response.status_code
+        return {"error": f"笔记分析模型返回 HTTP {status}", "retryable": status in (408, 429) or status >= 500,
+                **analysis_usage(data, 0, 0)}
+    output = 0
+    try:
+        choice = data["choices"][0]
+        message = choice["message"]
+        content = message["content"]
+        output = estimated_tokens(content)
+        if (choice.get("finish_reason") not in (None, "stop") or not isinstance(content, str)
+                or message.get("tool_calls") or message.get("function_call")):
+            raise ValueError("Incomplete analysis")
+        result = NoteFindings.model_validate_json(content).locate(body.text)
+    except (ValueError, KeyError, IndexError, TypeError):
+        result = {"error": "笔记分析结果不完整、格式无效或原文证据不匹配", "retryable": False}
+    return {**result, **analysis_usage(data, inputs, output)}
 
 
 async def quick_reply(body, access, coach):

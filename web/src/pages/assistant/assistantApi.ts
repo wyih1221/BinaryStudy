@@ -68,6 +68,7 @@ export interface ChatImageSource {
 }
 
 export interface ChatMessage {
+  analysisId?: number
   turnId?: string
   clientResult?: string
   clientPending?: boolean

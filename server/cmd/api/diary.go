@@ -380,10 +380,15 @@ func diaryDelete(c *gin.Context, ctx context.Context, db *sql.DB, owner int64) (
 	if permanent {
 		auditAssistantOperation(ctx, "purge", "purge")
 	}
-	if err := deleteDiaryEntry(ctx, db, owner, id, permanent); err != nil {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		return nil, err
 	}
-	return gin.H{"id": id}, nil
+	defer tx.Rollback()
+	if err := deleteDiaryEntry(ctx, tx, owner, id, permanent); err != nil {
+		return nil, err
+	}
+	return gin.H{"id": id}, tx.Commit()
 }
 
 func deleteDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, permanent bool) error {
@@ -395,7 +400,10 @@ func deleteDiaryEntry(ctx context.Context, db diaryWriter, owner, id int64, perm
 		if changed, _ := result.RowsAffected(); changed == 0 {
 			return sql.ErrNoRows
 		}
-		return nil
+		_, err = db.ExecContext(ctx, `UPDATE assistant_analysis_note n JOIN assistant_analysis j ON j.id=n.job_id
+			SET n.state='failed',n.failure='原文已删除或无权限',n.findings=JSON_ARRAY(),n.done=0
+			WHERE j.owner_id=? AND n.note_id=?`, owner, id)
+		return err
 	}
 	entry, err := readDiaryEntry(ctx, db, owner, id)
 	if err != nil {
